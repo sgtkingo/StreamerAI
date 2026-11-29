@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.15.0 (2026-11-29)
+
 ### New
 
 - **Local voice search:** click the microphone beside Enter, speak a query and
