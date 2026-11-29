@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.16.1 (2026-11-29)
+
 ### New
 
 - **Windows server tray:** open, start, stop or restart the server from the
