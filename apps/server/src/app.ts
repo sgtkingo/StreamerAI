@@ -134,6 +134,8 @@ import { registerServerUpdateRoutes } from "./routes/server-updates.js";
 import { ServerUpdateService } from "./services/server-updates.js";
 import { SERVER_VERSION } from "./version.js";
 import { ServerAiSetupService } from "./services/ollama-setup.js";
+import { SpeechService } from "./services/speech.js";
+import { registerSpeechRoutes } from "./routes/speech.js";
 
 export interface CreateAppOptions {
   /** Test seam: the stdio bridge command written into agent host configs. */
@@ -660,6 +662,25 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     localAccess,
   });
   accountAuth.register(app);
+  registerSpeechRoutes(app, {
+    service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),
+    requireOwner: (request, reply) => {
+      if (!localAccess.enabled || localAccess.isOwner(request)) return true;
+      reply.code(403).send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+      return false;
+    },
+    requireProfile: (request, reply) => {
+      const profileId = (request.params as { profileId: string }).profileId;
+      const profile = database.profiles.get(profileId);
+      if (
+        (!localAccess.enabled || localAccess.actor(request)) &&
+        profile?.accountId === accountAuth.account(request).id
+      )
+        return true;
+      reply.code(403).send({ error: { code: "PROFILE_ACCESS_DENIED" } });
+      return false;
+    },
+  });
   registerDeploymentRoutes(
     app,
     capturesLogs ? () => diagnosticLogs.snapshot() : undefined,

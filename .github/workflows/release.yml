@@ -125,10 +125,12 @@ jobs:
         run: pnpm check
       - name: Verify distribution tooling
         run: pnpm distribution:test
+      - name: Prepare local speech runtime
+        run: node scripts/distribution/speech-runtime.mjs dist/speech-runtime
       - name: Prepare pinned runtime components
         run: node scripts/distribution/components.mjs --output dist/installer-components
       - name: Prepare Windows server release
-        run: node scripts/distribution/bundle.mjs --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg.exe --ffprobe dist/installer-components/bin/ffprobe.exe --gateway dist/installer-components/bin/caddy.exe --service-wrapper dist/installer-components/bin/streamerai-service.exe --notices dist/installer-components/notices
+        run: node scripts/distribution/bundle.mjs --speech-runtime dist/speech-runtime --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg.exe --ffprobe dist/installer-components/bin/ffprobe.exe --gateway dist/installer-components/bin/caddy.exe --service-wrapper dist/installer-components/bin/streamerai-service.exe --notices dist/installer-components/notices
       - name: Archive the server update
         shell: bash
         run: |

@@ -38,6 +38,24 @@ class MainActivity : Activity() {
     private var selected: HomeServer? = null
     private var web: WebView? = null
     private var remoteVisible = false
+    private var microphoneRequest: android.webkit.PermissionRequest? = null
+
+    private fun cancelMicrophoneRequest() {
+        microphoneRequest?.deny(); microphoneRequest = null
+    }
+    private fun cancelVoiceSearch() {
+        web?.evaluateJavascript("window.dispatchEvent(new Event('streamer:voice-cancel'))", null)
+    }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != 61) return
+        val request = microphoneRequest ?: return
+        microphoneRequest = null
+        val server = selected
+        if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED && remoteVisible && server != null && ServerPolicy.sameOrigin(request.origin.toString(), server.url) && ServerPolicy.sameOrigin(web?.url ?: "", server.url))
+            request.grant(arrayOf(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        else request.deny()
+    }
     private var fullscreen: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var root: FrameLayout
@@ -108,6 +126,7 @@ class MainActivity : Activity() {
     }
     @SuppressLint("SetJavaScriptEnabled")
     private fun openServer(server: HomeServer) {
+        cancelMicrophoneRequest()
         web?.let { root.removeView(it); it.destroy() }
         val browser = WebView(this); web = browser
         browser.settings.apply {
@@ -118,6 +137,10 @@ class MainActivity : Activity() {
         }
         CookieManager.getInstance().setAcceptCookie(true); CookieManager.getInstance().setAcceptThirdPartyCookies(browser, false)
         browser.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                cancelMicrophoneRequest()
+                super.onPageStarted(view, url, favicon)
+            }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (ServerPolicy.sameOrigin(request.url.toString(), server.url)) return false
                 if (request.isForMainFrame && request.hasGesture()) openExternal(request.url.toString())
@@ -128,7 +151,14 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) { CookieManager.getInstance().flush() }
         }
         browser.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: android.webkit.PermissionRequest) { request.deny() }
+            override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                runOnUiThread {
+                    if (!remoteVisible || web !== browser || !ServerPolicy.sameOrigin(request.origin.toString(), server.url) || !ServerPolicy.sameOrigin(browser.url ?: "", server.url) || request.resources.size != 1 || request.resources[0] != android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE) { request.deny(); return@runOnUiThread }
+                    if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) request.grant(arrayOf(android.webkit.PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+                    else { cancelMicrophoneRequest(); microphoneRequest = request; requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 61) }
+                }
+            }
+            override fun onPermissionRequestCanceled(request: android.webkit.PermissionRequest) { if (microphoneRequest === request) microphoneRequest = null }
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 if (fullscreen != null) { callback.onCustomViewHidden(); return }
                 fullscreen = view; fullscreenCallback = callback; browser.visibility = View.GONE
@@ -150,7 +180,7 @@ class MainActivity : Activity() {
         browser.loadUrl(server.url, mapOf("X-Streamer-Client-Id" to clientId))
     }
     private fun openExternal(value: String) { if (ServerPolicy.safeExternal(value)) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: Exception) { status.text = "No browser is available to open this link." } }
-    private fun showChooser() { hideFullscreen(); web?.visibility = View.GONE; root.removeView(chooser); buildChooser(); remoteVisible = false; search.requestFocus() }
+    private fun showChooser() { cancelVoiceSearch(); cancelMicrophoneRequest(); hideFullscreen(); web?.visibility = View.GONE; root.removeView(chooser); buildChooser(); remoteVisible = false; search.requestFocus() }
     private fun hideFullscreen() { fullscreen?.let { root.removeView(it) }; fullscreen = null; fullscreenCallback?.onCustomViewHidden(); fullscreenCallback = null; web?.visibility = if (remoteVisible) View.VISIBLE else View.GONE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE }
     private fun forget() { preferences.edit().remove("selected").apply(); selected = null; CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }; web?.destroy(); web = null; root.removeAllViews(); buildChooser(); discover() }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -160,6 +190,7 @@ class MainActivity : Activity() {
     }
     private fun navigateBack() { if (fullscreen != null) hideFullscreen() else if (remoteVisible && web?.canGoBack() == true) web?.goBack() else if (remoteVisible) showChooser() else finish() }
     override fun onBackPressed() { navigateBack() }
-    override fun onPause() { super.onPause(); CookieManager.getInstance().flush() }
-    override fun onDestroy() { worker.shutdownNow(); web?.destroy(); super.onDestroy() }
+    override fun onPause() { if (microphoneRequest == null) cancelVoiceSearch(); super.onPause(); CookieManager.getInstance().flush() }
+    override fun onStop() { cancelVoiceSearch(); cancelMicrophoneRequest(); super.onStop() }
+    override fun onDestroy() { cancelMicrophoneRequest(); worker.shutdownNow(); web?.destroy(); super.onDestroy() }
 }

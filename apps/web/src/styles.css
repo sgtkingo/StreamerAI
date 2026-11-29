@@ -5066,6 +5066,136 @@ textarea:not(:disabled):hover {
   filter: none;
 }
 
+.composer-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-self: end;
+}
+.composer-voice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--slate);
+}
+.composer-voice__status {
+  text-align: right;
+  line-height: 1.4;
+}
+.composer-voice__status:empty {
+  display: none;
+}
+.composer-voice__message,
+.composer-voice__hint {
+  display: block;
+}
+.composer-voice__message {
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 600;
+}
+.composer-voice__hint {
+  font-size: 11px;
+}
+.composer-microphone {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  flex-shrink: 0;
+  min-height: 48px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+.composer-microphone:not(:disabled):hover,
+.composer-microphone:focus-visible {
+  color: var(--white);
+  border-color: currentColor;
+}
+.composer-microphone:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.composer-microphone:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.composer-voice.is-listening .composer-microphone {
+  color: #ff8993;
+  border-color: #ff899380;
+  background: #ff53601a;
+}
+.composer-microphone__halo {
+  position: absolute;
+  inset: -4px;
+  border: 2px solid currentColor;
+  border-radius: 16px;
+  opacity: 0;
+  pointer-events: none;
+}
+.is-listening .composer-microphone__halo {
+  opacity: calc(var(--voice-level) * 0.65);
+  transform: scale(calc(1 + var(--voice-level) * 0.14));
+  transition:
+    transform 90ms ease-out,
+    opacity 90ms ease-out;
+}
+.composer-microphone__meter {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+}
+.composer-microphone__meter > span {
+  width: 3px;
+  height: 26px;
+  border-radius: 3px;
+  background: currentColor;
+  transform: scaleY(calc(0.15 + var(--voice-level) * var(--bar-weight) * 0.85));
+  transition: transform 90ms ease-out;
+}
+.composer-voice.is-starting .composer-microphone,
+.composer-voice.is-transcribing .composer-microphone {
+  opacity: 1;
+  color: #a6d9ff;
+  background: #a6d9ff12;
+  border-color: #a6d9ff40;
+  cursor: wait;
+}
+.composer-microphone__spinner {
+  width: 23px;
+  height: 23px;
+  border: 2px solid #a6d9ff38;
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: voice-transcribing 850ms linear infinite;
+}
+@keyframes voice-transcribing {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-microphone,
+  .composer-microphone__halo,
+  .composer-microphone__meter > span {
+    transition: none;
+  }
+  .composer-microphone__spinner {
+    animation: none;
+  }
+  .is-listening .composer-microphone__halo {
+    transform: none;
+  }
+}
 .composer-submit {
   position: relative;
   display: grid;

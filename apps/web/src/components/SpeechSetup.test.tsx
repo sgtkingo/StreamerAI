@@ -1,0 +1,147 @@
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import type { StreamerApi } from "../api/client";
+import { SpeechSetup } from "./SpeechSetup";
+
+afterEach(() => vi.useRealTimers());
+const idle = {
+  runtime: true,
+  ready: false,
+  downloading: false,
+  modelBytes: 190085487,
+};
+const downloading = {
+  ...idle,
+  downloading: true,
+  download: {
+    state: "downloading" as const,
+    receivedBytes: 80000000,
+    totalBytes: 190085487,
+    percentage: 42.08,
+    bytesPerSecond: 4000000,
+    remainingSeconds: 28,
+  },
+};
+
+it("shows real byte progress and speed, then verification and readiness without another click", async () => {
+  vi.useFakeTimers();
+  const getSpeechSetup = vi
+    .fn()
+    .mockResolvedValueOnce(downloading)
+    .mockResolvedValueOnce({
+      ...downloading,
+      download: {
+        ...downloading.download,
+        state: "verifying",
+        receivedBytes: idle.modelBytes,
+        bytesPerSecond: null,
+        remainingSeconds: null,
+      },
+    })
+    .mockResolvedValue({ ...idle, ready: true });
+  render(
+    <SpeechSetup
+      api={{ getSpeechSetup, prepareSpeech: vi.fn() } as unknown as StreamerApi}
+    />,
+  );
+  await act(async () => undefined);
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "value",
+    String((80000000 / idle.modelBytes) * 100),
+  );
+  expect(screen.getByText("42%")).toBeVisible();
+  expect(screen.getByText("4.0 MB/s")).toBeVisible();
+  expect(screen.getByText("About 28 sec left")).toBeVisible();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Verifying speech model",
+  );
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "100");
+  expect(screen.queryByText(/sec left/)).not.toBeInTheDocument();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Ready for voice search",
+  );
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+it("offers retry after an interrupted download", async () => {
+  const prepareSpeech = vi.fn().mockResolvedValue({ ready: false });
+  const getSpeechSetup = vi
+    .fn()
+    .mockResolvedValueOnce({ ...idle, error: "SPEECH_MODEL_DOWNLOAD_FAILED" })
+    .mockResolvedValue(downloading);
+  render(
+    <SpeechSetup
+      api={{ getSpeechSetup, prepareSpeech } as unknown as StreamerApi}
+    />,
+  );
+  await act(async () => undefined);
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "download could not finish",
+  );
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Try download again" })),
+  );
+  expect(prepareSpeech).toHaveBeenCalledOnce();
+  expect(screen.getByRole("progressbar")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+
+it("downloads only on click, polls during preparation, and stops polling when ready", async () => {
+  vi.useFakeTimers();
+  const getSpeechSetup = vi
+    .fn()
+    .mockResolvedValueOnce(idle)
+    .mockResolvedValueOnce({ ...idle, downloading: true })
+    .mockResolvedValue({ ...idle, ready: true });
+  const prepareSpeech = vi.fn().mockResolvedValue({ ready: false });
+  render(
+    <SpeechSetup
+      api={{ getSpeechSetup, prepareSpeech } as unknown as StreamerApi}
+    />,
+  );
+  await act(async () => undefined);
+  expect(prepareSpeech).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.click(
+      screen.getByRole("button", { name: "Enable voice search" }),
+    ),
+  );
+  expect(
+    screen.getByRole("progressbar", { name: "Speech model download" }),
+  ).not.toHaveAttribute("value");
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Ready for voice search",
+  );
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(getSpeechSetup).toHaveBeenCalledTimes(3);
+  expect(prepareSpeech).toHaveBeenCalledOnce();
+});
+
+it("ignores an older status response that arrives after a newer refresh", async () => {
+  let old!: (value: typeof idle) => void;
+  const getSpeechSetup = vi
+    .fn()
+    .mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          old = resolve;
+        }),
+    )
+    .mockResolvedValue({ ...idle, ready: true });
+  render(
+    <SpeechSetup
+      api={{ getSpeechSetup, prepareSpeech: vi.fn() } as unknown as StreamerApi}
+    />,
+  );
+  await act(async () => fireEvent.focus(window));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Ready for voice search",
+  );
+  await act(async () => old(idle));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Ready for voice search",
+  );
+});

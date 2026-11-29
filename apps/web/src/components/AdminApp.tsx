@@ -23,6 +23,7 @@ import {
 } from "./InstallationAccess";
 import { IntegrationManager } from "./IntegrationManager";
 import { AgentBackendSettings } from "./AgentBackendSettings";
+import { SpeechSetup } from "./SpeechSetup";
 import { SupportPanel } from "./SupportPanel";
 import { useToasts } from "./ToastProvider";
 import { HouseholdMerges } from "./HouseholdMerges";
@@ -557,6 +558,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                   <h2>AI agent</h2>
                   <AgentBackendSettings api={api} profileId={first.id} />
                 </section>
+                <SpeechSetup api={api} />
               </>
             ) : (
               <p>Create a profile before connecting services.</p>

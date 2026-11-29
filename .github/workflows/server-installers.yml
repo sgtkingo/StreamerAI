@@ -30,17 +30,22 @@ jobs:
           node --input-type=module -e "import {existsSync} from 'node:fs'; for (const file of ['index.html','manifest.webmanifest','sw.js']) if (!existsSync('apps/web/dist/'+file)) throw new Error('Missing browser production asset '+file);"
       - name: Verify distribution tooling
         run: pnpm distribution:test
+      - name: Install Linux speech build tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends cmake build-essential
+      - name: Prepare local speech runtime
+        run: node scripts/distribution/speech-runtime.mjs dist/speech-runtime
       - name: Prepare pinned runtime components
         run: node scripts/distribution/components.mjs --output dist/installer-components
       - name: Prepare Windows server application
         if: runner.os == 'Windows'
-        run: node scripts/distribution/bundle.mjs --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg.exe --ffprobe dist/installer-components/bin/ffprobe.exe --gateway dist/installer-components/bin/caddy.exe --service-wrapper dist/installer-components/bin/streamerai-service.exe --notices dist/installer-components/notices
+        run: node scripts/distribution/bundle.mjs --speech-runtime dist/speech-runtime --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg.exe --ffprobe dist/installer-components/bin/ffprobe.exe --gateway dist/installer-components/bin/caddy.exe --service-wrapper dist/installer-components/bin/streamerai-service.exe --notices dist/installer-components/notices
       - name: Build Windows setup application
         if: runner.os == 'Windows'
         run: node scripts/distribution/setup-windows.mjs --bundle dist/installer-bundle --output dist/installers --ollama-descriptor packaging/setup/ollama-windows.pinned.json
       - name: Prepare Linux server application
         if: runner.os == 'Linux'
-        run: node scripts/distribution/bundle.mjs --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg --ffprobe dist/installer-components/bin/ffprobe --gateway dist/installer-components/bin/caddy --notices dist/installer-components/notices
+        run: node scripts/distribution/bundle.mjs --speech-runtime dist/speech-runtime --output dist/installer-bundle --ffmpeg dist/installer-components/bin/ffmpeg --ffprobe dist/installer-components/bin/ffprobe --gateway dist/installer-components/bin/caddy --notices dist/installer-components/notices
       - name: Build Debian/Ubuntu installer
         if: runner.os == 'Linux'
         run: node scripts/distribution/setup-linux.mjs --bundle dist/installer-bundle --output dist/installers

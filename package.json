@@ -17,6 +17,7 @@
     ]
   },
   "scripts": {
+    "speech:runtime": "node scripts/distribution/speech-runtime.mjs",
     "dev": "pnpm --parallel --stream --filter @streamer-ai/server --filter @streamer-ai/web dev",
     "build": "pnpm -r --if-present build",
     "typecheck": "pnpm -r --if-present typecheck",

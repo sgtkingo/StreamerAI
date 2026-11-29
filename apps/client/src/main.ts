@@ -18,6 +18,7 @@ import {
 import {
   isSafeExternalUrl,
   isServerNavigation,
+  isServerMicrophoneRequest,
   isTrustedShellFrame,
   parseConnectionInput,
   REMOTE_WEB_PREFERENCES,
@@ -206,18 +207,60 @@ app
     app.setAsDefaultProtocolClient("streamerai");
     const remoteSession = session.fromPartition("persist:streamerai-server");
     remoteSession.setPermissionRequestHandler(
-      (_contents, permission, callback, details) =>
-        callback(
-          permission === "fullscreen" &&
+      (contents, permission, callback, details) => {
+        if (permission === "fullscreen") {
+          callback(
             !!state.selected &&
-            isServerNavigation(details.requestingUrl, state.selected.url),
-        ),
+              isServerNavigation(details.requestingUrl, state.selected.url),
+          );
+          return;
+        }
+        if (
+          permission !== "media" ||
+          !state.selected ||
+          contents !== remote?.webContents ||
+          !details.isMainFrame ||
+          !isServerMicrophoneRequest(
+            details.requestingUrl,
+            state.selected.url,
+            "mediaTypes" in details ? (details.mediaTypes ?? []) : [],
+          )
+        ) {
+          callback(false);
+          return;
+        }
+        const selectedUrl = state.selected.url;
+        void dialog
+          .showMessageBox(remote!, {
+            type: "question",
+            title: "Voice search",
+            message: "Allow microphone access for voice search?",
+            detail:
+              "Audio is sent only to your selected home server for local transcription.",
+            buttons: ["Allow microphone", "Cancel"],
+            defaultId: 0,
+            cancelId: 1,
+          })
+          .then(
+            (result) =>
+              callback(
+                result.response === 0 &&
+                  state.selected?.url === selectedUrl &&
+                  contents === remote?.webContents &&
+                  !contents.isDestroyed() &&
+                  isServerNavigation(contents.getURL(), selectedUrl),
+              ),
+            () => callback(false),
+          );
+      },
     );
     remoteSession.setPermissionCheckHandler(
-      (_contents, permission, origin) =>
-        permission === "fullscreen" &&
+      (contents, permission, origin, details) =>
         !!state.selected &&
-        isServerNavigation(origin, state.selected.url),
+        contents === remote?.webContents &&
+        isServerNavigation(origin, state.selected.url) &&
+        (permission === "fullscreen" ||
+          (permission === "media" && details.mediaType === "audio")),
     );
     remoteSession.webRequest.onBeforeSendHeaders((details, callback) => {
       if (state.selected && isServerNavigation(details.url, state.selected.url))

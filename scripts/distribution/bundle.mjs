@@ -23,6 +23,7 @@ const { values } = parseArgs({
     "sqlite-binding": { type: "string" },
     ffmpeg: { type: "string" },
     ffprobe: { type: "string" },
+    "speech-runtime": { type: "string" },
     gateway: { type: "string" },
     "service-wrapper": { type: "string" },
     notices: { type: "string" },
@@ -144,6 +145,13 @@ cpSync(
   path.join(output, "service"),
   { recursive: true },
 );
+if (values["speech-runtime"]) {
+  cpSync(
+    path.resolve(values["speech-runtime"]),
+    path.join(output, "bin/speech"),
+    { recursive: true },
+  );
+}
 // The updater and the server verify signed release metadata with the same
 // implementation and the public keys pinned at build time.
 copyFileSync(

@@ -7,6 +7,10 @@ WORKDIR /workspace
 RUN corepack enable
 COPY . .
 RUN pnpm install --frozen-lockfile
+RUN apt-get update && apt-get install -y --no-install-recommends git cmake build-essential ca-certificates \
+    && node scripts/distribution/speech-runtime.mjs /speech \
+    && /speech/whisper-cli --help > /dev/null \
+    && rm -rf /var/lib/apt/lists/*
 
 RUN node scripts/distribution/build-runtime.mjs /runtime
 
@@ -18,6 +22,8 @@ RUN apt-get update \
     && chown node:node /app/data
 WORKDIR /app
 COPY --from=build --chown=node:node /runtime/ ./
+COPY --from=build /speech/ /opt/streamerai-speech/
+ENV STREAMERAI_WHISPER_PATH=/opt/streamerai-speech/whisper-cli
 ENV NODE_ENV=production
 ENV STREAMERAI_DATA_DIR=/app/data
 USER node

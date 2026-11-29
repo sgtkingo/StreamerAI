@@ -8,6 +8,23 @@ availability before anything is shown as factual or playable.
 The repository is at the first implementation milestone. The approved product,
 deployment and agent decisions live in [`instructions/`](instructions/).
 
+## Voice search
+
+Voice search runs locally on the home server. In **Administration → Services →
+Voice search**, choose **Enable voice search** to download the multilingual
+speech model once (about 190 MB). Click the microphone beside Enter, speak,
+and pause or click it again to finish: the transcript fills the search field
+and starts searching automatically. Recordings are limited to 30 seconds and
+deleted on the server after transcription. Web clients need HTTPS or localhost;
+Windows and Android clients request microphone permission for the selected
+home server. Android TV needs an audio input exposed by the device/remote.
+
+For source checkouts, run `pnpm speech:runtime` on the server before enabling
+voice search. Linux builds also need Git, CMake, Make and a C++ compiler
+(`apt install git cmake build-essential` on Debian/Ubuntu). Installed
+server bundles and Docker include the runtime. An externally installed runtime
+can be selected with the server-side `STREAMERAI_WHISPER_PATH` setting.
+
 ## Current milestone
 
 - TypeScript/pnpm monorepo.

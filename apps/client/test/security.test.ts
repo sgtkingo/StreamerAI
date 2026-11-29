@@ -5,6 +5,7 @@ import { afterEach, expect, it } from "vitest";
 import {
   isSafeExternalUrl,
   isServerNavigation,
+  isServerMicrophoneRequest,
   isTrustedShellFrame,
   parseConnectionInput,
   REMOTE_WEB_PREFERENCES,
@@ -12,6 +13,15 @@ import {
 import { loadClientState, saveClientState } from "../src/settings.js";
 
 const directories: string[] = [];
+it("grants only audio capture to the selected server origin", () => {
+  const server = "https://streamer.local:8443";
+  expect(isServerMicrophoneRequest(server + "/", server, ["audio"])).toBe(true);
+  expect(
+    isServerMicrophoneRequest("https://other.example", server, ["audio"]),
+  ).toBe(false);
+  for (const types of [[], ["video"], ["audio", "video"], ["unknown"]])
+    expect(isServerMicrophoneRequest(server, server, types)).toBe(false);
+});
 afterEach(async () => {
   for (const directory of directories.splice(0)) {
     if (

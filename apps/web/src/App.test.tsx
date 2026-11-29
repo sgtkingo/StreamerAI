@@ -14,6 +14,42 @@ import { AdminApp } from "./components/AdminApp";
 import { ToastProvider } from "./components/ToastProvider";
 import type { IntegrationCatalogItem, StreamerApi } from "./api/client";
 import { DEFAULT_PLAYBACK_PREFERENCES } from "./playback-preferences";
+import * as speechCapture from "./speech-capture";
+
+it("fills the search field with the local transcript and searches without another Enter", async () => {
+  const api = createApi();
+  const spoken = "Najdi český film na večer";
+  api.transcribeSpeech = vi.fn().mockResolvedValue({ text: spoken });
+  vi.mocked(api.discover).mockImplementation(
+    () => new Promise(() => undefined),
+  );
+  const capture = vi.spyOn(speechCapture, "captureSpeech").mockResolvedValue({
+    finished: Promise.resolve(
+      new Blob(["recorded audio"], { type: "audio/wav" }),
+    ),
+    stop: vi.fn(),
+    cancel: vi.fn(),
+  });
+  window.history.replaceState({}, "", "/");
+  const view = render(<App api={api} />);
+  try {
+    fireEvent.click(await screen.findByRole("button", { name: /alex/i }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Search by voice" }),
+    );
+    await waitFor(() =>
+      expect(api.discover).toHaveBeenCalledWith(
+        expect.objectContaining({ profileId: "default", message: spoken }),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(screen.getByLabelText(/ask streamerai/i)).toHaveValue(spoken);
+    expect(api.transcribeSpeech).toHaveBeenCalledOnce();
+  } finally {
+    view.unmount();
+    capture.mockRestore();
+  }
+});
 
 function createApi(): StreamerApi {
   const integrations: IntegrationCatalogItem[] = [

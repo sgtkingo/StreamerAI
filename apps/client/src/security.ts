@@ -30,6 +30,18 @@ export function isServerNavigation(value: string, serverUrl: string): boolean {
     return false;
   }
 }
+
+export function isServerMicrophoneRequest(
+  origin: string,
+  serverUrl: string,
+  mediaTypes: string[],
+): boolean {
+  return (
+    isServerNavigation(origin, serverUrl) &&
+    mediaTypes.length === 1 &&
+    mediaTypes[0] === "audio"
+  );
+}
 export function parseConnectionInput(value: unknown): {
   url: string;
   expectedServerId?: string;

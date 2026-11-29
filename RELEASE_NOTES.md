@@ -6,7 +6,17 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### New
+
+- **Local voice search:** click the microphone beside Enter, speak a query and
+  pause to search automatically. Your home server transcribes the audio locally
+  using whisper.cpp; recordings are deleted after transcription. The household
+  owner enables the multilingual model once in Administration → Services.
+- Voice search shows live microphone levels while listening and an animated
+  transcription indicator. Speech model downloads show progress, speed and time
+  remaining.
+- Windows and Android clients support microphone permission for the selected
+  home server. Server installers and Docker include the speech runtime.
 
 ## v0.14.0 (2026-11-22)
 

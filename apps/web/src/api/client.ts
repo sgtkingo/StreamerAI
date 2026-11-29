@@ -377,6 +377,28 @@ export interface AccountConnections {
 }
 
 export interface StreamerApi {
+  getSpeechSetup?(): Promise<{
+    download?: {
+      state:
+        "idle" | "connecting" | "downloading" | "verifying" | "ready" | "error";
+      receivedBytes: number;
+      totalBytes: number;
+      percentage: number;
+      bytesPerSecond: number | null;
+      remainingSeconds: number | null;
+    };
+    error?: string | null;
+    runtime: boolean;
+    ready: boolean;
+    downloading: boolean;
+    modelBytes: number;
+  }>;
+  prepareSpeech?(): Promise<{ ready: boolean }>;
+  transcribeSpeech?(
+    profileId: string,
+    audio: Blob,
+    signal: AbortSignal,
+  ): Promise<{ text: string }>;
   getInstallationStatus?(): Promise<
     import("../components/InstallationAccess").InstallationStatus
   >;
@@ -775,6 +797,19 @@ export class ApiError extends Error {
 }
 
 const domainErrorMessages: Record<string, string> = {
+  SPEECH_NOT_READY:
+    "Ask the household owner to enable Voice search in Administration → Services.",
+  SPEECH_NOT_INSTALLED:
+    "The server needs the speech runtime. Update the server or run pnpm speech:runtime on the server.",
+  SPEECH_BUSY:
+    "The server is transcribing another voice search. Try again in a moment.",
+  SPEECH_INVALID_AUDIO:
+    "This recording could not be read. Please record your query again.",
+  SPEECH_FAILED:
+    "Speech recognition failed on your home server. Please try again.",
+  SPEECH_TIMEOUT: "Speech recognition took too long. Try a shorter query.",
+  SPEECH_MODEL_DOWNLOAD_FAILED:
+    "The speech model could not be downloaded. Check the server connection and free disk space, then try again.",
   HOUSEHOLD_AUTHENTICATION_FAILED:
     "The source backup could not be unlocked. Check its 8-digit Master PIN.",
   HOUSEHOLD_PROFILE_LIMIT:
@@ -1160,6 +1195,16 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 }
 
 export const apiClient: StreamerApi = {
+  getSpeechSetup: () => request("/admin/speech"),
+  prepareSpeech: () =>
+    request("/admin/speech/prepare", { method: "POST", body: "{}" }),
+  transcribeSpeech: (profileId, audio, signal) =>
+    request(`/profiles/${encodeURIComponent(profileId)}/speech/transcribe`, {
+      method: "POST",
+      headers: { "Content-Type": "audio/wav" },
+      body: audio,
+      signal,
+    }),
   startLocalSession: (recoveredAccountId, masterPin) =>
     request("/auth/local", {
       method: "POST",

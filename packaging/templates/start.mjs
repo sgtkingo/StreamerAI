@@ -26,6 +26,12 @@ process.env.STREAMERAI_SECRET_KEY_FILE = key;
 process.env.STREAMERAI_SECRET_VAULT_FILE = path.join(data, "secrets.vault");
 process.env.STREAMERAI_WEB_ORIGIN ??= "https://localhost:8443";
 const suffix = process.platform === "win32" ? ".exe" : "";
+process.env.STREAMERAI_WHISPER_PATH ??= path.join(
+  release,
+  "bin",
+  "speech",
+  `whisper-cli${suffix}`,
+);
 process.env.STREAMERAI_FFMPEG_PATH = path.join(
   release,
   "bin",
