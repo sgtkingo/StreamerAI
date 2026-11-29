@@ -316,10 +316,13 @@ export function AgentBackendSettings({
   const provider: AgentBackend =
     side === "local" ? localProvider : remoteProvider;
   const mcp = side === "external" && transport === "mcp";
-  const activeLocal = !!current && isLocal(current);
+  const activeLocal = !!current && isLocal(current) && current.available;
   const draftLocalActive = activeLocal && current.provider === localProvider;
   const activeExternal =
-    !!current && !isLocal(current) && current.mode !== "disabled";
+    !!current &&
+    !isLocal(current) &&
+    current.mode !== "disabled" &&
+    (current.mode === "mcp" || current.available);
   const draftExternalActive =
     activeExternal &&
     (current.mode === "mcp"
@@ -718,18 +721,34 @@ export function AgentBackendSettings({
         onMissingKey();
         return false;
       }
+      setCurrent(result);
+      onChanged?.(isEnabled(result));
       if (
         choice.side === "local" &&
         choice.local === "ollama" &&
         result.code === "SETUP_REQUIRED"
       ) {
         const config = await api.getOllamaConfig(profileId);
+        const availableModels = await api.getAgentModels(
+          "ollama",
+          profileId,
+          choice.effort,
+        );
+        const configuredModel = choice.model || config.model;
+        const connectionModel = availableModels.models.some(
+          (item) => item.id === configuredModel,
+        )
+          ? configuredModel
+          : availableModels.recommendedModel || configuredModel;
         const connected = await api.connectLocalAgent({
           profileId,
           baseUrl: config.baseUrl,
-          model: choice.model || config.model,
+          model: connectionModel,
         });
-        if (!connected.ok) throw new Error(connected.message);
+        if (!connected.ok) {
+          setError(connected.message);
+          return false;
+        }
         result = await api.getAgentSelection(profileId);
       }
       setCurrent(result);
@@ -829,7 +848,10 @@ export function AgentBackendSettings({
         model: ollamaModel.trim(),
         baseUrl: ollamaUrl.trim(),
       });
-      if (!result.ok) throw new Error(result.message);
+      if (!result.ok) {
+        setError(result.message);
+        return false;
+      }
       await discover();
       const selection = await api.getAgentSelection(profileId);
       setCurrent(selection);
@@ -869,7 +891,8 @@ export function AgentBackendSettings({
     }
   };
   const autoLocal = async () => {
-    const found = capabilities ?? (await discover()).providers;
+    chooseSide("local");
+    const found = (await discover()).providers;
     const candidates = localProviders
       .map((id) => found.find((item) => item.provider === id))
       .filter((item) => item !== undefined);

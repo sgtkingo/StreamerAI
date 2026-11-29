@@ -80,12 +80,17 @@ internal static class ServerTray {
         }
         private void RefreshStatus() {
             try {
-                using (ServiceController server = new ServiceController(Server)) {
-                    bool running = server.Status == ServiceControllerStatus.Running;
-                    start.Enabled = !running; stop.Enabled = running; restart.Enabled = running;
-                    icon.Text = running ? "StreamerAI Server: running" : "StreamerAI Server: stopped";
+                using (ServiceController server = new ServiceController(Server))
+                using (ServiceController gateway = new ServiceController(Gateway)) {
+                    bool serverRunning = server.Status == ServiceControllerStatus.Running;
+                    bool gatewayRunning = gateway.Status == ServiceControllerStatus.Running;
+                    bool running = serverRunning && gatewayRunning;
+                    start.Enabled = !running; stop.Enabled = serverRunning || gatewayRunning; restart.Enabled = serverRunning || gatewayRunning;
+                    icon.Text = running ? "StreamerAI Server: running" : serverRunning || gatewayRunning ? "StreamerAI Server: partially running" : "StreamerAI Server: stopped";
                 }
-                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIServer")) startup.Checked = key != null && Convert.ToInt32(key.GetValue("Start", 3)) == 2;
+                using (RegistryKey serverKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIServer"))
+                using (RegistryKey gatewayKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIGateway"))
+                    startup.Checked = serverKey != null && gatewayKey != null && Convert.ToInt32(serverKey.GetValue("Start", 3)) == 2 && Convert.ToInt32(gatewayKey.GetValue("Start", 3)) == 2;
             } catch { start.Enabled = stop.Enabled = restart.Enabled = false; icon.Text = "StreamerAI Server: unavailable"; }
         }
         protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); icon.Visible = false; icon.Dispose(); } base.Dispose(disposing); }

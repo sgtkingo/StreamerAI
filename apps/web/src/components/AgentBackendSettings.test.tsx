@@ -190,9 +190,35 @@ describe("AgentBackendSettings", () => {
       expect(api.connectLocalAgent).toHaveBeenCalledWith({
         profileId: "viewer-2",
         baseUrl: "http://127.0.0.1:11434",
-        model: "qwen3.5:4b",
+        model: "fast-model",
       }),
     );
+  });
+  it("shows a preflight error while reflecting the saved local selection", async () => {
+    const api = createApi("mcp");
+    vi.mocked(api.setAgentSelection).mockResolvedValueOnce({
+      mode: "api",
+      provider: "ollama",
+      available: false,
+      code: "SETUP_REQUIRED",
+      message: "Connect Ollama.",
+    } as never);
+    vi.mocked(api.connectLocalAgent).mockResolvedValueOnce({
+      ok: false,
+      message: "Model could not start.",
+    } as never);
+    const user = userEvent.setup();
+    render(<AgentBackendSettings api={api} profileId="viewer-2" />);
+    const local = (
+      await screen.findByRole("heading", { name: "Local Agent" })
+    ).closest("article")!;
+    await user.click(within(local).getByRole("button", { name: "Activate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Model could not start.",
+    );
+    expect(
+      within(local).getByRole("button", { name: "Activate" }),
+    ).toBeInTheDocument();
   });
   it("loads, saves and resets the context limit in Settings", async () => {
     const api = createApi();

@@ -6,7 +6,14 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- The desktop client keeps its previous server connection if switching to a new
+  server fails.
+- Local agent activation reports Ollama setup errors, refreshes discovery and
+  selects an installed model when the previously configured model is missing.
+- The Windows server tray reports partially running services and allows them to
+  be started, stopped or restarted.
 
 ## v0.16.2 (2026-11-29)
 

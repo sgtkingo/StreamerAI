@@ -146,8 +146,8 @@ async function openServer(input: string, expected?: string) {
     expectedServerId: expected ?? parsed.expectedServerId,
     fetch: net.fetch as typeof fetch,
   });
+  const previousSelection = state.selected;
   state = { ...state, selected: announcement };
-  await saveClientState(settingsFile, state);
   const prior = remote;
   remote = new BrowserWindow({
     width: 1280,
@@ -182,11 +182,6 @@ async function openServer(input: string, expected?: string) {
   current.webContents.on("will-attach-webview", (event) =>
     event.preventDefault(),
   );
-  current.once("ready-to-show", () => {
-    if (!smokeUrl) current.show();
-    chooser?.hide();
-    prior?.destroy();
-  });
   current.on("closed", () => {
     if (remote === current) {
       remote = null;
@@ -211,7 +206,14 @@ async function openServer(input: string, expected?: string) {
   try {
     await current.loadURL(announcement.url);
     loaded = true;
+    await saveClientState(settingsFile, state);
+    if (!current.isDestroyed()) {
+      if (!smokeUrl) current.show();
+      chooser?.hide();
+      prior?.destroy();
+    }
   } catch (error) {
+    state = { ...state, selected: previousSelection };
     if (remote === current)
       remote = prior && !prior.isDestroyed() ? prior : null;
     if (!current.isDestroyed()) current.destroy();
