@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.16.3 (2026-11-29)
+
 ### Fixed
 
 - The desktop client keeps its previous server connection if switching to a new
