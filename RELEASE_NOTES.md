@@ -6,7 +6,23 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### New
+
+- **Windows server tray:** open, start, stop or restart the server from the
+  notification area and choose whether it starts with Windows. Existing
+  installations need the new Windows Setup to install the tray manager.
+- Windows and Linux desktop clients open full screen and provide server selection
+  and an exit button in the profile menu.
+
+### Fixed
+
+- Local agent selection, reasoning controls and Ollama activation now follow the
+  selected local provider without requiring an external API key.
+- Windows desktop location detection uses Windows location services and explains
+  when system permission is denied.
+- The desktop client no longer leaves the server selection window open after
+  closing the application.
+- Android release builds verify Gradle 9.7.1 against its official checksum.
 
 ## v0.16.0 (2026-11-29)
 
