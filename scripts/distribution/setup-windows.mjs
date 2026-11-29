@@ -162,6 +162,30 @@ export function buildWindowsSetup({
     throw new Error(
       `Windows setup icon generation failed: ${iconBuilt.stderr}`,
     );
+  const tray = path.join(directory, "StreamerAI-Server-Tray.exe");
+  const trayCompiler = spawnSync(
+    csc,
+    [
+      "/nologo",
+      "/codepage:65001",
+      "/target:winexe",
+      "/platform:x64",
+      "/optimize+",
+      `/out:${tray}`,
+      `/win32manifest:${path.join(directory, "Setup.exe.manifest")}`,
+      `/win32icon:${iconFile}`,
+      "/reference:System.dll",
+      "/reference:System.Drawing.dll",
+      "/reference:System.Windows.Forms.dll",
+      "/reference:System.ServiceProcess.dll",
+      path.join(repository, "packaging/setup/ServerTray.cs"),
+    ],
+    { encoding: "utf8", windowsHide: true },
+  );
+  if (trayCompiler.status !== 0)
+    throw new Error(
+      `Windows tray compilation failed: ${trayCompiler.stdout}\n${trayCompiler.stderr}`,
+    );
   const executable = path.join(
     directory,
     `StreamerAI${clientInstaller ? "" : "-Server"}-${manifest.version}-win-x64-setup${configuration.reviewOnly ? "-review" : ""}.exe`,
@@ -179,6 +203,7 @@ export function buildWindowsSetup({
     `/resource:${payload},server.zip`,
     `/resource:${configFile},setup-config.json`,
     `/resource:${gatewayRepair},gateway-repair.caddyfile`,
+    `/resource:${tray},server-tray.exe`,
     ...(clientInstaller
       ? [`/resource:${clientInstaller},client-setup.exe`]
       : []),

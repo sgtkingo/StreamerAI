@@ -133,6 +133,17 @@ test(
       assert.equal(icon.readUInt16LE(4), 6);
       const executable = readFileSync(result.executable);
       assert.equal(executable.subarray(0, 2).toString("ascii"), "MZ");
+      const tray = readFileSync(
+        path.join(output, "StreamerAI-Server-Tray.exe"),
+      );
+      assert.equal(tray.subarray(0, 2).toString("ascii"), "MZ");
+      assert.ok(executable.indexOf(tray) > 0, "the tray is embedded in setup");
+      const invalidTrayAction = spawnSync(
+        path.join(output, "StreamerAI-Server-Tray.exe"),
+        ["--control", "invalid"],
+        { windowsHide: true, timeout: 10000 },
+      );
+      assert.equal(invalidTrayAction.status, 1);
       const image = path.join(item.temporary, "wizard.png");
       const rendered = spawnSync(
         result.executable,

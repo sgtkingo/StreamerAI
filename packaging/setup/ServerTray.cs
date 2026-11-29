@@ -1,0 +1,93 @@
+using System;
+using System.ComponentModel;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Security.Principal;
+using System.ServiceProcess;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+internal static class ServerTray {
+    private const string Server = "StreamerAIServer", Gateway = "StreamerAIGateway";
+    private static readonly string[] Actions = { "start", "stop", "restart", "auto-on", "auto-off" };
+    [STAThread]
+    private static int Main(string[] args) {
+        if (args.Length == 2 && args[0] == "--control") {
+            try {
+                if (Array.IndexOf(Actions, args[1]) < 0 || !new WindowsPrincipal(WindowsIdentity.GetCurrent()).IsInRole(WindowsBuiltInRole.Administrator)) return 1;
+                Control(args[1]); return 0;
+            } catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server", MessageBoxButtons.OK, MessageBoxIcon.Error); return 1; }
+        }
+        if (args.Length != 0) return 1;
+        bool created;
+        using (Mutex single = new Mutex(true, "Local\\StreamerAI-ServerTray", out created)) {
+            if (!created) return 0;
+            Application.EnableVisualStyles();
+            using (TrayContext tray = new TrayContext()) Application.Run(tray);
+        }
+        return 0;
+    }
+    private static void Service(string name, bool start) {
+        using (ServiceController service = new ServiceController(name)) {
+            service.Refresh();
+            if (service.Status == ServiceControllerStatus.StartPending) service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(60));
+            if (service.Status == ServiceControllerStatus.StopPending) service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(60));
+            service.Refresh();
+            if (start && service.Status != ServiceControllerStatus.Running) { service.Start(); service.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(60)); }
+            if (!start && service.Status != ServiceControllerStatus.Stopped) { service.Stop(); service.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(60)); }
+        }
+    }
+    private static void SetAutomatic(string name, bool enabled) {
+        string sc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
+        using (Process process = Process.Start(new ProcessStartInfo(sc, "config " + name + " start= " + (enabled ? "auto" : "demand")) { UseShellExecute = false, CreateNoWindow = true })) {
+            if (!process.WaitForExit(30000) || process.ExitCode != 0) throw new InvalidOperationException("Could not change server startup settings.");
+        }
+    }
+    private static void Control(string action) {
+        if (action == "auto-on" || action == "auto-off") { SetAutomatic(Server, action == "auto-on"); SetAutomatic(Gateway, action == "auto-on"); return; }
+        if (action == "stop" || action == "restart") { Service(Server, false); Service(Gateway, false); }
+        if (action == "start" || action == "restart") { Service(Gateway, true); Service(Server, true); }
+    }
+    private sealed class TrayContext : ApplicationContext {
+        private readonly NotifyIcon icon;
+        private readonly ToolStripMenuItem start, stop, restart, startup;
+        private readonly System.Windows.Forms.Timer timer;
+        internal TrayContext() {
+            ContextMenuStrip menu = new ContextMenuStrip();
+            menu.Items.Add("Open", null, (s, e) => Open());
+            start = new ToolStripMenuItem("Start server", null, (s, e) => Invoke("start")); menu.Items.Add(start);
+            restart = new ToolStripMenuItem("Restart server", null, (s, e) => Invoke("restart")); menu.Items.Add(restart);
+            stop = new ToolStripMenuItem("Stop server", null, (s, e) => Invoke("stop")); menu.Items.Add(stop);
+            menu.Items.Add(new ToolStripSeparator());
+            startup = new ToolStripMenuItem("Start server when Windows starts", null, (s, e) => Invoke(startup.Checked ? "auto-off" : "auto-on")); menu.Items.Add(startup);
+            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("Exit tray", null, (s, e) => ExitThread());
+            menu.Opening += (s, e) => RefreshStatus();
+            icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "StreamerAI Server", ContextMenuStrip = menu, Visible = true };
+            icon.DoubleClick += (s, e) => Open();
+            timer = new System.Windows.Forms.Timer { Interval = 10000 };
+            timer.Tick += (s, e) => RefreshStatus(); timer.Start(); RefreshStatus();
+        }
+        private void Open() { try { Process.Start(new ProcessStartInfo("https://localhost:8443") { UseShellExecute = true }); } catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); } }
+        private void Invoke(string action) {
+            try {
+                using (Process child = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--control " + action) { UseShellExecute = true, Verb = "runas" })) { if (child != null) { child.WaitForExit(); if (child.ExitCode != 0) MessageBox.Show("The requested action did not complete.", "StreamerAI Server"); } }
+            } catch (Win32Exception error) { if (error.NativeErrorCode != 1223) MessageBox.Show(error.Message, "StreamerAI Server"); }
+            catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); }
+            RefreshStatus();
+        }
+        private void RefreshStatus() {
+            try {
+                using (ServiceController server = new ServiceController(Server)) {
+                    bool running = server.Status == ServiceControllerStatus.Running;
+                    start.Enabled = !running; stop.Enabled = running; restart.Enabled = running;
+                    icon.Text = running ? "StreamerAI Server: running" : "StreamerAI Server: stopped";
+                }
+                using (RegistryKey key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIServer")) startup.Checked = key != null && Convert.ToInt32(key.GetValue("Start", 3)) == 2;
+            } catch { start.Enabled = stop.Enabled = restart.Enabled = false; icon.Text = "StreamerAI Server: unavailable"; }
+        }
+        protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); icon.Visible = false; icon.Dispose(); } base.Dispose(disposing); }
+    }
+}

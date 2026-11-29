@@ -136,6 +136,13 @@ and API at `https://localhost:8443` with an instance-local CA. CA trust must be
 configured on clients before production use. The template does not open a LAN
 listener or firewall port. Windows service setup depends on a compatible WinSW
 binary; actual WinSW and systemd installation/reboot trials remain gates.
+Windows Setup installs a per-session notification-area manager for the server.
+It opens the local web interface, starts, stops or restarts the server and HTTPS
+gateway, and controls whether those services start with Windows. Service changes
+require administrator confirmation. The tray manager itself starts at user sign-in,
+including when service startup is disabled, so the server can be started again.
+Updating an existing installation with Windows Setup installs the tray manager;
+the server's unattended runtime updater does not replace Windows Setup components.
 New native installs default to local owner/device pairing. An explicit access
 mode in restored `runtime.env` is retained. Existing Docker/local development
 defaults remain unchanged; enable pairing explicitly there before LAN use.

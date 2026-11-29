@@ -489,6 +489,13 @@ internal static class Program {
                         using (FileStream source = File.OpenRead(Assembly.GetExecutingAssembly().Location))
                         using (FileStream destination = CreateManagedFile(retainedSetup, false, resume || upgrade ? FileMode.Create : FileMode.CreateNew)) source.CopyTo(destination);
                     }
+                    string trayPath = Path.Combine(setupDirectory, "StreamerAI-Server-Tray.exe");
+                    StopTray(trayPath);
+                    AssertManagedPath(trayPath, false);
+                    using (Stream trayResource = Assembly.GetExecutingAssembly().GetManifestResourceStream("server-tray.exe"))
+                    using (FileStream trayFile = CreateManagedFile(trayPath, false, FileMode.Create)) trayResource.CopyTo(trayFile);
+                    using (RegistryKey machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                    using (RegistryKey run = machine.CreateSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run")) run.SetValue("StreamerAIServerTray", Quote(trayPath));
                     string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "StreamerAI");
                     Directory.CreateDirectory(menu);
                     File.WriteAllText(Path.Combine(menu, "Open StreamerAI.url"), "[InternetShortcut]\r\nURL=" + ServerUrl + "\r\n", Encoding.ASCII);
@@ -624,6 +631,9 @@ internal static class Program {
         string program = ProgramRoot, state = StateRoot;
         AssertRemovableRoot(program);
         AssertRemovableRoot(state);
+        using (RegistryKey machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+        using (RegistryKey run = machine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Run", true)) if (run != null) run.DeleteValue("StreamerAIServerTray", false);
+        StopTray(Path.Combine(program, "setup", "StreamerAI-Server-Tray.exe"));
         progress("Stopping and removing the StreamerAI services…");
         foreach (string service in ServiceNames) RemoveService(program, service);
         progress("Removing the local HTTPS certificate from this computer…");
@@ -647,6 +657,16 @@ internal static class Program {
         }
         using (RegistryKey machine = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64)) machine.DeleteSubKeyTree(UninstallKey, false);
         progress("StreamerAI Server was removed.");
+    }
+    private static void StopTray(string trayPath) {
+        foreach (Process process in Process.GetProcessesByName("StreamerAI-Server-Tray")) using (process) {
+            try {
+                if (String.Equals(Path.GetFullPath(process.MainModule.FileName), Path.GetFullPath(trayPath), StringComparison.OrdinalIgnoreCase)) {
+                    process.Kill();
+                    if (!process.WaitForExit(10000)) throw new TimeoutException("The StreamerAI tray did not close.");
+                }
+            } catch (InvalidOperationException) { }
+        }
     }
     private static void AssertRemovableRoot(string root) {
         string expected = Path.GetFullPath(root);
@@ -1042,6 +1062,8 @@ internal sealed partial class SetupWindow : Form {
     private async Task InstallServer() {
         SetStatus("Requesting permission to install the server services…");
         await ElevatedChild.Run("--elevated", "installed", SetStatus);
+        string tray = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI", "setup", "StreamerAI-Server-Tray.exe");
+        try { Process.Start(new ProcessStartInfo(tray) { UseShellExecute = true }); } catch { /* It will start at the next sign-in. */ }
     }
 }
 
