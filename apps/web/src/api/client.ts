@@ -99,6 +99,7 @@ export interface AgentModelOption {
   reasoningEfforts: AgentReasoningEffort[];
 }
 export interface AgentModelCatalog {
+  ollamaConnected?: boolean;
   provider: AgentBackend;
   models: AgentModelOption[];
   recommendedModel: string | null;

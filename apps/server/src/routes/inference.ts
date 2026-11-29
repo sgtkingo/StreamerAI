@@ -93,6 +93,17 @@ export function registerInferenceRoutes(
       fallbackCatalog(provider as AgentName, "Agent router is unavailable.");
     return {
       ...catalog,
+      ...(provider === "ollama"
+        ? {
+            ollamaConnected:
+              (
+                await dependencies.integrationStateStore.get(
+                  "ollama",
+                  profileId,
+                )
+              )?.configured === true,
+          }
+        : {}),
       recommendedModel:
         recommendedModel(
           provider as AgentName,
@@ -523,6 +534,7 @@ export function registerInferenceRoutes(
     });
     if (!result.ok) return result;
     dependencies.saveManualAgent(selection, profileId);
+    dependencies.agentRouter?.clearLocalModelCache();
     await dependencies.integrationStateStore.set(
       {
         integrationId: "ollama",

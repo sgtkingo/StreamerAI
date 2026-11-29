@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -7,11 +8,19 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Device
 $watcher = New-Object System.Device.Location.GeoCoordinateWatcher
 try {
-  $null = $watcher.TryStart($false, [TimeSpan]::FromSeconds(12))
-  if ($watcher.Permission -eq 'Denied') { throw 'WINDOWS_LOCATION_DENIED' }
-  $location = $watcher.Position.Location
-  if ($location.IsUnknown) { throw 'WINDOWS_LOCATION_UNAVAILABLE' }
-  @{ latitude = $location.Latitude; longitude = $location.Longitude } | ConvertTo-Json -Compress
+  $watcher.Start($true)
+  $elapsed = [Diagnostics.Stopwatch]::StartNew()
+  do {
+    if ($watcher.Permission -eq 'Denied') { throw 'WINDOWS_LOCATION_DENIED' }
+    $location = $watcher.Position.Location
+    if (-not $location.IsUnknown) {
+      @{ latitude = [Math]::Round($location.Latitude, 2); longitude = [Math]::Round($location.Longitude, 2) } | ConvertTo-Json -Compress
+      return
+    }
+    if ($watcher.Status -eq 'Disabled') { break }
+    Start-Sleep -Milliseconds 200
+  } while ($elapsed.Elapsed.TotalSeconds -lt 12)
+  throw 'WINDOWS_LOCATION_UNAVAILABLE'
 } finally { $watcher.Stop() }
 `;
 
@@ -21,7 +30,13 @@ export async function windowsLocation(): Promise<{
 }> {
   try {
     const { stdout } = await run(
-      "powershell.exe",
+      join(
+        process.env.SystemRoot || "C:\\Windows",
+        "System32",
+        "WindowsPowerShell",
+        "v1.0",
+        "powershell.exe",
+      ),
       [
         "-NoProfile",
         "-NonInteractive",

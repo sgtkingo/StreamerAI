@@ -6,7 +6,15 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- The desktop client keeps its active connection when a new server returns an
+  error page or fails to load, and waits for Windows to obtain an approximate
+  location before reporting that location is unavailable.
+- Ollama setup checks the model before switching away from the current agent
+  and refreshes available models when the Ollama connection changes.
+- The Windows server tray stays responsive while services start or stop and can
+  be reopened from the Start menu.
 
 ## v0.16.3 (2026-11-29)
 

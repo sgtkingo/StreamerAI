@@ -180,8 +180,9 @@ export class AgentRouter implements AgentProvider {
       return false;
     }
   }
-  clearLocalModelCache(profileId: string): void {
-    this.ollamaCatalogCache.delete(profileId);
+  clearLocalModelCache(profileId?: string): void {
+    if (profileId === undefined) this.ollamaCatalogCache.clear();
+    else this.ollamaCatalogCache.delete(profileId);
   }
   selection(profileId: string): AgentSelection {
     const saved = readHouseholdSetting<unknown>(
@@ -416,7 +417,9 @@ export class AgentRouter implements AgentProvider {
         code: available ? "CONFIGURED" : "MODEL_UNAVAILABLE",
         message: available
           ? "The selected Ollama model is installed."
-          : catalog.message,
+          : catalog.status === "available"
+            ? "The selected Ollama model or thinking level is no longer available. Choose an installed model."
+            : catalog.message,
         effectiveModel,
         effectiveReasoningEffort: option
           ? effectiveOllamaEffort(selection.reasoningEffort ?? "low", option)

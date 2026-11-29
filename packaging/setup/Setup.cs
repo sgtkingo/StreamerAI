@@ -505,6 +505,9 @@ internal static class Program {
                     shortcut.GetType().InvokeMember("TargetPath", BindingFlags.SetProperty, null, shortcut, new object[] { retainedSetup });
                     shortcut.GetType().InvokeMember("Arguments", BindingFlags.SetProperty, null, shortcut, new object[] { "--configure-ai" });
                     shortcut.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, shortcut, new object[0]);
+                    object trayShortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { Path.Combine(menu, "StreamerAI Server Tray.lnk") });
+                    trayShortcut.GetType().InvokeMember("TargetPath", BindingFlags.SetProperty, null, trayShortcut, new object[] { trayPath });
+                    trayShortcut.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, trayShortcut, new object[0]);
                     progress("Registering StreamerAI in Installed apps…");
                     RegisterUninstallEntry(InstalledServerVersion() ?? Configuration.version, retainedSetup);
                     WriteManagedText(receipt, Json.Serialize(new { version = Configuration.version, phase = "complete" }));
@@ -640,7 +643,7 @@ internal static class Program {
         RemoveTrustedRoot(state);
         progress("Removing Start menu shortcuts…");
         string menu = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms), "StreamerAI");
-        foreach (string name in new[] { "Open StreamerAI.url", "Configure local AI.lnk" }) {
+        foreach (string name in new[] { "Open StreamerAI.url", "Configure local AI.lnk", "StreamerAI Server Tray.lnk" }) {
             string shortcut = Path.Combine(menu, name);
             if (File.Exists(shortcut)) File.Delete(shortcut);
         }
@@ -1063,7 +1066,7 @@ internal sealed partial class SetupWindow : Form {
         SetStatus("Requesting permission to install the server services…");
         await ElevatedChild.Run("--elevated", "installed", SetStatus);
         string tray = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI", "setup", "StreamerAI-Server-Tray.exe");
-        try { Process.Start(new ProcessStartInfo(tray) { UseShellExecute = true }); } catch { /* It will start at the next sign-in. */ }
+        try { using (Process.Start(new ProcessStartInfo(tray) { UseShellExecute = true })) { } } catch { /* It will start at the next sign-in. */ }
     }
 }
 

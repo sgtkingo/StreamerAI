@@ -28,17 +28,42 @@ const server = createServer((request, response) => {
       }),
     );
   } else {
+    if (!request.headers["x-streamer-client-id"]) {
+      response.writeHead(401);
+      response.end("Missing client identity");
+      return;
+    }
     response.setHeader("content-type", "text/html");
     response.end(
       "<!doctype html><title>StreamerAI smoke</title><h1>Server application</h1>",
     );
   }
 });
+const broken = createServer((request, response) => {
+  if (request.url === "/api/v1/installation/discovery") {
+    response.setHeader("content-type", "application/json");
+    response.end(
+      JSON.stringify({
+        protocol: "streamerai-discovery",
+        version: 1,
+        serverId: "broken-server",
+        householdId: "broken-home",
+        name: "Unavailable server",
+        url: `http://127.0.0.1:${broken.address().port}`,
+      }),
+    );
+  } else {
+    response.writeHead(503, { "content-type": "text/html" });
+    response.end("<h1>Service unavailable</h1>");
+  }
+});
 await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+await new Promise((resolve) => broken.listen(0, "127.0.0.1", resolve));
 const env = {
   ...process.env,
   STREAMERAI_CLIENT_SMOKE_URL: `http://127.0.0.1:${server.address().port}`,
   STREAMERAI_CLIENT_SMOKE_STATE: state,
+  STREAMERAI_CLIENT_SMOKE_BROKEN_URL: `http://127.0.0.1:${broken.address().port}`,
 };
 delete env.ELECTRON_RUN_AS_NODE;
 try {
@@ -69,5 +94,6 @@ try {
   console.log(result);
 } finally {
   await new Promise((resolve) => server.close(resolve));
+  await new Promise((resolve) => broken.close(resolve));
   await rm(state, { recursive: true, force: true });
 }

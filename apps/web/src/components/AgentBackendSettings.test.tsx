@@ -147,6 +147,28 @@ function useBinaryLocalModels(api: StreamerApi) {
 }
 
 describe("AgentBackendSettings", () => {
+  it("leaves the current backend selected if initial Ollama preflight fails", async () => {
+    const api = createApi("mcp");
+    const models = vi.mocked(api.getAgentModels).getMockImplementation()!;
+    vi.mocked(api.getAgentModels).mockImplementation(async (...args) => ({
+      ...(await models(...args)),
+      ollamaConnected: false,
+    }));
+    vi.mocked(api.connectLocalAgent).mockResolvedValueOnce({
+      ok: false,
+      message: "The local model failed preflight.",
+    } as Awaited<ReturnType<StreamerApi["connectLocalAgent"]>>);
+    const user = userEvent.setup();
+    render(<AgentBackendSettings api={api} profileId="viewer-2" />);
+    const local = (
+      await screen.findByRole("heading", { name: "Local Agent" })
+    ).closest("article")!;
+    await user.click(within(local).getByRole("button", { name: "Activate" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The local model failed preflight.",
+    );
+    expect(api.setAgentSelection).not.toHaveBeenCalled();
+  });
   it("switches shared settings to the local provider when its selector receives focus", async () => {
     const api = createApi("mcp");
     const user = userEvent.setup();

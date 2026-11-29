@@ -48,6 +48,9 @@ let pendingLink = process.argv.find((value) =>
 );
 let scanning: Promise<ServerAnnouncement[]> | null = null;
 let updater: ClientUpdater | null = null;
+let starting = true;
+let pendingServer: { id: number; url: string } | null = null;
+let locationPending = false;
 
 /** LAN discovery plus the local server, which multicast does not announce. */
 async function findServers(): Promise<ServerAnnouncement[]> {
@@ -71,6 +74,10 @@ app.enableSandbox();
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", (_event, argv) => {
   const value = argv.find((item) => item.startsWith("streamerai://"));
+  if (starting) {
+    if (value) pendingLink = value;
+    return;
+  }
   if (value) void connect(value).catch(showError);
   else if (remote && !remote.isDestroyed()) {
     remote.show();
@@ -79,7 +86,7 @@ app.on("second-instance", (_event, argv) => {
 });
 app.on("open-url", (event, value) => {
   event.preventDefault();
-  if (!state) pendingLink = value;
+  if (starting) pendingLink = value;
   else void connect(value).catch(showError);
 });
 
@@ -120,6 +127,12 @@ function showChooser() {
       if (target !== shellUrl) event.preventDefault();
     });
     chooser.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    const current = chooser;
+    current.on("closed", () => {
+      if (chooser !== current) return;
+      chooser = null;
+      if (!remote && !starting && process.platform !== "darwin") app.quit();
+    });
     void chooser.loadURL(shellUrl);
   }
   if (!smokeUrl) chooser.show();
@@ -134,7 +147,8 @@ function trusted(event: IpcMainInvokeEvent) {
     throw new Error("This operation is only available in server selection.");
 }
 function connect(input: string, expected?: string): Promise<void> {
-  if (connecting) return connecting;
+  if (connecting)
+    return Promise.reject(new Error("A server change is already in progress."));
   connecting = openServer(input, expected).finally(() => {
     connecting = null;
   });
@@ -146,10 +160,7 @@ async function openServer(input: string, expected?: string) {
     expectedServerId: expected ?? parsed.expectedServerId,
     fetch: net.fetch as typeof fetch,
   });
-  const previousSelection = state.selected;
-  state = { ...state, selected: announcement };
-  const prior = remote;
-  remote = new BrowserWindow({
+  const current = new BrowserWindow({
     width: 1280,
     height: 820,
     minWidth: 640,
@@ -165,7 +176,7 @@ async function openServer(input: string, expected?: string) {
       preload: join(directory, "remote-preload.cjs"),
     },
   });
-  const current = remote;
+  pendingServer = { id: current.webContents.id, url: announcement.url };
   current.webContents.on("will-navigate", (event, target) => {
     if (!isServerNavigation(target, announcement.url)) {
       event.preventDefault();
@@ -188,36 +199,56 @@ async function openServer(input: string, expected?: string) {
       app.quit();
     }
   });
-  let loaded = false;
   current.webContents.on(
     "did-fail-load",
     (_event, code, _description, _url, mainFrame) => {
-      if (loaded && mainFrame && code !== -3 && remote === current) {
+      if (mainFrame && code !== -3 && remote === current) {
         remote = null;
-        current.destroy();
         showError(
           new Error(
             "The home server is unavailable. Check its address, certificate and network connection.",
           ),
         );
+        current.destroy();
       }
     },
   );
+  let status = 0;
+  const recordStatus = (_event: Electron.Event, _url: string, code: number) => {
+    status = code;
+  };
+  current.webContents.on("did-navigate", recordStatus);
+  let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
-    await current.loadURL(announcement.url);
-    loaded = true;
-    await saveClientState(settingsFile, state);
-    if (!current.isDestroyed()) {
-      if (!smokeUrl) current.show();
-      chooser?.hide();
-      prior?.destroy();
-    }
+    await Promise.race([
+      current.loadURL(announcement.url),
+      new Promise<never>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("The home server took too long to respond.")),
+          20_000,
+        );
+      }),
+    ]);
+    if (status >= 400)
+      throw new Error(
+        `The home server could not open StreamerAI (HTTP ${status}).`,
+      );
+    const nextState = { ...state, selected: announcement };
+    await saveClientState(settingsFile, nextState);
+    state = nextState;
+    const prior = remote;
+    remote = current;
+    if (!smokeUrl) current.show();
+    chooser?.hide();
+    prior?.destroy();
   } catch (error) {
-    state = { ...state, selected: previousSelection };
-    if (remote === current)
-      remote = prior && !prior.isDestroyed() ? prior : null;
     if (!current.isDestroyed()) current.destroy();
     throw error;
+  } finally {
+    clearTimeout(timeout);
+    pendingServer = null;
+    if (!current.isDestroyed())
+      current.webContents.removeListener("did-navigate", recordStatus);
   }
 }
 
@@ -255,25 +286,29 @@ app
         !isServerNavigation(event.senderFrame.url, selectedUrl)
       )
         return { error: "Location access is unavailable." };
-      const answer = await dialog.showMessageBox(remote!, {
-        type: "question",
-        title: "Device location",
-        message: "Allow StreamerAI to use this device's approximate location?",
-        detail:
-          "The location is used for local weather and appearance settings.",
-        buttons: ["Allow", "Cancel"],
-        defaultId: 0,
-        cancelId: 1,
-      });
-      if (
-        answer.response !== 0 ||
-        state.selected?.url !== selectedUrl ||
-        remote?.webContents !== contents ||
-        contents.isDestroyed() ||
-        !isServerNavigation(contents.getURL(), selectedUrl)
-      )
-        return { error: "Location access was cancelled." };
+      if (locationPending)
+        return { error: "A location request is already in progress." };
+      locationPending = true;
       try {
+        const answer = await dialog.showMessageBox(remote!, {
+          type: "question",
+          title: "Device location",
+          message:
+            "Allow StreamerAI to use this device's approximate location?",
+          detail:
+            "The location is used for local weather and appearance settings.",
+          buttons: ["Allow", "Cancel"],
+          defaultId: 0,
+          cancelId: 1,
+        });
+        if (
+          answer.response !== 0 ||
+          state.selected?.url !== selectedUrl ||
+          remote?.webContents !== contents ||
+          contents.isDestroyed() ||
+          !isServerNavigation(contents.getURL(), selectedUrl)
+        )
+          return { error: "Location access was cancelled." };
         const location = await windowsLocation();
         if (
           state.selected?.url !== selectedUrl ||
@@ -288,6 +323,8 @@ app
           error:
             error instanceof Error ? error.message : "Location is unavailable.",
         };
+      } finally {
+        locationPending = false;
       }
     });
     remoteSession.setPermissionRequestHandler(
@@ -347,7 +384,13 @@ app
           (permission === "media" && details.mediaType === "audio")),
     );
     remoteSession.webRequest.onBeforeSendHeaders((details, callback) => {
-      if (state.selected && isServerNavigation(details.url, state.selected.url))
+      if (
+        (state.selected &&
+          isServerNavigation(details.url, state.selected.url)) ||
+        (pendingServer &&
+          details.webContentsId === pendingServer.id &&
+          isServerNavigation(details.url, pendingServer.url))
+      )
         details.requestHeaders["X-Streamer-Client-Id"] = state.clientId;
       callback({ requestHeaders: details.requestHeaders });
     });
@@ -382,13 +425,23 @@ app
     });
     ipcMain.handle("client:forget", async (event) => {
       trusted(event);
-      if (state.selected)
-        await remoteSession.clearStorageData({ origin: state.selected.url });
-      state = { ...state, selected: null };
-      await saveClientState(settingsFile, state);
-      const previous = remote;
-      remote = null;
-      previous?.destroy();
+      if (connecting)
+        throw new Error("A server change is already in progress.");
+      connecting = (async () => {
+        if (state.selected)
+          await remoteSession.clearStorageData({ origin: state.selected.url });
+        const nextState = { ...state, selected: null };
+        await saveClientState(settingsFile, nextState);
+        state = nextState;
+        const previous = remote;
+        remote = null;
+        previous?.destroy();
+      })();
+      try {
+        await connecting;
+      } finally {
+        connecting = null;
+      }
     });
     Menu.setApplicationMenu(
       Menu.buildFromTemplate([
@@ -421,21 +474,38 @@ app
         shellWindow.webContents.once("did-finish-load", () => resolve()),
       );
       const local = await shellWindow.webContents.executeJavaScript(
-        "({node:typeof process, bridge:typeof window.streamerClient})",
+        "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop})",
       );
       await connect(smokeUrl, "smoke-server");
       const remoteWindow = remote as BrowserWindow | null;
       if (!remoteWindow) throw new Error("Missing server window");
       const remoteState = await remoteWindow.webContents.executeJavaScript(
-        "({node:typeof process, bridge:typeof window.streamerClient, title:document.title})",
+        "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop, location:typeof window.streamerDeviceLocation, title:document.title})",
       );
       if (
         local.node !== "undefined" ||
         local.bridge !== "object" ||
         remoteState.node !== "undefined" ||
-        remoteState.bridge !== "undefined"
+        local.desktop !== "undefined" ||
+        remoteState.bridge !== "undefined" ||
+        remoteState.desktop !== "object" ||
+        remoteState.location !==
+          (process.platform === "win32" ? "object" : "undefined")
       )
         throw new Error("Client trust boundary failed");
+      const broken = process.env.STREAMERAI_CLIENT_SMOKE_BROKEN_URL;
+      if (!broken) throw new Error("Missing failing server fixture.");
+      const failure = await connect(broken, "broken-server").then(
+        () => "",
+        (error: unknown) => (error instanceof Error ? error.message : ""),
+      );
+      if (
+        !failure.includes("HTTP 503") ||
+        remote !== remoteWindow ||
+        state.selected?.url !== smokeUrl ||
+        (await loadClientState(settingsFile)).selected?.url !== smokeUrl
+      )
+        throw new Error("A failing server switch changed the selected server.");
       console.log(
         "CLIENT_SMOKE " +
           JSON.stringify({
@@ -445,7 +515,7 @@ app
             contextIsolation: REMOTE_WEB_PREFERENCES.contextIsolation,
           }),
       );
-      app.exit(0);
+      remoteWindow.close();
       return;
     }
     if (app.isPackaged && process.platform === "win32") {
@@ -470,31 +540,35 @@ app
       });
       updater.start();
     }
+    if (!pendingLink && !state.selected) {
+      const found = await findServers().catch(() => []);
+      if (!pendingLink && found.length === 1)
+        await connect(found[0]!.url, found[0]!.serverId).catch(showError);
+    }
+    starting = false;
     if (pendingLink) {
       const link = pendingLink;
       pendingLink = undefined;
       await connect(link).catch(showError);
-    } else if (state.selected)
+    } else if (state.selected && !remote && !chooser)
       await connect(state.selected.url, state.selected.serverId).catch(
         showError,
       );
-    else {
-      // First start on the server PC: open the local server without a search.
-      const found = await findServers().catch(() => []);
-      if (found.length === 1 && !state.selected)
-        await connect(found[0]!.url, found[0]!.serverId).catch(showError);
-      else if (!state.selected) showChooser();
-    }
+    else if (!remote && !chooser) showChooser();
   })
-  .catch(showError);
+  .catch((error: unknown) => {
+    starting = false;
+    showError(error);
+  });
 app.on("will-quit", () => {
   updater?.stop();
   updater?.installOnQuit();
 });
 app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
+  if (!connecting && process.platform !== "darwin") app.quit();
 });
 app.on("activate", () => {
+  if (starting) return;
   if (remote) {
     remote.show();
     remote.focus();

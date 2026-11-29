@@ -644,12 +644,13 @@ export function AgentBackendSettings({
       transport: Transport;
       effort: AgentReasoningEffort;
       model?: string;
+      normalizeEffort?: boolean;
     },
     key = apiKey,
     onMissingKey = requestApiKey,
   ) => {
     if (
-      choice.transport !== "mcp" &&
+      (choice.side === "local" || choice.transport !== "mcp") &&
       contextTokens !== "" &&
       (!Number.isInteger(Number(contextTokens)) ||
         Number(contextTokens) < 2048 ||
@@ -660,12 +661,14 @@ export function AgentBackendSettings({
       );
       return false;
     }
-    if (
-      choice.side === "external" &&
-      choice.transport === "api" &&
-      !key.trim()
-    ) {
-      try {
+    setBusy(true);
+    setError("");
+    try {
+      if (
+        choice.side === "external" &&
+        choice.transport === "api" &&
+        !key.trim()
+      ) {
         const configured = (
           await api.getAgentApiKeyStatus(choice.remote, profileId)
         ).configured;
@@ -674,14 +677,7 @@ export function AgentBackendSettings({
           onMissingKey();
           return false;
         }
-      } catch (cause) {
-        setError(safeErrorMessage(cause));
-        return false;
       }
-    }
-    setBusy(true);
-    setError("");
-    try {
       if (
         choice.side === "external" &&
         choice.transport === "api" &&
@@ -706,11 +702,42 @@ export function AgentBackendSettings({
           : choice.side === "local"
             ? choice.local
             : choice.remote;
+      let chosenEffort = choice.effort;
+      const ollama = selectedProvider === "ollama" && mode === "api";
+      const catalog =
+        ollama || choice.normalizeEffort
+          ? await api.getAgentModels(selectedProvider, profileId, chosenEffort)
+          : null;
+      const modelOption = resolveModel(catalog, choice.model ?? "");
+      if (
+        choice.normalizeEffort &&
+        modelOption &&
+        !modelOption.reasoningEfforts.includes(chosenEffort)
+      )
+        chosenEffort = modelOption.reasoningEfforts[0] ?? "none";
+      const connectOllamaForSelection = async () => {
+        const config = await api.getOllamaConfig(profileId);
+        const connectionModel =
+          choice.model || catalog?.recommendedModel || config.model;
+        const connected = await api.connectLocalAgent({
+          profileId,
+          baseUrl: config.baseUrl,
+          model: connectionModel,
+        });
+        if (!connected.ok) setError(connected.message);
+        return connected.ok;
+      };
+      if (
+        ollama &&
+        catalog?.ollamaConnected === false &&
+        !(await connectOllamaForSelection())
+      )
+        return false;
       let result = await api.setAgentSelection({
         profileId,
         mode,
         provider: selectedProvider,
-        reasoningEffort: choice.effort,
+        reasoningEffort: chosenEffort,
         ...(mode !== "mcp" && contextTokens !== ""
           ? { contextTokens: Number(contextTokens) }
           : {}),
@@ -721,34 +748,14 @@ export function AgentBackendSettings({
         onMissingKey();
         return false;
       }
-      setCurrent(result);
-      onChanged?.(isEnabled(result));
       if (
-        choice.side === "local" &&
-        choice.local === "ollama" &&
+        ollama &&
+        catalog?.ollamaConnected === undefined &&
         result.code === "SETUP_REQUIRED"
       ) {
-        const config = await api.getOllamaConfig(profileId);
-        const availableModels = await api.getAgentModels(
-          "ollama",
-          profileId,
-          choice.effort,
-        );
-        const configuredModel = choice.model || config.model;
-        const connectionModel = availableModels.models.some(
-          (item) => item.id === configuredModel,
-        )
-          ? configuredModel
-          : availableModels.recommendedModel || configuredModel;
-        const connected = await api.connectLocalAgent({
-          profileId,
-          baseUrl: config.baseUrl,
-          model: connectionModel,
-        });
-        if (!connected.ok) {
-          setError(connected.message);
-          return false;
-        }
+        setCurrent(result);
+        onChanged?.(isEnabled(result));
+        if (!(await connectOllamaForSelection())) return false;
         result = await api.getAgentSelection(profileId);
       }
       setCurrent(result);
@@ -758,7 +765,7 @@ export function AgentBackendSettings({
       setLocalProvider(choice.local);
       setRemoteProvider(choice.remote);
       setTransport(choice.transport);
-      setEffort(selectionEffort(result) ?? choice.effort);
+      setEffort(selectionEffort(result) ?? chosenEffort);
       if (choice.side === "local") setLocalModel(choice.model ?? "");
       else if (choice.transport === "api") setExternalModel(choice.model ?? "");
       setApiKey("");
@@ -924,27 +931,15 @@ export function AgentBackendSettings({
   };
   const activateLocal = async () => {
     chooseSide("local");
-    try {
-      const localCatalog = await api.getAgentModels(
-        localProvider,
-        profileId,
-        effort,
-      );
-      const option = resolveModel(localCatalog, localModel);
-      const localEffort = option?.reasoningEfforts.includes(effort)
-        ? effort
-        : (option?.reasoningEfforts[0] ?? "none");
-      await apply({
-        side: "local",
-        local: localProvider,
-        remote: remoteProvider,
-        transport: "api",
-        effort: localEffort,
-        ...(localModel ? { model: localModel } : {}),
-      });
-    } catch (cause) {
-      setError(safeErrorMessage(cause));
-    }
+    await apply({
+      side: "local",
+      local: localProvider,
+      remote: remoteProvider,
+      transport: "api",
+      effort: localProvider === "custom" ? "none" : effort,
+      normalizeEffort: true,
+      ...(localModel ? { model: localModel } : {}),
+    });
   };
   const openGuide = () => {
     setGuideStep(0);
@@ -1628,7 +1623,7 @@ export function AgentBackendSettings({
             <span>Local provider</span>
             <select
               value={localProvider}
-              onFocus={() => chooseSide("local")}
+              onClick={() => chooseSide("local")}
               onChange={(event) => {
                 chooseSide("local");
                 setLocalProvider(event.target.value as LocalProvider);

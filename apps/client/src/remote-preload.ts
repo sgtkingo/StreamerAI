@@ -1,14 +1,15 @@
 import { contextBridge, ipcRenderer } from "electron";
 
-contextBridge.exposeInMainWorld(
-  "streamerDesktop",
-  Object.freeze({
-    quit: () => ipcRenderer.invoke("desktop:quit"),
-    chooseServer: () => ipcRenderer.invoke("desktop:choose-server"),
-  }),
-);
+if (process.isMainFrame)
+  contextBridge.exposeInMainWorld(
+    "streamerDesktop",
+    Object.freeze({
+      quit: () => ipcRenderer.invoke("desktop:quit"),
+      chooseServer: () => ipcRenderer.invoke("desktop:choose-server"),
+    }),
+  );
 
-if (process.platform === "win32") {
+if (process.isMainFrame && process.platform === "win32") {
   contextBridge.exposeInMainWorld(
     "streamerDeviceLocation",
     Object.freeze({

@@ -6,6 +6,7 @@ using System.IO;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
@@ -52,10 +53,12 @@ internal static class ServerTray {
     }
     private sealed class TrayContext : ApplicationContext {
         private readonly NotifyIcon icon;
+        private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem start, stop, restart, startup;
         private readonly System.Windows.Forms.Timer timer;
+        private bool busy, disposed;
         internal TrayContext() {
-            ContextMenuStrip menu = new ContextMenuStrip();
+            menu = new ContextMenuStrip();
             menu.Items.Add("Open", null, (s, e) => Open());
             start = new ToolStripMenuItem("Start server", null, (s, e) => Invoke("start")); menu.Items.Add(start);
             restart = new ToolStripMenuItem("Restart server", null, (s, e) => Invoke("restart")); menu.Items.Add(restart);
@@ -71,14 +74,32 @@ internal static class ServerTray {
             timer.Tick += (s, e) => RefreshStatus(); timer.Start(); RefreshStatus();
         }
         private void Open() { try { Process.Start(new ProcessStartInfo("https://localhost:8443") { UseShellExecute = true }); } catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); } }
-        private void Invoke(string action) {
+        private async void Invoke(string action) {
+            if (busy) return;
+            busy = true;
+            RefreshStatus();
             try {
-                using (Process child = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--control " + action) { UseShellExecute = true, Verb = "runas" })) { if (child != null) { child.WaitForExit(); if (child.ExitCode != 0) MessageBox.Show("The requested action did not complete.", "StreamerAI Server"); } }
+                int exitCode = await Task.Run(() => {
+                    using (Process child = Process.Start(new ProcessStartInfo(Application.ExecutablePath, "--control " + action) { UseShellExecute = true, Verb = "runas" })) {
+                        if (child == null) return 1;
+                        child.WaitForExit();
+                        return child.ExitCode;
+                    }
+                });
+                if (!disposed && exitCode != 0) MessageBox.Show("The requested action did not complete.", "StreamerAI Server");
             } catch (Win32Exception error) { if (error.NativeErrorCode != 1223) MessageBox.Show(error.Message, "StreamerAI Server"); }
             catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); }
-            RefreshStatus();
+            finally {
+                busy = false;
+                if (!disposed) RefreshStatus();
+            }
         }
         private void RefreshStatus() {
+            if (busy) {
+                start.Enabled = stop.Enabled = restart.Enabled = startup.Enabled = false;
+                icon.Text = "StreamerAI Server: applying changes";
+                return;
+            }
             try {
                 using (ServiceController server = new ServiceController(Server))
                 using (ServiceController gateway = new ServiceController(Gateway)) {
@@ -89,10 +110,23 @@ internal static class ServerTray {
                     icon.Text = running ? "StreamerAI Server: running" : serverRunning || gatewayRunning ? "StreamerAI Server: partially running" : "StreamerAI Server: stopped";
                 }
                 using (RegistryKey serverKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIServer"))
-                using (RegistryKey gatewayKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIGateway"))
+                using (RegistryKey gatewayKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIGateway")) {
+                    startup.Enabled = serverKey != null && gatewayKey != null;
                     startup.Checked = serverKey != null && gatewayKey != null && Convert.ToInt32(serverKey.GetValue("Start", 3)) == 2 && Convert.ToInt32(gatewayKey.GetValue("Start", 3)) == 2;
-            } catch { start.Enabled = stop.Enabled = restart.Enabled = false; icon.Text = "StreamerAI Server: unavailable"; }
+                }
+            } catch { start.Enabled = stop.Enabled = restart.Enabled = startup.Enabled = false; icon.Text = "StreamerAI Server: unavailable"; }
         }
-        protected override void Dispose(bool disposing) { if (disposing) { timer.Dispose(); icon.Visible = false; icon.Dispose(); } base.Dispose(disposing); }
+        protected override void Dispose(bool disposing) {
+            if (disposing && !disposed) {
+                disposed = true;
+                timer.Dispose();
+                icon.Visible = false;
+                Icon image = icon.Icon;
+                icon.Dispose();
+                image.Dispose();
+                menu.Dispose();
+            }
+            base.Dispose(disposing);
+        }
     }
 }
