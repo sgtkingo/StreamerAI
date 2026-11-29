@@ -101,6 +101,7 @@ function renderSettings(
 }
 
 afterEach(() => {
+  Reflect.deleteProperty(window, "streamerDeviceLocation");
   vi.restoreAllMocks();
   vi.useRealTimers();
   if (geolocationDescriptor) {
@@ -318,6 +319,48 @@ describe("appearance settings", () => {
     expect(locate).toBeEnabled();
     expect(locate).toHaveAttribute("aria-busy", "false");
     expect(environment().location).toBeNull();
+  });
+
+  it("uses the desktop location bridge and reports Windows permission errors", async () => {
+    const locate = vi
+      .fn()
+      .mockResolvedValue({ error: "Windows denied location access." });
+    Object.defineProperty(window, "streamerDeviceLocation", {
+      configurable: true,
+      value: { locate },
+    });
+    const { getCurrentPosition } = renderSettings();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /^Use local weather\b/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Windows denied location access.",
+    );
+    expect(getCurrentPosition).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("City")).toBeEnabled();
+  });
+
+  it("saves the approximate location returned by the desktop bridge", async () => {
+    Object.defineProperty(window, "streamerDeviceLocation", {
+      configurable: true,
+      value: {
+        locate: vi
+          .fn()
+          .mockResolvedValue({ latitude: 50.083, longitude: 14.437 }),
+      },
+    });
+    renderSettings();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /^Use local weather\b/ }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    await waitFor(() =>
+      expect(environment().location).toMatchObject({
+        latitude: 50.08,
+        longitude: 14.44,
+      }),
+    );
   });
 
   it("fixes the current three axes, restores them after Cinematic, and can return to automatic", () => {

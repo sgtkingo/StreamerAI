@@ -293,6 +293,41 @@ export function AppShell({
                 >
                   Switch profile
                 </button>
+                {"streamerDesktop" in window &&
+                  (() => {
+                    const desktop = (
+                      window as Window & {
+                        streamerDesktop: {
+                          quit: () => Promise<void>;
+                          chooseServer: () => Promise<void>;
+                        };
+                      }
+                    ).streamerDesktop;
+                    return (
+                      <>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            void desktop.chooseServer();
+                          }}
+                        >
+                          Choose home server
+                        </button>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setProfileMenuOpen(false);
+                            void desktop.quit();
+                          }}
+                        >
+                          Exit application
+                        </button>
+                      </>
+                    );
+                  })()}
               </div>
             )}
           </div>

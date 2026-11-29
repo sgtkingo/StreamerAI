@@ -82,11 +82,36 @@ function chooserAppearance() {
 }
 
 afterEach(() => {
+  Reflect.deleteProperty(window, "streamerDesktop");
   vi.restoreAllMocks();
   window.history.replaceState({}, "", "/");
 });
 
 describe("application appearance synchronization", () => {
+  it("offers desktop server selection and exit in the profile menu", async () => {
+    const desktop = {
+      quit: vi.fn().mockResolvedValue(undefined),
+      chooseServer: vi.fn().mockResolvedValue(undefined),
+    };
+    Object.defineProperty(window, "streamerDesktop", {
+      configurable: true,
+      value: desktop,
+    });
+    render(<App api={createApi()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Profile menu for Alex" }),
+    );
+    fireEvent.click(
+      screen.getByRole("menuitem", { name: "Choose home server" }),
+    );
+    expect(desktop.chooseServer).toHaveBeenCalledOnce();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Profile menu for Alex" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Exit application" }));
+    expect(desktop.quit).toHaveBeenCalledOnce();
+  });
   it("keeps a new topbar theme when an older profile detail save replies late", async () => {
     window.history.replaceState({}, "", "/preferences");
     const api = createApi();

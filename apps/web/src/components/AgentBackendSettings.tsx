@@ -703,7 +703,7 @@ export function AgentBackendSettings({
           : choice.side === "local"
             ? choice.local
             : choice.remote;
-      const result = await api.setAgentSelection({
+      let result = await api.setAgentSelection({
         profileId,
         mode,
         provider: selectedProvider,
@@ -718,6 +718,20 @@ export function AgentBackendSettings({
         onMissingKey();
         return false;
       }
+      if (
+        choice.side === "local" &&
+        choice.local === "ollama" &&
+        result.code === "SETUP_REQUIRED"
+      ) {
+        const config = await api.getOllamaConfig(profileId);
+        const connected = await api.connectLocalAgent({
+          profileId,
+          baseUrl: config.baseUrl,
+          model: choice.model || config.model,
+        });
+        if (!connected.ok) throw new Error(connected.message);
+        result = await api.getAgentSelection(profileId);
+      }
       setCurrent(result);
       setContextTokens(result.contextTokens?.toString() ?? "");
       setTurnOffComplete(false);
@@ -731,6 +745,10 @@ export function AgentBackendSettings({
       setApiKey("");
       setSelectionEdited(false);
       onChanged?.(isEnabled(result));
+      if (!result.available && result.mode !== "mcp") {
+        setError(result.message);
+        return false;
+      }
       showToast("Agent preference saved.", "success");
       return true;
     } catch (cause) {
@@ -852,9 +870,12 @@ export function AgentBackendSettings({
   };
   const autoLocal = async () => {
     const found = capabilities ?? (await discover()).providers;
-    const best = localProviders
+    const candidates = localProviders
       .map((id) => found.find((item) => item.provider === id))
-      .find((item) => item?.ready);
+      .filter((item) => item !== undefined);
+    const best =
+      candidates.find((item) => item.ready) ??
+      candidates.find((item) => item.provider === "ollama" && item.detected);
     if (!best) {
       setError(
         "No local provider is ready. Configure Ollama or Custom in Local Settings, then Discover.",
@@ -877,6 +898,30 @@ export function AgentBackendSettings({
         ? { model: customModel }
         : {}),
     });
+  };
+  const activateLocal = async () => {
+    chooseSide("local");
+    try {
+      const localCatalog = await api.getAgentModels(
+        localProvider,
+        profileId,
+        effort,
+      );
+      const option = resolveModel(localCatalog, localModel);
+      const localEffort = option?.reasoningEfforts.includes(effort)
+        ? effort
+        : (option?.reasoningEfforts[0] ?? "none");
+      await apply({
+        side: "local",
+        local: localProvider,
+        remote: remoteProvider,
+        transport: "api",
+        effort: localEffort,
+        ...(localModel ? { model: localModel } : {}),
+      });
+    } catch (cause) {
+      setError(safeErrorMessage(cause));
+    }
   };
   const openGuide = () => {
     setGuideStep(0);
@@ -1546,14 +1591,7 @@ export function AgentBackendSettings({
               disabled={busy || !loaded}
               onClick={(event) => {
                 event.stopPropagation();
-                void apply({
-                  side: "local",
-                  local: localProvider,
-                  remote: remoteProvider,
-                  transport,
-                  effort: selectedEffort,
-                  ...(localModel ? { model: localModel } : {}),
-                });
+                void activateLocal();
               }}
             >
               <Mark active={draftLocalActive} />
@@ -1567,6 +1605,7 @@ export function AgentBackendSettings({
             <span>Local provider</span>
             <select
               value={localProvider}
+              onFocus={() => chooseSide("local")}
               onChange={(event) => {
                 chooseSide("local");
                 setLocalProvider(event.target.value as LocalProvider);

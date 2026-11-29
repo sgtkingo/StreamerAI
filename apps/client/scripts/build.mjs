@@ -32,6 +32,15 @@ await build({
   external: ["electron"],
 });
 await build({
+  entryPoints: [resolve(root, "src/remote-preload.ts")],
+  outfile: resolve(root, "dist/remote-preload.cjs"),
+  bundle: true,
+  platform: "node",
+  format: "cjs",
+  target: "node22",
+  external: ["electron"],
+});
+await build({
   entryPoints: [resolve(root, "src/renderer.ts")],
   outfile: resolve(root, "dist/renderer.js"),
   bundle: true,

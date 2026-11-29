@@ -147,6 +147,53 @@ function useBinaryLocalModels(api: StreamerApi) {
 }
 
 describe("AgentBackendSettings", () => {
+  it("switches shared settings to the local provider when its selector receives focus", async () => {
+    const api = createApi("mcp");
+    const user = userEvent.setup();
+    render(<AgentBackendSettings api={api} profileId="viewer-2" />);
+    const selector = await screen.findByRole("combobox", {
+      name: "Local provider",
+    });
+    await user.click(selector);
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Set in your MCP host"),
+      ).not.toBeInTheDocument(),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save agent preference" }),
+    );
+    await waitFor(() =>
+      expect(api.setAgentSelection).toHaveBeenCalledWith(
+        expect.objectContaining({ mode: "api", provider: "ollama" }),
+      ),
+    );
+    expect(api.getAgentApiKeyStatus).not.toHaveBeenCalled();
+  });
+
+  it("connects Ollama when activation reports that setup is required", async () => {
+    const api = createApi("disabled");
+    vi.mocked(api.setAgentSelection).mockResolvedValueOnce({
+      mode: "api",
+      provider: "ollama",
+      available: false,
+      code: "SETUP_REQUIRED",
+      message: "Connect Ollama.",
+    } as never);
+    const user = userEvent.setup();
+    render(<AgentBackendSettings api={api} profileId="viewer-2" />);
+    const local = (
+      await screen.findByRole("heading", { name: "Local Agent" })
+    ).closest("article")!;
+    await user.click(within(local).getByRole("button", { name: "Activate" }));
+    await waitFor(() =>
+      expect(api.connectLocalAgent).toHaveBeenCalledWith({
+        profileId: "viewer-2",
+        baseUrl: "http://127.0.0.1:11434",
+        model: "qwen3.5:4b",
+      }),
+    );
+  });
   it("loads, saves and resets the context limit in Settings", async () => {
     const api = createApi();
     vi.mocked(api.getAgentSelection).mockResolvedValue({

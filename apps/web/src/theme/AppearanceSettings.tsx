@@ -193,6 +193,43 @@ export function AppearanceSettings({
 
   const locate = () => {
     setSearchError("");
+    const nativeLocation = (
+      window as Window & {
+        streamerDeviceLocation?: {
+          locate: () => Promise<
+            { latitude: number; longitude: number } | { error: string }
+          >;
+        };
+      }
+    ).streamerDeviceLocation;
+    if (nativeLocation) {
+      setLocating(true);
+      const request = ++locationRequest.current;
+      void nativeLocation
+        .locate()
+        .then((result) => {
+          if (request !== locationRequest.current) return;
+          setLocating(false);
+          if ("error" in result) {
+            setSearchError(result.error);
+            return;
+          }
+          chooseLocation({
+            id: "device-location",
+            label: "Current approximate location",
+            ...result,
+            timezone: timeZone,
+          });
+        })
+        .catch(() => {
+          if (request !== locationRequest.current) return;
+          setLocating(false);
+          setSearchError(
+            "Location is unavailable. Search for your city instead.",
+          );
+        });
+      return;
+    }
     if (!navigator.geolocation) {
       setSearchError(
         "Location is unavailable here. Search for your city instead.",
