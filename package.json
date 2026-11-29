@@ -1,6 +1,6 @@
 {
   "name": "streamer-ai",
-  "version": "0.16.3",
+  "version": "0.16.4",
   "private": true,
   "description": "A local-first, conversational film and series discovery app with guided provider integrations.",
   "type": "module",
