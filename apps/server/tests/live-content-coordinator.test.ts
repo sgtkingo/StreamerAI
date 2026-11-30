@@ -248,6 +248,48 @@ function numberedSeriesStructure() {
 }
 
 describe("LiveContentCoordinator", () => {
+  it("resolves a title with a release year without asking the agent for suggestions", async () => {
+    const dependencies = coordinatorDependencies();
+    const title = "Canonical One";
+    const candidate = {
+      ref: {
+        providerId: "tmdb",
+        externalId: "1",
+        entityType: "movie" as const,
+      },
+      kind: "movie" as const,
+      title,
+      originalTitle: title,
+      year: 2001,
+      confidence: 1,
+      provenance,
+    };
+    vi.mocked(dependencies.metadata.search).mockResolvedValue([
+      {
+        ...candidate,
+        ref: { ...candidate.ref, externalId: "2" },
+        year: 2026,
+      },
+      candidate,
+    ]);
+    const coordinator = await seriesCoordinator(dependencies);
+
+    const result = await coordinator.discover(
+      {
+        profileId: "default",
+        sessionId: "direct-year",
+        message: `${title} (2001)`,
+      },
+      NOW,
+    );
+
+    expect(dependencies.metadata.search).toHaveBeenCalledWith(
+      expect.objectContaining({ query: title, year: 2001 }),
+      expect.anything(),
+    );
+    expect(result.bestMatch?.title).toMatchObject({ title, year: 2001 });
+    expect(dependencies.generateStructured).not.toHaveBeenCalled();
+  });
   function narutoProviders() {
     const title = {
       ...new PreviewContentProvider()

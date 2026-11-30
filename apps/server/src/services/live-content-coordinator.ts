@@ -780,26 +780,33 @@ function fastSimilarity(
 function fastTitleSearch(message: string): {
   query: string;
   kind: "series" | null;
+  year: number | null;
 } {
-  const normalized = normalize(message);
+  const yearSuffix = /^(.+?)\s*\(((?:18|19|20)\d{2})\)\s*$/.exec(message);
+  const title = yearSuffix?.[1]?.trim() || message;
+  const year = yearSuffix ? Number(yearSuffix[2]) : null;
+  const normalized = normalize(title);
   const seriesWord = "(?:series|serial|serie|serien|tv show)";
   const seriesRequested = new RegExp(`(?:^| )${seriesWord}(?: |$)`).test(
     normalized,
   );
-  if (!seriesRequested) return { query: message, kind: null };
+  if (!seriesRequested) return { query: title, kind: null, year };
   const query = normalized
     .replace(/^(?:find|search|look for|najdi|hledam|chci|watch|play)\s+/, "")
     .replace(/^(?:a|the|ten)\s+/, "")
     .replace(new RegExp(`^${seriesWord}\\s+`), "")
     .replace(new RegExp(`\\s+${seriesWord}$`), "")
     .trim();
-  return query ? { query, kind: "series" } : { query: message, kind: null };
+  return query
+    ? { query, kind: "series", year }
+    : { query: title, kind: null, year };
 }
 
 function plainTitleQuery(message: string): boolean {
   const terms = words(message);
   return (
-    terms.length === 2 &&
+    terms.length > 0 &&
+    terms.length <= 2 &&
     !terms.some((term) =>
       /^(?:find|search|watch|play|najdi|hledam|chci|movie|movies|film|films|series|serial|show|something|anything)$/.test(
         term,
@@ -1122,6 +1129,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const directEpisode = directEpisodeRequest(request.message);
     if (directEpisode)
       return this.discoverFast(request, completedAt, conversation);
+    const titleSearch = fastTitleSearch(request.message);
     const missing = await this.missingRequiredIntegrations(
       true,
       request.profileId,
@@ -1144,9 +1152,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       });
     }
 
-    const namedSeries = fastTitleSearch(request.message);
     if (
-      (namedSeries.kind === "series" || plainTitleQuery(request.message)) &&
+      (titleSearch.kind === "series" ||
+        titleSearch.year !== null ||
+        plainTitleQuery(request.message)) &&
       !parseThematicDiscoveryIntent(request.message)
     ) {
       try {
@@ -1158,11 +1167,13 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         if (
           discoveryItems(direct).some(
             (item) =>
-              (namedSeries.kind === null || item.title.kind === "series") &&
+              (titleSearch.kind === null || item.title.kind === "series") &&
+              (titleSearch.year === null ||
+                item.title.year === titleSearch.year) &&
               [item.title.title, item.title.originalTitle].some(
                 (name) =>
                   name !== null &&
-                  normalize(name) === normalize(namedSeries.query),
+                  normalize(name) === normalize(titleSearch.query),
               ),
           )
         ) {
@@ -2118,7 +2129,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       });
     }
     const titleSearch = directEpisode
-      ? { query: directEpisode.titleQuery, kind: "series" as const }
+      ? { query: directEpisode.titleQuery, kind: "series" as const, year: null }
       : fastTitleSearch(request.message);
     let matches: MetadataCandidate[] = [];
     try {
@@ -2126,7 +2137,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         {
           query: titleSearch.query.slice(0, 500),
           kind: titleSearch.kind,
-          year: null,
+          year: titleSearch.year,
           person: null,
           locale,
           limit: 12,
@@ -2139,7 +2150,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
     context.signal?.throwIfAborted();
     let usedFallback = false;
-    if (matches.length === 0) {
+    if (titleSearch.year !== null) {
+      matches = matches.filter(
+        (candidate) =>
+          candidate.year === titleSearch.year &&
+          [candidate.title, candidate.originalTitle].some(
+            (name) =>
+              name !== null && normalize(name) === normalize(titleSearch.query),
+          ),
+      );
+    } else if (matches.length === 0) {
       usedFallback = true;
       matches = await this.metadataFeed(
         {
@@ -2159,7 +2179,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       .map((candidate, position) => ({
         candidate,
         score: fastSimilarity(
-          directEpisode?.titleQuery ?? request.message,
+          titleSearch.year !== null || directEpisode
+            ? titleSearch.query
+            : request.message,
           candidate,
           position,
         ),

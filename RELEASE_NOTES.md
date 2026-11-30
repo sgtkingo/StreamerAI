@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- Direct searches such as `The Matrix (1999)` look up the title and release
+  year separately and use an exact catalog match before asking the agent for
+  recommendations.
 
 ## v0.16.4 (2026-11-29)
 
