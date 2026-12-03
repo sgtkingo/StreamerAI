@@ -7,6 +7,11 @@ import type { StreamerDatabase } from "@streamer-ai/database";
 import { toDataURL } from "qrcode";
 import { householdHasData, householdReadyKey } from "./household-state.js";
 import {
+  cloudflareAccessVerifier,
+  parseCloudflareTunnel,
+  type CloudflareTunnelConfig,
+} from "./cloudflare-access.js";
+import {
   isConnectorRoute,
   isToolRoute,
   LOOPBACK_ADDRESSES,
@@ -29,6 +34,8 @@ const householdSetupRoutes = new Set([
 const COOKIE = "streamer_installation";
 const PAIR_COOKIE = "streamer_local_pair";
 const STATE = "server.localAccess";
+const TUNNEL_SETTING = "server.cloudflareTunnel";
+const TUNNEL_ROUTE = "/api/v1/installation/cloudflare-tunnel";
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const readCookie = (request: FastifyRequest, name: string) =>
@@ -83,11 +90,14 @@ export interface LocalAccessOptions {
     cloudConfigured: boolean;
   }>;
   advertiseUrl?: string;
+  cloudflareFetch?: typeof fetch;
 }
 
 /** Installation authorization is independent of optional cloud identity. */
 export class LocalAccessService {
   readonly enabled: boolean;
+  private tunnel: CloudflareTunnelConfig | null;
+  private verifyTunnel: ReturnType<typeof cloudflareAccessVerifier> | null;
   private readonly now: () => number;
   private readonly pending = new Map<string, Pairing>();
   private readonly budgets = new Map<
@@ -99,6 +109,12 @@ export class LocalAccessService {
     private readonly options: LocalAccessOptions,
   ) {
     this.enabled = options.enabled;
+    this.tunnel = this.enabled
+      ? parseCloudflareTunnel(database.settings.get(TUNNEL_SETTING))
+      : null;
+    this.verifyTunnel = this.tunnel
+      ? cloudflareAccessVerifier(this.tunnel, options.cloudflareFetch)
+      : null;
     this.now = () => (options.now?.() ?? new Date()).getTime();
     if (!database.settings.get<string>("server.instanceId"))
       database.settings.set("server.instanceId", randomUUID());
@@ -169,6 +185,35 @@ export class LocalAccessService {
     const actor = this.actor(request);
     return actor?.role === "owner" && !actor.setupPending;
   }
+  private isTunnelHost(request: FastifyRequest): boolean {
+    const host = request.headers.host?.toLowerCase();
+    const configured = this.tunnel && new URL(this.tunnel.origin).host;
+    return (
+      !!configured && (host === configured || host === `${configured}:443`)
+    );
+  }
+  publicOrigin(request: FastifyRequest): string {
+    return this.isTunnelHost(request)
+      ? this.tunnel!.origin
+      : this.options.origin;
+  }
+  private tunnelStatus(request: FastifyRequest) {
+    const config = this.tunnel;
+    const link = config ? new URL("streamerai://connect") : null;
+    if (link && config) {
+      link.searchParams.set("url", config.origin);
+      link.searchParams.set(
+        "serverId",
+        this.database.settings.get<string>("server.instanceId")!,
+      );
+    }
+    return {
+      available: this.enabled,
+      canManage: this.enabled && !this.isTunnelHost(request),
+      config,
+      connectionLink: link?.href ?? null,
+    };
+  }
   isSetupSession(request: FastifyRequest): boolean {
     return (
       this.actor(request)?.setupPending === true &&
@@ -204,7 +249,13 @@ export class LocalAccessService {
     state.claimed = true;
     state.devices = state.devices.filter((device) => !device.setupPending);
     this.save(state);
-    this.cookie(reply, COOKIE, readCookie(request, COOKIE), 90 * 86_400);
+    this.cookie(
+      request,
+      reply,
+      COOKIE,
+      readCookie(request, COOKIE),
+      90 * 86_400,
+    );
   }
   authorizeClient(
     request: FastifyRequest,
@@ -242,6 +293,7 @@ export class LocalAccessService {
     return ++entry.count <= maximum;
   }
   private cookie(
+    request: FastifyRequest,
     reply: FastifyReply,
     name: string,
     value: string,
@@ -249,7 +301,7 @@ export class LocalAccessService {
   ) {
     reply.header(
       "set-cookie",
-      `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${this.options.origin.startsWith("https:") ? "; Secure" : ""}`,
+      `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${this.publicOrigin(request).startsWith("https:") ? "; Secure" : ""}`,
     );
   }
   private issue(
@@ -284,15 +336,81 @@ export class LocalAccessService {
     if (!setupPending) state.claimed = true;
     state.devices.push(device);
     this.save(state);
-    this.cookie(reply, COOKIE, token, setupPending ? 30 * 60 : 90 * 86_400);
-    void request;
+    this.cookie(
+      request,
+      reply,
+      COOKIE,
+      token,
+      setupPending ? 30 * 60 : 90 * 86_400,
+    );
     return { id: device.id, role };
   }
   register(app: FastifyInstance) {
+    const requireTunnelOwner = (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => {
+      reply.header("cache-control", "no-store");
+      if (
+        this.isOwner(request) &&
+        this.state().claimed &&
+        !this.isTunnelHost(request)
+      )
+        return true;
+      reply.code(403).send({
+        error: {
+          code: "INSTALLATION_OWNER_REQUIRED",
+          message:
+            "Manage the tunnel from the local server as the paired household owner.",
+        },
+      });
+      return false;
+    };
+    app.get(TUNNEL_ROUTE, async (request, reply) => {
+      if (!this.enabled) return this.tunnelStatus(request);
+      if (this.isOwner(request))
+        return reply
+          .header("cache-control", "no-store")
+          .send(this.tunnelStatus(request));
+      requireTunnelOwner(request, reply);
+    });
+    const changeTunnel = async (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => {
+      if (!requireTunnelOwner(request, reply)) return;
+      const config =
+        request.method === "DELETE"
+          ? null
+          : parseCloudflareTunnel(request.body);
+      const localHosts = [
+        this.options.origin,
+        this.options.advertiseUrl,
+      ].flatMap((origin) => (origin ? [new URL(origin).hostname] : []));
+      if (
+        request.method !== "DELETE" &&
+        (!config || localHosts.includes(new URL(config.origin).hostname))
+      )
+        return reply.code(400).send({
+          error: {
+            code: "TUNNEL_CONFIG_INVALID",
+            message:
+              "Enter a separate HTTPS hostname, a Cloudflare Access team domain and the application's AUD tag.",
+          },
+        });
+      this.database.settings.set(TUNNEL_SETTING, config);
+      this.tunnel = config;
+      this.verifyTunnel = config
+        ? cloudflareAccessVerifier(config, this.options.cloudflareFetch)
+        : null;
+      return this.tunnelStatus(request);
+    };
+    app.put(TUNNEL_ROUTE, changeTunnel);
+    app.delete(TUNNEL_ROUTE, changeTunnel);
     app.get("/api/v1/installation/discovery", async (request, reply) => {
       reply.header("cache-control", "no-store");
       const status = await this.options.householdStatus?.();
-      const origin = new URL(this.options.origin);
+      const origin = new URL(this.publicOrigin(request));
       const host = request.headers.host;
       return {
         protocol: "streamerai-discovery",
@@ -303,7 +421,9 @@ export class LocalAccessService {
             `household.id.${this.householdAccountId()}`,
           ) ?? null,
         name: status?.householdName ?? "StreamerAI home server",
-        url: `${origin.protocol}//${host ?? origin.host}`,
+        url: this.isTunnelHost(request)
+          ? origin.origin
+          : `${origin.protocol}//${host ?? origin.host}`,
       };
     });
     app.post("/api/v1/installation/authorize", async (request, reply) => {
@@ -373,9 +493,30 @@ export class LocalAccessService {
     app.addHook("onRequest", async (request, reply) => {
       const path = request.url.split("?", 1)[0]!;
       if (!path.startsWith("/api/")) return;
+      const tunnel = this.tunnel;
+      const tunnelHost = this.isTunnelHost(request);
+      if (tunnelHost) {
+        const valid = await this.verifyTunnel?.(
+          request.headers["cf-access-jwt-assertion"],
+        );
+        if (!valid || this.tunnel !== tunnel)
+          return reply
+            .header("cache-control", "no-store")
+            .code(401)
+            .send({
+              error: {
+                code: "CLOUDFLARE_ACCESS_REQUIRED",
+                message:
+                  "Connect to Cloudflare One Client (WARP) with your organization's account and try again.",
+              },
+            });
+        if (path === "/api/v1/installation/setup")
+          return fail(reply, 403, "INSTALLATION_OWNER_REQUIRED");
+      }
       // Same-machine tool bridges authenticate with their own credential,
       // which account authentication verifies for every /api/v1 request.
       if (
+        !tunnelHost &&
         LOOPBACK_ADDRESSES.includes(request.ip) &&
         !request.headers.origin &&
         (typeof request.headers["x-streamer-mcp-token"] === "string" ||
@@ -385,6 +526,7 @@ export class LocalAccessService {
         return;
       // The user-side agent connector proves itself with a one-time ticket.
       if (
+        !tunnelHost &&
         LOOPBACK_ADDRESSES.includes(request.ip) &&
         !request.headers.origin &&
         isConnectorRoute(request.method, path)
@@ -393,7 +535,7 @@ export class LocalAccessService {
       let requestedHost: string;
       try {
         requestedHost = new URL(
-          `${origin.protocol}//${request.headers.host ?? ""}`,
+          `${tunnelHost ? "https:" : origin.protocol}//${request.headers.host ?? ""}`,
         ).host;
       } catch {
         return fail(reply, 403, "HOST_REJECTED");
@@ -402,6 +544,7 @@ export class LocalAccessService {
         request.headers.host === "127.0.0.1:4400" &&
         ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip);
       const allowedHosts = new Set([origin.host]);
+      if (tunnelHost) allowedHosts.add(new URL(tunnel!.origin).host);
       for (const addresses of Object.values(networkInterfaces()))
         for (const address of addresses ?? []) {
           if (address.family === "IPv4" && !address.internal)
@@ -415,7 +558,8 @@ export class LocalAccessService {
         return fail(reply, 403, "HOST_REJECTED");
       if (
         request.headers.origin &&
-        request.headers.origin !== `${origin.protocol}//${requestedHost}`
+        request.headers.origin !==
+          `${tunnelHost ? "https:" : origin.protocol}//${requestedHost}`
       )
         return fail(reply, 403, "ORIGIN_REJECTED");
       if (
@@ -539,8 +683,8 @@ export class LocalAccessService {
         nextPollAt: 0,
       };
       this.pending.set(item.id, item);
-      this.cookie(reply, PAIR_COOKIE, binding, 300);
-      const base = new URL(this.options.origin);
+      this.cookie(request, reply, PAIR_COOKIE, binding, 300);
+      const base = new URL(this.publicOrigin(request));
       if (request.headers.host) base.host = request.headers.host;
       const verificationUriComplete = new URL(`/admin/pair?code=${code}`, base)
         .href;

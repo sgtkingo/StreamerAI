@@ -24,6 +24,7 @@ import {
 import { IntegrationManager } from "./IntegrationManager";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { SpeechSetup } from "./SpeechSetup";
+import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
 import { SupportPanel } from "./SupportPanel";
 import { useToasts } from "./ToastProvider";
 import { HouseholdMerges } from "./HouseholdMerges";
@@ -543,6 +544,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               onPairingResolved={clearPairingLink}
             />
           )}
+          {section === "services" && <CloudflareTunnelSetup api={api} />}
           {section === "services" &&
             (first ? (
               <>

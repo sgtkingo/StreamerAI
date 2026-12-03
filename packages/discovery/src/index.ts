@@ -286,16 +286,30 @@ export async function verifyDiscoveredServer(
     url + "/api/v1/installation/discovery",
     {
       headers: { accept: "application/json" },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(
         Math.max(100, Math.min(options.timeoutMs ?? 5000, 15_000)),
       ),
     },
   );
-  if (!response.ok)
+  if (!response.ok) {
+    if (
+      url.startsWith("https:") &&
+      (response.status === 401 ||
+        response.type === "opaqueredirect" ||
+        (response.status >= 300 &&
+          response.status < 400 &&
+          /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\//i.test(
+            response.headers.get("location") ?? "",
+          )))
+    )
+      throw new Error(
+        "The server requires remote access authentication. For Cloudflare Access, sign in to your organization's Cloudflare One Client (WARP) and connect again.",
+      );
     throw new Error(
       "The server could not be reached. Check its address and network connection.",
     );
+  }
   const reader = response.body?.getReader();
   if (!reader) throw new Error("Invalid server identity response.");
   const chunks: Uint8Array[] = [];

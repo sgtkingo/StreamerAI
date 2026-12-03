@@ -53,7 +53,13 @@ object Discovery {
         connection.connectTimeout = 5000; connection.readTimeout = 5000; connection.instanceFollowRedirects = false
         connection.setRequestProperty("Accept", "application/json")
         try {
-            require(connection.responseCode == 200) { "The server cannot be reached. Check its address and network." }
+            val status = connection.responseCode
+            val redirect = connection.getHeaderField("Location").orEmpty()
+            if (input.url.startsWith("https://") && (status == 401 ||
+                status in 300..399 && Regex("^https://[a-z0-9-]+\\.cloudflareaccess\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(redirect))) {
+                error("Remote access authentication is required. For Cloudflare Access, sign in to your organization's Cloudflare One Client (WARP) and connect again.")
+            }
+            require(status == 200) { "The server cannot be reached. Check its address and network." }
             val bytes = connection.inputStream.use { stream ->
                 val output = java.io.ByteArrayOutputStream()
                 val chunk = ByteArray(1024)

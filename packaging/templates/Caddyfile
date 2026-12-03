@@ -6,10 +6,7 @@
   }
 }
 
-# Local bootstrap only. LAN HTTPS requires explicit owner setup and CA trust.
-https://localhost:8443 {
-  bind 127.0.0.1 ::1
-  tls internal
+(streamerai_web) {
   header {
     X-Content-Type-Options nosniff
     Referrer-Policy no-referrer
@@ -25,4 +22,19 @@ https://localhost:8443 {
     header /index.html Cache-Control "no-store"
     file_server
   }
+}
+
+# Local bootstrap and administration.
+https://localhost:8443 {
+  bind 127.0.0.1 ::1
+  tls internal
+  import streamerai_web
+}
+
+# cloudflared on the same host terminates the encrypted tunnel here.
+http://:8444 {
+  bind 127.0.0.1
+  @invalidHost not header_regexp Host (?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(?::443)?$
+  respond @invalidHost 404
+  import streamerai_web
 }

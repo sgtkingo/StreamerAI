@@ -9,6 +9,7 @@ export const LOG_REDACTION_PATHS = [
   "req.headers.cookie",
   'req.headers["x-api-key"]',
   'req.headers["x-streamer-internal-token"]',
+  'req.headers["cf-access-jwt-assertion"]',
   'res.headers["set-cookie"]',
   "authorization",
   "token",

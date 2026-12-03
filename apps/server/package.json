@@ -19,16 +19,17 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@streamer-ai/discovery": "workspace:*",
     "@streamer-ai/contracts": "workspace:*",
     "@streamer-ai/database": "workspace:*",
+    "@streamer-ai/discovery": "workspace:*",
     "fastify": "^5.6.1",
-    "qrcode": "1.5.4",
-    "pino": "^9.9.5"
+    "jose": "6.2.14",
+    "pino": "^9.9.5",
+    "qrcode": "1.5.4"
   },
   "devDependencies": {
-    "@types/qrcode": "^1.5.5",
     "@types/node": "^24.5.2",
+    "@types/qrcode": "^1.5.5",
     "tsx": "^4.20.5",
     "typescript": "^5.9.2",
     "vitest": "^3.2.4"

@@ -6,7 +6,12 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### New
+
+- **Cloudflare Tunnel:** configure a Cloudflare Access hostname in Services,
+  connect remote devices through Cloudflare One Client and pair them with the
+  household. Access assertions are verified before granting server access.
+- The remote access guide also covers private Cloudflare routes for playback.
 
 ## v0.16.5 (2026-11-30)
 

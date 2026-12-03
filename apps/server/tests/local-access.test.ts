@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import Fastify, { type FastifyInstance } from "fastify";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import {
   openStreamerDatabase,
   type StreamerDatabase,
@@ -23,7 +24,7 @@ afterEach(async () => {
 });
 const cookie = (response: { headers: Record<string, unknown> }) =>
   String(response.headers["set-cookie"]).split(";", 1)[0]!;
-function fixture() {
+function fixture(cloudflareFetch?: typeof fetch) {
   let time = Date.now();
   const directory = mkdtempSync(join(tmpdir(), "streamerai-access-test-"));
   const db = openStreamerDatabase({ filename: ":memory:" });
@@ -32,6 +33,7 @@ function fixture() {
     enabled: true,
     dataDirectory: directory,
     origin: "http://localhost",
+    cloudflareFetch,
     verifyMasterPin: async (pin) => pin === "01234567",
     householdStatus: async () => ({
       householdReady: true,
@@ -54,6 +56,128 @@ function fixture() {
   };
 }
 describe("installation access", () => {
+  it("requires a signed Cloudflare assertion and separate device pairing on the registered hostname", async () => {
+    const { publicKey, privateKey } = await generateKeyPair("RS256");
+    const key = {
+      ...(await exportJWK(publicKey)),
+      kid: "access-key",
+      alg: "RS256",
+    };
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => Response.json({ keys: [key] }));
+    const { app } = fixture(fetcher);
+    const route = "/api/v1/installation/cloudflare-tunnel";
+    const discovery = "/api/v1/installation/discovery";
+    const origin = "https://cinema.example.com";
+    const host = new URL(origin).host;
+    const teamDomain = "home.cloudflareaccess.com";
+    const audience = "a".repeat(64);
+    const config = { origin, teamDomain, audience };
+    expect(
+      (await app.inject({ method: "PUT", url: route, payload: config }))
+        .statusCode,
+    ).toBe(401);
+    const owner = cookie(
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/installation/authorize",
+        payload: { masterPin: "01234567", admin: true },
+      }),
+    );
+    const local = { cookie: owner };
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url: route,
+          headers: local,
+          payload: {
+            ...config,
+            teamDomain: "home.cloudflareaccess.com.evil.example",
+          },
+        })
+      ).statusCode,
+    ).toBe(400);
+    const saved = await app.inject({
+      method: "PUT",
+      url: route,
+      headers: local,
+      payload: config,
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(new URL(saved.json().connectionLink).searchParams.get("url")).toBe(
+      origin,
+    );
+
+    const token = (aud: string, expiration = "5m") =>
+      new SignJWT({})
+        .setProtectedHeader({ alg: "RS256", kid: "access-key" })
+        .setIssuer(`https://${teamDomain}`)
+        .setAudience(aud)
+        .setSubject("cloudflare-user")
+        .setExpirationTime(expiration)
+        .sign(privateKey);
+    const identity = (assertion?: string) =>
+      app.inject({
+        url: discovery,
+        headers: {
+          host,
+          ...(assertion ? { "cf-access-jwt-assertion": assertion } : {}),
+        },
+      });
+    expect((await identity()).statusCode).toBe(401);
+    expect((await identity(await token("different-app"))).statusCode).toBe(401);
+    expect((await identity(await token(audience, "-1m"))).statusCode).toBe(401);
+    const remote = { host, "cf-access-jwt-assertion": await token(audience) };
+    expect((await identity(remote["cf-access-jwt-assertion"])).json().url).toBe(
+      origin,
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(fetcher.mock.calls[0]?.[0]).toBe(
+      `https://${teamDomain}/cdn-cgi/access/certs`,
+    );
+    expect(
+      (await app.inject({ url: "/api/v1/private", headers: remote }))
+        .statusCode,
+    ).toBe(401);
+    const connect = (requestOrigin: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/installation/authorize",
+        headers: { ...remote, origin: requestOrigin },
+        payload: { masterPin: "01234567" },
+      });
+    expect((await connect("https://other.example.com")).statusCode).toBe(403);
+    const paired = await connect(origin);
+    expect(paired.statusCode).toBe(200);
+    expect(paired.headers["set-cookie"]).toContain("Secure");
+    expect(
+      (
+        await app.inject({
+          url: "/api/v1/private",
+          headers: { ...remote, cookie: cookie(paired) },
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: route,
+          headers: { ...remote, cookie: owner },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (await app.inject({ method: "DELETE", url: route, headers: local }))
+        .statusCode,
+    ).toBe(200);
+    expect((await identity(remote["cf-access-jwt-assertion"])).statusCode).toBe(
+      403,
+    );
+    expect((await app.inject({ url: discovery })).statusCode).toBe(200);
+  });
   it("lets the updater read the server version without a session while other server routes stay owner-only", async () => {
     const { app } = fixture();
     app.get("/api/v1/server/version", async () => ({ serverVersion: "1.2.3" }));

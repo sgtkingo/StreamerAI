@@ -48,6 +48,8 @@ Discovery uses IPv4 UDP port **47777**, multicast group **239.255.77.77**, plus 
 
 The server's advertised URL must be reachable from the client. For Docker, configure `STREAMERAI_ADVERTISE_URL` with the host's LAN address, for example `http://192.168.1.20:8080`. Multicast may be blocked by Docker bridge networking, Windows Docker Desktop, a VPN, router isolation or a firewall even when UDP is published. Use the server address or a connection QR link when discovery is unavailable. Native Linux host networking is another deployment option. `localhost` on a TV or phone refers to that device, not the home server.
 
+For remote access through Cloudflare, follow the [Cloudflare Tunnel setup guide](../../docs/CLOUDFLARE_TUNNEL.md).
+
 Connection links have the form `streamerai://connect?url=<encoded-server-origin>&serverId=<server-id>`. Android camera apps can open these links; a URL or link can also be pasted into the chooser. No QR-scanning permission is required by this app.
 
 Local HTTP is supported for loopback, private LAN addresses and local hostnames; use HTTPS outside the LAN. For a locally issued HTTPS certificate, install its CA certificate in the operating system's trust store. The app keeps certificate verification enabled. Remote pages have no Node.js access or native JavaScript bridge, cannot navigate the native chooser, and open external HTTPS links in the system browser.

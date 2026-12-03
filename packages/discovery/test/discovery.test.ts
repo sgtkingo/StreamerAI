@@ -150,3 +150,15 @@ it("bounds the identity response before parsing it", async () => {
   ).rejects.toThrow("Invalid server identity response");
   expect(cancelled).toBe(true);
 });
+
+it("reports Cloudflare Access without following the sign-in redirect", async () => {
+  const fetcher: typeof fetch = async (_url, init) => {
+    expect(init?.redirect).toBe("manual");
+    return Response.redirect(
+      "https://home.cloudflareaccess.com/cdn-cgi/access/login",
+    );
+  };
+  await expect(
+    verifyDiscoveredServer("https://cinema.example.com", { fetch: fetcher }),
+  ).rejects.toThrow("Cloudflare One Client (WARP)");
+});

@@ -69,10 +69,18 @@ export function buildWindowsSetup({
   );
   if (verified.status !== 0)
     throw new Error(`Bundle verification failed: ${verified.stderr}`);
-  const gatewayRepair = path.join(repository, "packaging/templates/Caddyfile");
+  const gatewayTemplate = path.join(
+    repository,
+    "packaging/templates/Caddyfile",
+  );
+  const gatewayRepair = path.join(
+    repository,
+    "packaging/setup/gateway-repair.Caddyfile",
+  );
   if (
     manifest.complete &&
-    sha256(path.join(release, "service", "Caddyfile")) !== sha256(gatewayRepair)
+    sha256(path.join(release, "service", "Caddyfile")) !==
+      sha256(gatewayTemplate)
   )
     throw new Error(
       "The complete bundle must contain the current HTTPS gateway template.",

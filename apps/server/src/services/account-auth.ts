@@ -329,7 +329,7 @@ export class AccountAuthService {
         1,
         Math.floor((Date.parse(expiresAt) - this.now().getTime()) / 1000),
       ),
-      this.options.webOrigin,
+      this.options.localAccess?.publicOrigin(request) ?? this.options.webOrigin,
     );
     const context = {
       account,
@@ -1580,7 +1580,8 @@ export class AccountAuthService {
           PAIR_COOKIE,
           binding,
           lifetime,
-          this.options.webOrigin,
+          this.options.localAccess?.publicOrigin(request) ??
+            this.options.webOrigin,
         );
         reply.header("cache-control", "no-store");
         return {
@@ -1802,7 +1803,15 @@ export class AccountAuthService {
           );
         }
       }
-      setCookie(reply, request, COOKIE, "", 0, this.options.webOrigin);
+      setCookie(
+        reply,
+        request,
+        COOKIE,
+        "",
+        0,
+        this.options.localAccess?.publicOrigin(request) ??
+          this.options.webOrigin,
+      );
       return reply.code(204).send();
     });
     app.get("/api/v1/account", async (request) => {
@@ -2058,7 +2067,9 @@ export class AccountAuthService {
             expiresAt,
           });
           const origin = new URL(
-            this.options.webOrigin ?? "http://localhost:5173",
+            this.options.localAccess?.publicOrigin(request) ??
+              this.options.webOrigin ??
+              "http://localhost:5173",
           );
           if (request.headers.host) origin.host = request.headers.host;
           return {

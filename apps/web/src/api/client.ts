@@ -175,6 +175,19 @@ export interface LocalAgentCapability {
   recommendedModel: string | null;
 }
 
+export interface CloudflareTunnelConfig {
+  origin: string;
+  teamDomain: string;
+  audience: string;
+}
+
+export interface CloudflareTunnelStatus {
+  available: boolean;
+  canManage: boolean;
+  config: CloudflareTunnelConfig | null;
+  connectionLink: string | null;
+}
+
 export interface IntegrationCatalogItem {
   id: string;
   name: string;
@@ -400,6 +413,11 @@ export interface StreamerApi {
     audio: Blob,
     signal: AbortSignal,
   ): Promise<{ text: string }>;
+  getCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
+  saveCloudflareTunnel?(
+    config: CloudflareTunnelConfig,
+  ): Promise<CloudflareTunnelStatus>;
+  removeCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
   getInstallationStatus?(): Promise<
     import("../components/InstallationAccess").InstallationStatus
   >;
@@ -1247,6 +1265,14 @@ export const apiClient: StreamerApi = {
     }),
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   getInstallationStatus: () => request("/installation/status"),
+  getCloudflareTunnel: () => request("/installation/cloudflare-tunnel"),
+  saveCloudflareTunnel: (config) =>
+    request("/installation/cloudflare-tunnel", {
+      method: "PUT",
+      body: JSON.stringify(config),
+    }),
+  removeCloudflareTunnel: () =>
+    request("/installation/cloudflare-tunnel", { method: "DELETE" }),
   beginHouseholdSetup: () =>
     request("/installation/setup", { method: "POST", body: "{}" }),
   startDeviceAuthorization: (input) =>
