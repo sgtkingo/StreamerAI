@@ -55,6 +55,272 @@
   font-size: 14px;
   line-height: 1.6;
 }
+.profile-page__section.cloudflare-tunnel {
+  container-type: inline-size;
+  padding: clamp(16px, 3vw, 32px);
+  background: linear-gradient(155deg, #211c19 0, #151517 210px);
+  border-color: #3d332d;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.cloudflare-tunnel__header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+.cloudflare-tunnel__header h2,
+.cloudflare-tunnel .cloudflare-tunnel__panel h3 {
+  margin: 0;
+  font-weight: 600;
+}
+.cloudflare-tunnel__header p,
+.cloudflare-tunnel__connection > p {
+  margin: 4px 0 0;
+  color: #b6b4bb;
+}
+.cloudflare-tunnel__icon {
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border: 1px solid #f98c4a4a;
+  border-radius: 12px;
+  background: #f98c4a16;
+  color: #ffad79;
+}
+.cloudflare-tunnel__icon .admin-icon {
+  width: 27px;
+  height: 27px;
+}
+.cloudflare-guide__navigation ol {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.cloudflare-guide__navigation button {
+  display: flex;
+  width: 100%;
+  min-height: 46px;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px;
+  border: 1px solid #ffffff14;
+  border-radius: 7px;
+  background: #151416;
+  color: #ccc9d0;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+.cloudflare-guide__navigation button > span {
+  display: grid;
+  width: 21px;
+  height: 21px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: #ffffff10;
+  font-size: 11px;
+}
+.cloudflare-guide__navigation button:hover {
+  background: #ffffff0a;
+  border-color: #ffffff33;
+}
+.cloudflare-guide__navigation button[aria-current="step"] {
+  background: #f98c4a1f;
+  border-color: #f98c4a83;
+  color: #ffe0ca;
+}
+.cloudflare-guide__navigation button[aria-current="step"] > span {
+  background: #ffac76;
+  color: #27170e;
+}
+.cloudflare-tunnel :is(button, input, a, summary):focus-visible {
+  outline: 2px solid #ffac76;
+  outline-offset: 3px;
+}
+.cloudflare-tunnel__layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 14px;
+}
+.cloudflare-tunnel__panel {
+  min-width: 0;
+  padding: clamp(14px, 2.3vw, 22px);
+  border: 1px solid #ffffff1b;
+  border-radius: 10px;
+  background: #111113;
+  overflow-wrap: anywhere;
+}
+.cloudflare-guide__body {
+  color: #ccc9d0;
+}
+.cloudflare-guide__body h3 {
+  color: var(--white);
+}
+.cloudflare-guide__body ol {
+  margin-block: 14px;
+  padding-inline-start: 1.35em;
+}
+.cloudflare-guide__body li + li {
+  margin-top: 9px;
+}
+.cloudflare-guide__body li::marker {
+  color: #ffad79;
+  font-weight: 600;
+}
+.cloudflare-guide__body a {
+  color: #ffc098;
+  text-underline-offset: 3px;
+}
+.cloudflare-guide__body a .admin-icon {
+  display: inline;
+  width: 1em;
+  height: 1em;
+  vertical-align: middle;
+}
+.cloudflare-guide__origins {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 9px 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #ffffff08;
+}
+.cloudflare-guide__origins dd {
+  margin: 0;
+}
+.cloudflare-guide__controls {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 18px;
+}
+.cloudflare-guide__help {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #ffffff1b;
+  color: #ccc9d0;
+}
+.cloudflare-guide__help summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.cloudflare-guide__help dt {
+  font-weight: 600;
+}
+.cloudflare-guide__help dd {
+  margin: 0 0 10px;
+}
+.cloudflare-tunnel__settings form {
+  margin-top: 13px;
+}
+.cloudflare-tunnel__settings fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 13px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cloudflare-tunnel__settings fieldset > button {
+  justify-self: start;
+}
+.cloudflare-tunnel__settings .admin-note {
+  margin-top: 14px;
+}
+.cloudflare-tunnel__field small,
+.cloudflare-tunnel__muted {
+  display: block;
+  margin-top: 4px;
+  color: #a9a7af;
+  font-size: 12px;
+}
+.cloudflare-tunnel__connection {
+  margin-top: 14px;
+}
+.cloudflare-tunnel__connection-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+.cloudflare-tunnel__connection-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  column-gap: 8px;
+}
+.cloudflare-tunnel__connection-value .field {
+  min-width: 0;
+}
+.cloudflare-tunnel__connection-value .button {
+  min-height: 48px;
+}
+.cloudflare-tunnel__feedback {
+  display: block;
+  grid-column: 1 / -1;
+  color: #9ee1b8;
+  font-size: 12px;
+}
+.cloudflare-tunnel__feedback:not(:empty) {
+  margin-top: 7px;
+}
+.cloudflare-tunnel__error {
+  color: #ffb0b4;
+}
+@container (max-width: 730px) {
+  .cloudflare-guide__navigation ol {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .cloudflare-tunnel__layout,
+  .cloudflare-tunnel__connection-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 420px) {
+  .cloudflare-tunnel__header {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 11px;
+  }
+  .cloudflare-tunnel__header > .admin-status {
+    grid-column: 2;
+  }
+  .cloudflare-guide__navigation button {
+    gap: 5px;
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .cloudflare-guide__navigation button > span {
+    width: 17px;
+    height: 17px;
+  }
+  .cloudflare-guide__origins {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (max-width: 290px) {
+  .cloudflare-guide__navigation ol {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .cloudflare-tunnel__connection-value {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .cloudflare-tunnel__connection-value .button {
+    justify-self: start;
+  }
+}
 .admin-layout {
   display: grid;
   grid-template-columns: 228px minmax(0, 1fr);

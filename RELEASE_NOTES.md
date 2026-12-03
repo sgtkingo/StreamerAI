@@ -6,7 +6,15 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Improved
+
+- Cloudflare Tunnel setup now provides a guided DNS, tunnel, Access application,
+  route and device connection workflow with clearer settings and copy actions.
+
+### Fixed
+
+- Ollama onboarding selects a reasoning level supported by the installed model
+  and refreshes the agent settings after activation.
 
 ## v0.17.0 (2026-12-03)
 

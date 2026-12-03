@@ -21,6 +21,7 @@ export function LocalAiStep({
   household = false,
 }: LocalAiStepProps) {
   const [configuredModel, setConfiguredModel] = useState<string>();
+  const [agentRevision, setAgentRevision] = useState(0);
   useEffect(() => {
     let mounted = true;
     if (!api.getOllamaConfig) return;
@@ -75,17 +76,33 @@ export function LocalAiStep({
             model,
           });
           if (!result.ok) throw new Error(result.message);
-          await api.setAgentSelection({
+          const catalog = await api.getAgentModels("ollama", profileId, "low");
+          const option = catalog.models.find((item) => item.id === model);
+          if (catalog.status !== "available" || !option)
+            throw new Error(
+              "The connected model could not be found. Refresh the installed models and try again.",
+            );
+          const reasoningEffort = option.reasoningEfforts.includes("low")
+            ? "low"
+            : (option.reasoningEfforts[0] ?? "none");
+          const selection = await api.setAgentSelection({
             profileId,
             mode: "api",
             provider: "ollama",
             model,
-            reasoningEffort: "low",
+            reasoningEffort,
           });
+          if (!selection.available) {
+            onEnabledChange(false);
+            throw new Error(selection.message);
+          }
+          setConfiguredModel(model);
+          setAgentRevision((value) => value + 1);
           onEnabledChange(true);
         }}
       />
       <AgentBackendSettings
+        key={agentRevision}
         api={api}
         profileId={profileId}
         onChanged={onEnabledChange}
