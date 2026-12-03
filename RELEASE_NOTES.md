@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.17.0 (2026-12-03)
+
 ### New
 
 - **Cloudflare Tunnel:** configure a Cloudflare Access hostname in Services,
