@@ -214,7 +214,7 @@ Chápeš mě? Je to správná uvaha?
 
 - DONE: Z klienta se nedostanu proklikem na Server (/admin) - dat nějaký rychlý link na "Switch prifile" stránku? 
 
-- Pro lokální serverovou insalaci už se nemůžu separátně spojit s Cloudem - chybí nějký mechanisms explicitního spárování na cloud. 
+- DONE: Pro lokální serverovou insalaci už se nemůžu separátně spojit s Cloudem - chybí nějký mechanisms explicitního spárování na cloud. 
 "Cloud management
 Cloud connection 
 Unavailable
@@ -222,13 +222,13 @@ Your household, profiles and Master PIN stay on this server. Cloud services add 
 
 Cloud services are not configured on this server. Your local household remains available."
 
-- Agent na reálném lokálním serveru je sice nastaaven, ale klient píše "StreamerAI
+- DONE: Agent na reálném lokálním serveru je sice nastaaven, ale klient píše "StreamerAI
 Complete the required connections before live discovery: an agent.". Také blbne UI v Administraci u Agenta. Když přepnu na lokání model, tak se nerefreshne reasoning sekce a uložení je bindované na API/MPC které mě nechce pustit s prázným API klíčem. MCP přes codex píše chybu "". Při aktivaci Local AI (Ollama) přes UI tlačíto se model neaktivuje, mmusím to dělat ručně přes settings modelu - ani auto ho neaktivoval.  
 
-- Automatická detekce lokace na Klientké aplikaci (electron, windows) píše: Location was unavailable or permission was denied. Search for your city instead.
+- DONE: Automatická detekce lokace na Klientké aplikaci (electron, windows) píše: Location was unavailable or permission was denied. Search for your city instead.
 
-- Klientská aplikace (electron, Win/Linux) by se defaultně měla spustit jako fullscreen, s profilu menu mít tlačítko vypnutí (vypne klienta a zavře).  také, aktuálně po zavření klientské aplikace zůstává viset okno "Connect to your
+- DONE: Klientská aplikace (electron, Win/Linux) by se defaultně měla spustit jako fullscreen, s profilu menu mít tlačítko vypnutí (vypne klienta a zavře).  také, aktuálně po zavření klientské aplikace zůstává viset okno "Connect to your
 home server.". Tohle okno by semělo zobrazit jen při první konfiguraci (když selže automatika) a nebo manuálním vyucením.
 
-- Server by měl mít na Windows minikonku dole v běžících aplikacích na pozadí. Pravé kliknutí: otevřít, restartovat, vypnout, spuštěk při zapnutí PC (check, uncheck) 
+- DONE: Server by měl mít na Windows minikonku dole v běžících aplikacích na pozadí. Pravé kliknutí: otevřít, restartovat, vypnout, spuštěk při zapnutí PC (check, uncheck) 
 
