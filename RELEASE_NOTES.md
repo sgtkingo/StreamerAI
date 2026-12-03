@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.17.1 (2026-12-03)
+
 ### Improved
 
 - Cloudflare Tunnel setup now provides a guided DNS, tunnel, Access application,
