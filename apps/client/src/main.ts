@@ -117,6 +117,7 @@ function showChooser() {
       title: "StreamerAI — Choose home server",
       icon: join(directory, "icon.png"),
       show: !smokeUrl,
+      fullscreen: process.platform === "win32" || process.platform === "linux",
       webPreferences: {
         ...REMOTE_WEB_PREFERENCES,
         partition: "client-shell",
