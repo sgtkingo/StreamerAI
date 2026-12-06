@@ -235,6 +235,44 @@ describe("VideoPlayer output and episode flow", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it("shows subtitles during initial playback without a seek", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () =>
+          subtitleWindow(0, [
+            { startMs: 1_000, endMs: 4_000, text: "First caption" },
+          ]),
+      }),
+    );
+    render(
+      <VideoPlayer
+        api={api()}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={{
+          ...DEFAULT_PLAYBACK_PREFERENCES,
+          autoFindSubtitles: true,
+        }}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const video = await waitFor(() => {
+      const element = document.querySelector("video");
+      expect(element).not.toBeNull();
+      return element!;
+    });
+    Object.defineProperty(video, "currentTime", {
+      configurable: true,
+      value: 2,
+    });
+    fireEvent.timeUpdate(video);
+    expect(await screen.findByText("First caption")).toBeInTheDocument();
+  });
+
   it("routes audio to the saved device and shows styled subtitles after seeking", async () => {
     const setSinkId = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(HTMLMediaElement.prototype, "setSinkId", {
