@@ -6,7 +6,16 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### New
+
+- Report a bug with a description, recent diagnostics, and an optional screenshot.
+- Review and resolve reports in the administrator inbox or publish them to
+  GitHub manually or automatically.
+
+### Fixed
+
+- Docker Compose passes the GitHub reporting settings to the server and accepts
+  screenshot uploads up to the application limit.
 
 ## v0.17.1 (2026-12-03)
 

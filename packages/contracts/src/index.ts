@@ -14,3 +14,4 @@ export * from "./source-ai-pick.js";
 export * from "./account-sync.js";
 export * from "./source-feedback.js";
 export * from "./encrypted-sync.js";
+export * from "./bug-reports.js";

@@ -1807,3 +1807,126 @@
   backdrop-filter: blur(8px);
   box-shadow: 0 12px 40px #0008;
 }
+
+.reports,
+.reports__list {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.reports__panel,
+.reports__card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: clamp(14px, 2.5vw, 24px);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface-raised);
+}
+.reports__card {
+  background: var(--deep-black);
+}
+.reports__header,
+.reports__actions,
+.reports__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.reports__header {
+  justify-content: space-between;
+}
+.reports__header h2,
+.reports__meta,
+.reports__description,
+.reports__empty,
+.reports__error,
+.reports .field {
+  margin: 0;
+}
+.reports__header h2 {
+  font-size: 18px;
+}
+.reports__header .button,
+.reports__actions .button,
+.reports__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.reports__meta,
+.reports__empty {
+  color: var(--slate);
+  font-size: 13px;
+}
+.reports__empty {
+  padding: 18px 0;
+}
+.reports__description {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.55;
+}
+.reports__filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.reports__filters button[aria-pressed="true"] {
+  background: var(--white);
+  color: var(--deep-black);
+}
+.reports__filters span {
+  font-variant-numeric: tabular-nums;
+}
+.reports__link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.reports__evidence {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.reports__evidence summary {
+  cursor: pointer;
+}
+.reports__evidence pre {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.reports__image {
+  max-width: 100%;
+  max-height: 28rem;
+  object-fit: contain;
+  justify-self: start;
+}
+.reports__actions {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.reports__delete {
+  margin-inline-start: auto;
+}
+.reports__error,
+.reports .reports__delete {
+  color: #ffaba9;
+}

@@ -26,6 +26,7 @@ import { AgentBackendSettings } from "./AgentBackendSettings";
 import { SpeechSetup } from "./SpeechSetup";
 import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
 import { SupportPanel } from "./SupportPanel";
+import { ReportsAdmin } from "./ReportsAdmin";
 import { useToasts } from "./ToastProvider";
 import { HouseholdMerges } from "./HouseholdMerges";
 import { AdminHelp as InfoTip } from "./AdminUI";
@@ -43,6 +44,7 @@ type AdminSection =
   | "backups"
   | "updates"
   | "security"
+  | "reports"
   | "support";
 
 const sectionCopy: Record<AdminSection, string> = {
@@ -60,6 +62,7 @@ const sectionCopy: Record<AdminSection, string> = {
   security:
     "Protect administration, profile access and your household backups.",
   support: "Find an answer, collect diagnostics or report a problem.",
+  reports: "Review reports from this server and manage GitHub publishing.",
 };
 const navGroups: { label: string; items: AdminSection[] }[] = [
   {
@@ -70,7 +73,7 @@ const navGroups: { label: string; items: AdminSection[] }[] = [
     label: "Configuration",
     items: ["services", "backups", "updates", "security"],
   },
-  { label: "Help", items: ["support"] },
+  { label: "Help", items: ["support", "reports"] },
 ];
 
 export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
@@ -423,7 +426,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                   onClick={() => selectSection(item)}
                 >
                   <AdminIcon name={item} />
-                  <span>{item[0]!.toUpperCase() + item.slice(1)}</span>
+                  <span>
+                    {item === "reports"
+                      ? "Reports and bugs"
+                      : item[0]!.toUpperCase() + item.slice(1)}
+                  </span>
                 </button>
               ))}
             </div>
@@ -444,7 +451,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             <p className="eyebrow">
               Administration <span aria-hidden="true">/</span> {section}
             </p>
-            <h1>{section[0]!.toUpperCase() + section.slice(1)}</h1>
+            <h1>
+              {section === "reports"
+                ? "Reports and bugs"
+                : section[0]!.toUpperCase() + section.slice(1)}
+            </h1>
             {sectionCopy[section] && <p>{sectionCopy[section]}</p>}
           </div>
           {section !== "updates" && (
@@ -579,6 +590,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               <AdminBackupSchedule api={api} />
             </>
           )}
+          {section === "reports" && <ReportsAdmin />}
           {section === "support" && (
             <>
               <SupportFaq />

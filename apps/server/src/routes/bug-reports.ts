@@ -1,0 +1,268 @@
+﻿import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
+import type { StreamerDatabase } from "@streamer-ai/database";
+import {
+  BugReportInput,
+  BugReportMode,
+  BugReportId,
+} from "@streamer-ai/contracts";
+import type { SecretStore } from "../stores/secret-store.js";
+import { deploymentDiagnostics } from "./deployment.js";
+
+const prefix = "support.report.";
+const admin = "/api/v1/admin/reports";
+type Entry = { time: string; level: number; code: string };
+interface Report {
+  id: string;
+  description: string;
+  created: string;
+  solved: boolean;
+  screenshot: boolean;
+  logs: Entry[];
+  diagnostics: ReturnType<typeof deploymentDiagnostics>;
+  repo: string;
+  issue: number | null;
+  attempted: boolean;
+}
+
+export function registerBugReports(
+  app: FastifyInstance,
+  db: StreamerDatabase,
+  secrets: SecretStore,
+  owner: (r: FastifyRequest) => boolean,
+  logs: () => Entry[],
+) {
+  const active = new Set<string>();
+  const recentSubmissions: number[] = [];
+  const tokenKey = "support.github.pat";
+  app.addHook("onReady", async () => {
+    const token = process.env.STREAMERAI_ISSUES_PAT?.trim();
+    const repo = process.env.STREAMERAI_GITHUB_REPO?.trim();
+    if (token && repo && secrets.capabilities.encryptedAtRest) {
+      const credential = JSON.stringify({ repo, token });
+      if ((await secrets.get(tokenKey)) !== credential)
+        await secrets.set(tokenKey, credential);
+    }
+  });
+  const mode = () =>
+    db.settings.get<"review" | "automatic">("support.mode") ?? "review";
+  const save = (r: Report) => db.settings.set(prefix + r.id, r);
+  async function github(r: Report, close: boolean) {
+    const saved = await secrets.get(tokenKey);
+    if (!saved) throw Error("GitHub credentials are unavailable.");
+    const { repo, token } = JSON.parse(saved);
+    if (
+      typeof repo !== "string" ||
+      !/^[\w.-]+\/[\w.-]+$/.test(repo) ||
+      repo.split("/").some((part) => part === "." || part === "..") ||
+      (r.repo && r.repo !== repo)
+    )
+      throw Error("Invalid GitHub repository.");
+    r.repo = repo;
+    const url = "https://api.github.com/repos/" + repo + "/issues";
+    const headers = {
+      Authorization: "Bearer " + token,
+      Accept: "application/vnd.github+json",
+      "Content-Type": "application/json",
+    };
+    const marker = "<!-- streamerai-report:" + r.id + " -->";
+    if (!close && r.attempted) {
+      // Reconcile a lost create response before sending another create.
+      for (let page = 1; ; page++) {
+        const response = await fetch(
+          url +
+            "?state=all&per_page=100&since=" +
+            encodeURIComponent(
+              new Date(Date.parse(r.created) - 60_000).toISOString(),
+            ) +
+            "&page=" +
+            page,
+          { headers, redirect: "error", signal: AbortSignal.timeout(12000) },
+        );
+        if (!response.ok) throw Error("Issue lookup failed.");
+        const issues = (await response.json()) as {
+          body?: string;
+          number: number;
+          pull_request?: unknown;
+        }[];
+        const found = issues.find(
+          (i) => !i.pull_request && i.body?.endsWith(marker),
+        );
+        if (found) {
+          r.issue = found.number;
+          save(r);
+          return;
+        }
+        if (issues.length < 100) break;
+      }
+    }
+    r.attempted = true;
+    save(r);
+    const body = close
+      ? { state: "closed", state_reason: "completed" }
+      : {
+          title:
+            "Bug report: " + r.description.split(/\r?\n/)[0]!.slice(0, 100),
+          body: [
+            r.description,
+            "### Server diagnostics",
+            "\u0060\u0060\u0060json",
+            JSON.stringify(r.diagnostics),
+            "\u0060\u0060\u0060",
+            "### Recent events",
+            "\u0060\u0060\u0060json",
+            JSON.stringify(r.logs),
+            "\u0060\u0060\u0060",
+            r.screenshot ? "Screenshot attached to the server report." : "",
+            marker,
+          ].join("\n"),
+        };
+    const res = await fetch(close ? url + "/" + r.issue : url, {
+      headers,
+      method: close ? "PATCH" : "POST",
+      body: JSON.stringify(body),
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw Error("GitHub request failed.");
+    const result = (await res.json()) as { number: number };
+    if (!Number.isSafeInteger(result.number) || result.number <= 0)
+      throw Error("Invalid issue response.");
+    r.issue = result.number;
+    save(r);
+  }
+
+  async function submit(req: FastifyRequest, reply: FastifyReply) {
+    const data = BugReportInput.safeParse(req.body);
+    if (!data.success)
+      return reply.code(400).send({
+        message:
+          "Enter a description and choose a PNG, JPEG or WebP up to 10 MiB.",
+      });
+    const { id, description, screenshot } = data.data;
+    if (screenshot) {
+      const bytes = Buffer.from(screenshot.split(",")[1]!, "base64");
+      if (
+        bytes.length > 10 * 1024 * 1024 ||
+        !(screenshot.startsWith("data:image/png;")
+          ? bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex"))
+          : screenshot.startsWith("data:image/webp;")
+            ? bytes.toString("ascii", 0, 4) === "RIFF" &&
+              bytes.toString("ascii", 8, 12) === "WEBP"
+            : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255)
+      )
+        return reply.code(400).send({ message: "Invalid screenshot." });
+    }
+    if (db.settings.get(prefix + id)) return { id };
+    const now = Date.now();
+    while (recentSubmissions.length && recentSubmissions[0]! <= now - 60000)
+      recentSubmissions.shift();
+    if (recentSubmissions.length >= 10)
+      return reply
+        .code(429)
+        .header("Retry-After", "60")
+        .send({ message: "Too many reports. Try again in a minute." });
+    recentSubmissions.push(now);
+    const report: Report = {
+      id,
+      description,
+      created: new Date().toISOString(),
+      solved: false,
+      screenshot: !!screenshot,
+      logs: logs().slice(-100),
+      diagnostics: deploymentDiagnostics(),
+      repo: "",
+      issue: null,
+      attempted: false,
+    };
+    db.transaction(() => {
+      save(report);
+      if (screenshot) db.settings.set("support.image." + id, screenshot);
+    });
+    if (mode() === "automatic") {
+      active.add(id);
+      try {
+        await github(report, false);
+      } catch {
+        req.log.warn(
+          { code: "REPORT_ISSUE_PENDING" },
+          "Report saved for administrator review",
+        );
+      } finally {
+        active.delete(id);
+      }
+    }
+    return reply.code(201).send({ id });
+  }
+  app.post("/api/v1/bug-reports", { bodyLimit: 15 * 1024 * 1024 }, submit);
+
+  app.register(async (routes) => {
+    routes.addHook("preHandler", async (req, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!owner(req))
+        return reply.code(403).send({ message: "Household owner required." });
+    });
+    routes.post(
+      "/api/v1/admin/bug-reports",
+      { bodyLimit: 15 * 1024 * 1024 },
+      submit,
+    );
+    routes.get(admin, async () => ({
+      githubConfigured: await secrets.has(tokenKey),
+      mode: mode(),
+      reports: db.settings
+        .listByPrefix<Report>(prefix)
+        .map((row) => row.value)
+        .sort((a, b) => b.created.localeCompare(a.created)),
+    }));
+    routes.put(admin + "/mode", async (req, reply) => {
+      const parsed = BugReportMode.safeParse(req.body);
+      if (!parsed.success) return reply.code(400).send();
+      db.settings.set("support.mode", parsed.data.mode);
+      return parsed.data;
+    });
+    routes.get<{ Params: { id: string } }>(
+      admin + "/:id/image",
+      async (req, reply) => {
+        if (!BugReportId.safeParse(req.params.id).success)
+          return reply.code(400).send();
+        const image = db.settings.get<string>("support.image." + req.params.id);
+        if (!image) return reply.code(404).send();
+        return { image };
+      },
+    );
+    routes.post<{ Params: { id: string; action: string } }>(
+      admin + "/:id/:action",
+      async (req, reply) => {
+        const { id, action } = req.params;
+        if (!BugReportId.safeParse(id).success) return reply.code(400).send();
+        const r = db.settings.get<Report>(prefix + id);
+        if (!r) return reply.code(404).send();
+        if (active.has(id))
+          return reply.code(409).send({ message: "Report is being updated." });
+        active.add(id);
+        try {
+          if (action === "delete") {
+            db.transaction(() => {
+              db.settings.delete(prefix + id);
+              db.settings.delete("support.image." + id);
+            });
+          } else if (action === "approve" && !r.solved) {
+            if (!r.issue) await github(r, false);
+          } else if (action === "solve") {
+            if (r.issue && !r.solved) await github(r, true);
+            r.solved = true;
+            save(r);
+          } else return reply.code(400).send();
+          return { ok: true };
+        } catch {
+          return reply.code(502).send({
+            message:
+              "GitHub update failed. Check the server credentials and retry.",
+          });
+        } finally {
+          active.delete(id);
+        }
+      },
+    );
+  });
+}

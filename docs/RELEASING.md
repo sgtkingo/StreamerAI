@@ -128,3 +128,19 @@ sekvence), aby ho servery nepovažovaly za prošlé.
   ne Ed25519 podpis metadat (Android API 26 Ed25519 nemá).
 - Upgrade přes Setup a nasazení updateru zatím neprošly akceptací na čistém
   Windows (instalace 0.1.0 → upgrade → automatická aktualizace → rollback).
+
+## GitHub Issues pro hlášení chyb
+
+Na cílovém serveru nastavte při prvním spuštění `STREAMERAI_GITHUB_REPO` ve tvaru
+`owner/repo` a `STREAMERAI_ISSUES_PAT` s oprávněním Issues (read and write)
+jen pro tento repozitář. Při nasazení z GitHub Actions předejte hodnoty
+z GitHub Secrets do prostředí cílové služby. Server podporuje také vlastní
+`.env`. Při startu uloží kombinaci repozitáře a tokenu do svého šifrovaného
+trezoru. Po ověření lze vstupní hodnoty odstranit z prostředí i ze serverového
+`.env`. Při rotaci dodejte obě nové hodnoty a restartujte server.
+
+V **Administrator → Reports and bugs** správce domácnosti zvolí schvalování
+(výchozí) nebo automatické publikování. Do issue se předává popis, diagnostika
+a posledních až 100 filtrovaných událostí. Volitelný screenshot je součástí
+místního reportu. Vyřešení publikovaného reportu zavře issue na GitHubu.
+Smazání odstraní místní report včetně screenshotu.

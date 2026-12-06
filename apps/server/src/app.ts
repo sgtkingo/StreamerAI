@@ -119,6 +119,7 @@ import {
 import { AccountAuthService } from "./services/account-auth.js";
 import { AccountSyncService } from "./services/account-sync.js";
 import { registerDeploymentRoutes } from "./routes/deployment.js";
+import { registerBugReports } from "./routes/bug-reports.js";
 import { LocalAccessService } from "./services/local-access.js";
 import { EncryptedHouseholdService } from "./services/encrypted-household.js";
 import { EncryptedCheckpointTransport } from "./services/encrypted-sync-transport.js";
@@ -681,6 +682,15 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       return false;
     },
   });
+  registerBugReports(
+    app,
+    database,
+    stores.secretStore,
+    (request) =>
+      localAccess.isOwner(request) ||
+      (!localAccess.enabled && environment !== "production"),
+    () => diagnosticLogs.snapshot(),
+  );
   registerDeploymentRoutes(
     app,
     capturesLogs ? () => diagnosticLogs.snapshot() : undefined,
