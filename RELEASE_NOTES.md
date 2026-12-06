@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.18.1 (2026-12-06)
+
 ### Fixed
 
 - The desktop client opens server selection in fullscreen on Windows and Linux.
