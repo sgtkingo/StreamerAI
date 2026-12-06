@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.19.0 (2026-12-06)
+
 ### New
 
 - Enable a faster seasonal theme with a static background and fewer decorative
