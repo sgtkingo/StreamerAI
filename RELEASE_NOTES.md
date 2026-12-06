@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.18.0 (2026-12-06)
+
 ### New
 
 - Report a bug with a description, recent diagnostics, and an optional screenshot.
