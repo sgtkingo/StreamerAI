@@ -48,6 +48,7 @@ export interface WebshareFileInfo {
   downloadable: boolean;
   passwordProtected: boolean;
   copyrighted: boolean;
+  qualityVotes?: { positive: number; negative: number };
   /** Null when Webshare has not analysed the file. */
   media: WebshareMediaInfo | null;
 }
@@ -422,6 +423,8 @@ export class WebshareClient {
     const available = tag(xml, "available");
     const password = tag(xml, "password");
     const copyrighted = tag(xml, "copyrighted");
+    const positive = integer(tag(xml, "positive_votes"));
+    const negative = integer(tag(xml, "negative_votes"));
     if (
       name === null ||
       !["0", "1"].includes(available ?? "") ||
@@ -438,6 +441,9 @@ export class WebshareClient {
       downloadable: booleanFlag(available),
       passwordProtected: booleanFlag(password),
       copyrighted: booleanFlag(copyrighted),
+      ...(positive !== null && negative !== null
+        ? { qualityVotes: { positive, negative } }
+        : {}),
       media: mediaInfo(xml),
     };
   }

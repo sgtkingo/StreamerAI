@@ -518,7 +518,10 @@ export function ThemeProvider({
     <ThemeContext.Provider value={value}>
       <AmbientBackground
         theme={resolvedTheme}
-        enabled={effectiveAppearance.ambientMotion}
+        enabled={
+          effectiveAppearance.ambientMotion &&
+          !effectiveAppearance.optimizePerformance
+        }
         paused={playbackActive}
       />
       <div className="theme-content">{children}</div>

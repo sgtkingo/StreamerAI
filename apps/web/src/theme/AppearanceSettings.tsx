@@ -376,6 +376,41 @@ export function AppearanceSettings({
               </label>
             </div>
           </div>
+          <div className="theme-motion-options theme-performance-option">
+            <label className="theme-checkbox">
+              <input
+                type="checkbox"
+                checked={theme.appearance.optimizePerformance}
+                onChange={(event) =>
+                  theme.setAppearance({
+                    optimizePerformance: event.target.checked,
+                  })
+                }
+              />
+              <span>
+                {locale === "cs"
+                  ? "Optimalizace pro rychlost a plynulost"
+                  : locale === "de"
+                    ? "Für eine schnelle und flüssige Darstellung optimieren"
+                    : "Optimize for speed and smoothness"}
+              </span>
+            </label>
+            <InfoTip
+              label={
+                locale === "cs"
+                  ? "O optimalizaci motivu"
+                  : locale === "de"
+                    ? "Über die Designoptimierung"
+                    : "About theme performance"
+              }
+            >
+              {locale === "cs"
+                ? "Zastaví animace deště a dalších efektů. Zachová sezónu, počasí a osvětlení."
+                : locale === "de"
+                  ? "Stoppt Regenanimationen und andere Effekte. Jahreszeit, Wetter und Beleuchtung bleiben erhalten."
+                  : "Stops rain animations and other effects while keeping the selected season, weather and lighting."}
+            </InfoTip>
+          </div>
           <p className="settings-note">
             Seasonal blends the season, local time and optional weather.
             Cinematic keeps the original black, white and red.

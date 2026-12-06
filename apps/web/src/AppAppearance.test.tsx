@@ -19,7 +19,6 @@ import { App } from "./App";
 import type { StreamerApi } from "./api/client";
 import { CHOOSER_APPEARANCE_STORAGE_KEY } from "./theme/storage";
 
-vi.mock("./theme/AmbientBackground", () => ({ AmbientBackground: () => null }));
 vi.mock("./components/IntegrationManager", () => ({
   IntegrationManager: () => null,
 }));
@@ -88,6 +87,79 @@ afterEach(() => {
 });
 
 describe("application appearance synchronization", () => {
+  it("saves the performance toggle for the viewer and keeps the selected seasonal look", async () => {
+    window.history.replaceState({}, "", "/settings");
+    const api = createApi();
+    const rainyWinter = {
+      ...original,
+      locale: "cs" as const,
+      appearance: AppearancePreferencesSchema.parse({
+        mode: "winter",
+        weatherOverride: "rain",
+        daylightOverride: "day",
+      }),
+    };
+    vi.mocked(api.getProfiles).mockResolvedValue({
+      items: [rainyWinter],
+      limit: 5,
+    });
+    vi.mocked(api.updateProfile).mockImplementation(async (_id, patch) => ({
+      ...rainyWinter,
+      appearance: mergeAppearancePreferences(
+        rainyWinter.appearance,
+        patch.appearance ?? {},
+      ),
+    }));
+    const { container } = render(<App api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+    const label = "Optimalizace pro rychlost a plynulost";
+    const toggle = screen.getByRole("checkbox", { name: label });
+    const particles = () =>
+      container.querySelector(".theme-ambient__particles");
+    expect(toggle).not.toBeChecked();
+    expect(particles()).not.toHaveAttribute("hidden");
+
+    fireEvent.click(toggle);
+    expect(particles()).toHaveAttribute("hidden");
+    expect(document.documentElement).toHaveAttribute("data-theme", "winter");
+    expect(document.documentElement).toHaveAttribute("data-weather", "rain");
+    expect(document.documentElement).toHaveAttribute("data-period", "day");
+    expect(
+      container.querySelector(".theme-ambient__wet-glass"),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(chooserAppearance()).toEqual({
+        ...rainyWinter.appearance,
+        optimizePerformance: true,
+      }),
+    );
+    expect(api.updateProfile).toHaveBeenLastCalledWith("alex", {
+      appearance: { optimizePerformance: true },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(
+      container.querySelector(".winter-search-ice"),
+    ).not.toBeInTheDocument();
+    expect(
+      container.querySelector(".theme-search-splash"),
+    ).not.toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Profile menu for Alex" }),
+    );
+    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    const savedToggle = screen.getByRole("checkbox", { name: label });
+    expect(savedToggle).toBeChecked();
+    fireEvent.click(savedToggle);
+    expect(particles()).not.toHaveAttribute("hidden");
+    await waitFor(() =>
+      expect(chooserAppearance()).toEqual(rainyWinter.appearance),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    expect(container.querySelector(".winter-search-ice")).toBeInTheDocument();
+    expect(container.querySelector(".theme-search-splash")).toBeInTheDocument();
+  });
+
   it("offers desktop server selection and exit in the profile menu", async () => {
     const desktop = {
       quit: vi.fn().mockResolvedValue(undefined),

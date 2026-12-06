@@ -222,6 +222,7 @@ export const MediaVariantSchema = z
     ref: MediaCandidateRefSchema,
     variantId: z.string().trim().min(1).max(240),
     format: MediaFormatSchema,
+    qualityVotes: MediaCandidateSchema.shape.qualityVotes,
     directPlay: z.boolean(),
     supportsHttpRange: z.boolean(),
     embeddedSubtitles: z.array(EmbeddedSubtitleTrackSchema).max(100),

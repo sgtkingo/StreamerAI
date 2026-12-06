@@ -24,6 +24,7 @@ interface HomePageProps {
   profileId: string;
   locale: string;
   playbackPreferences: PlaybackPreferences;
+  optimizeThemePerformance: boolean;
   version?: number;
   onLibraryChanged: () => void;
   onPlaybackReady: (
@@ -60,6 +61,7 @@ export function HomePage({
   profileId,
   locale,
   playbackPreferences,
+  optimizeThemePerformance,
   version,
   onLibraryChanged,
   onPlaybackReady,
@@ -859,8 +861,12 @@ export function HomePage({
           Describe a feeling, actor, era or the people you are watching with.
         </p>
         <form className="composer-form" onSubmit={submit}>
-          <WinterSearchIce />
-          <canvas className="theme-search-splash" aria-hidden="true" />
+          {!optimizeThemePerformance && (
+            <>
+              <WinterSearchIce />
+              <canvas className="theme-search-splash" aria-hidden="true" />
+            </>
+          )}
           <label className="sr-only" htmlFor="discovery-query">
             Ask StreamerAI for a movie or series
           </label>

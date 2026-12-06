@@ -764,6 +764,7 @@ describe("TitleDetail", () => {
       seasonNumber: 1,
       episodeNumber: 1,
       checkedAt: "2026-09-29T20:00:00.000Z",
+      qualityVotes: index === 0 ? { positive: 9, negative: 0 } : undefined,
     }));
     const seriesTitle: CatalogTitle = { ...title, sources };
     const detail: Detail = {
@@ -833,10 +834,16 @@ describe("TitleDetail", () => {
     const menu = await within(episode).findByRole("group", {
       name: "Search results for episode 1",
     });
+    expect(
+      await within(menu).findByRole("img", {
+        name: "Webshare votes: likes 9, dislikes 0",
+      }),
+    ).toHaveTextContent("↑ 9 ↓ 0");
     const localSource = await within(menu).findByRole("button", {
       name: /Source 2/,
     });
     expect(within(localSource).getByText("Local files")).toBeInTheDocument();
+    expect(within(localSource).queryByRole("img")).not.toBeInTheDocument();
     expect(localSource.querySelector("img")).toHaveAttribute(
       "src",
       "/source-icons/local-files.svg",

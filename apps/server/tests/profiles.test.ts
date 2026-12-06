@@ -224,6 +224,7 @@ describe("viewer profiles", () => {
       mode: "autumn",
       seasonalMode: "autumn",
       ambientMotion: false,
+      optimizePerformance: false,
       weatherOverride: "rain",
       daylightOverride: "night",
     };
@@ -234,15 +235,21 @@ describe("viewer profiles", () => {
         payload: { appearance },
       });
     await patch(initial);
+    const optimized = await patch({ optimizePerformance: true });
+    expect(optimized.statusCode).toBe(200);
+    expect(optimized.json().appearance).toEqual({
+      ...initial,
+      optimizePerformance: true,
+    });
     const cinematic = await patch({ mode: "cinematic" });
     expect(cinematic.statusCode).toBe(200);
     expect(cinematic.json().appearance).toEqual({
-      ...initial,
+      ...optimized.json().appearance,
       mode: "cinematic",
     });
     const winter = await patch({ mode: "winter" });
     expect(winter.json().appearance).toEqual({
-      ...initial,
+      ...optimized.json().appearance,
       mode: "winter",
       seasonalMode: "winter",
     });
@@ -273,6 +280,7 @@ describe("viewer profiles", () => {
       { seasonalMode: "cinematic" },
       { weatherOverride: "hail" },
       { daylightOverride: "dusk" },
+      { optimizePerformance: "true" },
     ]) {
       expect((await patch(invalid)).statusCode).toBe(400);
     }

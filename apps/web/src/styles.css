@@ -1516,6 +1516,16 @@ textarea:not(:disabled):hover {
   color: #8f9eaf;
   font-size: 10px;
 }
+.title-detail__source-option-votes {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.title-detail__provider-votes-up {
+  color: var(--success);
+}
+.title-detail__provider-votes-down {
+  color: var(--error);
+}
 .title-detail__source-option-filename {
   overflow-wrap: anywhere;
 }

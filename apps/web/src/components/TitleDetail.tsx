@@ -126,6 +126,8 @@ function SourceOptionContent({
   label: string;
   aiReason?: string;
 }) {
+  const provider = sourceName(source.providerId);
+  const votes = source.qualityVotes;
   return (
     <>
       <span className="title-detail__source-option-main">
@@ -144,7 +146,27 @@ function SourceOptionContent({
               </span>
             )}
           </span>
-          <small>{sourceName(source.providerId)}</small>
+          <small>
+            {provider}
+            {votes && (
+              <>
+                {" · "}
+                <span
+                  className="title-detail__source-option-votes"
+                  role="img"
+                  aria-label={`${provider} votes: likes ${votes.positive}, dislikes ${votes.negative}`}
+                  title={`Votes on ${provider}`}
+                >
+                  <span className="title-detail__provider-votes-up">
+                    ↑ {votes.positive}
+                  </span>{" "}
+                  <span className="title-detail__provider-votes-down">
+                    ↓ {votes.negative}
+                  </span>
+                </span>
+              </>
+            )}
+          </small>
           <small className="title-detail__source-option-filename">
             {source.releaseName}
           </small>
@@ -712,14 +734,24 @@ export function TitleDetail({
   const sourceChoicesFor = (
     episode: EpisodeSelection,
     searched: TitleSource[],
-  ) =>
-    orderSources(
-      [...sourcesFor(episode), ...searched].filter(
-        (source, index, all) =>
-          all.findIndex((item) => item.id === source.id) === index,
-      ),
-      episode,
+  ) => {
+    const sources = new Map(
+      sourcesFor(episode).map((source) => [source.id, source]),
     );
+    for (const source of searched) {
+      const previous = sources.get(source.id);
+      sources.set(
+        source.id,
+        previous
+          ? {
+              ...previous,
+              qualityVotes: source.qualityVotes ?? previous.qualityVotes,
+            }
+          : source,
+      );
+    }
+    return orderSources([...sources.values()], episode);
+  };
   const pickWithAi = async (
     sources: TitleSource[],
     episode?: EpisodeSelection,

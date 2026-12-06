@@ -244,6 +244,7 @@ export class WebshareMediaProvider implements MediaProvider {
         ref: candidate,
         variantId: candidate.candidateId,
         format: formatFromMeasuredMedia(file.name, file.type, file.media),
+        ...(file.qualityVotes ? { qualityVotes: file.qualityVotes } : {}),
         directPlay: true,
         supportsHttpRange: true,
         embeddedSubtitles: [],

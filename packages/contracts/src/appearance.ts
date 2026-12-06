@@ -46,6 +46,7 @@ export const AppearancePreferencesSchema = z
   .object({
     mode: ThemeModeSchema.default("auto"),
     ambientMotion: z.boolean().default(true),
+    optimizePerformance: z.boolean().default(false),
     seasonalMode: SeasonalThemeModeSchema.optional(),
     weatherOverride: WeatherOverrideSchema.default("auto"),
     daylightOverride: DaylightOverrideSchema.default("auto"),
@@ -67,6 +68,7 @@ export const AppearancePatchSchema = z
   .object({
     mode: ThemeModeSchema.optional(),
     ambientMotion: z.boolean().optional(),
+    optimizePerformance: z.boolean().optional(),
     seasonalMode: SeasonalThemeModeSchema.optional(),
     weatherOverride: WeatherOverrideSchema.optional(),
     daylightOverride: DaylightOverrideSchema.optional(),

@@ -3001,7 +3001,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 episodeNumber: episode.episodeNumber,
                 checkedAt: checked.provenance.retrievedAt,
                 rankingScore,
-                qualityVotes: candidate.qualityVotes,
+                qualityVotes: checked.qualityVotes ?? candidate.qualityVotes,
                 supportsHttpRange: checked.supportsHttpRange,
                 directPlay: checked.directPlay,
               });
@@ -4468,7 +4468,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               episodeNumber: episode?.episode ?? null,
               checkedAt: item.variant.provenance.retrievedAt,
               rankingScore,
-              qualityVotes: item.candidate.qualityVotes,
+              qualityVotes:
+                item.variant.qualityVotes ?? item.candidate.qualityVotes,
               supportsHttpRange: item.variant.supportsHttpRange,
               directPlay: item.variant.directPlay,
             },

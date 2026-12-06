@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### New
+
+- Enable a faster seasonal theme with a static background and fewer decorative
+  effects in Appearance settings.
+- Source previews show the provider's like and dislike counts when available.
 
 ## v0.18.1 (2026-12-06)
 
