@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.20.0 (2026-12-08)
+
 ### Improved
 
 - Browse using cached source availability. Play validates sources on demand and
