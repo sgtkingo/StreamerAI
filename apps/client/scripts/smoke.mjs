@@ -14,7 +14,18 @@ if (
   throw new Error(
     "The native smoke test directory is outside its expected location.",
   );
+let available = true;
 const server = createServer((request, response) => {
+  if (["/simulate-outage", "/restore-connection"].includes(request.url)) {
+    available = request.url === "/restore-connection";
+    response.writeHead(204).end();
+    return;
+  }
+  if (!available) {
+    response.writeHead(530, { "content-type": "text/html" });
+    response.end("<h1>Cloudflare Tunnel unavailable (1033)</h1>");
+    return;
+  }
   if (request.url === "/api/v1/installation/discovery") {
     response.setHeader("content-type", "application/json");
     response.end(
@@ -80,7 +91,7 @@ try {
   };
   child.stdout.on("data", collect);
   child.stderr.on("data", collect);
-  const timeout = setTimeout(() => child.kill(), 20_000);
+  const timeout = setTimeout(() => child.kill(), 35_000);
   const code = await new Promise((resolve, reject) => {
     child.on("error", reject);
     child.on("exit", resolve);

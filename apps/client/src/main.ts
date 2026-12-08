@@ -13,6 +13,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   discoverServers,
+  ServerConnectionError,
   verifyDiscoveredServer,
 } from "@streamer-ai/discovery";
 import {
@@ -24,7 +25,7 @@ import {
   REMOTE_WEB_PREFERENCES,
 } from "./security.js";
 import { loadClientState, saveClientState } from "./settings.js";
-import type { ClientState } from "./types.js";
+import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
 import { windowsLocation } from "./location.js";
@@ -51,6 +52,12 @@ let updater: ClientUpdater | null = null;
 let starting = true;
 let pendingServer: { id: number; url: string } | null = null;
 let locationPending = false;
+let recovery: {
+  server: ServerAnnouncement;
+  controller: AbortController;
+  timer?: ReturnType<typeof setTimeout>;
+  status: RecoveryStatus;
+} | null = null;
 
 /** LAN discovery plus the local server, which multicast does not announce. */
 async function findServers(): Promise<ServerAnnouncement[]> {
@@ -78,7 +85,7 @@ app.on("second-instance", (_event, argv) => {
     if (value) pendingLink = value;
     return;
   }
-  if (value) void connect(value).catch(showError);
+  if (value) void connectChoice(value).catch(showError);
   else if (remote && !remote.isDestroyed()) {
     remote.show();
     remote.focus();
@@ -87,7 +94,7 @@ app.on("second-instance", (_event, argv) => {
 app.on("open-url", (event, value) => {
   event.preventDefault();
   if (starting) pendingLink = value;
-  else void connect(value).catch(showError);
+  else void connectChoice(value).catch(showError);
 });
 
 function showError(error: unknown) {
@@ -128,10 +135,12 @@ function showChooser() {
       if (target !== shellUrl) event.preventDefault();
     });
     chooser.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
+    chooser.webContents.on("did-finish-load", publishRecovery);
     const current = chooser;
     current.on("closed", () => {
       if (chooser !== current) return;
       chooser = null;
+      stopRecovery();
       if (!remote && !starting && process.platform !== "darwin") app.quit();
     });
     void chooser.loadURL(shellUrl);
@@ -147,20 +156,105 @@ function trusted(event: IpcMainInvokeEvent) {
   )
     throw new Error("This operation is only available in server selection.");
 }
-function connect(input: string, expected?: string): Promise<void> {
+function connect(
+  input: string,
+  expected?: string,
+  signal?: AbortSignal,
+): Promise<void> {
   if (connecting)
     return Promise.reject(new Error("A server change is already in progress."));
-  connecting = openServer(input, expected).finally(() => {
+  connecting = openServer(input, expected, signal).finally(() => {
     connecting = null;
   });
   return connecting;
 }
-async function openServer(input: string, expected?: string) {
+async function connectChoice(input: string, expected?: string) {
+  if (recovery) {
+    stopRecovery();
+    await connecting?.catch(() => undefined);
+  }
+  await connect(input, expected);
+}
+function publishRecovery() {
+  if (chooser && !chooser.isDestroyed())
+    chooser.webContents.send("client:recovery", recovery?.status ?? null);
+}
+function stopRecovery() {
+  if (!recovery) return;
+  clearTimeout(recovery.timer);
+  recovery.controller.abort();
+  recovery = null;
+  publishRecovery();
+}
+function startRecovery(server: ServerAnnouncement, error?: Error) {
+  stopRecovery();
+  recovery = {
+    server,
+    controller: new AbortController(),
+    status: { server: server.name, state: "waiting", attempt: 0 },
+  };
+  showChooser();
+  if (error) waitForRetry(recovery, error);
+  else void retryConnection();
+}
+function waitForRetry(current: NonNullable<typeof recovery>, error: unknown) {
+  const kind =
+    error instanceof ServerConnectionError ? error.kind : "unavailable";
+  current.status = {
+    ...current.status,
+    state:
+      kind === "access"
+        ? "access"
+        : kind === "identity"
+          ? "blocked"
+          : "waiting",
+    detail:
+      kind === "identity" && error instanceof Error ? error.message : undefined,
+  };
+  if (kind !== "identity") {
+    const delay = Math.min(
+      2_000 * 2 ** Math.max(current.status.attempt - 1, 0),
+      30_000,
+    );
+    current.timer = setTimeout(() => void retryConnection(), delay);
+  }
+  publishRecovery();
+}
+async function retryConnection() {
+  const current = recovery;
+  if (!current || current.status.state === "checking") return;
+  clearTimeout(current.timer);
+  current.status = {
+    server: current.server.name,
+    state: "checking",
+    attempt: current.status.attempt + 1,
+  };
+  publishRecovery();
+  try {
+    await connecting?.catch(() => undefined);
+    if (recovery !== current) return;
+    await connect(
+      current.server.url,
+      current.server.serverId,
+      current.controller.signal,
+    );
+    if (recovery === current) stopRecovery();
+  } catch (error) {
+    if (recovery === current) waitForRetry(current, error);
+  }
+}
+async function openServer(
+  input: string,
+  expected?: string,
+  signal?: AbortSignal,
+) {
   const parsed = parseConnectionInput(input);
   const announcement = await verifyDiscoveredServer(parsed.url, {
     expectedServerId: expected ?? parsed.expectedServerId,
     fetch: net.fetch as typeof fetch,
+    signal,
   });
+  signal?.throwIfAborted();
   const current = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -184,9 +278,27 @@ async function openServer(input: string, expected?: string) {
       if (isSafeExternalUrl(target)) void shell.openExternal(target);
     }
   });
-  current.webContents.on("will-redirect", (event, target) => {
-    if (!isServerNavigation(target, announcement.url)) event.preventDefault();
-  });
+  let blockedRedirect: ServerConnectionError | undefined;
+  current.webContents.on(
+    "will-redirect",
+    (event, target, _inPlace, mainFrame) => {
+      if (isServerNavigation(target, announcement.url)) return;
+      event.preventDefault();
+      if (mainFrame) {
+        blockedRedirect =
+          /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\//i.test(target)
+            ? new ServerConnectionError(
+                "Remote access authentication is required. Check Cloudflare One Client.",
+                "access",
+              )
+            : new ServerConnectionError(
+                "The server redirected to a different address. Verify its URL before reconnecting.",
+                "identity",
+              );
+        recoverFromNavigation(blockedRedirect);
+      }
+    },
+  );
   current.webContents.setWindowOpenHandler(({ url }) => {
     if (isSafeExternalUrl(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -200,25 +312,34 @@ async function openServer(input: string, expected?: string) {
       app.quit();
     }
   });
+  function recoverFromNavigation(error: Error) {
+    if (remote !== current) return;
+    remote = null;
+    startRecovery(announcement, error);
+    current.destroy();
+  }
   current.webContents.on(
     "did-fail-load",
-    (_event, code, _description, _url, mainFrame) => {
-      if (mainFrame && code !== -3 && remote === current) {
-        remote = null;
-        showError(
-          new Error(
-            "The home server is unavailable. Check its address, certificate and network connection.",
-          ),
-        );
-        current.destroy();
-      }
+    (_event, code, description, _url, mainFrame) => {
+      if (!mainFrame || code === -3) return;
+      const error = description.includes("ERR_CERT_")
+        ? new ServerConnectionError(
+            "The server certificate is not trusted. Check the server's certificate and your device's trusted CA settings.",
+            "identity",
+          )
+        : new Error("The home server is unavailable.");
+      recoverFromNavigation(error);
     },
   );
   let status = 0;
   const recordStatus = (_event: Electron.Event, _url: string, code: number) => {
     status = code;
+    if (code >= 500 || code === 401 || code === 403)
+      recoverFromNavigation(navigationStatus(code));
   };
   current.webContents.on("did-navigate", recordStatus);
+  const stopLoading = () => current.webContents.stop();
+  signal?.addEventListener("abort", stopLoading, { once: true });
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([
@@ -230,13 +351,13 @@ async function openServer(input: string, expected?: string) {
         );
       }),
     ]);
-    if (status >= 400)
-      throw new Error(
-        `The home server could not open StreamerAI (HTTP ${status}).`,
-      );
-    const nextState = { ...state, selected: announcement };
-    await saveClientState(settingsFile, nextState);
-    state = nextState;
+    if (status >= 400) throw navigationStatus(status);
+    signal?.throwIfAborted();
+    if (!signal) {
+      const nextState = { ...state, selected: announcement };
+      await saveClientState(settingsFile, nextState);
+      state = nextState;
+    }
     const prior = remote;
     remote = current;
     if (!smokeUrl) current.show();
@@ -244,13 +365,19 @@ async function openServer(input: string, expected?: string) {
     prior?.destroy();
   } catch (error) {
     if (!current.isDestroyed()) current.destroy();
-    throw error;
+    throw blockedRedirect ?? error;
   } finally {
     clearTimeout(timeout);
     pendingServer = null;
-    if (!current.isDestroyed())
-      current.webContents.removeListener("did-navigate", recordStatus);
+    signal?.removeEventListener("abort", stopLoading);
   }
+}
+
+function navigationStatus(code: number) {
+  return new ServerConnectionError(
+    `The home server could not open StreamerAI (HTTP ${code}).`,
+    code === 401 || code === 403 ? "access" : "unavailable",
+  );
 }
 
 app
@@ -422,7 +549,15 @@ app
           typeof candidate.expectedServerId !== "string")
       )
         throw new Error("Invalid server address.");
-      await connect(candidate.address, candidate.expectedServerId);
+      await connectChoice(candidate.address, candidate.expectedServerId);
+    });
+    ipcMain.handle("client:recovery", async (event, action: unknown) => {
+      trusted(event);
+      if (action === "retry") await retryConnection();
+      if (action === "choose") {
+        stopRecovery();
+        await connecting?.catch(() => undefined);
+      }
     });
     ipcMain.handle("client:forget", async (event) => {
       trusted(event);
@@ -468,16 +603,19 @@ app
       ]),
     );
     if (smokeUrl) {
+      console.log("Starting native smoke test");
       showChooser();
       const shellWindow = chooser as BrowserWindow | null;
       if (!shellWindow) throw new Error("Missing chooser window");
       await new Promise<void>((resolve) =>
         shellWindow.webContents.once("did-finish-load", () => resolve()),
       );
+      console.log("Native chooser loaded");
       const local = await shellWindow.webContents.executeJavaScript(
         "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop})",
       );
       await connect(smokeUrl, "smoke-server");
+      console.log("Native server loaded");
       const remoteWindow = remote as BrowserWindow | null;
       if (!remoteWindow) throw new Error("Missing server window");
       const remoteState = await remoteWindow.webContents.executeJavaScript(
@@ -507,6 +645,41 @@ app
         (await loadClientState(settingsFile)).selected?.url !== smokeUrl
       )
         throw new Error("A failing server switch changed the selected server.");
+      await net.fetch(`${smokeUrl}/simulate-outage`);
+      console.log("Simulating tunnel outage");
+      await remoteWindow.loadURL(smokeUrl).catch(() => undefined);
+      const waitFor = async (condition: () => boolean, message: string) => {
+        const deadline = Date.now() + 10_000;
+        while (!condition()) {
+          if (Date.now() >= deadline) throw new Error(message);
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
+      };
+      await waitFor(
+        () =>
+          recovery?.status.state === "waiting" && recovery.status.attempt > 0,
+        "Missing retry after HTTP 530 on the selected server.",
+      );
+      const reconnectTitle = await shellWindow.webContents.executeJavaScript(
+        "document.getElementById('recovery-title').textContent",
+      );
+      if (reconnectTitle !== "Reconnecting to your home server")
+        throw new Error(
+          "The chooser did not show the connection recovery status.",
+        );
+      await net.fetch(`${smokeUrl}/restore-connection`);
+      console.log("Restoring tunnel fixture");
+      await waitFor(
+        () => remote !== null && recovery === null,
+        "The selected server did not reconnect automatically.",
+      );
+      const reconnected = remote as BrowserWindow | null;
+      if (
+        !reconnected ||
+        reconnected === remoteWindow ||
+        state.selected?.url !== smokeUrl
+      )
+        throw new Error("Recovery lost the selected server.");
       console.log(
         "CLIENT_SMOKE " +
           JSON.stringify({
@@ -514,9 +687,10 @@ app
             remote: remoteState,
             sandbox: REMOTE_WEB_PREFERENCES.sandbox,
             contextIsolation: REMOTE_WEB_PREFERENCES.contextIsolation,
+            recoveredFromHttp530: true,
           }),
       );
-      remoteWindow.close();
+      reconnected.close();
       return;
     }
     if (app.isPackaged && process.platform === "win32") {
@@ -552,9 +726,7 @@ app
       pendingLink = undefined;
       await connect(link).catch(showError);
     } else if (state.selected && !remote && !chooser)
-      await connect(state.selected.url, state.selected.serverId).catch(
-        showError,
-      );
+      startRecovery(state.selected);
     else if (!remote && !chooser) showChooser();
   })
   .catch((error: unknown) => {
@@ -562,6 +734,7 @@ app
     showError(error);
   });
 app.on("will-quit", () => {
+  stopRecovery();
   updater?.stop();
   updater?.installOnQuit();
 });

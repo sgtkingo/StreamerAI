@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- StreamerAI reconnects to the saved home server after a network or Cloudflare
+  Tunnel outage. Connection messages show the retry state and explain when
+  Cloudflare One Client needs attention.
 
 ## v0.20.0 (2026-12-08)
 

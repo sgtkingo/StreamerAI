@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
 import {
   apiClient,
+  ApiConnectionError,
   type AuthStatus,
   type ProfileDraft,
   type StreamerApi,
 } from "./api/client";
 import { AppShell } from "./components/AppShell";
+import { ConnectionRecovery } from "./components/ConnectionRecovery";
 import { DownloadProvider } from "./components/DownloadManager";
 import { ServerUpdateReminder } from "./components/ServerUpdates";
 import { Brand } from "./components/Brand";
@@ -162,8 +164,11 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
             }
           }
         }
-      } catch {
-        if (active) setSetupState("required");
+      } catch (reason) {
+        if (!active) return;
+        if (reason instanceof ApiConnectionError)
+          setAuthError(safeErrorMessage(reason));
+        else setSetupState("required");
       }
     };
     void initialize();
@@ -413,6 +418,17 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
       onProfileUpdated={updateProfile}
     >
       {renderScreen()}
+      {!forceOnboarding && api === apiClient && (
+        <ConnectionRecovery
+          onRecovered={() => {
+            if (
+              !activeProfile &&
+              (authError || profilesError || setupState !== "complete")
+            )
+              setAuthVersion((value) => value + 1);
+          }}
+        />
+      )}
     </ThemeProvider>
   );
 }

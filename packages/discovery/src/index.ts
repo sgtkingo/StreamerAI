@@ -273,12 +273,22 @@ export async function discoverServers(
     await close(socket);
   }
 }
+export class ServerConnectionError extends Error {
+  constructor(
+    message: string,
+    readonly kind: "access" | "unavailable" | "identity",
+  ) {
+    super(message);
+  }
+}
+
 export async function verifyDiscoveredServer(
   input: string,
   options: {
     expectedServerId?: string;
     timeoutMs?: number;
     fetch?: typeof fetch;
+    signal?: AbortSignal;
   } = {},
 ): Promise<ServerAnnouncement> {
   const url = normalizeServerUrl(input);
@@ -286,16 +296,20 @@ export async function verifyDiscoveredServer(
     url + "/api/v1/installation/discovery",
     {
       headers: { accept: "application/json" },
+      cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(
-        Math.max(100, Math.min(options.timeoutMs ?? 5000, 15_000)),
-      ),
+      signal: AbortSignal.any([
+        ...(options.signal ? [options.signal] : []),
+        AbortSignal.timeout(
+          Math.max(100, Math.min(options.timeoutMs ?? 5000, 15_000)),
+        ),
+      ]),
     },
   );
   if (!response.ok) {
     if (
       url.startsWith("https:") &&
-      (response.status === 401 ||
+      ([401, 403].includes(response.status) ||
         response.type === "opaqueredirect" ||
         (response.status >= 300 &&
           response.status < 400 &&
@@ -303,15 +317,21 @@ export async function verifyDiscoveredServer(
             response.headers.get("location") ?? "",
           )))
     )
-      throw new Error(
+      throw new ServerConnectionError(
         "The server requires remote access authentication. For Cloudflare Access, sign in to your organization's Cloudflare One Client (WARP) and connect again.",
+        "access",
       );
-    throw new Error(
+    throw new ServerConnectionError(
       "The server could not be reached. Check its address and network connection.",
+      "unavailable",
     );
   }
   const reader = response.body?.getReader();
-  if (!reader) throw new Error("Invalid server identity response.");
+  if (!reader)
+    throw new ServerConnectionError(
+      "Invalid server identity response.",
+      "identity",
+    );
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
@@ -320,7 +340,10 @@ export async function verifyDiscoveredServer(
     size += part.value.length;
     if (size > MAX_PACKET_BYTES) {
       await reader.cancel();
-      throw new Error("Invalid server identity response.");
+      throw new ServerConnectionError(
+        "Invalid server identity response.",
+        "identity",
+      );
     }
     chunks.push(part.value);
   }
@@ -329,8 +352,9 @@ export async function verifyDiscoveredServer(
   try {
     value = JSON.parse(serialized);
   } catch {
-    throw new Error(
+    throw new ServerConnectionError(
       "This address did not return a StreamerAI server identity.",
+      "identity",
     );
   }
   const announcement = parseAnnouncement(value);
@@ -339,8 +363,9 @@ export async function verifyDiscoveredServer(
     (options.expectedServerId &&
       options.expectedServerId !== announcement.serverId)
   )
-    throw new Error(
+    throw new ServerConnectionError(
       "The server identity changed. Choose the server again before pairing.",
+      "identity",
     );
   return { ...announcement, url };
 }

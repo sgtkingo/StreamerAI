@@ -1,4 +1,8 @@
 import { trackUpdateWrite } from "../update-writes";
+import {
+  connectionInterrupted,
+  isGatewayFailure,
+} from "../connection-recovery";
 import type {
   DiscoveryRequest,
   DiscoveryResponse,
@@ -816,6 +820,8 @@ export class ApiError extends Error {
   }
 }
 
+export class ApiConnectionError extends ApiError {}
+
 const domainErrorMessages: Record<string, string> = {
   SPEECH_NOT_READY:
     "Ask the household owner to enable Voice search in Administration → Services.",
@@ -980,7 +986,9 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
     });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
-    throw new ApiError(
+    if (typeof window !== "undefined")
+      window.dispatchEvent(new Event(connectionInterrupted));
+    throw new ApiConnectionError(
       "The home server is unreachable. Check that StreamerAI is running.",
     );
   }
@@ -989,6 +997,20 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
     // Read only the stable domain code. Never surface upstream messages or bodies:
     // they can contain provider details or credentials.
     const code = await readPublicErrorCode(response);
+    if (
+      code === "CLOUDFLARE_ACCESS_REQUIRED" ||
+      (!code && isGatewayFailure(response))
+    ) {
+      if (typeof window !== "undefined")
+        window.dispatchEvent(new Event(connectionInterrupted));
+      throw new ApiConnectionError(
+        code
+          ? "Remote access requires Cloudflare One Client."
+          : "The home server is currently unreachable.",
+        response.status,
+        code,
+      );
+    }
     if (
       (code === "AUTH_REQUIRED" ||
         code === "UNAUTHENTICATED" ||

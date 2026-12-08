@@ -12,6 +12,7 @@ import type {
 import type { StreamerApi } from "../api/client";
 import { safeErrorMessage } from "../api/client";
 import { lockBodyScroll } from "../body-scroll-lock";
+import { connectionInterrupted } from "../connection-recovery";
 import { applyAudioOutput } from "../audio-output";
 import {
   preferredAudioTrack,
@@ -32,6 +33,8 @@ import {
   SUBTITLE_WINDOW_MS,
 } from "./subtitle-windows";
 import { parseWebVtt, subtitleTextAt, type SubtitleCue } from "./webvtt";
+
+const MEDIA_ERR_NETWORK = 2;
 
 interface LocalSubtitle {
   id: string;
@@ -1135,7 +1138,9 @@ export function VideoPlayer({
               setRetryingPlayback(false);
               setPlaybackError("");
             }}
-            onError={() => {
+            onError={(event) => {
+              if (event.currentTarget.error?.code === MEDIA_ERR_NETWORK)
+                window.dispatchEvent(new Event(connectionInterrupted));
               setMediaLoading(false);
               if (retryTimerRef.current !== null) {
                 clearTimeout(retryTimerRef.current);

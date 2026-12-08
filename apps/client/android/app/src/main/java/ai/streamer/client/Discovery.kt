@@ -26,6 +26,9 @@ data class HomeServer(val serverId: String, val householdId: String?, val name: 
     }
 }
 
+class RemoteAccessRequired : Exception("Check that Cloudflare One Client is connected to your organization. Sign in again if required.")
+class InvalidServerIdentity(message: String) : Exception(message)
+
 object Discovery {
     fun find(context: Context): List<HomeServer> {
         val manager = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
@@ -51,13 +54,14 @@ object Discovery {
     fun verify(input: ConnectionInput): HomeServer {
         val connection = URL(input.url + "/api/v1/installation/discovery").openConnection() as HttpURLConnection
         connection.connectTimeout = 5000; connection.readTimeout = 5000; connection.instanceFollowRedirects = false
+        connection.useCaches = false
         connection.setRequestProperty("Accept", "application/json")
         try {
             val status = connection.responseCode
             val redirect = connection.getHeaderField("Location").orEmpty()
-            if (input.url.startsWith("https://") && (status == 401 ||
+            if (input.url.startsWith("https://") && (status == 401 || status == 403 ||
                 status in 300..399 && Regex("^https://[a-z0-9-]+\\.cloudflareaccess\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(redirect))) {
-                error("Remote access authentication is required. For Cloudflare Access, sign in to your organization's Cloudflare One Client (WARP) and connect again.")
+                throw RemoteAccessRequired()
             }
             require(status == 200) { "The server cannot be reached. Check its address and network." }
             val bytes = connection.inputStream.use { stream ->
@@ -67,8 +71,10 @@ object Discovery {
                 output.toByteArray()
             }
             require(bytes.size <= 4096) { "Invalid server response." }
-            val server = HomeServer.parse(JSONObject(String(bytes, Charsets.UTF_8)))
-            require(input.serverId == null || input.serverId == server.serverId) { "The server identity changed. Choose the server again before pairing." }
+            val server = try { HomeServer.parse(JSONObject(String(bytes, Charsets.UTF_8))) }
+                catch (_: Exception) { throw InvalidServerIdentity("This address did not return a StreamerAI server identity.") }
+            if (input.serverId != null && input.serverId != server.serverId)
+                throw InvalidServerIdentity("The server identity changed. Choose the server again before pairing.")
             return server.copy(url = input.url)
         } finally { connection.disconnect() }
     }

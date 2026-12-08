@@ -6,5 +6,10 @@ const bridge: ClientBridge = Object.freeze({
   connect: (input: Parameters<ClientBridge["connect"]>[0]) =>
     ipcRenderer.invoke("client:connect", input),
   forget: () => ipcRenderer.invoke("client:forget"),
+  recovery: (action: Parameters<ClientBridge["recovery"]>[0]) =>
+    ipcRenderer.invoke("client:recovery", action),
+  onRecovery: (listener: Parameters<ClientBridge["onRecovery"]>[0]) => {
+    ipcRenderer.on("client:recovery", (_event, status) => listener(status));
+  },
 });
 contextBridge.exposeInMainWorld("streamerClient", bridge);

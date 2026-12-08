@@ -3,8 +3,13 @@ import type { ClientState } from "./types.js";
 const element = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 let selected: ServerAnnouncement | null = null;
+let lastChoice: { address: string; expectedServerId?: string } | undefined;
+let connecting = false;
 const error = (reason: unknown) => {
-  element("error").textContent =
+  element("connection-notice").hidden = false;
+  element("notice-title").textContent = "Could not connect";
+  element("retry-choice").hidden = !lastChoice;
+  element("notice-detail").textContent =
     reason instanceof Error
       ? reason.message.replace(
           /^Error invoking remote method '[^']+': (Error: )?/,
@@ -21,18 +26,75 @@ function showState(state: ClientState) {
     : "";
 }
 async function connect(address: string, expectedServerId?: string) {
-  element("error").textContent = "";
+  if (connecting) return;
+  connecting = true;
+  lastChoice = { address, expectedServerId };
+  element("connection-notice").hidden = false;
+  element("retry-choice").hidden = true;
+  element("notice-title").textContent = "Connecting to your home server…";
+  element("notice-detail").textContent =
+    "Checking the server address and identity.";
   element<HTMLButtonElement>("connect").disabled = true;
   try {
-    await window.streamerClient.connect({ address, expectedServerId });
+    await window.streamerClient.connect(lastChoice);
+    element("connection-notice").hidden = true;
     showState(await window.streamerClient.state());
   } catch (reason) {
     error(reason);
   } finally {
+    connecting = false;
     element<HTMLButtonElement>("connect").disabled = false;
   }
 }
+const recovery = element("recovery");
+const retryNow = element<HTMLButtonElement>("retry-now");
+const chooseServer = element<HTMLButtonElement>("choose-server");
+let discoveryStarted = false;
+let receivedRecovery = false;
+window.streamerClient.onRecovery((status) => {
+  if (!receivedRecovery && !status) void discover();
+  receivedRecovery = true;
+  const opening = recovery.hidden && !!status;
+  recovery.hidden = !status;
+  element("server-chooser").hidden = !!status;
+  if (!status) return;
+  element("recovery-title").textContent =
+    status.state === "access"
+      ? "Remote access needs attention"
+      : status.state === "blocked"
+        ? "Could not verify the server"
+        : "Reconnecting to your home server";
+  element("recovery-server").textContent = status.server;
+  element("recovery-detail").textContent =
+    status.state === "access"
+      ? "Check that Cloudflare One Client is connected to your organization. Sign in again if required. StreamerAI will keep checking."
+      : status.state === "blocked"
+        ? (status.detail ?? "Verify the saved server address.")
+        : status.state === "checking"
+          ? `Checking the server (attempt ${status.attempt})…`
+          : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
+  retryNow.disabled = status.state === "checking";
+  retryNow.textContent = retryNow.disabled ? "Checking…" : "Retry now";
+  if (opening) (retryNow.disabled ? chooseServer : retryNow).focus();
+});
+retryNow.addEventListener(
+  "click",
+  () => void window.streamerClient.recovery("retry").catch(error),
+);
+chooseServer.addEventListener("click", () => {
+  void window.streamerClient
+    .recovery("choose")
+    .then(() => {
+      if (!discoveryStarted) void discover();
+      element("address").focus();
+    })
+    .catch(error);
+});
+element("retry-choice").addEventListener("click", () => {
+  if (lastChoice) void connect(lastChoice.address, lastChoice.expectedServerId);
+});
 async function discover() {
+  discoveryStarted = true;
   element<HTMLButtonElement>("refresh").disabled = true;
   element("discovery-status").textContent = "Looking for your server…";
   element("servers").replaceChildren();
@@ -82,4 +144,3 @@ void window.streamerClient.state().then(showState).catch(error);
 window.addEventListener("focus", () => {
   void window.streamerClient.state().then(showState).catch(error);
 });
-void discover();
