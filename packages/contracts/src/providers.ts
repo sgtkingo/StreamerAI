@@ -236,7 +236,7 @@ export const PlaybackRequestSchema = z
   .object({
     profileId: z.string().trim().min(1).max(120),
     titleId: z.string().trim().min(1).max(160),
-    seasonNumber: z.number().int().positive().nullable().optional(),
+    seasonNumber: z.number().int().nonnegative().nullable().optional(),
     episodeNumber: z.number().int().positive().nullable().optional(),
     variant: MediaCandidateRefSchema.extend({
       variantId: z.string().trim().min(1).max(240),
@@ -272,6 +272,11 @@ export const PlaybackGrantSchema = z
     supportsHttpRange: z.boolean(),
     expiresAt: z.string().datetime({ offset: true }),
     embeddedSubtitles: z.array(EmbeddedSubtitleTrackSchema).max(100),
+    sourceId: z
+      .string()
+      .regex(/^[a-f0-9]{32}$/)
+      .optional(),
+    sourceFallback: z.enum(["ai", "ranked"]).optional(),
   })
   .strict();
 export type PlaybackGrant = z.infer<typeof PlaybackGrantSchema>;
@@ -612,6 +617,12 @@ export interface MediaProvider {
     request: PlaybackRequest,
     context: ProviderContext,
   ): Promise<PlaybackGrant>;
+  /** Inspect the file and issue a grant using the same provider response. */
+  prepareCandidatePlayback?(
+    candidate: MediaCandidateRef,
+    request: Omit<PlaybackRequest, "variant">,
+    context: ProviderContext,
+  ): Promise<{ playback: PlaybackGrant; variant: MediaVariant }>;
   /**
    * Renew the selected source behind an existing grant. The direct URL is
    * server-only and must pass the playback route's scheme/host policy.

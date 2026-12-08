@@ -191,15 +191,15 @@ Availability states:
 |---|---|---|
 | `available` | At least one verified usable variant exists. | Color tile and Play action. |
 | `partial` | Series has some but not all expected episodes. | Compound tile with exact coverage. |
-| `unavailable` | A completed, sufficiently broad media-provider search found no admissible result. | Grayscale tile, no Play. |
-| `unknown` | The check is pending, failed, stale or stopped before a conclusive result. | Do not claim unavailable; show Checking or Retry. |
+| `unavailable` | A completed, sufficiently broad media-provider search found no admissible result. | Grayscale tile with gray Play for an on-demand check. |
+| `unknown` | The check is pending, failed, stale or stopped before a conclusive result. | Show the pending or unknown state and gray Play. |
 
-After the initial result appears, a series may continue a provider-neutral,
-episode-by-episode deep search in the background. The system may mark an
-episode playable only after matching the exact season/episode identity and
-inspecting an admissible file. Search progress must not prevent playback of
-earlier verified episodes. Playback preparation must never substitute a
-different episode if the selected one becomes unavailable.
+Use cached availability during browsing. For a series, prepare the first regular
+episode or one episode after the last playback. Mark an episode playable after
+matching its identity and inspecting an admissible file. When a source fails
+during playback preparation, try another source for the same movie or episode.
+For a failed manual selection, let AI choose an alternative from compatible
+candidates and show the result to the viewer.
 
 Availability is rechecked immediately before playback. An expired cache or
 provider outage can never be converted into a factual `unavailable` state. A
@@ -406,7 +406,8 @@ The local database is a durable on-demand cache and user knowledge store:
 
 - canonical identity and stable structural metadata may use a long TTL;
 - ratings, popularity, releases and web trends use a shorter TTL;
-- positive streaming matches are cached briefly;
+- positive streaming matches and normalized provider search results can be reused
+  for browse and search;
 - negative availability is cached more briefly than positive availability;
 - provider results are always rechecked before playback;
 - direct media links are never cached;

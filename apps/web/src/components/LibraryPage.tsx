@@ -78,7 +78,7 @@ export function LibraryPage({
   const historyTriggerRef = useRef<HTMLButtonElement>(null);
   const historyDialogRef = useRef<HTMLElement>(null);
   const historyCloseRef = useRef<HTMLButtonElement>(null);
-  const playbackChecks = usePlaybackChecks(api, profileId);
+  const playbackChecks = usePlaybackChecks();
 
   useEffect(() => {
     if (libraryError) showToast(libraryError, "error");
@@ -274,6 +274,7 @@ export function LibraryPage({
       const response = sourceId
         ? await api.preparePlayback(profileId, item.id, episode, sourceId)
         : await api.preparePlayback(profileId, item.id, episode);
+      playbackChecks.markReady(item, episode);
       onPlaybackReady(item, response.playback, episode);
     } catch (error) {
       if (sourceId) setLibraryError(safeErrorMessage(error));
@@ -513,8 +514,6 @@ export function LibraryPage({
               onOpen={onOpenTitle}
               onDownloadSeries={onDownloadSeries}
               onPlay={play}
-              onCheck={playbackChecks.check}
-              onRetry={playbackChecks.retry}
               onPriority={togglePriority}
               playbackCheck={playbackChecks.stateFor(entry.title)}
               onAdd={() => undefined}

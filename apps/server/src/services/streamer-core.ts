@@ -106,8 +106,6 @@ export class StreamerCore {
   /** Resume positions for Fast Search files, which have no catalog title. */
   readonly directPositions: DirectPositionStore;
   private readonly priorities: TitlePriorityStore;
-  private scheduledChecksRunning = false;
-  private scheduledProfileCursor = 0;
 
   constructor(
     private readonly database: StreamerDatabase,
@@ -116,6 +114,7 @@ export class StreamerCore {
     private readonly sourceEnabled?: (
       profileId: string,
       providerId: string,
+      source?: TitleSource,
     ) => boolean,
     private readonly mediaProviderOrder?: (
       profileId: string,
@@ -159,31 +158,7 @@ export class StreamerCore {
     this.requireProfile(profileId);
     const stored = this.database.titles.get(titleId);
     if (stored === null) throw new UnknownTitleError(titleId);
-    const priority = this.priorities.toggle(profileId, titleId);
-    if (priority === "low") this.contentProvider.cancelSeriesSearch?.(titleId);
-    if (priority === "high" && this.contentProvider.mode === "live") {
-      this.priorities.noteExplicitCheck(profileId, titleId);
-      const { createdAt: _createdAt, updatedAt: _updatedAt, ...data } = stored;
-      const title = this.decorateTitle(
-        profileId,
-        CatalogTitleSchema.parse({
-          ...data,
-          inLibrary: false,
-          matchPercent: null,
-          progressPercent: null,
-        }),
-      );
-      if (title.kind === "series" && !title.seriesCoverage?.complete) {
-        void this.contentProvider
-          .getSeriesDetail?.(profileId, title, true)
-          .catch(() => undefined);
-      } else if (title.kind === "movie" && title.availability !== "available") {
-        void this.refreshMovieAvailability(profileId, titleId).catch(
-          () => undefined,
-        );
-      }
-    }
-    return priority;
+    return this.priorities.toggle(profileId, titleId);
   }
 
   recordTitleOpen(profileId: string, titleId: string): "low" | "high" {
@@ -378,10 +353,6 @@ export class StreamerCore {
       generatedAt: this.now().toISOString(),
       titles,
     });
-    this.startBackgroundSeriesSearches(
-      profileId,
-      feed.sections.flatMap((section) => section.items),
-    );
     return {
       ...feed,
       sections: feed.sections.map((section) => ({
@@ -393,113 +364,6 @@ export class StreamerCore {
         })),
       })),
     };
-  }
-
-  private startBackgroundSeriesSearches(
-    profileId: string,
-    titles: readonly CatalogTitle[],
-  ): void {
-    if (
-      this.contentProvider.mode !== "live" ||
-      !this.contentProvider.getSeriesDetail
-    )
-      return;
-    let active = this.contentProvider.activeSeriesSearchCount?.() ?? 0;
-    const visibleSearchRunning = titles.some((title) =>
-      this.contentProvider.isSeriesSearchActive?.(title.id),
-    );
-    let startedVisibleSearch = false;
-    const seen = new Set<string>();
-    for (const title of titles) {
-      if (active >= 3 && (visibleSearchRunning || startedVisibleSearch)) break;
-      if (seen.has(title.id)) continue;
-      seen.add(title.id);
-      if (
-        title.kind !== "series" ||
-        title.seriesCoverage?.complete ||
-        title.metadataProvider === "local-files" ||
-        this.contentProvider.isSeriesSearchActive?.(title.id)
-      )
-        continue;
-      if (!this.priorities.claimDue(profileId, title)) continue;
-      void this.contentProvider
-        .getSeriesDetail(profileId, title, true)
-        .catch(() => undefined);
-      active = this.contentProvider.activeSeriesSearchCount?.() ?? active + 1;
-      startedVisibleSearch = true;
-    }
-  }
-
-  private async refreshMovieAvailability(
-    profileId: string,
-    titleId: string,
-  ): Promise<void> {
-    try {
-      await this.checkPlayback(profileId, titleId);
-    } catch {
-      await this.forceTitleSearch(profileId, titleId);
-    }
-  }
-
-  /** Run a small due batch independent of whether a browser is open. */
-  async runScheduledAvailabilityChecks(): Promise<number> {
-    if (this.scheduledChecksRunning || this.contentProvider.mode !== "live")
-      return 0;
-    this.scheduledChecksRunning = true;
-    try {
-      const work: Array<Promise<unknown>> = [];
-      const titles = this.database.titles.list();
-      const profiles = this.database.profiles.list();
-      const offset = this.scheduledProfileCursor % Math.max(1, profiles.length);
-      this.scheduledProfileCursor += 1;
-      for (const profile of [
-        ...profiles.slice(offset),
-        ...profiles.slice(0, offset),
-      ]) {
-        const prioritized = titles
-          .map((stored) => ({
-            stored,
-            high: this.priorities.priority(profile.id, stored.id) === "high",
-          }))
-          .sort((a, b) => Number(b.high) - Number(a.high));
-        for (const { stored } of prioritized) {
-          if (work.length >= 2) break;
-          if (stored.metadataProvider === "local-files") continue;
-          if (stored.kind === "movie" && stored.availability === "available")
-            continue;
-          if (this.contentProvider.isSeriesSearchActive?.(stored.id)) continue;
-          const {
-            createdAt: _createdAt,
-            updatedAt: _updatedAt,
-            ...data
-          } = stored;
-          const title = this.decorateTitle(
-            profile.id,
-            CatalogTitleSchema.parse({
-              ...data,
-              inLibrary: false,
-              matchPercent: null,
-              progressPercent: null,
-            }),
-          );
-          if (!this.priorities.claimDue(profile.id, title)) continue;
-          work.push(
-            title.kind === "series"
-              ? (this.contentProvider.getSeriesDetail?.(
-                  profile.id,
-                  title,
-                  true,
-                ) ?? Promise.resolve())
-              : this.refreshMovieAvailability(profile.id, title.id),
-          );
-        }
-        if (work.length >= 2) break;
-      }
-      await Promise.allSettled(work);
-      return work.length;
-    } finally {
-      this.scheduledChecksRunning = false;
-    }
   }
 
   cancelDiscovery(profileId: string, idempotencyKey: string): boolean {
@@ -932,10 +796,6 @@ export class StreamerCore {
         },
       ];
     });
-    this.startBackgroundSeriesSearches(
-      profileId,
-      items.map((item) => item.title),
-    );
     return LibraryResponseSchema.parse({
       profileId,
       items: items.map((item) => ({
@@ -953,6 +813,7 @@ export class StreamerCore {
     profileId: string,
     titleId: string,
     retry = false,
+    prefetch = false,
   ): Promise<TitleDetail> {
     this.requireProfile(profileId);
     if (retry) this.priorities.noteExplicitCheck(profileId, titleId);
@@ -1005,9 +866,10 @@ export class StreamerCore {
             profileId,
             title,
             retry,
-            retry ||
-              this.contentProvider.isSeriesSearchActive?.(title.id) === true ||
-              this.priorities.claimDue(profileId, title),
+            prefetch || retry,
+            prefetch || retry
+              ? this.lastPlayedEpisode(profileId, titleId)
+              : undefined,
           )
         : null;
     if (series && series.seasons.length > 0 && title.formats.length > 0) {
@@ -1288,48 +1150,25 @@ export class StreamerCore {
       sourceId === undefined
         ? this.preferredSources.get(profileId, titleId, episode)
         : null;
-    // Let the provider resolve remembered search results from its own cache too.
-    // If that source has expired, the ordinary candidate search remains a fallback.
-    const rememberedAvailable = remembered !== null;
     try {
-      let result;
-      try {
-        result = await this.contentProvider.preparePlayback(
-          profileId,
-          title,
-          episode,
-          sourceId ?? (rememberedAvailable ? remembered : undefined),
-        );
-      } catch (error) {
-        if (sourceId !== undefined || !rememberedAvailable) throw error;
-        result = await this.contentProvider.preparePlayback(
-          profileId,
-          title,
-          episode,
-        );
-      }
-      playback = PlaybackGrantSchema.parse(result);
+      playback = PlaybackGrantSchema.parse(
+        remembered
+          ? await this.contentProvider.preparePlayback(
+              profileId,
+              title,
+              episode,
+              sourceId,
+              remembered,
+            )
+          : await this.contentProvider.preparePlayback(
+              profileId,
+              title,
+              episode,
+              sourceId,
+            ),
+      );
     } catch {
-      if (
-        !episode ||
-        sourceId !== undefined ||
-        this.contentProvider.forceSearchEpisode === undefined
-      )
-        throw new PlaybackRecheckError(titleId);
-      try {
-        this.priorities.noteExplicitCheck(profileId, titleId);
-        const sources = await this.contentProvider.forceSearchEpisode(
-          profileId,
-          title,
-          episode,
-        );
-        if (sources.length === 0) throw new PlaybackRecheckError(titleId);
-        playback = PlaybackGrantSchema.parse(
-          await this.contentProvider.preparePlayback(profileId, title, episode),
-        );
-      } catch {
-        throw new PlaybackRecheckError(titleId);
-      }
+      throw new PlaybackRecheckError(titleId);
     }
     const nowDate = this.now();
     if (
@@ -1349,8 +1188,9 @@ export class StreamerCore {
     }
     // A manually found episode source can live in the provider's search cache
     // before it appears in the stored title. Successful playback validates it.
-    if (sourceId !== undefined)
-      this.preferredSources.set(profileId, titleId, sourceId, episode);
+    const playedSource = playback.sourceId ?? sourceId;
+    if (playedSource !== undefined)
+      this.preferredSources.set(profileId, titleId, playedSource, episode);
     return playback;
   }
 
@@ -1415,6 +1255,21 @@ export class StreamerCore {
       });
     });
     this.priorities.played(profileId, titleId, episode);
+    if (episode && item.metadataProvider !== "local-files") {
+      const { createdAt: _createdAt, updatedAt: _updatedAt, ...stored } = item;
+      const title = this.decorateTitle(
+        profileId,
+        CatalogTitleSchema.parse({
+          ...stored,
+          inLibrary: true,
+          matchPercent: null,
+          progressPercent: null,
+        }),
+      );
+      void this.contentProvider
+        .getSeriesDetail?.(profileId, title, false, true, episode)
+        .catch(() => undefined);
+    }
     return { eventId, library: this.library(profileId) };
   }
 
@@ -1514,7 +1369,7 @@ export class StreamerCore {
         ? connectedTitleSources(
             title,
             (id, source) =>
-              this.sourceEnabled!(profileId, id) &&
+              this.sourceEnabled!(profileId, id, source) &&
               (!selection?.preferences.requireSeeking ||
                 source.supportsHttpRange === true) &&
               (!selection?.preferences.requireDirectPlay ||
@@ -1562,6 +1417,28 @@ export class StreamerCore {
           : null,
       priority: this.priorities.priority(profileId, item.id),
     });
+  }
+
+  private lastPlayedEpisode(
+    profileId: string,
+    titleId: string,
+  ): EpisodeSelection | undefined {
+    const last = this.priorities.lastEpisode(profileId, titleId);
+    if (last) return last;
+    const position = this.database.playbackPositions.latestEpisode(
+      profileId,
+      titleId,
+    );
+    if (
+      !position ||
+      position.seasonNumber === null ||
+      position.episodeNumber === null
+    )
+      return undefined;
+    return {
+      seasonNumber: position.seasonNumber,
+      episodeNumber: position.episodeNumber,
+    };
   }
 
   private failDiscoveryClaim(

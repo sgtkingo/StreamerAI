@@ -101,18 +101,20 @@ async function harness(
           seasonNumber: 1,
           title: "Season 1",
           provenance,
-          episodes: [1, 2].map((episodeNumber) => ({
-            ref: {
-              ...ref,
-              entityType: "episode",
-              externalId: `${ref.externalId}-${episodeNumber}`,
-            },
-            episodeNumber,
-            title: `Episode ${episodeNumber}`,
-            airDate: null,
-            runtimeMinutes: 45,
-            provenance,
-          })),
+          episodes: (ref.externalId === "2" ? [1] : [1, 2]).map(
+            (episodeNumber) => ({
+              ref: {
+                ...ref,
+                entityType: "episode",
+                externalId: `${ref.externalId}-${episodeNumber}`,
+              },
+              episodeNumber,
+              title: `Episode ${episodeNumber}`,
+              airDate: null,
+              runtimeMinutes: 45,
+              provenance,
+            }),
+          ),
         },
       ],
     })),
@@ -237,6 +239,10 @@ describe("discovery expansion and diagnostics", () => {
     expect(result.bestMatch?.title.seriesCoverage?.complete).toBe(true);
     expect(result.available[0]?.title.title).toBe("Project Hail Mary");
     expect(result.available[0]?.title.availability).toBe("partial");
+    expect(h.media.search).not.toHaveBeenCalledWith(
+      expect.objectContaining({ episodeNumber: 2 }),
+      expect.anything(),
+    );
     expect(h.generateStructured).toHaveBeenCalledTimes(2);
     expect(h.generateStructured.mock.calls[1]![0]).toMatchObject({
       outputSchemaName: "streamer_ai_discovery_expansion",

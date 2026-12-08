@@ -18,6 +18,7 @@ import { DownloadPage } from "./DownloadPage";
 import { FastSearchPage } from "./FastSearchPage";
 import { useTheme } from "../theme/ThemeProvider";
 import { ThemeSelect } from "../theme/ThemeSelect";
+import { useToasts } from "./ToastProvider";
 
 type Route = "home" | "library" | "downloads" | "search" | ProfilePage;
 
@@ -59,6 +60,7 @@ export function AppShell({
   playbackEnabled?: boolean;
 }) {
   const theme = useTheme();
+  const { showToast } = useToasts();
   const setPlaybackActive = theme.setPlaybackActive;
   const [route, setRoute] = useState<Route>(routeFromLocation);
   const [homeVisit, setHomeVisit] = useState(0);
@@ -114,6 +116,14 @@ export function AppShell({
       const response = sourceId
         ? await api.preparePlayback(profileId, title.id, episode, sourceId)
         : await api.preparePlayback(profileId, title.id, episode);
+      if (response.playback.sourceFallback) {
+        showToast(
+          response.playback.sourceFallback === "ai"
+            ? "The selected source is unavailable. Playing the source chosen by AI."
+            : "The selected source is unavailable. Playing the next best source.",
+          "info",
+        );
+      }
       setPlaybackClosing(false);
       setActivePlayback({
         title,
@@ -121,8 +131,9 @@ export function AppShell({
         episode,
         episodeTitle,
       });
+      return response.playback.sourceId;
     },
-    [api, profileId],
+    [api, profileId, showToast],
   );
 
   useEffect(() => {
@@ -424,9 +435,9 @@ export function AppShell({
           episode={activePlayback.episode}
           episodeTitle={activePlayback.episodeTitle}
           preferences={profile.playback}
-          onPlayEpisode={(episode, episodeTitle) =>
-            playFromDetail(activePlayback.title, episode, episodeTitle)
-          }
+          onPlayEpisode={async (episode, episodeTitle) => {
+            await playFromDetail(activePlayback.title, episode, episodeTitle);
+          }}
           onClosing={() => setPlaybackClosing(true)}
           onClose={() => {
             setPlaybackClosing(false);

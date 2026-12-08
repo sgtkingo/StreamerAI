@@ -9,107 +9,89 @@ afterEach(() => {
   for (const database of databases.splice(0)) database.close();
 });
 
-describe("scheduled availability checks", () => {
-  it("rechecks a prioritized series within minutes and cancels its search when priority is lowered", async () => {
-    let now = new Date("2026-09-27T12:00:00.000Z");
-    const database = openStreamerDatabase({
-      filename: ":memory:",
-      clock: () => now,
-    });
-    databases.push(database);
-    const preview = new PreviewContentProvider()
-      .bootstrapTitles()
-      .find((item) => item.title === "Dark")!;
-    const title = {
-      ...preview,
-      availability: "partial" as const,
-      seriesCoverage: {
-        ...preview.seriesCoverage!,
-        episodesAvailable: Math.max(
-          1,
-          preview.seriesCoverage!.episodesAvailable - 1,
-        ),
-        complete: false,
-      },
-    };
-    const getSeriesDetail = vi
-      .fn()
-      .mockResolvedValue({ status: "searching", seasons: [] });
-    const cancelSeriesSearch = vi.fn();
-    const provider = {
-      mode: "live",
-      bootstrapTitles: () => [title],
+function setup() {
+  const now = () => new Date("2026-09-27T12:00:00.000Z");
+  const database = openStreamerDatabase({ filename: ":memory:", clock: now });
+  databases.push(database);
+  const preview = new PreviewContentProvider();
+  const series = preview
+    .bootstrapTitles()
+    .find((item) => item.title === "Dark")!;
+  const movie = preview
+    .bootstrapTitles()
+    .find((item) => item.title === "Before Sunrise")!;
+  const getSeriesDetail = vi
+    .fn()
+    .mockResolvedValue({ status: "partial", seasons: [] });
+  const checkPlayback = vi.fn();
+  const forceSearchTitle = vi.fn();
+  const provider: StreamerContentProvider = {
+    id: "availability-test",
+    mode: "live",
+    bootstrapTitles: () => [series, movie],
+    buildHome: (input) => preview.buildHome(input),
+    discover: vi.fn(),
+    getSeriesDetail,
+    checkPlayback,
+    forceSearchTitle,
+  };
+  return {
+    core: new StreamerCore(database, now, provider),
+    series,
+    movie,
+    getSeriesDetail,
+    checkPlayback,
+    forceSearchTitle,
+  };
+}
+
+describe("on-demand availability", () => {
+  it("uses local snapshots for Home, Library, movie detail and Favorite", async () => {
+    const {
+      core,
+      series,
+      movie,
       getSeriesDetail,
-      cancelSeriesSearch,
-    } as unknown as StreamerContentProvider;
-    const core = new StreamerCore(database, () => now, provider);
-
-    expect(core.toggleTitlePriority("default", title.id)).toBe("high");
-    expect(getSeriesDetail).toHaveBeenCalledOnce();
-    expect(await core.runScheduledAvailabilityChecks()).toBe(0);
-    now = new Date(now.getTime() + 4 * 60_000);
-    expect(await core.runScheduledAvailabilityChecks()).toBe(1);
-    expect(getSeriesDetail).toHaveBeenCalledTimes(2);
-    expect(core.toggleTitlePriority("default", title.id)).toBe("low");
-    expect(cancelSeriesSearch).toHaveBeenCalledWith(title.id);
-  });
-
-  it("refreshes a complete series guide when due to discover new episodes", async () => {
-    let now = new Date("2026-09-27T12:00:00.000Z");
-    const database = openStreamerDatabase({
-      filename: ":memory:",
-      clock: () => now,
-    });
-    databases.push(database);
-    const title = new PreviewContentProvider()
-      .bootstrapTitles()
-      .find((item) => item.title === "Dark")!;
-    const getSeriesDetail = vi
-      .fn()
-      .mockResolvedValue({ status: "complete", seasons: [] });
-    const provider = {
-      mode: "live",
-      bootstrapTitles: () => [title],
-      getSeriesDetail,
-    } as unknown as StreamerContentProvider;
-    const core = new StreamerCore(database, () => now, provider);
-
-    expect(await core.runScheduledAvailabilityChecks()).toBe(0);
-    now = new Date(now.getTime() + 31 * 60 * 60_000);
-    expect(await core.runScheduledAvailabilityChecks()).toBe(1);
-    expect(getSeriesDetail).toHaveBeenCalledWith(
-      "default",
-      expect.objectContaining({ id: title.id }),
-      true,
-    );
-  });
-
-  it("leaves a low priority unavailable movie asleep until its daily slot", async () => {
-    let now = new Date("2026-09-27T12:00:00.000Z");
-    const database = openStreamerDatabase({
-      filename: ":memory:",
-      clock: () => now,
-    });
-    databases.push(database);
-    const title = new PreviewContentProvider()
-      .bootstrapTitles()
-      .find((item) => item.title === "Before Sunrise")!;
-    const forceSearchTitle = vi.fn().mockResolvedValue(title);
-    const checkPlayback = vi.fn().mockRejectedValue(new Error("missing"));
-    const provider = {
-      mode: "live",
-      bootstrapTitles: () => [title],
-      forceSearchTitle,
       checkPlayback,
-    } as unknown as StreamerContentProvider;
-    const core = new StreamerCore(database, () => now, provider);
-
-    expect(await core.runScheduledAvailabilityChecks()).toBe(0);
+      forceSearchTitle,
+    } = setup();
+    core.home("default");
+    core.library("default");
+    await core.titleDetail("default", movie.id);
+    expect(core.toggleTitlePriority("default", series.id)).toBe("high");
+    expect(core.toggleTitlePriority("default", movie.id)).toBe("high");
+    expect(core.toggleTitlePriority("default", series.id)).toBe("low");
+    expect(getSeriesDetail).not.toHaveBeenCalled();
     expect(checkPlayback).not.toHaveBeenCalled();
-    now = new Date(now.getTime() + 31 * 60 * 60_000);
-    expect(await core.runScheduledAvailabilityChecks()).toBe(1);
-    expect(checkPlayback).toHaveBeenCalledOnce();
-    expect(forceSearchTitle).toHaveBeenCalledOnce();
-    expect(await core.runScheduledAvailabilityChecks()).toBe(0);
+    expect(forceSearchTitle).not.toHaveBeenCalled();
+  });
+
+  it("passes the exact last played episode when warming a series", async () => {
+    const { core, series, getSeriesDetail } = setup();
+    await core.titleDetail("default", series.id, false, true);
+    expect(getSeriesDetail).toHaveBeenLastCalledWith(
+      "default",
+      expect.objectContaining({ id: series.id }),
+      false,
+      true,
+      undefined,
+    );
+    const watched = { seasonNumber: 1, episodeNumber: 10 };
+    core.recordPlaybackStart("default", series.id, watched);
+    expect(getSeriesDetail).toHaveBeenLastCalledWith(
+      "default",
+      expect.objectContaining({ id: series.id }),
+      false,
+      true,
+      watched,
+    );
+    await core.titleDetail("default", series.id, false, true);
+    expect(getSeriesDetail).toHaveBeenLastCalledWith(
+      "default",
+      expect.objectContaining({ id: series.id }),
+      false,
+      true,
+      watched,
+    );
   });
 });

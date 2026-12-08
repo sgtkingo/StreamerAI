@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { CatalogTitle, PlaybackPreferences } from "@streamer-ai/contracts";
 import type { EpisodeSelection } from "@streamer-ai/contracts";
 import {
@@ -68,8 +68,6 @@ interface TitleCardProps {
   ) => void;
   onOpen?: (item: CatalogTitle, episode?: EpisodeSelection) => void;
   onDownloadSeries?: (item: CatalogTitle) => void;
-  onCheck?: (item: CatalogTitle, episode?: EpisodeSelection) => void;
-  onRetry?: (item: CatalogTitle, episode?: EpisodeSelection) => void;
   onPriority?: (item: CatalogTitle) => Promise<"low" | "high">;
   onAdd: (item: CatalogTitle) => void;
   onRemove?: (item: CatalogTitle) => void;
@@ -183,8 +181,6 @@ export function TitleCard({
   onPlay,
   onOpen,
   onDownloadSeries,
-  onCheck,
-  onRetry,
   onPriority,
   onAdd,
   onRemove,
@@ -198,23 +194,26 @@ export function TitleCard({
   const movieDownload =
     item.kind === "movie" ? downloadManager?.movieFor(item) : undefined;
   const playable = titleHasPlayableVariant(item);
-  const checkStatus = playbackCheck?.status ?? "checking";
+  const episodeForPlayback =
+    item.kind === "series"
+      ? (episode ?? item.resumeEpisode ?? { seasonNumber: 1, episodeNumber: 1 })
+      : undefined;
+  const cachedPlayable = episodeForPlayback
+    ? (item.sources?.some(
+        (source) =>
+          source.seasonNumber === episodeForPlayback.seasonNumber &&
+          source.episodeNumber === episodeForPlayback.episodeNumber,
+      ) ??
+      (item.availability === "available" &&
+        item.seriesCoverage?.complete === true))
+    : item.availability === "available" || item.availability === "partial";
+  const checkStatus =
+    playbackCheck?.status ?? (cachedPlayable ? "ready" : "unknown");
   const [priority, setPriority] = useState(item.priority ?? "low");
   const [priorityBusy, setPriorityBusy] = useState(false);
   const [priorityError, setPriorityError] = useState(false);
-  const [prioritySearchActive, setPrioritySearchActive] = useState(false);
-  const [prioritySearchSuppressed, setPrioritySearchSuppressed] =
-    useState(false);
   useEffect(() => setPriority(item.priority ?? "low"), [item.priority]);
-  useEffect(() => {
-    if (item.priority === "high") setPrioritySearchSuppressed(false);
-  }, [item.priority]);
-  useEffect(() => {
-    if (item.seriesSearchActive) setPrioritySearchActive(false);
-  }, [item.seriesSearchActive]);
-  const seriesSearchActive =
-    !prioritySearchSuppressed &&
-    (item.seriesSearchActive || prioritySearchActive);
+  const seriesSearchActive = item.seriesSearchActive;
   const checkedLanguages =
     playbackCheck?.status === "ready" &&
     playbackCheck.audioLanguages &&
@@ -226,21 +225,11 @@ export function TitleCard({
       : undefined;
   const languageLabel =
     !playbackEnabled || checkStatus === "ready"
-      ? titleLanguageLabel(
-          item,
-          preferences,
-          checkedLanguages,
-          !playbackEnabled || checkedLanguages !== undefined,
-        )
+      ? titleLanguageLabel(item, preferences, checkedLanguages, true)
       : null;
   const languageBadges =
     !playbackEnabled || checkStatus === "ready"
-      ? titleLanguageBadges(
-          item,
-          preferences,
-          checkedLanguages,
-          !playbackEnabled || checkedLanguages !== undefined,
-        )
+      ? titleLanguageBadges(item, preferences, checkedLanguages, true)
       : null;
   const hasSavedProgress =
     item.progressPercent !== null &&
@@ -252,17 +241,9 @@ export function TitleCard({
         ▶
       </span>
       <span className="play-action__label">
-        {hasSavedProgress ? "Continue" : "Play"}
+        {hasSavedProgress && checkStatus === "ready" ? "Continue" : "Play"}
       </span>
     </>
-  );
-  const defaultEpisode = useMemo(
-    () =>
-      item.kind === "series"
-        ? (episode ??
-          item.resumeEpisode ?? { seasonNumber: 1, episodeNumber: 1 })
-        : undefined,
-    [episode, item.kind, item.resumeEpisode],
   );
   const episodeCode = episode
     ? `S${String(episode.seasonNumber).padStart(2, "0")}E${String(episode.episodeNumber).padStart(2, "0")}`
@@ -275,9 +256,9 @@ export function TitleCard({
     else onOpen?.(item);
   };
   const alternateSources = (item.sources ?? []).filter((source) =>
-    defaultEpisode
-      ? source.seasonNumber === defaultEpisode.seasonNumber &&
-        source.episodeNumber === defaultEpisode.episodeNumber
+    episodeForPlayback
+      ? source.seasonNumber === episodeForPlayback.seasonNumber &&
+        source.episodeNumber === episodeForPlayback.episodeNumber
       : source.seasonNumber === null && source.episodeNumber === null,
   );
   const sourceProviderIds = titleSourceProviderIds(item, episode);
@@ -301,49 +282,18 @@ export function TitleCard({
   const availableOffline = (
     episode ? alternateSources : (item.sources ?? [])
   ).some((source) => source.providerId === "local-files");
-  const canShowPlayback = playbackEnabled || playable;
-  const displayAvailability = playbackEnabled
-    ? item.kind === "series"
-      ? checkStatus === "ready"
+  const displayAvailability =
+    checkStatus === "failed"
+      ? "unavailable"
+      : checkStatus === "ready"
         ? "available"
-        : item.availability
-      : checkStatus === "failed"
-        ? "unavailable"
-        : checkStatus === "ready"
-          ? "available"
-          : "unknown"
-    : item.availability;
+        : item.availability;
   const availabilityText =
-    playbackEnabled && item.kind === "series"
-      ? checkStatus === "checking"
-        ? `Checking ${episodeCode ?? "first episode"}…`
-        : checkStatus === "failed"
-          ? `${episodeCode ?? "First episode"} unavailable · see episodes`
-          : checkStatus === "ready"
-            ? item.availability === "available" ||
-              item.availability === "partial"
-              ? episodeCode
-                ? `${episodeCode} ready${item.formats[0]?.label ? ` · ${item.formats[0].label}` : ""}`
-                : `First episode ready · ${availabilityLabel(item)}`
-              : `${episodeCode ?? "First episode"} ready on streaming source`
-            : availabilityLabel(item)
-      : playbackEnabled
-        ? checkStatus === "checking"
-          ? "Checking streaming availability…"
-          : checkStatus === "failed"
-            ? "Sorry, currently unavailable"
-            : checkStatus === "ready" &&
-                item.availability !== "available" &&
-                item.availability !== "partial"
-              ? "Verified on streaming source"
-              : availabilityLabel(item)
+    checkStatus === "failed"
+      ? "Sorry, currently unavailable"
+      : item.kind === "series" && episodeCode && checkStatus === "ready"
+        ? `${episodeCode} ready`
         : availabilityLabel(item);
-
-  useEffect(() => {
-    if (playbackEnabled && onCheck)
-      onCheck(item, item.kind === "series" ? defaultEpisode : undefined);
-  }, [item, onCheck, playbackEnabled, defaultEpisode]);
-
   const score = ratingPercent(item);
   const ratingCardClass =
     score === null
@@ -589,27 +539,10 @@ export function TitleCard({
               disabled={priorityBusy}
               onClick={() => {
                 setPriorityError(false);
-                const promoting = priority !== "high";
-                if (promoting) setPrioritySearchSuppressed(false);
-                else {
-                  setPrioritySearchActive(false);
-                  setPrioritySearchSuppressed(true);
-                }
-                if (
-                  promoting &&
-                  playbackEnabled &&
-                  item.kind === "series" &&
-                  item.seriesCoverage?.complete !== true &&
-                  item.metadataProvider !== "local-files"
-                ) {
-                  setPrioritySearchActive(true);
-                }
                 setPriorityBusy(true);
                 void onPriority(item)
                   .then(setPriority)
                   .catch(() => {
-                    setPrioritySearchActive(false);
-                    setPrioritySearchSuppressed(false);
                     setPriorityError(true);
                   })
                   .finally(() => setPriorityBusy(false));
@@ -677,71 +610,22 @@ export function TitleCard({
               More episodes
             </button>
           )}
-          {item.kind === "series" && onOpen ? (
+          {playbackEnabled && (
             <button
-              className={`button button--${checkStatus === "failed" ? "secondary" : "primary"} button--compact${checkStatus === "ready" ? " button--play-action" : ""}${checkStatus === "checking" || pendingAction === "play" ? " button--checking" : ""}`}
+              className={`button button--primary button--compact button--play-action${checkStatus === "ready" ? "" : " button--play-unverified"}${pendingAction === "play" ? " button--checking" : ""}`}
               type="button"
               onFocus={() => {
                 if (checkStatus === "ready") playCardHoverTick();
               }}
-              disabled={
-                pendingAction !== undefined || checkStatus === "checking"
-              }
               onClick={() =>
-                checkStatus === "ready"
-                  ? onPlay(item, defaultEpisode)
-                  : episodeCode && checkStatus === "failed"
-                    ? onRetry?.(item, defaultEpisode)
-                    : openDetails()
+                episodeForPlayback
+                  ? onPlay(item, episodeForPlayback)
+                  : onPlay(item)
               }
+              disabled={pendingAction !== undefined}
             >
-              {checkStatus === "checking"
-                ? "Checking"
-                : pendingAction === "play"
-                  ? "Starting…"
-                  : checkStatus === "ready"
-                    ? playAction
-                    : episodeCode && checkStatus === "failed"
-                      ? "Try again"
-                      : "Episodes"}
+              {pendingAction === "play" ? "Starting…" : playAction}
             </button>
-          ) : (
-            canShowPlayback &&
-            playbackEnabled && (
-              <button
-                className={`button button--${checkStatus === "failed" ? "warning" : "primary"} button--compact${checkStatus === "ready" ? " button--play-action" : ""}${
-                  checkStatus === "checking" || pendingAction === "play"
-                    ? " button--checking"
-                    : ""
-                }`}
-                type="button"
-                onFocus={() => {
-                  if (checkStatus === "ready") playCardHoverTick();
-                }}
-                onClick={() =>
-                  checkStatus === "failed"
-                    ? episode
-                      ? onRetry?.(item, episode)
-                      : onRetry?.(item)
-                    : episode
-                      ? onPlay(item, episode)
-                      : onPlay(item)
-                }
-                disabled={
-                  pendingAction !== undefined || checkStatus === "checking"
-                }
-              >
-                {checkStatus === "checking"
-                  ? "Checking"
-                  : pendingAction === "play"
-                    ? "Starting…"
-                    : checkStatus === "failed"
-                      ? episodeCode
-                        ? "Try again"
-                        : "Retry check"
-                      : playAction}
-              </button>
-            )
           )}
           {playable && !playbackEnabled && item.kind !== "series" && (
             <button

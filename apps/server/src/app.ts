@@ -17,6 +17,7 @@ import type {
   MetadataProvider,
   ProviderRegistry,
   SubtitleProvider,
+  TitleSource,
 } from "@streamer-ai/contracts";
 import type { InferenceFetch } from "./integrations/ollama-preflight.js";
 import { type FetchLike } from "./integrations/tmdb-client.js";
@@ -526,6 +527,101 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       [...known, { episode, ref }].slice(-1_000),
     );
   };
+  const failureCacheKey = (profileId: string) => `source-failures:${profileId}`;
+  const failureRefKey = (profileId: string, ref: MediaCandidateRef) =>
+    JSON.stringify([
+      ref.providerId,
+      database.integrations.getSecretRef(ref.providerId, profileId),
+      ref.candidateId,
+    ]);
+  const sourceFailureCache = {
+    isUnavailable(profileId: string, ref: MediaCandidateRef) {
+      const failures = database.settings.get<Record<string, number>>(
+        failureCacheKey(profileId),
+      );
+      return (failures?.[failureRefKey(profileId, ref)] ?? 0) > now().getTime();
+    },
+    setUnavailable(profileId: string, ref: MediaCandidateRef, until: number) {
+      const key = failureCacheKey(profileId);
+      const entries = database.settings.get<Record<string, number>>(key) ?? {};
+      const refKey = failureRefKey(profileId, ref);
+      if (until === 0 && entries[refKey] === undefined) return;
+      const timestamp = now().getTime();
+      const active = Object.entries(entries).filter(
+        ([id, expires]) => id !== refKey && expires > timestamp,
+      );
+      if (until > timestamp) active.push([refKey, until]);
+      database.settings.set(key, Object.fromEntries(active.slice(-512)));
+    },
+  };
+  const savePlaybackSource = (titleId: string, source: TitleSource) => {
+    const stored = database.titles.get(titleId);
+    if (!stored) return;
+    const { createdAt: _createdAt, updatedAt: _updatedAt, ...title } = stored;
+    const checkedAt = source.checkedAt;
+    database.titles.upsert({
+      ...title,
+      availability:
+        title.kind === "movie" || title.seriesCoverage?.complete
+          ? "available"
+          : "partial",
+      availabilityCheckedAt: checkedAt,
+      availabilityProvider: source.providerId,
+      availabilityProvenance: {
+        providerId: source.providerId,
+        connectorVersion:
+          media.get(source.providerId)?.descriptor().connectorVersion ?? "1",
+        retrievedAt: checkedAt,
+        confidence: 1,
+        validationState: "verified",
+        expiresAt: null,
+      },
+      formats: [
+        source.format,
+        ...title.formats.filter(
+          (format) => JSON.stringify(format) !== JSON.stringify(source.format),
+        ),
+      ].slice(0, 24),
+      sources: [source],
+    });
+  };
+  const searchSnapshotKey = (profileId: string, titleId: string) =>
+    `source-search:${createHash("sha256")
+      .update(JSON.stringify([profileId, titleId]))
+      .digest("hex")}`;
+  const loadTitleSources = (profileId: string, titleId: string) => {
+    const checked = database.settings.get<Record<string, string>>(
+      searchSnapshotKey(profileId, titleId),
+    );
+    if (!checked) return [];
+    return (database.titles.get(titleId)?.sources ?? []).flatMap((source) => {
+      const checkedAt = checked[failureRefKey(profileId, source)];
+      return checkedAt ? [{ ...source, checkedAt }] : [];
+    });
+  };
+  const rememberTitleSources = (
+    profileId: string,
+    titleId: string,
+    sources: TitleSource[],
+  ) => {
+    const key = searchSnapshotKey(profileId, titleId);
+    const previous = database.settings.get<Record<string, string>>(key) ?? {};
+    const checked = new Map(Object.entries(previous));
+    let updated = false;
+    for (const source of sources) {
+      const ref = failureRefKey(profileId, source);
+      if ((checked.get(ref) ?? "") >= source.checkedAt) continue;
+      checked.set(ref, source.checkedAt);
+      updated = true;
+    }
+    if (updated)
+      database.settings.set(
+        key,
+        Object.fromEntries(
+          [...checked].sort((a, b) => b[1].localeCompare(a[1])).slice(0, 1_000),
+        ),
+      );
+  };
   const contentProvider =
     options.contentProvider ??
     (environment === "production"
@@ -551,6 +647,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
             database.profiles.get(profileId)?.locale ?? "en",
           loadEpisodeCandidates,
           saveEpisodeCandidate,
+          savePlaybackSource,
+          loadTitleSources,
+          rememberTitleSources,
+          sourceFailureCache,
           now,
           diagnostic: (event) => logDiscoveryEvent(app.log, event),
           discoveryBudgetMsForProfile: (profileId) =>
@@ -563,20 +663,14 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     database,
     now,
     contentProvider,
-    (profileId, providerId) =>
+    (profileId, providerId, source) =>
       media.get(providerId) !== null &&
-      stores.integrationStateStore.isConfigured(providerId, profileId),
+      stores.integrationStateStore.isConfigured(providerId, profileId) &&
+      (!source || !sourceFailureCache.isUnavailable(profileId, source)),
     mediaProviderOrder,
     mediaSourceMode,
     sourceSelectionContext,
   );
-  const availabilityTimer =
-    environment === "test"
-      ? null
-      : setInterval(() => {
-          void core.runScheduledAvailabilityChecks();
-        }, 60_000);
-  availabilityTimer?.unref();
   const diagnosticLogs = createDiagnosticLogBuffer();
   const capturesLogs = options.logger === undefined;
   const app =
@@ -1200,7 +1294,6 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     if (localBackupTimer) clearInterval(localBackupTimer);
     if (accountSyncTimer) clearInterval(accountSyncTimer);
     await agent.close();
-    if (availabilityTimer) clearInterval(availabilityTimer);
     await offlineDownloads.close();
     await localMediaLibrary.close();
   });

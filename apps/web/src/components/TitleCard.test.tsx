@@ -112,7 +112,7 @@ describe("TitleCard sources", () => {
     await user.click(
       screen.getByRole("button", { name: "Remove high priority from Example" }),
     );
-    expect(card).not.toHaveClass("title-card--searching");
+    expect(card).toHaveClass("title-card--searching");
     expect(
       await screen.findByRole("button", {
         name: "Set high priority for Example",
@@ -120,25 +120,26 @@ describe("TitleCard sources", () => {
     ).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("offers a direct retry for an unavailable episode card", async () => {
+  it("plays an unavailable episode on demand with the gray action", async () => {
     const user = userEvent.setup();
     const episode = { seasonNumber: 1, episodeNumber: 2 };
     const series = { ...movie, kind: "series" as const };
-    const onRetry = vi.fn();
+    const onPlay = vi.fn();
     render(
       <TitleCard
         item={series}
         episode={episode}
         preferences={DEFAULT_PLAYBACK_PREFERENCES}
         playbackCheck={{ status: "failed", message: "Unavailable" }}
-        onPlay={vi.fn()}
-        onRetry={onRetry}
+        onPlay={onPlay}
         onAdd={vi.fn()}
       />,
     );
 
-    await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledWith(series, episode);
+    const play = screen.getByRole("button", { name: "Play" });
+    expect(play).toHaveClass("button--play-unverified");
+    await user.click(play);
+    expect(onPlay).toHaveBeenCalledWith(series, episode);
   });
 
   it("opens and plays the episode attached to a search result", async () => {
@@ -168,7 +169,6 @@ describe("TitleCard sources", () => {
     };
     const onOpen = vi.fn();
     const onPlay = vi.fn();
-    const onCheck = vi.fn();
     render(
       <TitleCard
         item={series}
@@ -179,7 +179,6 @@ describe("TitleCard sources", () => {
         playbackCheck={{ status: "ready" }}
         onOpen={onOpen}
         onPlay={onPlay}
-        onCheck={onCheck}
         onAdd={vi.fn()}
       />,
     );
@@ -191,7 +190,6 @@ describe("TitleCard sources", () => {
       screen.getByText("The fifth episode has its own story."),
     ).toBeInTheDocument();
     expect(screen.queryByText("A movie.")).not.toBeInTheDocument();
-    expect(onCheck).toHaveBeenCalledWith(series, episode);
     await user.click(screen.getByRole("button", { name: "Play" }));
     expect(onPlay).toHaveBeenCalledWith(series, episode);
     await user.click(screen.getByRole("button", { name: "Details" }));

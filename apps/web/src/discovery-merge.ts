@@ -203,9 +203,10 @@ export function groupDiscoveryResults(
       else unavailable.push(item);
     } else if (streamable(item)) {
       available.push(item);
-    } else if (result.mode === "live") {
-      checking.push(item);
-    } else if (item.title.availability === "unknown") {
+    } else if (
+      status === "checking" ||
+      result.stage === "checking-availability"
+    ) {
       checking.push(item);
     } else {
       unavailable.push(item);

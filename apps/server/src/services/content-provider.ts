@@ -55,12 +55,14 @@ export interface StreamerContentProvider {
     title: CatalogTitle,
     episode?: EpisodeSelection,
     sourceId?: string,
+    preferredSourceId?: string,
   ): Promise<PlaybackGrant>;
   getSeriesDetail?(
     profileId: string,
     title: CatalogTitle,
     retry?: boolean,
     allowAutomaticSearch?: boolean,
+    after?: EpisodeSelection,
   ): Promise<SeriesDetail>;
   isSeriesSearchActive?(titleId: string): boolean;
   activeSeriesSearchCount?(): number;

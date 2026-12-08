@@ -23,7 +23,6 @@ import { playCardHoverTick } from "./TitleCard";
 import { ComposingDots } from "./ComposingLabel";
 import { DownloadButton } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
-import { retryPlaybackCheck } from "./retry-playback-check";
 import { useSourceFeedback } from "./SourceFeedback";
 
 interface Props {
@@ -41,7 +40,7 @@ interface Props {
     episode?: EpisodeSelection,
     episodeTitle?: string,
     sourceId?: string,
-  ) => Promise<void>;
+  ) => Promise<string | void>;
   onAdded: () => void;
   onPriorityChanged?: () => void;
 }
@@ -432,11 +431,8 @@ export function TitleDetail({
       showToast(job.error ?? "Offline download failed.", "error");
     }
   }, [offlineJobs, showToast]);
-  const [movieStatus, setMovieStatus] = useState<
-    "checking" | "ready" | "unavailable" | "failed"
-  >("checking");
-  const [episodeRetryStatuses, setEpisodeRetryStatuses] = useState<
-    Record<string, "checking" | "ready" | "unavailable" | "failed">
+  const [playbackOutcomes, setPlaybackOutcomes] = useState<
+    Record<string, "ready" | "failed">
   >({});
   const closeRef = useRef<HTMLButtonElement>(null);
   const backRef = useRef<HTMLButtonElement>(null);
@@ -453,6 +449,7 @@ export function TitleDetail({
     let active = true;
     setDetail(null);
     setError("");
+    setPlaybackOutcomes({});
     setSelectedSeason(initialSeasonNumber ?? null);
     setSelectedEpisode(
       initialSeasonNumber !== undefined && initialEpisodeNumber !== undefined
@@ -462,14 +459,15 @@ export function TitleDetail({
           }
         : null,
     );
-    setMovieStatus("checking");
     setOpenSourceFor(null);
     setForceSearch(null);
     setEpisodeSearches({});
-    setEpisodeRetryStatuses({});
     const load = async () => {
       try {
-        const result = await api.getTitleDetail(profileId, title.id);
+        const result =
+          title.kind === "series"
+            ? await api.getTitleDetail(profileId, title.id, false, true)
+            : await api.getTitleDetail(profileId, title.id);
         if (active) setDetail(result);
       } catch (loadError) {
         if (active) setError(safeErrorMessage(loadError));
@@ -479,25 +477,29 @@ export function TitleDetail({
     return () => {
       active = false;
     };
-  }, [api, profileId, title.id, initialSeasonNumber, initialEpisodeNumber]);
+  }, [
+    api,
+    profileId,
+    title.id,
+    title.kind,
+    initialSeasonNumber,
+    initialEpisodeNumber,
+  ]);
 
   useEffect(() => {
     const status = detail?.series?.status;
-    if (!status || status === "complete") return;
+    if (status !== "searching") return;
     let active = true;
-    const timer = window.setInterval(
-      () => {
-        void api
-          .getTitleDetail(profileId, title.id)
-          .then((result) => {
-            if (active) setDetail(result);
-          })
-          .catch(() => {
-            if (active) setError("Episode search is temporarily unavailable.");
-          });
-      },
-      status === "searching" ? 2500 : 60_000,
-    );
+    const timer = window.setInterval(() => {
+      void api
+        .getTitleDetail(profileId, title.id)
+        .then((result) => {
+          if (active) setDetail(result);
+        })
+        .catch(() => {
+          if (active) setError("Episode search is temporarily unavailable.");
+        });
+    }, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
@@ -532,37 +534,6 @@ export function TitleDetail({
       active = false;
     };
   }, [api, profileId, suspended, title.id]);
-
-  useEffect(() => {
-    if (title.kind !== "movie" || !playbackEnabled) return;
-    if (
-      title.availability === "unavailable" ||
-      (title.availability === "unknown" && title.availabilityCheckedAt !== null)
-    ) {
-      setMovieStatus("unavailable");
-      return;
-    }
-    let active = true;
-    void api
-      .checkPlayback(profileId, title.id)
-      .then(() => {
-        if (active) setMovieStatus("ready");
-      })
-      .catch(() => {
-        if (active) setMovieStatus("unavailable");
-      });
-    return () => {
-      active = false;
-    };
-  }, [
-    api,
-    playbackEnabled,
-    profileId,
-    title.availability,
-    title.availabilityCheckedAt,
-    title.id,
-    title.kind,
-  ]);
 
   useEffect(() => {
     if (suspended) return;
@@ -1322,16 +1293,18 @@ export function TitleDetail({
     sourcesFor(selectedEpisode).some(
       (source) => source.providerId === "local-files",
     );
-  const episodePlayable = selectedHasLocalCopy
-    ? true
-    : selectedEpisodeKey !== null &&
-        (episodeRetryStatuses[selectedEpisodeKey] === "unavailable" ||
-          episodeRetryStatuses[selectedEpisodeKey] === "failed")
-      ? false
-      : (selectedEpisodeKey !== null &&
-          episodeRetryStatuses[selectedEpisodeKey] === "ready") ||
-        episodeDetail?.availability === "available" ||
-        (selectedEpisode !== null && sourcesFor(selectedEpisode).length > 0);
+  const episodePlayable =
+    selectedHasLocalCopy ||
+    (selectedEpisodeKey !== null &&
+      playbackOutcomes[selectedEpisodeKey] === "ready") ||
+    (selectedEpisodeKey !== null &&
+      playbackOutcomes[selectedEpisodeKey] !== "failed" &&
+      (episodeDetail?.availability === "available" ||
+        (selectedEpisode !== null && sourcesFor(selectedEpisode).length > 0)));
+  const moviePlayable =
+    playbackOutcomes.movie === "ready" ||
+    (playbackOutcomes.movie !== "failed" &&
+      current.availability === "available");
   const openEpisode = (episode: EpisodeSelection) => {
     navigationFocusRef.current = "back";
     setSelectedSeason(episode.seasonNumber);
@@ -1362,28 +1335,32 @@ export function TitleDetail({
     if (sourceId) {
       manualSelectionVersions.current[key] =
         (manualSelectionVersions.current[key] ?? 0) + 1;
-      setSourceSelections((selections) => {
-        const previous = selections[key];
-        return {
-          ...selections,
-          [key]: {
-            sourceId,
-            ...(previous?.aiPick?.sourceId === sourceId
-              ? { aiPick: previous.aiPick }
-              : {}),
-          },
-        };
-      });
-      setPreferredSourceId(sourceId);
     }
     setPlaying(key);
     setError("");
     try {
-      if (sourceId) {
-        await onPlay(current, episode, episodeTitle, sourceId);
-        setPreferredSourceId(sourceId);
-      } else await onPlay(current, episode, episodeTitle);
+      const actualSource = sourceId
+        ? await onPlay(current, episode, episodeTitle, sourceId)
+        : await onPlay(current, episode, episodeTitle);
+      const playedSource = actualSource ?? sourceId;
+      if (playedSource) {
+        setSourceSelections((selections) => {
+          const previous = selections[key];
+          return {
+            ...selections,
+            [key]: {
+              sourceId: playedSource,
+              ...(previous?.aiPick?.sourceId === playedSource
+                ? { aiPick: previous.aiPick }
+                : {}),
+            },
+          };
+        });
+        setPreferredSourceId(playedSource);
+      }
+      setPlaybackOutcomes((outcomes) => ({ ...outcomes, [key]: "ready" }));
     } catch (playError) {
+      setPlaybackOutcomes((outcomes) => ({ ...outcomes, [key]: "failed" }));
       setError(safeErrorMessage(playError));
     } finally {
       setPlaying(null);
@@ -1416,18 +1393,6 @@ export function TitleDetail({
           ? { ...value, title: { ...value.title, priority: result.priority } }
           : value,
       );
-      if (
-        result.priority === "high" &&
-        current.kind === "series" &&
-        current.seriesCoverage?.complete !== true &&
-        current.metadataProvider !== "local-files" &&
-        playbackEnabled
-      ) {
-        const refreshed = await api
-          .getTitleDetail(profileId, current.id)
-          .catch(() => undefined);
-        if (refreshed) setDetail(refreshed);
-      }
       onPriorityChanged?.();
     } catch {
       showToast("Could not update title priority.", "error");
@@ -1453,55 +1418,12 @@ export function TitleDetail({
             ? `Found ${result.foundSources} playable ${result.foundSources === 1 ? "source" : "sources"}.`
             : "No new playable sources found. You can search again later.",
       });
-      if (current.kind === "movie") {
-        setMovieStatus("checking");
-        try {
-          await api.checkPlayback(profileId, current.id);
-          setMovieStatus("ready");
-        } catch {
-          setMovieStatus("unavailable");
-        }
-      }
+      if (result.foundSources > 0)
+        setPlaybackOutcomes((outcomes) => ({ ...outcomes, movie: "ready" }));
     } catch (searchError) {
       const message = safeErrorMessage(searchError);
       setForceSearch({ status: "done", message });
       setError(message);
-    }
-  };
-  const retryMovie = async () => {
-    if (movieStatus === "checking") return;
-    setError("");
-    setMovieStatus("checking");
-    try {
-      const result = await retryPlaybackCheck(api, profileId, current);
-      if (result.detail) setDetail(result.detail);
-      setMovieStatus(result.ready ? "ready" : "unavailable");
-    } catch (retryError) {
-      setMovieStatus("failed");
-      setError(safeErrorMessage(retryError));
-    }
-  };
-  const retryEpisode = async (episode: EpisodeSelection) => {
-    const key = `${episode.seasonNumber}:${episode.episodeNumber}`;
-    if (episodeRetryStatuses[key] === "checking") return;
-    setError("");
-    setEpisodeRetryStatuses((statuses) => ({
-      ...statuses,
-      [key]: "checking",
-    }));
-    try {
-      const result = await retryPlaybackCheck(api, profileId, current, episode);
-      if (result.detail) setDetail(result.detail);
-      setEpisodeRetryStatuses((statuses) => ({
-        ...statuses,
-        [key]: result.ready ? "ready" : "unavailable",
-      }));
-    } catch (retryError) {
-      setEpisodeRetryStatuses((statuses) => ({
-        ...statuses,
-        [key]: "failed",
-      }));
-      setError(safeErrorMessage(retryError));
     }
   };
   const searchEpisode = async (episode: EpisodeSelection) => {
@@ -1684,44 +1606,19 @@ export function TitleDetail({
           <div className="title-detail__actions">
             {selectedEpisode && playbackEnabled && (
               <button
-                className={`button button--primary button--compact${episodePlayable && playing === null ? " button--play-action" : ""}`}
+                className={`button button--primary button--compact button--play-action${episodePlayable ? "" : " button--play-unverified"}`}
                 type="button"
                 data-episode={selectedEpisodeKey ?? undefined}
-                disabled={!episodePlayable || playing !== null}
+                disabled={playing !== null}
                 onClick={() => void play(selectedEpisode, episodeDetail?.title)}
               >
                 {playing === selectedEpisodeKey ? (
                   "Starting…"
-                ) : episodePlayable ? (
-                  <PlayActionContent label="Play episode" />
                 ) : (
-                  "Episode unavailable"
+                  <PlayActionContent label="Play episode" />
                 )}
               </button>
             )}
-            {selectedEpisode &&
-              playbackEnabled &&
-              !episodePlayable &&
-              (episodeDetail?.availability === "unavailable" ||
-                (selectedEpisodeKey !== null &&
-                  (episodeRetryStatuses[selectedEpisodeKey] === "unavailable" ||
-                    episodeRetryStatuses[selectedEpisodeKey] ===
-                      "failed"))) && (
-                <button
-                  className="button button--secondary button--compact"
-                  type="button"
-                  disabled={
-                    selectedEpisodeKey !== null &&
-                    episodeRetryStatuses[selectedEpisodeKey] === "checking"
-                  }
-                  onClick={() => void retryEpisode(selectedEpisode)}
-                >
-                  {selectedEpisodeKey !== null &&
-                  episodeRetryStatuses[selectedEpisodeKey] === "checking"
-                    ? "Checking…"
-                    : "Try again"}
-                </button>
-              )}
             {selectedEpisode && (
               <>
                 <button
@@ -1749,31 +1646,24 @@ export function TitleDetail({
             )}
             {current.kind === "movie" && playbackEnabled && (
               <button
-                className={`button button--primary button--compact${movieStatus === "checking" ? " button--checking" : ""}${movieStatus === "ready" && playing === null ? " button--play-action" : ""}`}
+                className={`button button--primary button--compact button--play-action${moviePlayable ? "" : " button--play-unverified"}`}
                 type="button"
-                disabled={movieStatus === "checking" || playing !== null}
-                onClick={() =>
-                  movieStatus === "ready" ? void play() : void retryMovie()
-                }
+                disabled={playing !== null}
+                onClick={() => void play()}
               >
-                {movieStatus === "ready" ? (
-                  playing === "movie" ? (
-                    "Starting…"
-                  ) : (
-                    <PlayActionContent
-                      label={
-                        current.progressPercent !== null &&
-                        current.progressPercent >= 2 &&
-                        current.progressPercent < 95
-                          ? "Continue"
-                          : "Play"
-                      }
-                    />
-                  )
-                ) : movieStatus === "checking" ? (
-                  "Checking"
+                {playing === "movie" ? (
+                  "Starting…"
                 ) : (
-                  "Try again"
+                  <PlayActionContent
+                    label={
+                      moviePlayable &&
+                      current.progressPercent !== null &&
+                      current.progressPercent >= 2 &&
+                      current.progressPercent < 95
+                        ? "Continue"
+                        : "Play"
+                    }
+                  />
                 )}
               </button>
             )}
@@ -2109,20 +1999,16 @@ export function TitleDetail({
                     };
                     const key = `${episode.seasonNumber}:${episode.episodeNumber}`;
                     const search = episodeSearches[key];
-                    const retryStatus = episodeRetryStatuses[key];
+                    const outcome = playbackOutcomes[key];
                     const hasLocalCopy = sourcesFor(selection).some(
                       (source) => source.providerId === "local-files",
                     );
                     const availability =
-                      hasLocalCopy || retryStatus === "ready"
+                      hasLocalCopy || outcome === "ready"
                         ? "available"
-                        : retryStatus === "unavailable"
+                        : outcome === "failed"
                           ? "unavailable"
-                          : retryStatus === "failed"
-                            ? "failed"
-                            : retryStatus === "checking"
-                              ? "searching"
-                              : episode.availability;
+                          : episode.availability;
                     return (
                       <li
                         key={episode.episodeNumber}
@@ -2139,8 +2025,8 @@ export function TitleDetail({
                             <ComposingDots />
                           ) : availability === "available" ? (
                             "Ready"
-                          ) : availability === "failed" ? (
-                            "Check failed"
+                          ) : availability === "unknown" ? (
+                            "Not checked"
                           ) : (
                             "Unavailable"
                           )}
@@ -2155,9 +2041,9 @@ export function TitleDetail({
                           >
                             Details
                           </button>
-                          {availability === "available" && playbackEnabled && (
+                          {playbackEnabled && (
                             <button
-                              className={`button button--primary button--compact${playing === `${episode.seasonNumber}:${episode.episodeNumber}` ? "" : " button--play-action"}`}
+                              className={`button button--primary button--compact button--play-action${availability === "available" ? "" : " button--play-unverified"}`}
                               type="button"
                               data-episode={`${episode.seasonNumber}:${episode.episodeNumber}`}
                               disabled={playing !== null}
@@ -2174,7 +2060,8 @@ export function TitleDetail({
                               {playing ===
                               `${episode.seasonNumber}:${episode.episodeNumber}` ? (
                                 "Starting…"
-                              ) : current.progressPercent !== null &&
+                              ) : availability === "available" &&
+                                current.progressPercent !== null &&
                                 current.progressPercent >= 2 &&
                                 current.resumeEpisode?.seasonNumber ===
                                   episode.seasonNumber &&
@@ -2199,17 +2086,6 @@ export function TitleDetail({
                               onClick={() => void download(selection)}
                             />
                           )}
-                          {(availability === "unavailable" ||
-                            availability === "failed") &&
-                            playbackEnabled && (
-                              <button
-                                className="button button--secondary button--compact"
-                                type="button"
-                                onClick={() => void retryEpisode(selection)}
-                              >
-                                Try again
-                              </button>
-                            )}
                           <button
                             className={`title-detail__force-search title-detail__episode-search${search?.status === "searching" ? " is-searching" : ""}`}
                             type="button"

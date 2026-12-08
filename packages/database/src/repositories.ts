@@ -759,15 +759,20 @@ export class CatalogTitlesRepository {
             availabilityRank(existingData.availability) &&
           (incoming.sources?.length ?? 0) >=
             (existingData.sources?.length ?? 0)));
-    const mergedSources = [
-      ...(existingData?.sources ?? []),
-      ...(incoming.sources ?? []),
-    ]
-      .filter(
-        (source, index, sources) =>
-          sources.findIndex((other) => other.id === source.id) === index,
+    const sourcesById = new Map(
+      (existingData?.sources ?? []).map((source) => [source.id, source]),
+    );
+    for (const source of incoming.sources ?? []) {
+      const previous = sourcesById.get(source.id);
+      if (
+        !previous ||
+        Date.parse(source.checkedAt) > Date.parse(previous.checkedAt)
       )
-      .slice(0, 24);
+        sourcesById.set(source.id, source);
+    }
+    const mergedSources = [...sourcesById.values()]
+      .sort((a, b) => Date.parse(b.checkedAt) - Date.parse(a.checkedAt))
+      .slice(0, incoming.kind === "series" ? 1_000 : 24);
     const data = validateCanonicalTitle({
       ...incoming,
       ...(existingData?.sources !== undefined || incoming.sources !== undefined
@@ -1207,11 +1212,30 @@ export class PlaybackPositionsRepository {
     profileId: string,
     titleId: string,
   ): PlaybackPositionRecord | null {
+    return this.latestPosition(profileId, titleId, "resumable");
+  }
+
+  latestEpisode(
+    profileId: string,
+    titleId: string,
+  ): PlaybackPositionRecord | null {
+    return this.latestPosition(profileId, titleId, "episode");
+  }
+
+  private latestPosition(
+    profileId: string,
+    titleId: string,
+    selection: "resumable" | "episode",
+  ): PlaybackPositionRecord | null {
+    const filter =
+      selection === "resumable"
+        ? "progress_percent >= 2 AND progress_percent < 95"
+        : "season_number IS NOT NULL AND episode_number IS NOT NULL";
     const row = this.database
       .prepare(
         `
       SELECT * FROM playback_positions
-      WHERE profile_id = ? AND title_id = ? AND progress_percent >= 2 AND progress_percent < 95
+      WHERE profile_id = ? AND title_id = ? AND ${filter}
       ORDER BY updated_at DESC, position_key LIMIT 1
     `,
       )

@@ -348,7 +348,7 @@ export const SeriesEpisodeDetailSchema = z.object({
   title: z.string().min(1).max(240),
   synopsis: z.string().trim().max(1_500).optional(),
   airDate: z.string().date().nullable(),
-  availability: z.enum(["available", "searching", "unavailable"]),
+  availability: z.enum(["available", "searching", "unavailable", "unknown"]),
 });
 export type SeriesEpisodeDetail = z.infer<typeof SeriesEpisodeDetailSchema>;
 

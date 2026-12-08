@@ -625,6 +625,24 @@ textarea:not(:disabled):hover {
     box-shadow 110ms ease-out;
 }
 
+.button--primary.button--play-action {
+  background: #f3f3f5;
+  color: #141417;
+}
+
+.button--primary.button--play-action:hover:not(:disabled) {
+  background: #fff;
+}
+
+.button--primary.button--play-unverified {
+  background: #4a4b52;
+  color: #f3f3f5;
+}
+
+.button--primary.button--play-unverified:hover:not(:disabled) {
+  background: #5b5c65;
+}
+
 .button--play-action:hover:not(:disabled),
 .button--play-action:focus-visible,
 .video-player__continue:hover:not(:disabled),

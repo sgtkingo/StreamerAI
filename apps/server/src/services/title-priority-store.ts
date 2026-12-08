@@ -138,6 +138,18 @@ export class TitlePriorityStore {
     this.save(profileId, titleId, state);
   }
 
+  lastEpisode(
+    profileId: string,
+    titleId: string,
+  ): EpisodeSelection | undefined {
+    const last = this.state(profileId, titleId).plays.at(-1)?.episode;
+    if (!last) return undefined;
+    const [seasonNumber, episodeNumber] = last.split(":").map(Number);
+    if (seasonNumber === undefined || episodeNumber === undefined)
+      return undefined;
+    return { seasonNumber, episodeNumber };
+  }
+
   /** Claim before starting work, so concurrent page reads cannot start duplicates. */
   claimDue(profileId: string, title: CatalogTitle): boolean {
     const state = this.state(profileId, title.id);

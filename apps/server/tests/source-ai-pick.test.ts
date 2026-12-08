@@ -73,7 +73,7 @@ function result(sourceId: string | null, finishReason = "completed") {
 }
 
 describe("AI source selection", () => {
-  it("uses the saved AI pick for ordinary Play and retains the existing unavailable-source fallback", async () => {
+  it("passes the saved AI pick as a preference for ordinary Play", async () => {
     const { db, title, preferred, sources } = setup();
     const preview = new PreviewContentProvider();
     const grant = {
@@ -97,10 +97,8 @@ describe("AI source selection", () => {
     });
     preferred.setAi("viewer", title.id, sources[1]!.id, "Matches title.");
     await core.preparePlayback("viewer", title.id);
-    expect(preparePlayback.mock.calls[0]![3]).toBe(sources[1]!.id);
-    preparePlayback.mockRejectedValueOnce(new Error("Source expired"));
-    await core.preparePlayback("viewer", title.id);
-    expect(preparePlayback.mock.calls[2]![3]).toBeUndefined();
+    expect(preparePlayback.mock.calls[0]![3]).toBeUndefined();
+    expect(preparePlayback.mock.calls[0]![4]).toBe(sources[1]!.id);
   });
   it("persists the chosen source with its explanation and sends no personal preferences or credentials", async () => {
     const { pick, generate, preferred, title, sources } = setup();

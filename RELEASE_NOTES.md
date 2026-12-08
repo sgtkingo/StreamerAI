@@ -6,7 +6,14 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Improved
+
+- Browse using cached source availability. Play validates sources on demand and
+  falls back to the next candidate when necessary.
+- If a manually selected source fails, AI can choose a replacement and the app
+  tells you which selection method it used.
+- Series prepare the first episode or the next episode after playback. Favorite
+  saves the preference immediately, and search reuses recent provider results.
 
 ## v0.19.0 (2026-12-06)
 

@@ -4,6 +4,7 @@ import type {
   MediaProvider,
   MetadataProvider,
   ProviderRegistry,
+  TitleSource,
 } from "@streamer-ai/contracts";
 import { describe, expect, it, vi } from "vitest";
 import { LiveContentCoordinator } from "../src/services/live-content-coordinator.js";
@@ -181,6 +182,8 @@ function coordinatorDependencies() {
 
 async function seriesCoordinator(
   dependencies: ReturnType<typeof coordinatorDependencies>,
+  now = () => new Date(NOW),
+  loadTitleSources?: (profileId: string, titleId: string) => TitleSource[],
 ) {
   return new LiveContentCoordinator({
     ...dependencies,
@@ -195,7 +198,8 @@ async function seriesCoordinator(
       timeoutMs: 60_000,
     },
     localeForProfile: () => "en",
-    now: () => new Date(NOW),
+    now,
+    loadTitleSources,
   });
 }
 
@@ -248,6 +252,52 @@ function numberedSeriesStructure() {
 }
 
 describe("LiveContentCoordinator", () => {
+  it("uses stored availability for search after a restart and inspects again on Play", async () => {
+    const dependencies = coordinatorDependencies();
+    dependencies.media.createPlayback = vi
+      .fn()
+      .mockResolvedValue({ grantId: "fresh" });
+    vi.mocked(dependencies.metadata.search).mockResolvedValue([
+      {
+        ref: { providerId: "tmdb", externalId: "1", entityType: "movie" },
+        kind: "movie",
+        title: "Canonical One",
+        originalTitle: "Canonical One",
+        year: 2001,
+        confidence: 1,
+        provenance,
+      },
+    ]);
+    const request = {
+      profileId: "default",
+      message: "Canonical One (2001)",
+      sessionId: "stored-source-search",
+      idempotencyKey: "stored-source-search",
+    };
+    const original = await seriesCoordinator(dependencies);
+    const first = await original.discover(request, NOW);
+    const title = first.bestMatch!.title;
+    expect(title.sources?.length).toBeGreaterThan(0);
+
+    vi.mocked(dependencies.media.search).mockClear();
+    vi.mocked(dependencies.media.inspect).mockClear();
+    const restarted = await seriesCoordinator(
+      dependencies,
+      () => new Date(Date.parse(NOW) + 60_000),
+      (profileId, id) =>
+        profileId === "default" && id === title.id ? (title.sources ?? []) : [],
+    );
+    const cached = await restarted.discover(request, NOW);
+    expect(cached.bestMatch?.title.availabilityCheckedAt).toBe(
+      title.availabilityCheckedAt,
+    );
+    expect(dependencies.media.search).not.toHaveBeenCalled();
+    expect(dependencies.media.inspect).not.toHaveBeenCalled();
+
+    await restarted.preparePlayback("default", title);
+    expect(dependencies.media.inspect).toHaveBeenCalledOnce();
+    expect(dependencies.media.search).not.toHaveBeenCalled();
+  });
   it("resolves a title with a release year without asking the agent for suggestions", async () => {
     const dependencies = coordinatorDependencies();
     const title = "Canonical One";
@@ -435,7 +485,7 @@ describe("LiveContentCoordinator", () => {
         false,
       );
       expect(detail.seasons[0]?.episodes[0]?.availability).toBe("available");
-      expect(coordinator.isSeriesSearchActive(title.id)).toBe(true);
+      expect(coordinator.isSeriesSearchActive(title.id)).toBe(false);
       expect(hellspy.inspect).not.toHaveBeenCalled();
     } finally {
       release();
@@ -650,7 +700,7 @@ describe("LiveContentCoordinator", () => {
     expect(
       (await coordinator.getSeriesDetail("default", cached, false, false))
         .seasons[0]?.episodes[0]?.availability,
-    ).toBe("unavailable");
+    ).toBe("unknown");
     expect(
       await coordinator.forceSearchEpisode("default", cached, {
         seasonNumber: 1,
@@ -804,8 +854,8 @@ describe("LiveContentCoordinator", () => {
         undefined,
         title.sources![0]!.id,
       ),
-    ).rejects.toThrow("Webshare is unavailable");
-    expect(nasPlayback).toHaveBeenCalledOnce();
+    ).resolves.toMatchObject({ providerId: "nas", sourceFallback: "ranked" });
+    expect(nasPlayback).toHaveBeenCalledTimes(2);
   });
 
   it("continues metadata lookup when another registered connector fails", async () => {
@@ -972,8 +1022,8 @@ describe("LiveContentCoordinator", () => {
     const agent = await coordinator.discover(request, NOW);
     expect(agent.bestMatch?.title.metadataProvider).toBe("csfd");
     expect(agent.bestMatch?.title.sources?.[0]?.providerId).toBe("webshare");
-    expect(dependencies.metadata.getTitle).toHaveBeenCalledTimes(2);
-    expect(csfd.getTitle).toHaveBeenCalledTimes(2);
+    expect(dependencies.metadata.getTitle).toHaveBeenCalledTimes(1);
+    expect(csfd.getTitle).toHaveBeenCalledTimes(1);
   });
 
   it("finds a single requested episode by its cumulative part number", async () => {
@@ -1294,7 +1344,7 @@ describe("LiveContentCoordinator", () => {
     expect(dependencies.media.inspect).toHaveBeenCalledTimes(3);
   });
 
-  it("retries a yearless media query for a quick series title such as Pan Tau", async () => {
+  it("queries only the first episode without the premiere year", async () => {
     const dependencies = coordinatorDependencies();
     const panTau = {
       ref: {
@@ -1387,9 +1437,9 @@ describe("LiveContentCoordinator", () => {
     expect(result.bestMatch?.title.sources?.[0]?.candidateId).toBe(
       "pan-tau-s01e01",
     );
-    expect(dependencies.media.search).toHaveBeenCalledTimes(2);
+    expect(dependencies.media.search).toHaveBeenCalledTimes(1);
     expect(
-      vi.mocked(dependencies.media.search).mock.calls[1]?.[0].year,
+      vi.mocked(dependencies.media.search).mock.calls[0]?.[0].year,
     ).toBeNull();
     expect(dependencies.generateStructured).not.toHaveBeenCalled();
   });
@@ -1639,7 +1689,7 @@ describe("LiveContentCoordinator", () => {
     expect(checkPlayback).not.toHaveBeenCalled();
   });
 
-  it("fills an episode guide in the background while an already verified episode stays playable", async () => {
+  it("warms only the first episode and the successor after playback, then restores both from cache", async () => {
     const saveEpisodeCandidate = vi.fn();
     const preview = new PreviewContentProvider()
       .bootstrapTitles()
@@ -1748,13 +1798,13 @@ describe("LiveContentCoordinator", () => {
       expect(detail.seasons[0]?.episodes[0]?.synopsis).toBe(
         "Episode 1 description.",
       );
-      expect(detail.seasons[0]?.episodes[1]?.availability).toBe("searching");
+      expect(detail.seasons[0]?.episodes[1]?.availability).toBe("unknown");
     });
     expect(media.search).toHaveBeenCalledWith(
       expect.objectContaining({
         episodeNumber: 1,
         originalTitle: null,
-        limit: 50,
+        limit: 20,
       }),
       expect.anything(),
     );
@@ -1773,25 +1823,37 @@ describe("LiveContentCoordinator", () => {
       }),
       expect.anything(),
     );
-    coordinator.cancelSeriesSearch(title.id);
-    expect(coordinator.isSeriesSearchActive(title.id)).toBe(false);
-    releaseSecond([second]);
-    await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    await vi.waitFor(async () => {
-      const detail = await coordinator.getSeriesDetail("default", title);
-      expect(detail.status).toBe("partial");
-      expect(detail.seasons[0]?.episodes[1]?.availability).toBe("unavailable");
-    });
-    expect(saveEpisodeCandidate).not.toHaveBeenCalledWith(
-      title.id,
-      { seasonNumber: 1, episodeNumber: 2 },
-      { providerId: "webshare", candidateId: "episode-2" },
+    expect(media.search).not.toHaveBeenCalledWith(
+      expect.objectContaining({ episodeNumber: 2 }),
+      expect.anything(),
     );
-    await coordinator.getSeriesDetail("default", title, true);
+    const firstEpisode = { seasonNumber: 1, episodeNumber: 1 };
+    await coordinator.getSeriesDetail(
+      "default",
+      title,
+      false,
+      true,
+      firstEpisode,
+    );
+    await vi.waitFor(() =>
+      expect(media.search).toHaveBeenCalledWith(
+        expect.objectContaining({ episodeNumber: 2 }),
+        expect.anything(),
+      ),
+    );
+    releaseSecond([second]);
     await vi.waitFor(async () => {
-      expect((await coordinator.getSeriesDetail("default", title)).status).toBe(
-        "complete",
-      );
+      expect(
+        (
+          await coordinator.getSeriesDetail(
+            "default",
+            title,
+            false,
+            true,
+            firstEpisode,
+          )
+        ).status,
+      ).toBe("complete");
     });
     const searchesBeforeRestart = vi.mocked(media.search).mock.calls.length;
     const restored = new LiveContentCoordinator({
@@ -2557,7 +2619,7 @@ describe("LiveContentCoordinator", () => {
     );
   });
 
-  it("finds a concluded sci-fi series and checks the full episode coverage", async () => {
+  it("reports complete series coverage only for episodes already verified", async () => {
     const dependencies = coordinatorDependencies();
     dependencies.generateStructured.mockResolvedValue({
       output: { orderedIds: ["sai:tmdb:series:42"] },
@@ -2645,7 +2707,8 @@ describe("LiveContentCoordinator", () => {
         provenance: { ...provenance, providerId: "webshare" },
       },
     ]);
-    const coordinator = await seriesCoordinator(dependencies);
+    let now = new Date(NOW);
+    const coordinator = await seriesCoordinator(dependencies, () => now);
     const response = await coordinator.discover(
       {
         profileId: "default",
@@ -2708,6 +2771,7 @@ describe("LiveContentCoordinator", () => {
             },
       ),
     });
+    now = new Date(now.getTime() + 7 * 60 * 60_000);
     const incomplete = await coordinator.discover(
       {
         profileId: "default",
@@ -2715,7 +2779,7 @@ describe("LiveContentCoordinator", () => {
         message: "A complete sci-fi series",
         idempotencyKey: "incomplete-scify-request",
       },
-      NOW,
+      now.toISOString(),
     );
     expect(incomplete.bestMatch?.title.availability).toBe("partial");
     expect(incomplete.bestMatch?.title.seriesCoverage?.complete).toBe(false);
@@ -3196,6 +3260,12 @@ describe("LiveContentCoordinator", () => {
       coordinator.preparePlayback("default", title, undefined, "f".repeat(32)),
     ).rejects.toThrow("not part of this title");
     createPlayback.mockRejectedValueOnce(new Error("selected file went away"));
+    dependencies.generateStructured.mockResolvedValueOnce({
+      finishReason: "completed",
+      output: { sourceId: title.sources![1]!.id, reason: "Exact match." },
+    });
+    const searchCountBeforeFallback = vi.mocked(dependencies.media.search).mock
+      .calls.length;
     await expect(
       coordinator.preparePlayback(
         "default",
@@ -3203,12 +3273,24 @@ describe("LiveContentCoordinator", () => {
         undefined,
         title.sources![0]!.id,
       ),
-    ).rejects.toThrow("selected file went away");
-    expect(createPlayback).toHaveBeenCalledTimes(4);
+    ).resolves.toMatchObject({
+      variantId: "file-working",
+      sourceId: title.sources![1]!.id,
+      sourceFallback: "ai",
+    });
+    expect(createPlayback).toHaveBeenCalledTimes(5);
     expect(createPlayback.mock.calls[3]?.[0].variant.candidateId).toBe(
       "file-broken",
     );
-
+    expect(createPlayback.mock.calls[4]?.[0].variant.candidateId).toBe(
+      "file-working",
+    );
+    expect(dependencies.media.search).toHaveBeenCalledTimes(
+      searchCountBeforeFallback,
+    );
+    expect(
+      JSON.stringify(dependencies.generateStructured.mock.lastCall?.[0]),
+    ).not.toContain(title.sources![0]!.id);
     const restarted = new LiveContentCoordinator({
       ...dependencies,
       integrationStateStore: await connectedStateStore(),
@@ -3234,7 +3316,7 @@ describe("LiveContentCoordinator", () => {
     expect(vi.mocked(dependencies.media.search).mock.calls).toHaveLength(
       searchCount,
     );
-    expect(createPlayback.mock.calls[4]?.[0].variant.candidateId).toBe(
+    expect(createPlayback.mock.calls[5]?.[0].variant.candidateId).toBe(
       "file-working",
     );
   });

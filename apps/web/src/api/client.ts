@@ -745,6 +745,7 @@ export interface StreamerApi {
     profileId: string,
     titleId: string,
     retry?: boolean,
+    prefetch?: boolean,
   ): Promise<TitleDetail>;
   recordTitleOpen(
     profileId: string,
@@ -1721,10 +1722,14 @@ export const apiClient: StreamerApi = {
     }),
   getHome: (profileId) =>
     request<HomeFeed>(`/home?profileId=${encodeURIComponent(profileId)}`),
-  getTitleDetail: (profileId, titleId, retry = false) =>
-    request<TitleDetail>(
-      `/profiles/${encodeURIComponent(profileId)}/titles/${encodeURIComponent(titleId)}${retry ? "?retry=true" : ""}`,
-    ),
+  getTitleDetail: (profileId, titleId, retry = false, prefetch = false) => {
+    const query = new URLSearchParams();
+    if (retry) query.set("retry", "true");
+    if (prefetch) query.set("prefetch", "true");
+    return request<TitleDetail>(
+      `/profiles/${encodeURIComponent(profileId)}/titles/${encodeURIComponent(titleId)}${query.size ? `?${query}` : ""}`,
+    );
+  },
   recordTitleOpen: (profileId, titleId) =>
     request<{ priority: "low" | "high" }>(
       `/profiles/${encodeURIComponent(profileId)}/titles/${encodeURIComponent(titleId)}/open`,

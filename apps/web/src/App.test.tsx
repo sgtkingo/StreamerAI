@@ -867,6 +867,101 @@ describe("conversational Home", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("announces an AI replacement after manually selecting a source", async () => {
+    const user = userEvent.setup();
+    const api = createApi();
+    vi.mocked(api.getSetupStatus).mockResolvedValue({
+      complete: true,
+      tmdb: "connected",
+      webshare: "connected",
+      localAi: "connected",
+      playback: true,
+    });
+    const selected = {
+      id: "a".repeat(32),
+      providerId: "webshare",
+      candidateId: "manual",
+      releaseName: "The.Lake.House.mkv",
+      sizeBytes: 100,
+      format: title.formats[0]!,
+      seasonNumber: null,
+      episodeNumber: null,
+      checkedAt: title.metadataValidatedAt,
+    };
+    const movie = { ...title, sources: [selected] };
+    const detail = { title: movie, series: null, related: [] };
+    vi.mocked(api.getHome).mockResolvedValue({
+      profileId: "default",
+      mode: "live",
+      generatedAt: title.metadataValidatedAt,
+      sections: [
+        {
+          id: "for-you",
+          title: "Picks For You",
+          subtitle: "Starting point",
+          freshness: "fresh",
+          items: [movie],
+        },
+      ],
+    });
+    vi.mocked(api.getTitleDetail).mockResolvedValue(detail);
+    vi.mocked(api.forceTitleSearch).mockResolvedValue({
+      detail,
+      foundSources: 1,
+    });
+    const prepared = await api.preparePlayback("default", title.id);
+    vi.mocked(api.preparePlayback)
+      .mockClear()
+      .mockResolvedValue({
+        ...prepared,
+        playback: {
+          ...prepared.playback,
+          sourceId: "b".repeat(32),
+          sourceFallback: "ai",
+        },
+      });
+    render(
+      <ToastProvider>
+        <App api={api} />
+      </ToastProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /alex/i }));
+    await user.click(
+      (
+        await screen.findAllByRole("button", {
+          name: "Details for The Lake House",
+        })
+      )[0]!,
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Details for The Lake House",
+    });
+    await user.click(
+      within(dialog).getByRole("button", {
+        name: "Search again for The Lake House",
+      }),
+    );
+    await user.click(
+      await within(dialog).findByRole("button", {
+        name: /^Recommended.*Webshare/,
+      }),
+    );
+    expect(api.preparePlayback).toHaveBeenCalledWith(
+      "default",
+      title.id,
+      undefined,
+      selected.id,
+    );
+    expect(
+      await screen.findByText(
+        "The selected source is unavailable. Playing the source chosen by AI.",
+      ),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("dialog", { name: "Playing The Lake House" }),
+    ).toBeVisible();
+  });
+
   it("returns from a series episode to the same season and shows its name in the player", async () => {
     const user = userEvent.setup();
     const api = createApi();
@@ -1384,7 +1479,7 @@ describe("conversational Home", () => {
     ).toBeDisabled();
   });
 
-  it("checks a provisional fast match and promotes it when the streaming source succeeds", async () => {
+  it("shows a provisional match without probing and plays after the viewer clicks", async () => {
     const user = userEvent.setup();
     const api = createApi();
     vi.mocked(api.getHome).mockResolvedValue({
@@ -1420,59 +1515,30 @@ describe("conversational Home", () => {
     vi.mocked(api.discover).mockImplementationOnce(
       () => new Promise(() => undefined),
     );
-    let finishCheck!: () => void;
-    vi.mocked(api.checkPlayback).mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishCheck = () =>
-            resolve({
-              ok: true,
-              audioLanguages: ["en"],
-              subtitleLanguages: ["cs"],
-            });
-        }),
-    );
-
     window.history.replaceState({}, "", "/");
     render(<App api={api} />);
     await user.click(await screen.findByRole("button", { name: /alex/i }));
     await user.type(screen.getByLabelText(/ask streamerai/i), "The Lake House");
     await user.click(screen.getByRole("button", { name: "Find something" }));
 
-    await waitFor(() =>
-      expect(api.checkPlayback).toHaveBeenCalledWith(
-        "default",
-        provisionalTitle.id,
-        undefined,
-      ),
-    );
-    const checkingGroup = screen.getByRole("group", { name: "More matches" });
-    expect(
-      within(checkingGroup).getByRole("heading", {
-        name: "The Lake House",
-      }),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Checking" })).toBeDisabled();
-
-    finishCheck();
-    await waitFor(() => {
-      const card = screen
-        .getByRole("heading", { name: "The Lake House" })
-        .closest("article");
-      expect(card).not.toBeNull();
-      expect(card).toHaveClass("title-card--hero");
-      expect(
-        within(card as HTMLElement).getByRole("button", { name: "Play" }),
-      ).toBeEnabled();
-      expect(
-        screen.queryByRole("heading", { name: "Checking availability" }),
-      ).not.toBeInTheDocument();
-      expect(
-        screen.queryByRole("heading", {
-          name: "Found, not currently available",
-        }),
-      ).not.toBeInTheDocument();
+    const heading = await screen.findByRole("heading", {
+      name: "The Lake House",
     });
+    expect(api.checkPlayback).not.toHaveBeenCalled();
+    expect(api.preparePlayback).not.toHaveBeenCalled();
+    const play = within(heading.closest("article")!).getByRole("button", {
+      name: "Play",
+    });
+    expect(play).toHaveClass("button--play-unverified");
+    await user.click(play);
+    expect(api.preparePlayback).toHaveBeenCalledWith(
+      "default",
+      provisionalTitle.id,
+      undefined,
+    );
+    expect(
+      await screen.findByRole("dialog", { name: /playing the lake house/i }),
+    ).toBeVisible();
   });
 
   it("fuses a late exact fast hit with deep results without duplicate tiles", async () => {
@@ -2332,21 +2398,9 @@ describe("conversational Home", () => {
     ).toBeEnabled();
   });
 
-  it("automatically checks a live title and enables Play when verified", async () => {
+  it("uses the cached available state and prepares Play on demand", async () => {
     const user = userEvent.setup();
     const api = createApi();
-    let resolveCheck!: () => void;
-    vi.mocked(api.checkPlayback).mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          resolveCheck = () =>
-            resolve({
-              ok: true,
-              audioLanguages: ["jpn"],
-              subtitleLanguages: [],
-            });
-        }),
-    );
     vi.mocked(api.discover).mockResolvedValue({
       sessionId: "session-check",
       mode: "live",
@@ -2372,25 +2426,16 @@ describe("conversational Home", () => {
       "a warm romantic movie",
     );
     await user.click(screen.getByRole("button", { name: /find something/i }));
-    await waitFor(() =>
-      expect(api.checkPlayback).toHaveBeenCalledWith(
-        "default",
-        title.id,
-        undefined,
-      ),
-    );
-    const checking = screen.getByRole("button", { name: /checking/i });
-    expect(checking).toBeDisabled();
-    expect(checking).toHaveClass("button--checking");
-    resolveCheck();
-    const play = await screen.findByRole("button", { name: /play/i });
+    const heading = await screen.findByRole("heading", {
+      name: "The Lake House",
+    });
+    const play = within(heading.closest("article")!).getByRole("button", {
+      name: "Play",
+    });
     expect(play).toBeEnabled();
-    const languages = screen.getByLabelText(
-      "Audio languages: JAP; no preferred audio or subtitles",
-    );
-    expect(within(languages).getByText("JAP")).toHaveClass(
-      "title-card__language-badge--warning",
-    );
+    expect(play).not.toHaveClass("button--play-unverified");
+    expect(api.checkPlayback).not.toHaveBeenCalled();
+    expect(api.preparePlayback).not.toHaveBeenCalled();
     await user.click(play);
     expect(
       await screen.findByRole("dialog", { name: /playing the lake house/i }),

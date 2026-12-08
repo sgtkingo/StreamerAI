@@ -25,6 +25,8 @@ import {
   type MediaCandidate,
   type MediaCandidateRef,
   type MediaFormat,
+  type MediaVariant,
+  type PlaybackGrant,
   type PlaybackLanguageAvailability,
   type MediaProvider,
   type MediaSearchRequest,
@@ -54,6 +56,10 @@ import {
   releaseEpisode,
 } from "./episode-release.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
+import { ProviderRequestError } from "../integrations/provider-http.js";
+import { formatFromReleaseName } from "../integrations/release-name.js";
+import { suggestSource } from "./source-ai-pick.js";
+import { ProviderResultCache } from "./provider-result-cache.js";
 import {
   discoveryFailure,
   traceDiscovery,
@@ -67,6 +73,8 @@ import {
 
 const DIRECT_DETAIL_CONCURRENCY = 4;
 const DIRECT_FORMAT_TTL_MS = 6 * 60 * 60_000;
+const VERIFIED_SOURCE_TTL_MS = 6 * 60 * 60_000;
+const UNAVAILABLE_SOURCE_TTL_MS = 5 * 60_000;
 
 function hasMediaDetails(provider: MediaProvider): boolean {
   return provider.descriptor().capabilities?.includes("media-details") ?? false;
@@ -164,9 +172,17 @@ interface SeriesSearchJob {
   candidates: Map<string, MediaCandidateRef[]>;
   running: boolean;
   failed: boolean;
-  finished: boolean;
-  lastAttemptAt?: number;
   controller?: AbortController;
+  searchingEpisode?: string;
+  queuedEpisode?: EpisodeSelection;
+  unavailableEpisodes?: Set<string>;
+}
+
+interface PlaybackCandidate {
+  candidate: MediaCandidateRef;
+  context: ProviderContext;
+  source?: TitleSource;
+  media?: MediaCandidate;
 }
 
 function episodeKey(titleId: string, episode: EpisodeSelection): string {
@@ -230,6 +246,21 @@ export interface LiveContentCoordinatorOptions {
     episode: EpisodeSelection,
     ref: MediaCandidateRef,
   ) => void;
+  savePlaybackSource?: (titleId: string, source: TitleSource) => void;
+  loadTitleSources?: (profileId: string, titleId: string) => TitleSource[];
+  rememberTitleSources?: (
+    profileId: string,
+    titleId: string,
+    sources: TitleSource[],
+  ) => void;
+  sourceFailureCache?: {
+    isUnavailable(profileId: string, ref: MediaCandidateRef): boolean;
+    setUnavailable(
+      profileId: string,
+      ref: MediaCandidateRef,
+      until: number,
+    ): void;
+  };
   now?: () => Date;
   diagnostic?: DiscoveryDiagnosticSink;
   discoveryBudgetMsForProfile?: (profileId: string) => number;
@@ -949,6 +980,22 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   ) => RuntimeConfig["inference"];
   readonly #localeForProfile: LiveContentCoordinatorOptions["localeForProfile"];
   readonly #now: () => Date;
+  readonly #savePlaybackSource: LiveContentCoordinatorOptions["savePlaybackSource"];
+  readonly #loadTitleSources: NonNullable<
+    LiveContentCoordinatorOptions["loadTitleSources"]
+  >;
+  readonly #rememberTitleSources: LiveContentCoordinatorOptions["rememberTitleSources"];
+  readonly #sourceFailureCache: LiveContentCoordinatorOptions["sourceFailureCache"];
+  readonly #mediaResults: ProviderResultCache<MediaCandidate[]>;
+  readonly #metadataResults: ProviderResultCache<MetadataCandidate[]>;
+  readonly #titleMetadata: ProviderResultCache<CanonicalTitlePayload>;
+  readonly #titleRatings: ProviderResultCache<
+    Awaited<ReturnType<MetadataProvider["getRatings"]>>
+  >;
+  readonly #variantResults: ProviderResultCache<MediaVariant>;
+  readonly #seriesStructures: ProviderResultCache<SeriesStructure>;
+  readonly #episodePrefetch: ProviderResultCache<boolean>;
+  readonly #unavailableSources = new Map<string, number>();
   readonly #diagnostic: DiscoveryDiagnosticSink | undefined;
   readonly #discoveryBudgetMsForProfile: (profileId: string) => number;
   readonly #loadEpisodeCandidates: NonNullable<
@@ -987,6 +1034,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     this.#saveEpisodeCandidate =
       options.saveEpisodeCandidate ?? (() => undefined);
     this.#now = options.now ?? (() => new Date());
+    this.#savePlaybackSource = options.savePlaybackSource;
+    this.#loadTitleSources = options.loadTitleSources ?? (() => []);
+    this.#rememberTitleSources = options.rememberTitleSources;
+    this.#sourceFailureCache = options.sourceFailureCache;
+    this.#mediaResults = new ProviderResultCache(this.#now, 512);
+    this.#metadataResults = new ProviderResultCache(this.#now, 256);
+    this.#titleMetadata = new ProviderResultCache(this.#now, 512);
+    this.#titleRatings = new ProviderResultCache(this.#now, 512);
+    this.#variantResults = new ProviderResultCache(this.#now, 2_000);
+    this.#seriesStructures = new ProviderResultCache(this.#now, 256);
+    this.#episodePrefetch = new ProviderResultCache(this.#now, 512);
     this.#diagnostic = options.diagnostic;
     this.#discoveryBudgetMsForProfile =
       options.discoveryBudgetMsForProfile ?? (() => 55_000);
@@ -2246,7 +2304,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       )
     ).filter((item): item is ValidatedCandidate => item !== null);
     context.signal?.throwIfAborted();
-    this.rememberValidated(request.profileId, validated, false);
+    this.rememberValidated(request.profileId, validated);
     const available = validated
       .filter((item) =>
         ["available", "partial"].includes(item.ranked.title.availability),
@@ -2292,9 +2350,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   private rememberValidated(
     profileId: string,
     validated: ValidatedCandidate[],
-    startSeriesSearch = true,
   ): void {
     for (const item of validated) {
+      const { id, sources } = item.ranked.title;
+      if (sources?.length) this.rememberSearchSources(profileId, id, sources);
       if (item.playbackCandidates.length > 0) {
         const previous =
           this.#playbackCandidates.get(item.ranked.title.id) ?? [];
@@ -2319,11 +2378,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             candidates: item.episodeCandidates ?? new Map(),
             running: false,
             failed: false,
-            finished: false,
           });
         }
-        if (startSeriesSearch)
-          void this.getSeriesDetail(profileId, item.ranked.title);
       }
     }
   }
@@ -2341,7 +2397,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       profileId,
       title,
       episode,
-      sourceId,
+      { selectedId: sourceId },
     )) {
       try {
         const provider = this.mediaProvider(candidate.providerId);
@@ -2364,39 +2420,362 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     title: CatalogTitle,
     episode?: EpisodeSelection,
     sourceId?: string,
-  ) {
+    preferredSourceId?: string,
+  ): Promise<PlaybackGrant> {
+    if (
+      sourceId &&
+      !this.knownPlaybackSources(profileId, title, episode).some(
+        (source) => source.id === sourceId,
+      )
+    )
+      throw new Error("Selected source is not part of this title.");
     let lastError: unknown = new Error(
       "No playback candidate remains available.",
     );
-    for await (const { candidate, context } of this.playbackCandidates(
-      profileId,
-      title,
-      episode,
-      sourceId,
-    )) {
+    const tried = new Set<string>();
+    const tryCandidate = async (item: PlaybackCandidate) => {
+      const { candidate, context } = item;
+      const id = this.playbackCandidateId(title, candidate);
+      if (tried.has(id)) return null;
+      tried.add(id);
       try {
         const provider = this.mediaProvider(candidate.providerId);
-        const scoped = this.scopedContext(candidate.providerId, context);
-        const variant = await provider.inspect(candidate, scoped);
-        const playback = await provider.createPlayback(
-          {
-            profileId,
-            titleId: title.id,
-            seasonNumber: episode?.seasonNumber ?? null,
-            episodeNumber: episode?.episodeNumber ?? null,
-            variant: { ...candidate, variantId: variant.variantId },
-            startPositionSeconds: 0,
-          },
-          scoped,
+        const scope = this.scopedContext(candidate.providerId, context);
+        const request = {
+          profileId,
+          titleId: title.id,
+          seasonNumber: episode?.seasonNumber ?? null,
+          episodeNumber: episode?.episodeNumber ?? null,
+          startPositionSeconds: 0,
+        };
+        const prepared = provider.prepareCandidatePlayback
+          ? await provider.prepareCandidatePlayback(candidate, request, scope)
+          : await (async () => {
+              const variant = await provider.inspect(candidate, scope);
+              this.assertPlayableVariant(profileId, title, item, variant);
+              const playback = await provider.createPlayback(
+                {
+                  ...request,
+                  variant: { ...candidate, variantId: variant.variantId },
+                },
+                scope,
+              );
+              return { playback, variant };
+            })();
+        this.assertPlayableVariant(profileId, title, item, prepared.variant);
+        this.rememberVerifiedSource(
+          profileId,
+          title,
+          episode,
+          item,
+          prepared.variant,
         );
-        if (sourceId === undefined)
-          this.rememberPlaybackCandidate(title, episode, candidate);
-        return playback;
+        return prepared.playback;
       } catch (error) {
+        this.rememberSourceFailure(profileId, item.candidate, error);
         lastError = error;
+        return null;
+      }
+    };
+    const selectedId = sourceId ?? preferredSourceId;
+    if (selectedId) {
+      for await (const item of this.playbackCandidates(
+        profileId,
+        title,
+        episode,
+        { selectedId },
+      )) {
+        const playback = await tryCandidate(item);
+        if (playback) return { ...playback, sourceId: selectedId };
+      }
+    }
+    let aiAttempted = false;
+    for (const useCache of [true, false]) {
+      const candidates = this.playbackCandidates(profileId, title, episode, {
+        mode: useCache ? "cached" : "fresh",
+        tried,
+        bypassCache: !useCache,
+      });
+      // A regular Play streams candidates in rank order. Only a failed manual
+      // choice needs a shortlist for the model.
+      if (sourceId && !aiAttempted) {
+        const shortlist: PlaybackCandidate[] = [];
+        try {
+          for await (const item of candidates) {
+            shortlist.push(item);
+            if (shortlist.length >= 8) break;
+          }
+        } catch (error) {
+          lastError = error;
+        }
+        const alternatives = shortlist.flatMap((item) => {
+          const source = this.sourceForPlayback(title, episode, item);
+          return source ? [source] : [];
+        });
+        if (alternatives.length > 0) aiAttempted = true;
+        const chosen = await this.choosePlaybackReplacement(
+          profileId,
+          title,
+          episode,
+          alternatives,
+        );
+        const ordered = chosen
+          ? [
+              ...shortlist.filter(
+                ({ candidate }) =>
+                  this.playbackCandidateId(title, candidate) === chosen,
+              ),
+              ...shortlist.filter(
+                ({ candidate }) =>
+                  this.playbackCandidateId(title, candidate) !== chosen,
+              ),
+            ]
+          : shortlist;
+        for (const item of ordered) {
+          const playback = await tryCandidate(item);
+          if (playback) {
+            const id = this.playbackCandidateId(title, item.candidate);
+            return {
+              ...playback,
+              sourceId: id,
+              sourceFallback: id === chosen ? "ai" : "ranked",
+            };
+          }
+        }
+        continue;
+      }
+      for await (const item of candidates) {
+        const playback = await tryCandidate(item);
+        if (playback)
+          return {
+            ...playback,
+            sourceId: this.playbackCandidateId(title, item.candidate),
+            ...(sourceId ? { sourceFallback: "ranked" as const } : {}),
+          };
       }
     }
     throw lastError;
+  }
+
+  private playbackCandidateId(
+    title: CatalogTitle,
+    candidate: MediaCandidateRef,
+  ): string {
+    return (
+      title.sources?.find(
+        (source) =>
+          source.providerId === candidate.providerId &&
+          source.candidateId === candidate.candidateId,
+      )?.id ?? sourceId(title.id, candidate)
+    );
+  }
+
+  private async choosePlaybackReplacement(
+    profileId: string,
+    title: CatalogTitle,
+    episode: EpisodeSelection | undefined,
+    sources: TitleSource[],
+  ): Promise<string | null> {
+    if (sources.length === 0) return null;
+    try {
+      const { model, contextTokens } = this.#inferenceForProfile(profileId);
+      const { sourceId } = await suggestSource(
+        this.#agent,
+        {
+          title: {
+            title: title.title,
+            originalTitle: title.originalTitle,
+            year: title.year,
+            kind: title.kind,
+          },
+          episode,
+          sources,
+          model,
+          contextTokens,
+        },
+        {
+          ...this.playbackContext(profileId, title),
+          deadlineAt: new Date(this.#now().getTime() + 12_000).toISOString(),
+          signal: AbortSignal.timeout(12_000),
+        },
+      );
+      return sourceId;
+    } catch {
+      return null;
+    }
+  }
+
+  private sourceForPlayback(
+    title: CatalogTitle,
+    episode: EpisodeSelection | undefined,
+    item: PlaybackCandidate,
+    variant?: MediaVariant,
+  ): TitleSource | undefined {
+    const { candidate, source, media } = item;
+    const evidence = this.#candidateEvidence.get(
+      `${candidate.providerId}:${candidate.candidateId}`,
+    );
+    const name =
+      source?.releaseName ?? media?.releaseName ?? evidence?.releaseName;
+    if (!name) return undefined;
+    const parsed = TitleSourceSchema.safeParse({
+      ...candidate,
+      id: source?.id ?? this.playbackCandidateId(title, candidate),
+      releaseName: name,
+      sizeBytes: source?.sizeBytes ?? media?.sizeBytes ?? null,
+      format: variant?.format ?? source?.format ?? formatFromReleaseName(name),
+      seasonNumber: episode?.seasonNumber ?? null,
+      episodeNumber: episode?.episodeNumber ?? null,
+      checkedAt:
+        variant?.provenance.retrievedAt ??
+        source?.checkedAt ??
+        this.#now().toISOString(),
+      rankingScore:
+        source?.rankingScore ??
+        this.#candidateScores.get(
+          `${candidate.providerId}:${candidate.candidateId}`,
+        ),
+      qualityVotes:
+        variant?.qualityVotes ??
+        source?.qualityVotes ??
+        media?.qualityVotes ??
+        evidence?.qualityVotes,
+      supportsHttpRange:
+        variant?.supportsHttpRange ??
+        source?.supportsHttpRange ??
+        evidence?.supportsHttpRange,
+      directPlay:
+        variant?.directPlay ?? source?.directPlay ?? evidence?.directPlay,
+    });
+    return parsed.success ? parsed.data : undefined;
+  }
+
+  private assertPlayableVariant(
+    profileId: string,
+    title: CatalogTitle,
+    item: PlaybackCandidate,
+    variant: MediaVariant,
+  ): void {
+    const source = {
+      ...item.candidate,
+      releaseName: item.source?.releaseName ?? item.media?.releaseName,
+      format: variant.format,
+      supportsHttpRange: variant.supportsHttpRange,
+      directPlay: variant.directPlay,
+    };
+    if (this.prioritizeSources(profileId, [source], title).length === 0)
+      throw new Error("Source does not meet playback requirements.");
+  }
+
+  private rememberVerifiedSource(
+    profileId: string,
+    title: CatalogTitle,
+    episode: EpisodeSelection | undefined,
+    item: PlaybackCandidate,
+    variant: MediaVariant,
+  ): void {
+    const scope = this.scopedContext(item.candidate.providerId, item.context);
+    this.#variantResults.set(
+      this.providerCacheKey(item.candidate.providerId, scope, item.candidate),
+      variant,
+      VERIFIED_SOURCE_TTL_MS,
+    );
+    this.clearSourceFailure(profileId, item.candidate);
+    this.rememberPlaybackCandidate(title, episode, item.candidate);
+    try {
+      if (episode)
+        this.#saveEpisodeCandidate(title.id, episode, item.candidate);
+      const source = this.sourceForPlayback(title, episode, item, variant);
+      if (source) {
+        this.#savePlaybackSource?.(title.id, source);
+        this.rememberSearchSources(profileId, title.id, [source]);
+      }
+    } catch {
+      // A local cache write must not discard an otherwise valid grant.
+    }
+  }
+
+  private rememberSearchSources(
+    profileId: string,
+    titleId: string,
+    sources: TitleSource[],
+  ): void {
+    try {
+      this.#rememberTitleSources?.(profileId, titleId, sources);
+    } catch {
+      // The response and in-memory candidate list remain available.
+    }
+  }
+
+  private clearSourceFailure(
+    profileId: string,
+    candidate: MediaCandidateRef,
+  ): void {
+    this.#unavailableSources.delete(this.sourceCacheKey(profileId, candidate));
+    try {
+      this.#sourceFailureCache?.setUnavailable(profileId, candidate, 0);
+    } catch {
+      // A subsequent provider result can refresh the durable snapshot.
+    }
+  }
+
+  private sourceCacheKey(
+    profileId: string,
+    candidate: MediaCandidateRef,
+  ): string {
+    return JSON.stringify([
+      profileId,
+      candidate.providerId,
+      this.#secretRefForProvider(candidate.providerId, profileId),
+      candidate.candidateId,
+    ]);
+  }
+
+  private isUnavailableSource(
+    profileId: string,
+    candidate: MediaCandidateRef,
+  ): boolean {
+    return (
+      (this.#unavailableSources.get(
+        this.sourceCacheKey(profileId, candidate),
+      ) ?? 0) > this.#now().getTime() ||
+      this.#sourceFailureCache?.isUnavailable(profileId, candidate) === true
+    );
+  }
+
+  private rememberSourceFailure(
+    profileId: string,
+    candidate: MediaCandidateRef,
+    error: unknown,
+  ): boolean {
+    if (
+      !(error instanceof ProviderRequestError) ||
+      (error.status !== 404 &&
+        error.status !== 410 &&
+        !(error.kind === "forbidden" && error.status === undefined))
+    )
+      return false;
+    const key = this.sourceCacheKey(profileId, candidate);
+    const until = this.#now().getTime() + UNAVAILABLE_SOURCE_TTL_MS;
+    this.#unavailableSources.set(key, until);
+    if (this.#unavailableSources.size > 2_000) {
+      const oldest = this.#unavailableSources.keys().next().value;
+      if (oldest !== undefined) this.#unavailableSources.delete(oldest);
+    }
+    const scope = {
+      profileId,
+      secretRef: this.#secretRefForProvider(candidate.providerId, profileId),
+      locale: this.#localeForProfile(profileId),
+    };
+    this.#variantResults.delete(
+      this.providerCacheKey(candidate.providerId, scope, candidate),
+    );
+    try {
+      this.#sourceFailureCache?.setUnavailable(profileId, candidate, until);
+    } catch {
+      // The in-memory refusal still prevents repeated attempts in this process.
+    }
+    return true;
   }
 
   // ------------------------------------------------------------ Fast Search
@@ -2485,9 +2864,18 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   ): Promise<MediaCandidate[]> {
     const provider = await this.#directProvider(profileId, providerId);
     const context = this.#directContext(profileId, query);
-    return provider.searchText!(
-      { query, offset, limit },
-      this.scopedContext(providerId, context),
+    const scope = this.scopedContext(providerId, context);
+    if (providerId === "local-files")
+      return provider.searchText!({ query, offset, limit }, scope);
+    return this.#mediaResults.load(
+      this.providerCacheKey(providerId, scope, [
+        "direct",
+        query,
+        offset,
+        limit,
+      ]),
+      () => provider.searchText!({ query, offset, limit }, scope),
+      (results) => (results.length ? 15 * 60_000 : UNAVAILABLE_SOURCE_TTL_MS),
     );
   }
 
@@ -2558,6 +2946,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     title: CatalogTitle,
     retry = false,
     allowAutomaticSearch = true,
+    after?: EpisodeSelection,
   ): Promise<SeriesDetail> {
     const activeMediaIds = new Set(
       (await this.activeProviders(this.#mediaProviders, profileId)).map(
@@ -2567,8 +2956,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const connectedEpisode = (key: string) =>
       job?.candidates
         .get(key)
-        ?.some((ref) =>
-          this.#integrationStateStore.isConfigured(ref.providerId, profileId),
+        ?.some(
+          (ref) =>
+            this.#integrationStateStore.isConfigured(
+              ref.providerId,
+              profileId,
+            ) && !this.isUnavailableSource(profileId, ref),
         ) === true;
     title = {
       ...title,
@@ -2643,7 +3036,6 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         candidates: storedCandidates,
         running: false,
         failed: false,
-        finished: false,
       };
       this.#seriesJobs.set(title.id, job);
     }
@@ -2672,100 +3064,104 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         { providerId: source.providerId, candidateId: source.candidateId },
       ]);
     }
-    if (!allowAutomaticSearch && !retry && !job.structure) {
-      const ref = titleMetadataRef(title);
-      if (ref) {
-        try {
-          job.structure = await this.metadataProvider(
-            ref.providerId,
-          ).getSeriesStructure(
-            ref,
-            this.scopedContext(
-              ref.providerId,
-              this.playbackContext(profileId, title),
-            ),
-          );
-        } catch {
-          job.failed = true;
-        }
+    const context = this.playbackContext(profileId, title);
+    if (!allowAutomaticSearch && !job.structure) {
+      try {
+        job.structure = await this.seriesStructure(title, context);
+      } catch {
+        job.failed = true;
       }
     }
-    const now = this.#now().getTime();
-    const allEpisodesFound =
-      job.structure?.complete === true &&
-      job.structure.seasons
-        .filter((season) => season.seasonNumber > 0)
-        .every((season) =>
-          season.episodes.every((episode) =>
-            connectedEpisode(
-              episodeKey(title.id, {
-                seasonNumber: season.seasonNumber,
-                episodeNumber: episode.episodeNumber,
-              }),
-            ),
-          ),
-        );
-    // Incomplete and failed checks are temporary: later provider results or new
-    // episodes must be discoverable without deleting the series or restarting.
-    const refreshAfter = job.failed
-      ? 2 * 60_000
-      : allEpisodesFound
-        ? 24 * 60 * 60_000
-        : 15 * 60_000;
-    const stale =
-      job.lastAttemptAt === undefined ||
-      now - job.lastAttemptAt >= refreshAfter;
+    const target =
+      job.structure && this.nextEpisodeToCheck(job.structure, after);
+    const targetKey = target && episodeKey(title.id, target);
+    const prefetchKey = JSON.stringify([
+      profileId,
+      title.id,
+      after ?? null,
+      [...activeMediaIds],
+    ]);
+    if (
+      job.running &&
+      after &&
+      targetKey !== job.searchingEpisode &&
+      (!targetKey || !connectedEpisode(targetKey))
+    ) {
+      job.queuedEpisode = after;
+    }
     if (
       !job.running &&
       (retry ||
-        (allowAutomaticSearch && (stale || (!job.finished && !job.failed))))
+        (allowAutomaticSearch && !this.#episodePrefetch.has(prefetchKey))) &&
+      (retry || !job.structure || (targetKey && !connectedEpisode(targetKey)))
     ) {
-      const refreshStructure =
-        job.structure === undefined || retry || job.lastAttemptAt !== undefined;
       job.running = true;
       job.failed = false;
-      job.finished = false;
-      job.lastAttemptAt = now;
+      job.searchingEpisode = targetKey;
       const controller = new AbortController();
       job.controller = controller;
-      void this.searchSeriesEpisodes(
-        profileId,
-        title,
-        job,
-        refreshStructure,
-        controller.signal,
-      )
+      const currentJob = job;
+      const prefetch = () =>
+        this.searchSeriesEpisode(
+          profileId,
+          title,
+          currentJob,
+          after,
+          { ...context, signal: controller.signal },
+          retry,
+        );
+      const pending = this.#episodePrefetch.load(
+        prefetchKey,
+        prefetch,
+        (found) => (found ? VERIFIED_SOURCE_TTL_MS : UNAVAILABLE_SOURCE_TTL_MS),
+        retry,
+      );
+      void pending
         .catch(() => {
-          if (job.controller !== controller) return;
-          job.failed = true;
-          job.running = false;
-          job.lastAttemptAt = this.#now().getTime();
+          if (currentJob.controller === controller) currentJob.failed = true;
         })
         .finally(() => {
-          if (job.controller === controller) job.controller = undefined;
+          if (currentJob.controller !== controller) return;
+          currentJob.controller = undefined;
+          currentJob.running = false;
+          currentJob.searchingEpisode = undefined;
+          const queued = currentJob.queuedEpisode;
+          currentJob.queuedEpisode = undefined;
+          if (queued) {
+            void this.getSeriesDetail(
+              profileId,
+              title,
+              false,
+              true,
+              queued,
+            ).catch(() => undefined);
+          }
         });
     }
     const seasons =
       job.structure?.seasons.map((season) => ({
         seasonNumber: season.seasonNumber,
         title: season.title,
-        episodes: season.episodes.map((episode) => ({
-          seasonNumber: season.seasonNumber,
-          episodeNumber: episode.episodeNumber,
-          title: episode.title,
-          synopsis: episode.synopsis ?? "",
-          airDate: episode.airDate,
-          availability: connectedEpisode(
-            episodeKey(title.id, {
-              seasonNumber: season.seasonNumber,
-              episodeNumber: episode.episodeNumber,
-            }),
-          )
-            ? ("available" as const)
-            : job.running
-              ? ("searching" as const)
-              : ("unavailable" as const),
-        })),
+        episodes: season.episodes.map((episode) => {
+          const key = episodeKey(title.id, {
+            seasonNumber: season.seasonNumber,
+            episodeNumber: episode.episodeNumber,
+          });
+          return {
+            seasonNumber: season.seasonNumber,
+            episodeNumber: episode.episodeNumber,
+            title: episode.title,
+            synopsis: episode.synopsis ?? "",
+            airDate: episode.airDate,
+            availability: connectedEpisode(key)
+              ? ("available" as const)
+              : job.searchingEpisode === key
+                ? ("searching" as const)
+                : job.unavailableEpisodes?.has(JSON.stringify([profileId, key]))
+                  ? ("unavailable" as const)
+                  : ("unknown" as const),
+          };
+        }),
       })) ?? [];
     const regularSeasons = seasons.filter((season) => season.seasonNumber > 0);
     const available = regularSeasons
@@ -2815,8 +3211,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     job.controller = undefined;
     job.running = false;
     job.failed = false;
-    job.finished = true;
-    job.lastAttemptAt = this.#now().getTime();
+    job.searchingEpisode = undefined;
+    job.queuedEpisode = undefined;
     controller?.abort();
   }
 
@@ -2855,7 +3251,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       // Only add verified finds. A missed manual search must not erase sources
       // already known to the normal discovery and episode-search workflows.
       if ((checked.ranked.title.sources?.length ?? 0) > 0)
-        this.rememberValidated(profileId, [checked], false);
+        this.rememberValidated(profileId, [checked]);
       return checked.ranked.title;
     } finally {
       if (title.kind === "series") this.#manualSeriesSearches.delete(title.id);
@@ -2937,6 +3333,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 },
                 context,
                 new Set([providerId]),
+                true,
               )
             ).candidates;
             searchSucceeded = true;
@@ -2981,6 +3378,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 candidate.ref,
                 this.scopedContext(candidate.ref.providerId, context),
               );
+              this.clearSourceFailure(profileId, candidate.ref);
               const rankingScore = sourceQuality(candidate, checked);
               this.rememberCandidateScore(candidate.ref, rankingScore);
               this.rememberCandidateEvidence(candidate, checked);
@@ -3053,222 +3451,142 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     return validated;
   }
 
-  private async searchSeriesEpisodes(
+  private async seriesStructure(
+    title: CatalogTitle,
+    context: ProviderContext,
+    refresh = false,
+  ): Promise<SeriesStructure> {
+    const ref = titleMetadataRef(title);
+    if (!ref) throw new Error("Series metadata reference is unavailable.");
+    const scope = this.scopedContext(ref.providerId, context);
+    const key = JSON.stringify([scope.profileId, scope.secretRef, ref]);
+    return this.#seriesStructures.load(
+      key,
+      () =>
+        this.metadataProvider(ref.providerId).getSeriesStructure(ref, scope),
+      () => VERIFIED_SOURCE_TTL_MS,
+      refresh,
+    );
+  }
+
+  private nextEpisodeToCheck(
+    structure: SeriesStructure,
+    after?: EpisodeSelection,
+  ): EpisodeSelection | undefined {
+    const regular = structure.seasons
+      .filter((season) => season.seasonNumber > 0)
+      .sort((a, b) => a.seasonNumber - b.seasonNumber)
+      .flatMap((season) =>
+        [...season.episodes]
+          .sort((a, b) => a.episodeNumber - b.episodeNumber)
+          .map((episode) => ({
+            ...episode,
+            seasonNumber: season.seasonNumber,
+          })),
+      );
+    const next = regular.find(
+      (episode) =>
+        !after ||
+        episode.seasonNumber > after.seasonNumber ||
+        (episode.seasonNumber === after.seasonNumber &&
+          episode.episodeNumber > after.episodeNumber),
+    );
+    if (
+      !next ||
+      (next.airDate && next.airDate > this.#now().toISOString().slice(0, 10))
+    )
+      return undefined;
+    return {
+      seasonNumber: next.seasonNumber,
+      episodeNumber: next.episodeNumber,
+    };
+  }
+
+  private async searchSeriesEpisode(
     profileId: string,
     title: CatalogTitle,
     job: SeriesSearchJob,
-    refreshStructure = false,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    const context = { ...this.playbackContext(profileId, title), signal };
-    const activeMediaIds = new Set(
-      (await this.activeProviders(this.#mediaProviders, profileId)).map(
-        ([id]) => id,
-      ),
+    after: EpisodeSelection | undefined,
+    context: ProviderContext,
+    refreshGuide: boolean,
+  ): Promise<boolean> {
+    if (!job.structure || refreshGuide)
+      job.structure = await this.seriesStructure(title, context, refreshGuide);
+    context.signal?.throwIfAborted();
+    const episode = this.nextEpisodeToCheck(job.structure, after);
+    if (!episode) return false;
+    const key = episodeKey(title.id, episode);
+    job.searchingEpisode = key;
+    const unavailableKey = JSON.stringify([profileId, key]);
+    const noMatch = new Error("No verified candidate for the episode.");
+    const controllers = new AbortController();
+    const signal = context.signal
+      ? AbortSignal.any([context.signal, controllers.signal])
+      : controllers.signal;
+    let transientFailure: unknown;
+    const providers = await this.activeProviders(
+      this.#mediaProviders,
+      profileId,
     );
-    let hadErrors = false;
-    if (!job.structure || refreshStructure) {
-      const ref = titleMetadataRef(title);
-      if (!ref) throw new Error("Series metadata reference is unavailable.");
-      const structure = await this.metadataProvider(
-        ref.providerId,
-      ).getSeriesStructure(ref, this.scopedContext(ref.providerId, context));
-      signal?.throwIfAborted();
-      job.structure = structure;
-    }
-    const providerJobs = await Promise.allSettled(
-      [...activeMediaIds].map(async (providerId) => {
-        for (const season of [...job.structure!.seasons].sort(
-          (a, b) =>
-            (a.seasonNumber === 0 ? 1 : 0) - (b.seasonNumber === 0 ? 1 : 0) ||
-            a.seasonNumber - b.seasonNumber,
-        )) {
-          for (const episode of season.episodes) {
-            signal?.throwIfAborted();
-            const selection = {
-              seasonNumber: season.seasonNumber,
-              episodeNumber: episode.episodeNumber,
-            };
-            const key = episodeKey(title.id, selection);
-            if (
-              job.candidates
-                .get(key)
-                ?.some((ref) => ref.providerId === providerId) ||
-              (episode.airDate &&
-                episode.airDate > this.#now().toISOString().slice(0, 10))
-            )
-              continue;
-            const episodeContext = {
-              ...context,
-              requestId: `${context.requestId}-${selection.seasonNumber}-${selection.episodeNumber}`,
-              deadlineAt: new Date(
-                this.#now().getTime() + 55_000,
-              ).toISOString(),
-            };
-            let searchFailed = false;
-            const found = (job.candidates.get(key) ?? []).filter(
-              (ref) => ref.providerId === providerId,
-            );
-            const publish = () => {
-              const mirrors = (job.candidates.get(key) ?? []).filter(
-                (ref) =>
-                  ref.providerId !== providerId &&
-                  this.#integrationStateStore.isConfigured(
-                    ref.providerId,
-                    profileId,
-                  ),
+    try {
+      const match = await Promise.any(
+        providers.map(async ([providerId, provider]) => {
+          for await (const item of this.playbackCandidates(
+            profileId,
+            title,
+            episode,
+            {
+              context: { ...context, signal },
+              providerId,
+            },
+          )) {
+            signal.throwIfAborted();
+            try {
+              const scope = this.scopedContext(
+                item.candidate.providerId,
+                item.context,
               );
-              const combined = this.prioritizeSources(
-                profileId,
-                [...mirrors, ...found],
-                title,
-              );
-              const selected = interleaveProviders(
-                combined,
-                (ref) => ref.providerId,
-                8,
-              );
-              job.candidates.set(
-                key,
-                this.prioritizeSources(profileId, selected, title),
-              );
-            };
-            const seen = new Set(
-              found.map(
-                (candidate) =>
-                  `${candidate.providerId}:${candidate.candidateId}`,
-              ),
-            );
-            // Keep the automatic lookup aligned with the successful manual episode
-            // search: alternate localized names and the same candidate window.
-            for (const variant of mediaSearchVariants(
-              title.title,
-              title.originalTitle,
-              title.year,
-              selection,
-              job.structure,
-            )) {
-              signal?.throwIfAborted();
+              const variant = await provider.inspect(item.candidate, scope);
+              signal.throwIfAborted();
               if (
-                found.length >= 8 ||
                 !this.#integrationStateStore.isConfigured(providerId, profileId)
               )
-                break;
-              let results: MediaCandidate[];
-              try {
-                const searched = await this.searchMedia(
-                  {
-                    titleId: title.id,
-                    kind: "series",
-                    title: title.title,
-                    originalTitle: variant.originalTitle,
-                    year: variant.year,
-                    seasonNumber: selection.seasonNumber,
-                    episodeNumber: selection.episodeNumber,
-                    episodeSearchTerm: variant.episodeSearchTerm,
-                    externalRefs: [],
-                    limit: 50,
-                  },
-                  episodeContext,
-                  new Set([providerId]),
-                );
-                signal?.throwIfAborted();
-                results = searched.candidates;
-                if (!searched.allSucceeded) searchFailed = true;
-              } catch {
-                signal?.throwIfAborted();
-                searchFailed = true;
-                continue;
-              }
-              for (const candidate of results) {
-                signal?.throwIfAborted();
-                if (
-                  found.filter(
-                    (ref) => ref.providerId === candidate.ref.providerId,
-                  ).length >= 8
-                )
-                  continue;
-                const parsed = episodeNumber(
-                  candidate.releaseName,
-                  title.title,
-                  title.originalTitle,
-                  job.structure,
-                );
-                if (
-                  parsed?.season !== selection.seasonNumber ||
-                  parsed.episode !== selection.episodeNumber ||
-                  !titleMatchesRelease(
-                    candidate,
-                    title.title,
-                    title.originalTitle,
-                    null,
-                  )
-                )
-                  continue;
-                const refKey = `${candidate.ref.providerId}:${candidate.ref.candidateId}`;
-                if (seen.has(refKey)) continue;
-                seen.add(refKey);
-                try {
-                  const checked = await this.mediaProvider(
-                    candidate.ref.providerId,
-                  ).inspect(
-                    candidate.ref,
-                    this.scopedContext(
-                      candidate.ref.providerId,
-                      episodeContext,
-                    ),
-                  );
-                  this.rememberCandidateScore(
-                    candidate.ref,
-                    sourceQuality(candidate, checked),
-                  );
-                  this.rememberCandidateEvidence(candidate, checked);
-                  if (
-                    this.prioritizeSources(profileId, [candidate.ref], title)
-                      .length === 0
-                  )
-                    continue;
-                  signal?.throwIfAborted();
-                  if (
-                    !this.#integrationStateStore.isConfigured(
-                      candidate.ref.providerId,
-                      profileId,
-                    )
-                  )
-                    continue;
-                  found.push(candidate.ref);
-                  publish();
-                  try {
-                    this.#saveEpisodeCandidate(
-                      title.id,
-                      selection,
-                      candidate.ref,
-                    );
-                  } catch {
-                    // Search results remain usable if persistence is temporarily busy.
-                  }
-                } catch {
-                  signal?.throwIfAborted();
-                  // Restricted or non-video files are never displayed as playable.
-                }
-              }
+                throw new Error("Source was disconnected.");
+              this.assertPlayableVariant(profileId, title, item, variant);
+              return { item, variant };
+            } catch (error) {
+              signal.throwIfAborted();
+              if (!this.rememberSourceFailure(profileId, item.candidate, error))
+                transientFailure = error;
             }
-            if (found.length > 0) publish();
-            // A failed alternate query may have hidden a playable file, so retry
-            // this episode soon unless another query already found one.
-            if (season.seasonNumber > 0 && found.length === 0 && searchFailed)
-              hadErrors = true;
           }
-        }
-      }),
-    );
-    if (providerJobs.some((result) => result.status === "rejected"))
-      hadErrors = true;
-    signal?.throwIfAborted();
-    job.running = false;
-    job.finished = !hadErrors;
-    job.failed = hadErrors;
-    job.lastAttemptAt = this.#now().getTime();
+          throw noMatch;
+        }),
+      );
+      context.signal?.throwIfAborted();
+      this.rememberVerifiedSource(
+        profileId,
+        title,
+        episode,
+        match.item,
+        match.variant,
+      );
+      job.unavailableEpisodes?.delete(unavailableKey);
+      return true;
+    } catch (error) {
+      context.signal?.throwIfAborted();
+      if (
+        !(error instanceof AggregateError) ||
+        error.errors.some((reason) => reason !== noMatch)
+      )
+        throw error;
+      if (transientFailure) throw transientFailure;
+    } finally {
+      controllers.abort();
+    }
+    job.unavailableEpisodes ??= new Set();
+    job.unavailableEpisodes.add(unavailableKey);
+    return false;
   }
 
   private rememberPlaybackCandidate(
@@ -3286,7 +3604,6 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           candidates: new Map(),
           running: false,
           failed: false,
-          finished: false,
         };
         this.#seriesJobs.set(title.id, job);
       }
@@ -3318,155 +3635,122 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     return providerContext(request, locale, this.#now());
   }
 
-  private async *playbackCandidates(
+  private knownPlaybackSources(
     profileId: string,
     title: CatalogTitle,
     episode?: EpisodeSelection,
-    sourceId?: string,
-    onlyProviderId?: string,
-  ): AsyncGenerator<{
-    candidate: MediaCandidateRef;
-    context: ProviderContext;
-  }> {
-    const context = this.playbackContext(profileId, title);
-    const activeMediaIds = new Set(
-      (await this.activeProviders(this.#mediaProviders, profileId))
-        .map(([id]) => id)
-        .filter((id) => !onlyProviderId || id === onlyProviderId),
-    );
-    const storedSources = (title.sources ?? []).filter((source) =>
+  ): TitleSource[] {
+    const stored = (title.sources ?? []).filter((source) =>
       episode
         ? source.seasonNumber === episode.seasonNumber &&
           source.episodeNumber === episode.episodeNumber
         : source.seasonNumber === null && source.episodeNumber === null,
     );
-    for (const source of storedSources) {
+    const key = episode ? episodeKey(title.id, episode) : null;
+    const forcedSources = key
+      ? (this.#forcedEpisodeSources.get(`${profileId}:${key}`) ?? [])
+      : [];
+    return [
+      ...new Map(
+        [...stored, ...forcedSources].map((source) => [
+          this.sourceCacheKey(profileId, source),
+          source,
+        ]),
+      ).values(),
+    ];
+  }
+
+  private async *playbackCandidates(
+    profileId: string,
+    title: CatalogTitle,
+    episode?: EpisodeSelection,
+    options: {
+      selectedId?: string;
+      mode?: "cached" | "fresh" | "both";
+      tried?: ReadonlySet<string>;
+      context?: ProviderContext;
+      providerId?: string;
+      bypassCache?: boolean;
+    } = {},
+  ): AsyncGenerator<PlaybackCandidate> {
+    const { selectedId, mode = "both", tried, bypassCache = false } = options;
+    const context = options.context ?? this.playbackContext(profileId, title);
+    const activeMediaIds = new Set(
+      (await this.activeProviders(this.#mediaProviders, profileId))
+        .map(([id]) => id)
+        .filter((id) => !options.providerId || id === options.providerId),
+    );
+    const key = episode ? episodeKey(title.id, episode) : null;
+    const sources = this.knownPlaybackSources(profileId, title, episode);
+    for (const source of sources) {
       this.rememberCandidateScore(source, mediaSourceRankingScore(source));
       this.#candidateEvidence.set(
         `${source.providerId}:${source.candidateId}`,
         source,
       );
     }
-    if (sourceId !== undefined) {
-      const searchedSources = episode
-        ? (this.#forcedEpisodeSources.get(
-            `${profileId}:${episodeKey(title.id, episode)}`,
-          ) ?? [])
-        : [];
-      const selected = [...storedSources, ...searchedSources].find(
-        (source) => source.id === sourceId,
-      );
-      if (!selected)
-        throw new Error("Selected source is not part of this title.");
-      if (!activeMediaIds.has(selected.providerId))
-        throw new Error("Selected source is not connected.");
-      if (this.prioritizeSources(profileId, [selected], title).length === 0)
-        throw new Error("Selected source does not meet playback requirements.");
-      yield {
-        candidate: {
-          providerId: selected.providerId,
-          candidateId: selected.candidateId,
-        },
-        context,
-      };
+    const canTry = (candidate: MediaCandidateRef) =>
+      activeMediaIds.has(candidate.providerId) &&
+      !tried?.has(this.playbackCandidateId(title, candidate)) &&
+      !this.isUnavailableSource(profileId, candidate);
+    const fromSource = (source: TitleSource): PlaybackCandidate => ({
+      candidate: {
+        providerId: source.providerId,
+        candidateId: source.candidateId,
+      },
+      context,
+      source,
+    });
+    if (selectedId) {
+      const selected = sources.find((source) => source.id === selectedId);
+      if (
+        selected &&
+        this.prioritizeSources(profileId, [selected], title).length &&
+        canTry(selected)
+      )
+        yield fromSource(selected);
       return;
     }
-    let candidates = episode
-      ? (this.#seriesJobs
-          .get(title.id)
-          ?.candidates.get(episodeKey(title.id, episode)) ?? [])
-      : (this.#playbackCandidates.get(title.id) ?? []);
-    const seenRefs = new Set(
-      candidates.map(
-        (candidate) => `${candidate.providerId}:${candidate.candidateId}`,
-      ),
-    );
-    candidates = [
-      ...candidates,
-      ...storedSources.flatMap((source) => {
-        const key = `${source.providerId}:${source.candidateId}`;
-        if (seenRefs.has(key)) return [];
-        seenRefs.add(key);
-        return [
-          {
-            providerId: source.providerId,
-            candidateId: source.candidateId,
-          },
-        ];
-      }),
-    ];
-    if (candidates.length > 0) {
-      let yielded = false;
+    const seen = new Set<string>();
+    if (mode !== "fresh") {
+      const remembered = key
+        ? (this.#seriesJobs.get(title.id)?.candidates.get(key) ?? [])
+        : (this.#playbackCandidates.get(title.id) ?? []);
       for (const candidate of this.prioritizeSources(
         profileId,
-        candidates,
+        [...sources, ...remembered],
         title,
       )) {
-        if (!activeMediaIds.has(candidate.providerId)) continue;
-        yielded = true;
-        yield { candidate, context };
+        const key = this.sourceCacheKey(profileId, candidate);
+        if (!canTry(candidate) || seen.has(key)) continue;
+        seen.add(key);
+        const source = sources.find(
+          (item) => this.sourceCacheKey(profileId, item) === key,
+        );
+        yield source
+          ? fromSource(source)
+          : {
+              candidate: {
+                providerId: candidate.providerId,
+                candidateId: candidate.candidateId,
+              },
+              context,
+            };
       }
-      if (yielded) return;
     }
-    if (activeMediaIds.size > 1) {
-      const jobs = await Promise.allSettled(
-        [...activeMediaIds].map(async (id) => {
-          const found: Array<{
-            candidate: MediaCandidateRef;
-            context: ProviderContext;
-          }> = [];
-          for await (const result of this.playbackCandidates(
-            profileId,
-            title,
-            episode,
-            undefined,
-            id,
-          )) {
-            found.push(result);
-            if (found.length >= 12) break;
-          }
-          return found;
-        }),
-      );
-      const found = jobs.flatMap((result) =>
-        result.status === "fulfilled" ? result.value : [],
-      );
-      const ordered = this.prioritizeSources(
-        profileId,
-        found.map(({ candidate, context }) => ({
-          ...candidate,
-          context,
-        })),
-        title,
-      );
-      for (const { candidateId, providerId, context } of ordered)
-        yield { candidate: { providerId, candidateId }, context };
-      if (
-        found.length === 0 &&
-        jobs.every((result) => result.status === "rejected")
-      )
-        throw new Error("All media providers failed to search.");
-      return;
-    }
+    if (mode === "cached" || activeMediaIds.size === 0) return;
     let structure = episode
       ? this.#seriesJobs.get(title.id)?.structure
       : undefined;
     if (episode && !structure) {
-      const ref = titleMetadataRef(title);
-      if (ref) {
-        try {
-          structure = await this.metadataProvider(
-            ref.providerId,
-          ).getSeriesStructure(
-            ref,
-            this.scopedContext(ref.providerId, context),
-          );
-        } catch {
-          // Explicit release identifiers remain usable without a guide.
-        }
+      try {
+        structure = await this.seriesStructure(title, context);
+      } catch {
+        // Explicit release identifiers remain usable without a guide.
       }
     }
-    seenRefs.clear();
+    let yielded = 0;
+    let incomplete = false;
     for (const search of mediaSearchVariants(
       title.title,
       title.originalTitle,
@@ -3474,27 +3758,27 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       episode,
       structure,
     )) {
-      const results = (
-        await this.searchMedia(
-          {
-            titleId: title.id,
-            kind: title.kind,
-            title: title.title,
-            originalTitle: search.originalTitle,
-            year: search.year,
-            seasonNumber: episode?.seasonNumber ?? null,
-            episodeNumber: episode?.episodeNumber ?? null,
-            episodeSearchTerm: search.episodeSearchTerm,
-            externalRefs: [],
-            limit: 20,
-          },
-          context,
-          activeMediaIds,
-        )
-      ).candidates;
-      let yielded = 0;
-      for (const item of results) {
+      const { candidates, allSucceeded } = await this.searchMedia(
+        {
+          titleId: title.id,
+          kind: title.kind,
+          title: title.title,
+          originalTitle: search.originalTitle,
+          year: search.year,
+          seasonNumber: episode?.seasonNumber ?? null,
+          episodeNumber: episode?.episodeNumber ?? null,
+          episodeSearchTerm: search.episodeSearchTerm,
+          externalRefs: [],
+          limit: 20,
+        },
+        context,
+        activeMediaIds,
+        bypassCache,
+      );
+      if (!allSucceeded || candidates.length >= 20) incomplete = true;
+      for (const item of candidates) {
         if (
+          !canTry(item.ref) ||
           !titleMatchesRelease(
             item,
             title.title,
@@ -3503,31 +3787,30 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           )
         )
           continue;
-        const parsed =
-          title.kind === "series"
-            ? episodeNumber(
-                item.releaseName,
-                title.title,
-                title.originalTitle,
-                structure,
-              )
-            : null;
-        if (
-          title.kind === "series" &&
-          (parsed === null ||
+        if (title.kind === "series") {
+          const parsed = episodeNumber(
+            item.releaseName,
+            title.title,
+            title.originalTitle,
+            structure,
+          );
+          if (
+            !parsed ||
             (episode &&
               (parsed.season !== episode.seasonNumber ||
-                parsed.episode !== episode.episodeNumber)))
-        )
-          continue;
-        const refKey = `${item.ref.providerId}:${item.ref.candidateId}`;
-        if (seenRefs.has(refKey)) continue;
-        if (yielded >= 12) break;
-        seenRefs.add(refKey);
-        yielded += 1;
-        yield { candidate: item.ref, context };
+                parsed.episode !== episode.episodeNumber))
+          )
+            continue;
+        }
+        const key = this.sourceCacheKey(profileId, item.ref);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        yield { candidate: item.ref, context, media: item };
+        if (++yielded >= 12) return;
       }
     }
+    if (incomplete)
+      throw new Error("Source search could not verify availability.");
   }
 
   private async missingRequiredIntegrations(
@@ -3666,6 +3949,20 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     ).map((item) => item.source);
   }
 
+  private providerCacheKey(
+    id: string,
+    context: Pick<ProviderContext, "profileId" | "secretRef" | "locale">,
+    input: unknown,
+  ): string {
+    return JSON.stringify([
+      id,
+      context.profileId,
+      context.secretRef,
+      context.locale,
+      input,
+    ]);
+  }
+
   private scopedContext(id: string, context: ProviderContext): ProviderContext {
     return {
       ...context,
@@ -3749,7 +4046,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             limit: query.limit,
           },
           context,
-          () => provider.search(query, this.scopedContext(id, context)),
+          () => {
+            const scope = this.scopedContext(id, context);
+            return this.#metadataResults.load(
+              this.providerCacheKey(id, scope, query),
+              () => provider.search(query, scope),
+              (results) =>
+                results.length
+                  ? VERIFIED_SOURCE_TTL_MS
+                  : UNAVAILABLE_SOURCE_TTL_MS,
+            );
+          },
         ),
       ),
     );
@@ -3921,6 +4228,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     request: MediaSearchRequest,
     context: ProviderContext,
     providerIds?: ReadonlySet<string>,
+    bypassCache = false,
   ): Promise<{ candidates: MediaCandidate[]; allSucceeded: boolean }> {
     const providers = (
       await this.activeProviders(
@@ -3955,10 +4263,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             },
           });
           try {
-            const results = await provider.search(
-              request,
-              this.scopedContext(id, context),
-            );
+            const scope = this.scopedContext(id, context);
+            const search = () => provider.search(request, scope);
+            const results = await (id === "local-files"
+              ? search()
+              : this.#mediaResults.load(
+                  this.providerCacheKey(id, scope, request),
+                  search,
+                  (items) =>
+                    items.length ? 30 * 60_000 : UNAVAILABLE_SOURCE_TTL_MS,
+                  bypassCache,
+                ));
             this.trace("DISCOVERY_MEDIA_RESULT", context, {
               providerId: id,
               titleId: request.titleId,
@@ -4139,19 +4454,29 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     reason: string,
     context: ProviderContext,
     maxMediaCandidates = 12,
-    desiredPlayableSources = maxMediaCandidates,
+    desiredPlayableSources = Math.min(maxMediaCandidates, 2),
     searchAllVariants = false,
     requestedEpisode?: EpisodeSelection,
     metadataRefs: MetadataCandidate["ref"][] = [selected.ref],
     resolvedMetadata?: CanonicalTitlePayload,
   ): Promise<ValidatedCandidate> {
     const metadataProvider = this.metadataProvider(selected.ref.providerId);
+    const metadataScope = this.scopedContext(selected.ref.providerId, context);
+    const fetchMetadata = () =>
+      metadataProvider.getTitle(selected.ref, metadataScope);
     const metadata =
       resolvedMetadata ??
-      (await metadataProvider.getTitle(
-        selected.ref,
-        this.scopedContext(selected.ref.providerId, context),
-      ));
+      (await (searchAllVariants
+        ? fetchMetadata()
+        : this.#titleMetadata.load(
+            this.providerCacheKey(
+              selected.ref.providerId,
+              metadataScope,
+              selected.ref,
+            ),
+            fetchMetadata,
+            () => VERIFIED_SOURCE_TTL_MS,
+          )));
     if (
       metadata.ref.providerId !== selected.ref.providerId ||
       metadata.ref.externalId !== selected.ref.externalId
@@ -4160,14 +4485,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         "Metadata provider returned a different title reference.",
       );
     const ratingResults = await Promise.allSettled(
-      metadataRefs
-        .slice(0, 20)
-        .map((ref) =>
-          this.metadataProvider(ref.providerId).getRatings(
-            ref,
-            this.scopedContext(ref.providerId, context),
-          ),
-        ),
+      metadataRefs.slice(0, 20).map((ref) => {
+        const scope = this.scopedContext(ref.providerId, context);
+        const fetchRatings = () =>
+          this.metadataProvider(ref.providerId).getRatings(ref, scope);
+        return this.#titleRatings.load(
+          this.providerCacheKey(ref.providerId, scope, ref),
+          fetchRatings,
+          () => VERIFIED_SOURCE_TTL_MS,
+        );
+      }),
     );
     const seenRatingSources = new Set<string>();
     const ratings = ratingResults
@@ -4212,36 +4539,75 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     let searchExhausted = true;
     if (metadata.kind === "series") {
       try {
-        seriesStructure = await metadataProvider.getSeriesStructure(
-          metadata.ref,
-          this.scopedContext(metadata.ref.providerId, context),
+        seriesStructure = await this.#seriesStructures.load(
+          this.providerCacheKey(
+            metadata.ref.providerId,
+            metadataScope,
+            metadata.ref,
+          ),
+          () =>
+            metadataProvider.getSeriesStructure(metadata.ref, metadataScope),
+          () => VERIFIED_SOURCE_TTL_MS,
         );
       } catch {
         // An unavailable guide still permits explicitly numbered releases.
       }
     }
+    const mediaEpisode =
+      metadata.kind === "series"
+        ? (requestedEpisode ??
+          (seriesStructure
+            ? this.nextEpisodeToCheck(seriesStructure)
+            : { seasonNumber: 1, episodeNumber: 1 }))
+        : undefined;
+    if (metadata.kind === "series" && !mediaEpisode) searchExhausted = false;
     try {
       // Search APIs often treat the year as a required term, while uploaded
       // releases (especially episodes) omit it. Try progressively broader,
       // still title-validated queries before declaring the title unavailable.
-      const searches = mediaSearchVariants(
-        metadata.title,
-        metadata.originalTitle,
-        metadata.year,
-        metadata.kind === "series" ? requestedEpisode : undefined,
-        seriesStructure,
-      );
-      const inspected: {
-        candidate: MediaCandidate;
-        variant: Awaited<ReturnType<MediaProvider["inspect"]>>;
-      }[] = [];
-      const seenCandidates = new Set<string>();
       const activeMediaIds = (
         await this.activeProviders(
           this.#mediaProviders,
           context.profileId ?? "default",
         )
       ).map(([id]) => id);
+      const profileId = context.profileId ?? "default";
+      const cachedSources = this.prioritizeSources(
+        profileId,
+        this.#loadTitleSources(profileId, titleId).filter(
+          (source) =>
+            activeMediaIds.includes(source.providerId) &&
+            this.#now().getTime() - Date.parse(source.checkedAt) <
+              VERIFIED_SOURCE_TTL_MS &&
+            !this.isUnavailableSource(profileId, source) &&
+            (!requestedEpisode ||
+              (source.seasonNumber === requestedEpisode.seasonNumber &&
+                source.episodeNumber === requestedEpisode.episodeNumber)),
+        ),
+        metadata,
+      );
+      const cachedTarget = cachedSources.some((source) =>
+        mediaEpisode
+          ? source.seasonNumber === mediaEpisode.seasonNumber &&
+            source.episodeNumber === mediaEpisode.episodeNumber
+          : metadata.kind === "movie",
+      );
+      const searches =
+        (metadata.kind === "series" && !mediaEpisode) ||
+        (cachedTarget && !searchAllVariants)
+          ? []
+          : mediaSearchVariants(
+              metadata.title,
+              metadata.originalTitle,
+              metadata.year,
+              mediaEpisode,
+              seriesStructure,
+            );
+      const inspected: {
+        candidate: MediaCandidate;
+        variant: Awaited<ReturnType<MediaProvider["inspect"]>>;
+      }[] = [];
+      const seenCandidates = new Set<string>();
       const providerJobs = await Promise.allSettled(
         activeMediaIds.map(async (providerId) => {
           let providerFinds = 0;
@@ -4264,14 +4630,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 title: metadata.title,
                 originalTitle: search.originalTitle,
                 year: search.year,
-                seasonNumber: requestedEpisode?.seasonNumber ?? null,
-                episodeNumber: requestedEpisode?.episodeNumber ?? null,
+                seasonNumber: mediaEpisode?.seasonNumber ?? null,
+                episodeNumber: mediaEpisode?.episodeNumber ?? null,
                 episodeSearchTerm: search.episodeSearchTerm,
                 externalRefs: metadataRefs.slice(0, 20),
                 limit: searchLimit,
               },
               context,
               new Set([providerId]),
+              searchAllVariants,
             );
             const mediaCandidates = searched.candidates;
             if (!searched.allSucceeded) {
@@ -4314,9 +4681,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               );
               const matches =
                 matched !== null &&
-                (!requestedEpisode ||
-                  (matched.season === requestedEpisode.seasonNumber &&
-                    matched.episode === requestedEpisode.episodeNumber));
+                (!mediaEpisode ||
+                  (matched.season === mediaEpisode.seasonNumber &&
+                    matched.episode === mediaEpisode.episodeNumber));
               if (!matches)
                 rejectedFiles.push({
                   candidateId: candidate.ref.candidateId,
@@ -4335,7 +4702,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             for (const candidate of matching) {
               context.signal?.throwIfAborted();
               const key = `${candidate.ref.providerId}:${candidate.ref.candidateId}`;
-              if (seenCandidates.has(key)) continue;
+              if (
+                seenCandidates.has(key) ||
+                (!searchAllVariants &&
+                  this.isUnavailableSource(
+                    context.profileId ?? "default",
+                    candidate.ref,
+                  ))
+              )
+                continue;
               if (attempted >= maxMediaCandidates) {
                 searchExhausted = false;
                 availabilityReasons.add("inspection-budget");
@@ -4345,15 +4720,33 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               attempted += 1;
               const inspectedAt = this.#now().getTime();
               try {
-                inspected.push({
-                  candidate,
-                  variant: await this.mediaProvider(
-                    candidate.ref.providerId,
-                  ).inspect(
+                const scope = this.scopedContext(
+                  candidate.ref.providerId,
+                  context,
+                );
+                const inspect = () =>
+                  this.mediaProvider(candidate.ref.providerId).inspect(
                     candidate.ref,
-                    this.scopedContext(candidate.ref.providerId, context),
-                  ),
-                });
+                    scope,
+                  );
+                const variant = await (searchAllVariants ||
+                candidate.ref.providerId === "local-files"
+                  ? inspect()
+                  : this.#variantResults.load(
+                      this.providerCacheKey(
+                        candidate.ref.providerId,
+                        scope,
+                        candidate.ref,
+                      ),
+                      inspect,
+                      () => VERIFIED_SOURCE_TTL_MS,
+                    ));
+                if (searchAllVariants)
+                  this.clearSourceFailure(
+                    context.profileId ?? "default",
+                    candidate.ref,
+                  );
+                inspected.push({ candidate, variant });
                 providerFinds++;
                 this.trace("DISCOVERY_MEDIA_INSPECTION", context, {
                   titleId,
@@ -4394,7 +4787,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         )
           inspected.splice(index, 1);
       }
-      if (inspected.length > 0) {
+      if (inspected.length > 0 || cachedSources.length > 0) {
         inspected.sort(
           (a, b) =>
             sourceQuality(b.candidate, b.variant) -
@@ -4477,7 +4870,14 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         });
         sources = this.prioritizeSources(
           context.profileId ?? "default",
-          sources,
+          [
+            ...new Map(
+              [...cachedSources, ...sources].map((source) => [
+                source.id,
+                source,
+              ]),
+            ).values(),
+          ].slice(0, 1_000),
           metadata,
         );
         formats = uniqueFormats(sources.map((source) => source.format));
@@ -4490,8 +4890,23 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             (item) =>
               item.candidate.ref.providerId === sources[0]?.providerId &&
               item.candidate.ref.candidateId === sources[0]?.candidateId,
-          )?.variant.provenance ?? availabilityProvenance;
-        if (metadata.kind === "movie") {
+          )?.variant.provenance ??
+          (sources[0]
+            ? {
+                ...availabilityProvenance,
+                providerId: sources[0].providerId,
+                connectorVersion: this.mediaProvider(
+                  sources[0].providerId,
+                ).descriptor().connectorVersion,
+                retrievedAt: sources[0].checkedAt,
+                confidence: 1,
+                validationState: "verified",
+              }
+            : availabilityProvenance);
+        if (sources.length === 0) {
+          availability = "unknown";
+          searchExhausted = false;
+        } else if (metadata.kind === "movie") {
           availability = "available";
         } else {
           const structure =
@@ -4603,7 +5018,14 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       matchPercent,
       availability,
       availabilityProvider: availabilityProvenance.providerId,
-      availabilityCheckedAt: checkedAt,
+      availabilityCheckedAt:
+        sources.length > 0
+          ? sources.reduce(
+              (latest, source) =>
+                source.checkedAt > latest ? source.checkedAt : latest,
+              sources[0]!.checkedAt,
+            )
+          : checkedAt,
       formats,
       sources,
       seriesCoverage,

@@ -129,7 +129,7 @@ export function HomePage({
   const resultsHeadingRef = useRef<HTMLHeadingElement>(null);
   const scrollToNextResult = useRef(false);
   const lastScrolledHash = useRef("");
-  const playbackChecks = usePlaybackChecks(api, profileId);
+  const playbackChecks = usePlaybackChecks();
 
   const loadHome = useCallback(async () => {
     try {
@@ -800,6 +800,7 @@ export function HomePage({
       const response = sourceId
         ? await api.preparePlayback(profileId, item.id, episode, sourceId)
         : await api.preparePlayback(profileId, item.id, episode);
+      playbackChecks.markReady(item, episode);
       onPlaybackReady(item, response.playback, episode);
     } catch (actionError) {
       if (sourceId) setError(safeErrorMessage(actionError));
@@ -1016,8 +1017,6 @@ export function HomePage({
               reason={displayGroups.bestMatch.reason}
               hero
               onPlay={play}
-              onCheck={playbackChecks.check}
-              onRetry={playbackChecks.retry}
               onPriority={togglePriority}
               playbackCheck={playbackChecks.stateFor(
                 displayGroups.bestMatch.title,
@@ -1064,8 +1063,6 @@ export function HomePage({
                     onDownloadSeries={onDownloadSeries}
                     reason={reason}
                     onPlay={play}
-                    onCheck={playbackChecks.check}
-                    onRetry={playbackChecks.retry}
                     onPriority={togglePriority}
                     playbackCheck={playbackChecks.stateFor(title, episode)}
                     onAdd={add}
@@ -1137,8 +1134,6 @@ export function HomePage({
                     onOpen={onOpenTitle}
                     onDownloadSeries={onDownloadSeries}
                     onPlay={play}
-                    onCheck={playbackChecks.check}
-                    onRetry={playbackChecks.retry}
                     onPriority={togglePriority}
                     playbackCheck={playbackChecks.stateFor(item)}
                     onAdd={add}

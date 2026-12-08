@@ -424,7 +424,7 @@ describe("TitleDetail", () => {
     expect(button.querySelector(".download-glyph__check")).toBeNull();
   });
 
-  it("lets a movie retry a failed playback check from its detail", async () => {
+  it("makes a gray movie Play action check only on demand", async () => {
     const user = userEvent.setup();
     const movie: CatalogTitle = {
       ...title,
@@ -442,6 +442,7 @@ describe("TitleDetail", () => {
       checkPlayback: vi.fn().mockResolvedValue({ ok: true }),
       forceTitleSearch: vi.fn(),
     } as unknown as StreamerApi;
+    const onPlay = vi.fn().mockResolvedValue(undefined);
     render(
       <TitleDetail
         api={api}
@@ -450,7 +451,7 @@ describe("TitleDetail", () => {
         playbackEnabled
         onClose={vi.fn()}
         onOpenRelated={vi.fn()}
-        onPlay={vi.fn().mockResolvedValue(undefined)}
+        onPlay={onPlay}
         onAdded={vi.fn()}
       />,
     );
@@ -459,16 +460,18 @@ describe("TitleDetail", () => {
       name: "Details for Sample Show",
     });
     expect(api.checkPlayback).not.toHaveBeenCalled();
-    await user.click(
-      await within(dialog).findByRole("button", { name: "Try again" }),
-    );
+    const play = within(dialog).getByRole("button", { name: "Play" });
+    expect(play).toHaveClass("button--play-unverified");
+    await user.click(play);
+    expect(onPlay).toHaveBeenCalledWith(movie, undefined, undefined);
+    expect(api.checkPlayback).not.toHaveBeenCalled();
     expect(api.forceTitleSearch).not.toHaveBeenCalled();
     expect(
       await within(dialog).findByRole("button", { name: "Play" }),
     ).toBeEnabled();
   });
 
-  it("retries an unavailable episode from the episode list", async () => {
+  it("plays an unavailable episode without a separate preflight request", async () => {
     const user = userEvent.setup();
     const unavailable: Detail = {
       title,
@@ -492,35 +495,13 @@ describe("TitleDetail", () => {
         ],
       },
     };
-    const available: Detail = {
-      ...unavailable,
-      series: {
-        ...unavailable.series!,
-        status: "complete",
-        seasons: [
-          {
-            ...unavailable.series!.seasons[0]!,
-            episodes: [
-              {
-                ...unavailable.series!.seasons[0]!.episodes[0]!,
-                availability: "available",
-              },
-            ],
-          },
-        ],
-      },
-    };
     const api = {
       ...offlineApi,
       getTitleDetail: vi.fn().mockResolvedValue(unavailable),
-      checkPlayback: vi
-        .fn()
-        .mockRejectedValueOnce(new Error("missing"))
-        .mockResolvedValueOnce({ ok: true }),
-      forceEpisodeSearch: vi
-        .fn()
-        .mockResolvedValue({ detail: available, sources: [{}] }),
+      checkPlayback: vi.fn(),
+      forceEpisodeSearch: vi.fn(),
     } as unknown as StreamerApi;
+    const onPlay = vi.fn().mockResolvedValue(undefined);
     render(
       <TitleDetail
         api={api}
@@ -529,7 +510,7 @@ describe("TitleDetail", () => {
         playbackEnabled
         onClose={vi.fn()}
         onOpenRelated={vi.fn()}
-        onPlay={vi.fn().mockResolvedValue(undefined)}
+        onPlay={onPlay}
         onAdded={vi.fn()}
       />,
     );
@@ -537,12 +518,16 @@ describe("TitleDetail", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "Details for Sample Show",
     });
-    await user.click(within(dialog).getByRole("button", { name: "Try again" }));
-    expect(api.forceEpisodeSearch).toHaveBeenCalledWith("default", title.id, {
-      seasonNumber: 1,
-      episodeNumber: 2,
-    });
-    expect(api.checkPlayback).toHaveBeenCalledTimes(2);
+    const play = within(dialog).getByRole("button", { name: "Play" });
+    expect(play).toHaveClass("button--play-unverified");
+    await user.click(play);
+    expect(onPlay).toHaveBeenCalledWith(
+      title,
+      { seasonNumber: 1, episodeNumber: 2 },
+      "Next",
+    );
+    expect(api.forceEpisodeSearch).not.toHaveBeenCalled();
+    expect(api.checkPlayback).not.toHaveBeenCalled();
     expect(await within(dialog).findByText("Ready")).toBeInTheDocument();
   });
 
@@ -737,8 +722,8 @@ describe("TitleDetail", () => {
       within(readyEpisode).getByRole("button", { name: /play/i }),
     ).toBeEnabled();
     expect(
-      within(pendingEpisode).queryByRole("button", { name: /play/i }),
-    ).not.toBeInTheDocument();
+      within(pendingEpisode).getByRole("button", { name: /play/i }),
+    ).toHaveClass("button--play-unverified");
     await user.click(
       within(readyEpisode).getByRole("button", { name: /play/i }),
     );

@@ -23,7 +23,7 @@ import {
   knownEpisodes,
   playableEpisodes,
 } from "./episode-sequence";
-import { retryPlaybackCheck } from "./retry-playback-check";
+import { useToasts } from "./ToastProvider";
 import { subtitleFileToVtt } from "./subtitle-file";
 import {
   canonicalSubtitleWindowStart,
@@ -175,8 +175,6 @@ export function VideoPlayer({
     number | null
   >(null);
   const [findingNextEpisode, setFindingNextEpisode] = useState(false);
-  const [checkingEpisode, setCheckingEpisode] =
-    useState<SeriesEpisodeDetail | null>(null);
   const [queuedEpisode, setQueuedEpisode] =
     useState<SeriesEpisodeDetail | null>(null);
   const [nextEpisodeNotice, setNextEpisodeNotice] = useState("");
@@ -255,9 +253,8 @@ export function VideoPlayer({
   );
   const nextEpisode = adjacentEpisode(availableEpisodes, episode, "next");
   const shownNextEpisode =
-    checkingEpisode ??
-    queuedEpisode ??
-    (findingNextEpisode ? nextEpisode : null);
+    queuedEpisode ?? (findingNextEpisode ? nextEpisode : null);
+  const { showToast } = useToasts();
 
   const playEpisode = useCallback(
     async (item: SeriesEpisodeDetail) => {
@@ -267,38 +264,64 @@ export function VideoPlayer({
       setFindingNextEpisode(false);
       setNextEpisodeCountdown(null);
       videoRef.current?.pause();
-      try {
-        await onPlayEpisode(
+      const start = (candidate: SeriesEpisodeDetail) =>
+        onPlayEpisode(
           {
-            seasonNumber: item.seasonNumber,
-            episodeNumber: item.episodeNumber,
+            seasonNumber: candidate.seasonNumber,
+            episodeNumber: candidate.episodeNumber,
           },
-          item.title,
+          candidate.title,
         );
+      try {
+        try {
+          await start(item);
+        } catch (error) {
+          const later =
+            item === queuedEpisode
+              ? adjacentEpisode(
+                  playableEpisodes(availableEpisodes),
+                  item,
+                  "next",
+                )
+              : null;
+          if (!later) throw error;
+          await start(later);
+          showToast(
+            `Could not play S${String(item.seasonNumber).padStart(2, "0")}E${String(item.episodeNumber).padStart(2, "0")}. Playing the next available episode.`,
+            "info",
+          );
+        }
       } catch (error) {
         setEpisodeSwitching(false);
+        setQueuedEpisode(null);
+        setNextEpisodeNotice("");
         setEpisodeError(safeErrorMessage(error));
         if (!hasEnded)
           void videoRef.current?.play().catch(() => setNeedsClick(true));
       }
     },
-    [episodeSwitching, hasEnded, onPlayEpisode],
+    [
+      availableEpisodes,
+      episodeSwitching,
+      hasEnded,
+      onPlayEpisode,
+      queuedEpisode,
+      showToast,
+    ],
   );
 
   const cancelNextEpisode = useCallback(() => {
     nextCheckIdRef.current += 1;
     setFindingNextEpisode(false);
-    setCheckingEpisode(null);
     setQueuedEpisode(null);
     setNextEpisodeCountdown(null);
     setNextEpisodeNotice("");
   }, []);
 
-  const verifyNextEpisode = useCallback(async () => {
+  const queueNextEpisode = useCallback(async () => {
     if (title.kind !== "series" || !episode) return;
     const checkId = ++nextCheckIdRef.current;
     setFindingNextEpisode(true);
-    setCheckingEpisode(null);
     setQueuedEpisode(null);
     setNextEpisodeCountdown(null);
     setNextEpisodeNotice("");
@@ -311,7 +334,7 @@ export function VideoPlayer({
       );
       setAvailableEpisodes(known);
     } catch {
-      // The guide already shown in the player can still be checked.
+      // Reuse the episode guide already shown in the player.
     }
     if (nextCheckIdRef.current !== checkId) return;
     const first = adjacentEpisode(known, episode, "next");
@@ -320,46 +343,9 @@ export function VideoPlayer({
       setNextEpisodeNotice("No further episode is available right now.");
       return;
     }
-    const laterAvailable = playableEpisodes(known).filter(
-      (candidate) =>
-        candidate.seasonNumber > first.seasonNumber ||
-        (candidate.seasonNumber === first.seasonNumber &&
-          candidate.episodeNumber > first.episodeNumber),
-    );
-    const candidates = [first, ...laterAvailable];
-    const skipped: SeriesEpisodeDetail[] = [];
-    for (const candidate of candidates) {
-      if (nextCheckIdRef.current !== checkId) return;
-      setCheckingEpisode(candidate);
-      try {
-        const result = await retryPlaybackCheck(api, profileId, title, {
-          seasonNumber: candidate.seasonNumber,
-          episodeNumber: candidate.episodeNumber,
-        });
-        if (nextCheckIdRef.current !== checkId) return;
-        if (result.ready) {
-          setFindingNextEpisode(false);
-          setCheckingEpisode(null);
-          setQueuedEpisode(candidate);
-          setNextEpisodeNotice(
-            skipped.length > 0
-              ? `${skipped.map((item) => `S${String(item.seasonNumber).padStart(2, "0")}E${String(item.episodeNumber).padStart(2, "0")}`).join(", ")} could not be played and will be skipped.`
-              : "Episode availability confirmed.",
-          );
-          setNextEpisodeCountdown(5);
-          return;
-        }
-      } catch {
-        if (nextCheckIdRef.current !== checkId) return;
-      }
-      skipped.push(candidate);
-    }
-    if (nextCheckIdRef.current !== checkId) return;
     setFindingNextEpisode(false);
-    setCheckingEpisode(null);
-    setNextEpisodeNotice(
-      `${skipped.map((item) => `S${String(item.seasonNumber).padStart(2, "0")}E${String(item.episodeNumber).padStart(2, "0")}`).join(", ")} could not be played. No following episode is available right now.`,
-    );
+    setQueuedEpisode(first);
+    setNextEpisodeCountdown(5);
   }, [api, availableEpisodes, episode, profileId, title]);
 
   useEffect(() => {
@@ -1136,7 +1122,7 @@ export function VideoPlayer({
                 episode &&
                 preferences.autoPlayNextEpisode
               )
-                void verifyNextEpisode();
+                void queueNextEpisode();
               void api
                 .savePlaybackProgress(grant.grantId, 100, duration, duration)
                 .catch(() => undefined);
@@ -1308,7 +1294,7 @@ export function VideoPlayer({
                 )}
               </h3>
               {findingNextEpisode ? (
-                <p role="status">Checking episode availability…</p>
+                <p role="status">Loading episode guide…</p>
               ) : (
                 <>
                   <p>{nextEpisodeNotice}</p>
@@ -1324,7 +1310,7 @@ export function VideoPlayer({
                     type="button"
                     disabled={findingNextEpisode || episodeSwitching}
                     aria-label={
-                      findingNextEpisode ? "Checking next episode" : "Play now"
+                      findingNextEpisode ? "Loading next episode" : "Play now"
                     }
                     aria-busy={findingNextEpisode || undefined}
                     onClick={() =>
@@ -1482,7 +1468,7 @@ export function VideoPlayer({
                     type="button"
                     className="video-player__episode-button"
                     disabled={!nextEpisode || episodeSwitching}
-                    onClick={() => nextEpisode && void verifyNextEpisode()}
+                    onClick={() => nextEpisode && void queueNextEpisode()}
                     aria-label={
                       nextEpisode
                         ? `Play next episode, season ${nextEpisode.seasonNumber}, episode ${nextEpisode.episodeNumber}`

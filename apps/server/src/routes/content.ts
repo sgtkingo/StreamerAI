@@ -391,7 +391,10 @@ export function registerContentRoutes(
         querystring: {
           type: "object",
           additionalProperties: false,
-          properties: { retry: { type: "boolean" } },
+          properties: {
+            retry: { type: "boolean" },
+            prefetch: { type: "boolean" },
+          },
         },
       },
     },
@@ -401,10 +404,15 @@ export function registerContentRoutes(
         titleId: string;
       };
       try {
+        const { retry, prefetch } = request.query as {
+          retry?: boolean;
+          prefetch?: boolean;
+        };
         return await dependencies.core.titleDetail(
           profileId,
           titleId,
-          (request.query as { retry?: boolean }).retry === true,
+          retry === true,
+          prefetch === true,
         );
       } catch (error) {
         return sendDomainError(reply, error);

@@ -280,6 +280,30 @@ export class WebshareMediaProvider implements MediaProvider {
     if (variant.variantId !== request.variant.variantId) {
       throw new ProviderRequestError("webshare", "invalid-response", false);
     }
+    return this.issueGrant(request, file, variant, context);
+  }
+
+  async prepareCandidatePlayback(
+    candidate: MediaCandidateRef,
+    request: Omit<PlaybackRequest, "variant">,
+    context: ProviderContext,
+  ): Promise<{ playback: PlaybackGrant; variant: MediaVariant }> {
+    const { variant, file } = await this.inspectFile(candidate, context);
+    const playback = await this.issueGrant(
+      { ...request, variant: { ...candidate, variantId: variant.variantId } },
+      file,
+      variant,
+      context,
+    );
+    return { playback, variant };
+  }
+
+  private async issueGrant(
+    request: PlaybackRequest,
+    file: WebshareFileInfo,
+    variant: MediaVariant,
+    context: ProviderContext,
+  ): Promise<PlaybackGrant> {
     const directUrl = await this.#client
       .forProfile(context.profileId ?? "default")
       .createVideoLink(request.variant.candidateId);

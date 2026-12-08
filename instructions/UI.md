@@ -241,8 +241,9 @@ to the affected provider and preserve any already validated results.
 
 - Separate section after all playable results.
 - Artwork is grayscale with reduced contrast, while text remains accessible.
-- No Play affordance. Show `Not found on Webshare` and the last check time.
-- Allow **Add to Library**, `Check again`, or a new conversational refinement.
+- Show the last known availability with a gray **Play** action that checks
+  for a playable source and starts playback on demand.
+- Allow **Add to Library** or a new conversational refinement.
 - Never use color alone to communicate unavailability.
 
 Every rating must include a compact source label such as `TMDB 74%` or

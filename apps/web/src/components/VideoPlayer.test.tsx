@@ -1068,7 +1068,7 @@ describe("VideoPlayer output and episode flow", () => {
     );
   });
 
-  it("requests the missing next episode before a later available episode", async () => {
+  it("tries the next episode at playback time before skipping to a known later episode", async () => {
     const seriesTitle: CatalogTitle = {
       ...baseTitle,
       id: "sai:tmdb:series:42",
@@ -1098,27 +1098,12 @@ describe("VideoPlayer output and episode flow", () => {
         availability: "available",
       },
     ];
-    const onPlayEpisode = vi.fn().mockResolvedValue(undefined);
-    let finishMissingCheck!: () => void;
-    const missingCheck = new Promise<void>((resolve) => {
-      finishMissingCheck = resolve;
-    });
-    const checkPlayback = vi
+    const onPlayEpisode = vi
       .fn()
-      .mockImplementation(
-        async (
-          _profileId: string,
-          _titleId: string,
-          selection: { episodeNumber: number },
-        ) => {
-          if (selection.episodeNumber === 2) {
-            await missingCheck;
-            throw new Error("Unavailable");
-          }
-          return {};
-        },
-      );
-    const forceEpisodeSearch = vi.fn().mockResolvedValue({ sources: [] });
+      .mockRejectedValueOnce(new Error("Unavailable"))
+      .mockResolvedValueOnce(undefined);
+    const checkPlayback = vi.fn();
+    const forceEpisodeSearch = vi.fn();
     render(
       <VideoPlayer
         api={api({
@@ -1150,39 +1135,24 @@ describe("VideoPlayer output and episode flow", () => {
     const nextDialog = await screen.findByRole("group", {
       name: "Next episode",
     });
-    expect(nextDialog).toHaveTextContent("S01E02 · Missing");
-    expect(nextDialog).toHaveTextContent("Checking episode availability");
-    const checkingButton = screen.getByRole("button", {
-      name: "Checking next episode",
-    });
-    expect(checkingButton).toBeDisabled();
-    expect(
-      checkingButton.querySelectorAll(".video-player__next-check-dots i"),
-    ).toHaveLength(3);
+    expect(nextDialog).toHaveTextContent(/S01E02.*Missing/);
+    const playNow = await screen.findByRole("button", { name: "Play now" });
+    expect(checkPlayback).not.toHaveBeenCalled();
+    expect(forceEpisodeSearch).not.toHaveBeenCalled();
     expect(onPlayEpisode).not.toHaveBeenCalled();
-    await act(async () => finishMissingCheck());
-    expect(
-      await screen.findByText("Starting in 5 seconds"),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/S01E02 could not be played and will be skipped/),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("group", { name: "Next episode" })).toBe(
-      nextDialog,
+    fireEvent.click(playNow);
+    await waitFor(() => expect(onPlayEpisode).toHaveBeenCalledTimes(2));
+    expect(onPlayEpisode).toHaveBeenNthCalledWith(
+      1,
+      { seasonNumber: 1, episodeNumber: 2 },
+      "Missing",
     );
-    const playNow = screen.getByRole("button", { name: "Play now" });
-    expect(playNow).toBeEnabled();
-    expect(
-      playNow.querySelector(".video-player__next-play-progress"),
-    ).toBeInTheDocument();
-    expect(forceEpisodeSearch).toHaveBeenCalledWith("default", seriesTitle.id, {
-      seasonNumber: 1,
-      episodeNumber: 2,
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Play now" }));
-    expect(onPlayEpisode).toHaveBeenCalledWith(
+    expect(onPlayEpisode).toHaveBeenNthCalledWith(
+      2,
       { seasonNumber: 1, episodeNumber: 3 },
       "Later",
     );
+    expect(checkPlayback).not.toHaveBeenCalled();
+    expect(forceEpisodeSearch).not.toHaveBeenCalled();
   });
 });
