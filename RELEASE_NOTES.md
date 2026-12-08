@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.20.1 (2026-12-08)
+
 ### Fixed
 
 - StreamerAI reconnects to the saved home server after a network or Cloudflare
