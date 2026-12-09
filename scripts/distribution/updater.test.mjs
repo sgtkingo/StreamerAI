@@ -11,6 +11,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import {
   FORMAT_REQUEST,
@@ -303,6 +304,133 @@ test("the database is backed up after the services stop and SQLite shared memory
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("the Windows updater waits for SQLite to checkpoint and remove its WAL before copying the database", async () => {
+  const { root, paths } = installation();
+  const databaseFile = path.join(paths.data, "streamer-ai.db");
+  rmSync(databaseFile);
+  let database = new DatabaseSync(databaseFile);
+  try {
+    database.exec(
+      "PRAGMA journal_mode = WAL; CREATE TABLE watched (title TEXT); INSERT INTO watched VALUES ('Arrival')",
+    );
+    assert.ok(existsSync(`${databaseFile}-wal`));
+
+    const calls = [];
+    const control = winswControl(paths, (command, [action]) => {
+      const wrapper = path.basename(command);
+      calls.push([wrapper, action]);
+      if (
+        wrapper === "StreamerAIServer.exe" &&
+        action === "stopwait" &&
+        database
+      ) {
+        database.close();
+        database = null;
+      }
+      return { status: 0 };
+    });
+    await assert.rejects(
+      activateRelease({
+        source: release(root, "0.2.0"),
+        paths,
+        control,
+        verifyBundle: () => {},
+        waitHealthy: async (version) => version === "0.1.0",
+        mode: "service",
+        ownRelease: null,
+      }),
+      { code: "UPDATE_ROLLED_BACK", rolledBack: true },
+    );
+    assert.deepEqual(calls.slice(0, 2), [
+      ["StreamerAIGateway.exe", "stopwait"],
+      ["StreamerAIServer.exe", "stopwait"],
+    ]);
+    const [point] = readdirSync(paths.rollback);
+    const snapshot = path.join(paths.rollback, point, "streamer-ai.db");
+    assert.ok(!existsSync(`${snapshot}-wal`));
+    const backup = new DatabaseSync(snapshot, { readOnly: true });
+    try {
+      assert.equal(
+        backup.prepare("SELECT title FROM watched").get().title,
+        "Arrival",
+      );
+    } finally {
+      backup.close();
+    }
+  } finally {
+    database?.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("the old services are restarted if preparing the update fails", async (t) => {
+  await t.test("the server fails to stop", async () => {
+    const { root, paths } = installation();
+    try {
+      const calls = [];
+      const control = winswControl(paths, (command, [action]) => {
+        const wrapper = path.basename(command);
+        calls.push([wrapper, action]);
+        if (wrapper === "StreamerAIServer.exe" && action === "stopwait")
+          return { status: 1, stderr: "Server failed to stop" };
+        return { status: 0 };
+      });
+      await assert.rejects(
+        activateRelease({
+          source: release(root, "0.2.0"),
+          paths,
+          control,
+          verifyBundle: () => {},
+          waitHealthy: async () =>
+            assert.fail("The new release must not start"),
+          mode: "service",
+          ownRelease: null,
+        }),
+        /Server failed to stop/,
+      );
+      assert.deepEqual(calls.slice(2), [
+        ["StreamerAIServer.exe", "start"],
+        ["StreamerAIGateway.exe", "start"],
+      ]);
+      assert.ok(!existsSync(paths.rollback));
+      assert.equal(currentRelease(paths).version, "0.1.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  await t.test("the backup cannot be completed", async () => {
+    const { root, paths } = installation();
+    try {
+      const control = fakeControl();
+      mkdirSync(path.join(paths.data, "streamer-ai.db-wal"));
+      await assert.rejects(
+        activateRelease({
+          source: release(root, "0.2.0"),
+          paths,
+          control,
+          verifyBundle: () => {},
+          waitHealthy: async () =>
+            assert.fail("The new release must not start"),
+          mode: "setup",
+          ownRelease: null,
+        }),
+        /Refusing a linked database file/,
+      );
+      assert.deepEqual(control.calls, [
+        "stop Gateway",
+        "stop Server",
+        "start Server",
+        "start Gateway",
+      ]);
+      assert.deepEqual(readdirSync(paths.rollback), []);
+      assert.equal(currentRelease(paths).version, "0.1.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 test("a rollback still starts every service when a restore step keeps failing", async () => {

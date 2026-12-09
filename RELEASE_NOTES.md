@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- On Windows, wait for the server to finish closing SQLite before backing up
+  for an update. Restart the previous version if the update cannot prepare a
+  backup.
 
 ## v0.20.1 (2026-12-08)
 

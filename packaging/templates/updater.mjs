@@ -254,13 +254,18 @@ function backupDatabase(paths, version, now) {
   );
   mkdirSync(target);
   const copied = [];
-  for (const name of existsSync(paths.data) ? readdirSync(paths.data) : []) {
-    if (!DATABASE_FILES.test(name)) continue;
-    const source = path.join(paths.data, name);
-    if (lstatSync(source).isSymbolicLink() || !lstatSync(source).isFile())
-      throw new Error("Refusing a linked database file.");
-    copyFileSync(source, path.join(target, name));
-    copied.push(name);
+  try {
+    for (const name of existsSync(paths.data) ? readdirSync(paths.data) : []) {
+      if (!DATABASE_FILES.test(name)) continue;
+      const source = path.join(paths.data, name);
+      if (!lstatSync(source).isFile())
+        throw new Error("Refusing a linked database file.");
+      copyFileSync(source, path.join(target, name));
+      copied.push(name);
+    }
+  } catch (error) {
+    rmSync(target, { recursive: true, force: true });
+    throw error;
   }
   // Keep the three newest rollback points.
   const points = readdirSync(paths.rollback)
@@ -309,13 +314,13 @@ function writeServiceDefinitions(paths, services, release) {
 export function winswControl(paths, run = spawnSync) {
   const wrapper = (service) =>
     path.join(paths.services, service, `StreamerAI${service}.exe`);
-  const call = (service, command, allowFailure = false) => {
+  const call = (service, command) => {
     const result = run(wrapper(service), [command], {
       encoding: "utf8",
       windowsHide: true,
       timeout: 120_000,
     });
-    if (result.status !== 0 && !allowFailure)
+    if (result.status !== 0)
       throw new Error(
         `StreamerAI${service} ${command} failed: ${(result.stderr || result.stdout || result.error?.message || "").trim()}`,
       );
@@ -336,7 +341,7 @@ export function winswControl(paths, run = spawnSync) {
       );
       call(service, "install");
     },
-    stop: (service) => call(service, "stop", true),
+    stop: (service) => call(service, "stopwait"),
     start: (service) => call(service, "start"),
     /** Keeps the Installed apps entry (written by setup) on the active version. */
     recordVersion(version) {
@@ -486,9 +491,24 @@ export async function activateRelease({
     log(
       `Activating StreamerAI ${version}${current ? ` (from ${current.version})` : ""}…`,
     );
-    // Stop first: copying a live SQLite database is not a consistent backup.
-    for (const service of [...SERVICES].reverse()) control.stop(service);
-    const backup = current ? backupDatabase(paths, current.version, now) : null;
+    let backup;
+    try {
+      // Wait until SQLite has finished closing and checkpointing its WAL.
+      for (const service of [...SERVICES].reverse()) control.stop(service);
+      backup = current ? backupDatabase(paths, current.version, now) : null;
+    } catch (error) {
+      // The service definitions still point to the running installation.
+      if (current) {
+        for (const service of SERVICES) {
+          try {
+            control.start(service);
+          } catch (restartError) {
+            log(`Could not restart ${service}: ${restartError.message}`);
+          }
+        }
+      }
+      throw error;
+    }
     writeServiceDefinitions(paths, SERVICES, target);
     let healthy = false;
     try {
