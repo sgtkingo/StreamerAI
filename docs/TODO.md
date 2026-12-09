@@ -232,3 +232,5 @@ home server.". Tohle okno by semělo zobrazit jen při první konfiguraci (když
 
 - DONE: Server by měl mít na Windows minikonku dole v běžících aplikacích na pozadí. Pravé kliknutí: otevřít, restartovat, vypnout, spuštěk při zapnutí PC (check, uncheck) 
 
+- Silnější cachování a nižší API provoz: všeiml jsem si že provoz na kontejnerech je celkem čilý, Streamer má ted tendence znovu ověřovat všechny zdroje. Pojdme více využívat lokální cache - tzn, spolehneme se na cachovaný stav dostupnosti a až on-need ho ověříme. V případě že nebude zdroj dostupný, hned vyberu druhého nejlepšího kandidáta. Takže on-need přehrání refreshne cache. U seriálu už nebude předem ověřovat celé serie, pouze první díl a vždy jeden díl napřed od posledního přehratého. U vyhledávání můžeme cache využít také - urychlí to proces. Co se týče UI/UX tak u "Unavailable" dáme místo "Try again" šedé tlačítko "Play" - stejné jako u ověřeného dostupného záznamu, jen tam je bílé. 
+
