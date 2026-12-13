@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.20.4 (2026-12-13)
+
 The Services guide now walks owners through private Cloudflare One (WARP)
 setup and provides a copyable HTTPS address and device connection link.
 Existing public Cloudflare Access settings remain available for migration.
