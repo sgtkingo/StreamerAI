@@ -29,6 +29,7 @@ import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
 import { windowsLocation } from "./location.js";
+import { connectionError } from "./connection-error.js";
 
 /** A server installed on this PC by StreamerAI Setup (local HTTPS gateway). */
 const LOCAL_SERVER = "https://localhost:8443";
@@ -163,9 +164,13 @@ function connect(
 ): Promise<void> {
   if (connecting)
     return Promise.reject(new Error("A server change is already in progress."));
-  connecting = openServer(input, expected, signal).finally(() => {
-    connecting = null;
-  });
+  connecting = openServer(input, expected, signal)
+    .catch((error: unknown) => {
+      throw connectionError(error);
+    })
+    .finally(() => {
+      connecting = null;
+    });
   return connecting;
 }
 async function connectChoice(input: string, expected?: string) {
@@ -208,8 +213,7 @@ function waitForRetry(current: NonNullable<typeof recovery>, error: unknown) {
         : kind === "identity"
           ? "blocked"
           : "waiting",
-    detail:
-      kind === "identity" && error instanceof Error ? error.message : undefined,
+    detail: error instanceof ServerConnectionError ? error.message : undefined,
   };
   if (kind !== "identity") {
     const delay = Math.min(
@@ -322,13 +326,7 @@ async function openServer(
     "did-fail-load",
     (_event, code, description, _url, mainFrame) => {
       if (!mainFrame || code === -3) return;
-      const error = description.includes("ERR_CERT_")
-        ? new ServerConnectionError(
-            "The server certificate is not trusted. Check the server's certificate and your device's trusted CA settings.",
-            "identity",
-          )
-        : new Error("The home server is unavailable.");
-      recoverFromNavigation(error);
+      recoverFromNavigation(connectionError(new Error(description)));
     },
   );
   let status = 0;

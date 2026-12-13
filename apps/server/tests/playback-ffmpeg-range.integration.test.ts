@@ -389,9 +389,15 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
     }
   }, 30_000);
 
-  it("starts sought H.264 video and AAC audio at the same point", async () => {
-    const source = join(fixtureDir, "sync-source.mkv");
-    const output = join(fixtureDir, "sync-output.mp4");
+  it.each([5, 24])(
+    "starts sought H.264 video at %i fps and AAC audio at the same point",
+    checkSeekSync,
+    30_000,
+  );
+
+  async function checkSeekSync(fps: number) {
+    const source = join(fixtureDir, `sync-source-${fps}.mkv`);
+    const output = join(fixtureDir, `sync-output-${fps}.mp4`);
     await run(ffmpeg, [
       "-hide_banner",
       "-loglevel",
@@ -400,11 +406,11 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
       "-f",
       "lavfi",
       "-i",
-      "color=c=red:s=64x64:r=5:d=8",
+      `color=c=red:s=64x64:r=${fps}:d=8`,
       "-f",
       "lavfi",
       "-i",
-      "color=c=blue:s=64x64:r=5:d=4",
+      `color=c=blue:s=64x64:r=${fps}:d=4`,
       "-f",
       "lavfi",
       "-i",
@@ -418,9 +424,9 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
       "-c:v",
       "libx264",
       "-g",
-      "30",
+      String(fps * 6),
       "-keyint_min",
-      "30",
+      String(fps * 6),
       "-sc_threshold",
       "0",
       "-pix_fmt",
@@ -481,8 +487,8 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
       probed.streams.find((stream) => stream.codec_type === "audio")
         ?.start_time,
     );
-    expect(Math.abs(videoStart - audioStart)).toBeLessThan(0.2);
-  }, 30_000);
+    expect(Math.abs(videoStart - audioStart)).toBeLessThan(1 / fps);
+  }
 
   it("bounds empty MKV SubRip windows and limits populated extraction", async () => {
     const url = `http://127.0.0.1:${port}/fixture.mkv`;

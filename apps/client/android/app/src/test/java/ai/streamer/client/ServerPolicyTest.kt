@@ -2,6 +2,14 @@ package ai.streamer.client
 import org.junit.Assert.*
 import org.junit.Test
 class ServerPolicyTest {
+    @Test fun explainsPrivateDnsAndRouteFailures() {
+        val dns = ServerPolicy.networkHint(java.net.UnknownHostException())
+        assertTrue(dns.contains("name could not be resolved"))
+        assertTrue(dns.contains("Cloudflare One (WARP)"))
+        assertTrue(ServerPolicy.networkHint(java.net.NoRouteToHostException()).contains("unreachable"))
+        assertFalse(ServerPolicy.networkHint(java.io.IOException("HTTP 503")).contains("WARP"))
+    }
+
     @Test fun acceptsServerOriginsAndQrLinks() {
         assertEquals("https://home.local:8443", ServerPolicy.origin("https://home.local:8443/"))
         assertEquals(ConnectionInput("https://home.local:8443", "server-1"), ServerPolicy.connection("streamerai://connect?url=https%3A%2F%2Fhome.local%3A8443&serverId=server-1"))

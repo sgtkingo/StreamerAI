@@ -72,7 +72,9 @@ window.streamerClient.onRecovery((status) => {
         ? (status.detail ?? "Verify the saved server address.")
         : status.state === "checking"
           ? `Checking the server (attempt ${status.attempt})…`
-          : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
+          : status.detail
+            ? `${status.detail} StreamerAI will try again automatically.`
+            : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
   retryNow.disabled = status.state === "checking";
   retryNow.textContent = retryNow.disabled ? "Checking…" : "Retry now";
   if (opening) (retryNow.disabled ? chooseServer : retryNow).focus();

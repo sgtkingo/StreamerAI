@@ -8,6 +8,17 @@ section moves under the new version and is copied into the GitHub release.
 
 _Nothing yet._
 
+## v0.20.3 (2026-12-13)
+
+### Fixed
+
+- Keep audio and video in sync when resuming or seeking in a transcoded
+  stream, especially at low frame rates.
+- Desktop and Android clients now explain how to check the server address,
+  VPN and Cloudflare One (WARP) when a private server cannot be reached.
+  The desktop client stops automatic retries if certificate verification
+  fails during server discovery.
+
 ## v0.20.2 (2026-12-09)
 
 ### Fixed

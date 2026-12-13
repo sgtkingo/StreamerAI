@@ -173,7 +173,7 @@ class MainActivity : Activity() {
             access -> error.message.orEmpty()
             error is InvalidServerIdentity -> error.message.orEmpty()
             trustError -> "The server certificate is not trusted. Check the server's certificate and your device's trusted CA settings."
-            else -> "Check that your home server is running and that your network or VPN is connected."
+            else -> ServerPolicy.networkHint(error)
         }
         connectionNotice(
             when {
@@ -259,7 +259,13 @@ class MainActivity : Activity() {
                     fail(javax.net.ssl.SSLPeerUnverifiedException("The server certificate is not trusted."))
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-                if (request.isForMainFrame) fail(java.io.IOException("The home server is unavailable."))
+                if (!request.isForMainFrame) return
+                fail(when (error.errorCode) {
+                    ERROR_HOST_LOOKUP -> java.net.UnknownHostException()
+                    ERROR_CONNECT -> java.net.ConnectException()
+                    ERROR_TIMEOUT -> java.net.SocketTimeoutException()
+                    else -> java.io.IOException("The home server is unavailable.")
+                })
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
                 if (!request.isForMainFrame) return
