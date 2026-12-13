@@ -50,6 +50,13 @@ The server's advertised URL must be reachable from the client. For Docker, confi
 
 For remote access through Cloudflare, follow the [Cloudflare Tunnel setup guide](../../docs/CLOUDFLARE_TUNNEL.md).
 
+For a private server routed through Cloudflare One, connect WARP to the
+organization that manages the server before entering its HTTPS address,
+including any custom port. If the name fails to resolve, check that the WARP
+profile routes both DNS and the server IP. Choose **Retry now** after connecting.
+When moving to a new hostname, approve the device again in StreamerAI.
+The client saves the new server after checking its identity and loading the page.
+
 Connection links have the form `streamerai://connect?url=<encoded-server-origin>&serverId=<server-id>`. Android camera apps can open these links; a URL or link can also be pasted into the chooser. No QR-scanning permission is required by this app.
 
 Local HTTP is supported for loopback, private LAN addresses and local hostnames; use HTTPS outside the LAN. For a locally issued HTTPS certificate, install its CA certificate in the operating system's trust store. The app keeps certificate verification enabled. Remote pages have no Node.js access or native JavaScript bridge, cannot navigate the native chooser, and open external HTTPS links in the system browser.

@@ -6,6 +6,16 @@ import java.net.URLDecoder
 data class ConnectionInput(val url: String, val serverId: String? = null)
 
 object ServerPolicy {
+    fun networkHint(error: Exception): String {
+        val reason = when (error) {
+            is java.net.UnknownHostException -> "The server name could not be resolved. Check the address."
+            is java.net.NoRouteToHostException, is java.net.SocketTimeoutException, is java.net.ConnectException ->
+                "The server is unreachable. Check your network connection."
+            else -> return "Check that your home server is running and that your network or VPN is connected."
+        }
+        return "$reason For a private server, connect your VPN or sign in to Cloudflare One (WARP)."
+    }
+
     fun origin(input: String): String {
         require(input.length <= 4096) { "Server address is too long." }
         val uri = URI(input.trim())

@@ -196,6 +196,9 @@ export function playbackMediaArguments(
       "-pix_fmt",
       "yuv420p",
     );
+    // With an empty MP4 moov, B-frame reordering shifts the first video
+    // timestamp by two frames relative to AAC when resuming or seeking.
+    if (startSeconds > 0 && audioTrack) args.push("-bf", "0");
   }
   args.push(
     "-movflags",

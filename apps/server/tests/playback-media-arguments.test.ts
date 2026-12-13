@@ -31,11 +31,13 @@ describe("playback FFmpeg arguments", () => {
     expect(option(args, "-c:a")).toBe("aac");
     expect(option(args, "-ac")).toBe("2");
     expect(args).not.toContain("-ss");
+    expect(args).not.toContain("-bf");
   });
 
   it("decodes both streams at a seek so video does not retain keyframe pre-roll", () => {
     const args = playbackMediaArguments("source.mkv", info, 1, 7.25);
     expect(option(args, "-ss")).toBe("7.250");
+    expect(option(args, "-bf")).toBe("0");
     expect(args.indexOf("-ss")).toBeLessThan(args.indexOf("-i"));
     expect(option(args, "-c:v")).toBe("libx264");
     expect(option(args, "-c:a")).toBe("aac");
@@ -50,5 +52,6 @@ describe("playback FFmpeg arguments", () => {
       0,
     );
     expect(option(args, "-c:v")).toBe("libx264");
+    expect(args).not.toContain("-bf");
   });
 });
