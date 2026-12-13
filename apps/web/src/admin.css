@@ -75,8 +75,7 @@
   margin: 0;
   font-weight: 600;
 }
-.cloudflare-tunnel__header p,
-.cloudflare-tunnel__connection > p {
+.cloudflare-tunnel__header p {
   margin: 4px 0 0;
   color: #b6b4bb;
 }
@@ -246,16 +245,12 @@
   color: #a9a7af;
   font-size: 12px;
 }
-.cloudflare-tunnel__connection {
-  margin-top: 14px;
-}
-.cloudflare-tunnel__connection-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 14px;
+.cloudflare-tunnel__settings > p:not([role]) {
+  margin: 12px 0 0;
+  color: #b6b4bb;
 }
 .cloudflare-tunnel__connection-value {
+  margin-top: 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
@@ -283,8 +278,7 @@
   .cloudflare-guide__navigation ol {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
-  .cloudflare-tunnel__layout,
-  .cloudflare-tunnel__connection-grid {
+  .cloudflare-tunnel__layout {
     grid-template-columns: minmax(0, 1fr);
   }
 }

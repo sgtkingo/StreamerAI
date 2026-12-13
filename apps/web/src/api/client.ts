@@ -190,6 +190,8 @@ export interface CloudflareTunnelStatus {
   canManage: boolean;
   config: CloudflareTunnelConfig | null;
   connectionLink: string | null;
+  advertisedOrigin?: string | null;
+  advertisedConnectionLink?: string | null;
 }
 
 export interface IntegrationCatalogItem {
