@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { AdminIcon } from "./AdminUI";
 
 function GuideLink({ href, children }: { href: string; children: ReactNode }) {
@@ -11,27 +11,29 @@ function GuideLink({ href, children }: { href: string; children: ReactNode }) {
 
 const steps = [
   {
-    label: "DNS",
-    title: "Activate your domain",
+    label: "Server",
+    title: "Prepare a private HTTPS address",
     content: (
       <>
         <ol>
           <li>
-            Add your domain to Cloudflare and follow the activation
-            instructions. If changing nameservers, check that your existing DNS
-            records were imported.
+            Choose a dedicated private IP, a hostname you control and a port.
+            These examples use <code>10.20.30.40</code> and{" "}
+            <code>https://cinema.example.com:8445</code>.
           </li>
           <li>
-            Wait until the domain shows <strong>Active</strong>.
+            Bind an HTTPS reverse proxy to the private IP. Use a certificate
+            trusted by your devices. Preserve the hostname and port when
+            forwarding API requests.
           </li>
           <li>
-            Choose a subdomain for StreamerAI, such as{" "}
-            <code>cinema.example.com</code>. Cloudflare creates its DNS record
-            when you publish the route.
+            Set <code>STREAMERAI_ADVERTISE_URL</code> to the exact HTTPS
+            address. Keep <code>STREAMERAI_WEB_ORIGIN</code> on HTTPS and enable
+            device pairing. Restart the server and reload this page.
           </li>
         </ol>
-        <GuideLink href="https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/">
-          Cloudflare DNS setup
+        <GuideLink href="https://letsencrypt.org/docs/challenge-types/#dns-01-challenge">
+          Verify a certificate with DNS
         </GuideLink>
       </>
     ),
@@ -43,148 +45,144 @@ const steps = [
       <>
         <ol>
           <li>
-            In <strong>Zero Trust → Networking → Tunnels</strong>, create and
-            name a <strong>Cloudflared</strong> tunnel.
+            In <strong>Networking → Tunnels</strong>, reuse a healthy
+            cloudflared tunnel or create one for the server.
           </li>
           <li>
-            Choose your server OS and run Cloudflare's installation command on
-            the server. On Windows, install the matching MSI and run the command
-            in Command Prompt as administrator. For Docker Compose, put the
-            connector on the StreamerAI network.
+            Install the connector using Cloudflare’s instructions. Keep its
+            token on the server. Confirm the connector can reach the private
+            HTTPS address.
           </li>
           <li>
-            Wait for the tunnel to show <strong>Healthy</strong>. Keep the
-            tunnel token with the connector installation.
+            Use a private network route. Leave the hostname out of public DNS.
+            You can skip the public Access application and its AUD tag.
           </li>
         </ol>
-        <GuideLink href="https://developers.cloudflare.com/tunnel/get-started/">
-          Install cloudflared
+        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/">
+          Private network setup
         </GuideLink>
       </>
     ),
   },
   {
-    label: "Access app",
-    title: "Create an Access application",
+    label: "Gateway",
+    title: "Restrict access before adding the route",
     content: (
       <>
         <ol>
           <li>
-            Go to{" "}
-            <strong>
-              Access controls → Access settings → Cloudflare One Client
-              authentication
-            </strong>
-            . Enable client authentication and save a{" "}
-            <strong>Session duration</strong>, such as 8 hours.
+            Limit device enrollment to the people who need access. Enable the
+            Gateway proxy for TCP and UDP.
           </li>
           <li>
-            Go to{" "}
-            <strong>
-              Access controls → Applications → Create new application →
-              Self-hosted and private
-            </strong>
-            . Add a <strong>Public DNS</strong> destination for the chosen
-            hostname and leave the path blank.
-          </li>
-          <li>
-            Create an <strong>Allow</strong> policy with{" "}
-            <strong>Include → Emails</strong> and list the intended users. Under{" "}
-            <strong>Authentication</strong>, enable{" "}
-            <strong>Authenticate with Cloudflare One Client</strong> and create
-            the application.
-          </li>
-          <li>
-            Reopen the app and copy its{" "}
-            <strong>Application Audience (AUD) tag</strong> from{" "}
-            <strong>Additional settings</strong>. Find your team domain under{" "}
-            <strong>Access settings → Manage your App Launcher</strong>.
+            In Gateway network policies, block all traffic to the dedicated
+            server IP. Add an <strong>Allow</strong> rule above this block
+            matching all of the following.
           </li>
         </ol>
-        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/">
-          Cloudflare Access setup
+        <dl className="cloudflare-guide__origins">
+          <dt>Identity</dt>
+          <dd>Approved email or group</dd>
+          <dt>Destination IP</dt>
+          <dd>
+            <code>10.20.30.40/32</code>
+          </dd>
+          <dt>Protocol and port</dt>
+          <dd>TCP 8445</dd>
+        </dl>
+        <p>
+          Check that no broader allow rule takes precedence. A block on a shared
+          IP can interrupt other services.
+        </p>
+        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/traffic-controls/network-policies/">
+          Gateway network policies
         </GuideLink>
       </>
     ),
   },
   {
     label: "Route",
-    title: "Publish a protected route",
+    title: "Route one server IP through WARP",
     content: (
       <>
         <ol>
           <li>
-            Open your tunnel and select{" "}
-            <strong>Routes → Add route → Published application</strong>. Use the
-            Access app hostname and leave the path blank.
+            Go to{" "}
+            <strong>Networking → Routes → Create route → Tunnel CIDR</strong>.
+            Select the tunnel and enter the single server IP, for example{" "}
+            <code>10.20.30.40/32</code>.
           </li>
           <li>
-            Enter the <strong>Service URL</strong>.
-            <dl className="cloudflare-guide__origins">
-              <dt>Windows or Linux</dt>
-              <dd>
-                <code>http://127.0.0.1:8444</code>
-              </dd>
-              <dt>Docker Compose</dt>
-              <dd>
-                <code>http://web:8080</code>
-              </dd>
-            </dl>
+            Use a device profile for the approved users in{" "}
+            <strong>Traffic and DNS</strong> mode. Check its Split Tunnels list.
           </li>
           <li>
-            Open <strong>Additional application settings → Access</strong> and
-            enable <strong>Protect with Access</strong>. Enter the short team
-            name (<code>team</code> from <code>team.cloudflareaccess.com</code>)
-            and the Access app's AUD tag. Keep the default HTTP Host Header.
-          </li>
-          <li>
-            Select <strong>Add route</strong> to create the DNS record. In the
-            domain's <strong>Cache Rules</strong>, match the hostname and select{" "}
-            <strong>Bypass cache</strong>.
+            In Include mode add the /32. In Exclude mode split the covering
+            exclusion so only the server IP goes through WARP. Preserve all
+            other exclusions.
           </li>
         </ol>
-        <GuideLink href="https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access-settings">
-          Cloudflare route protection
+        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/">
+          Calculate split tunnel exclusions
         </GuideLink>
       </>
     ),
   },
   {
-    label: "StreamerAI",
-    title: "Save the public address",
-    content: (
-      <p>
-        Open Administration at the local server address as the paired household
-        owner. Enter the public HTTPS address, the full Cloudflare Access team
-        domain and the same AUD tag you used for the published route.
-      </p>
-    ),
-  },
-  {
-    label: "Devices",
-    title: "Enroll and pair a remote device",
+    label: "DNS",
+    title: "Resolve the name privately",
     content: (
       <>
         <ol>
           <li>
-            In{" "}
-            <strong>
-              Team &amp; Resources → Devices → Device profiles → Management
-            </strong>
-            , open <strong>Device enrollment permissions</strong>. Add an{" "}
-            <strong>Allow</strong> policy for the intended emails, check the
-            sign-in method and save the page.
+            Create a Gateway DNS policy for the same approved users. Match the
+            exact <strong>Host</strong>, for example{" "}
+            <code>cinema.example.com</code>, without a scheme or port.
           </li>
           <li>
-            On the remote device, choose the organization mode in{" "}
-            <strong>Cloudflare One Client</strong>. Enter the short team name
-            and complete the sign-in it opens. Select <strong>Connect</strong>{" "}
-            if needed.
+            Choose <strong>Override</strong> and enter the private address, for
+            example <code>10.20.30.40</code>.
           </li>
           <li>
-            Enter the saved HTTPS address in the StreamerAI client, or use the
-            optional connection link. Pair the device and test from another
-            network.
+            With WARP connected, confirm the name resolves to that IP. From
+            outside the private network with WARP off, confirm the private site
+            is unreachable.
+          </li>
+        </ol>
+        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/traffic-controls/dns-policies/#override">
+          Gateway DNS override
+        </GuideLink>
+      </>
+    ),
+  },
+  {
+    label: "Devices",
+    title: "Connect and pair a device",
+    content: (
+      <>
+        <ol>
+          <li>
+            Install{" "}
+            <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/">
+              Cloudflare One Client
+            </GuideLink>
+            . Sign in to your organization with its team name and wait for{" "}
+            <strong>Connected</strong>.
+          </li>
+          <li>
+            Open the connection link or enter the full private HTTPS address in
+            StreamerAI, including any custom port.
+          </li>
+          <li>
+            At <strong>Connect this device</strong>, enter a name and select{" "}
+            <strong>Show pairing code</strong>. On an approved device, confirm
+            the matching code under <strong>Administration → Devices</strong>.
+            Owners can also choose <strong>Sign in on this device</strong> and
+            enter the Master PIN. A new hostname may require pairing again.
+          </li>
+          <li>
+            From a different network, open a profile, play a video and seek
+            forward.
           </li>
         </ol>
         <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/">
@@ -195,13 +193,7 @@ const steps = [
   },
 ];
 
-export function CloudflareTunnelGuide({
-  children,
-  onOpenSettings,
-}: {
-  children: ReactNode;
-  onOpenSettings?: () => void;
-}) {
+export function CloudflareTunnelGuide({ children }: { children: ReactNode }) {
   const [stepIndex, setStepIndex] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const step = steps[stepIndex];
@@ -247,15 +239,6 @@ export function CloudflareTunnelGuide({
               {step.title}
             </h3>
             {step.content}
-            {step.label === "StreamerAI" && onOpenSettings && (
-              <button
-                type="button"
-                className="button button--secondary"
-                onClick={onOpenSettings}
-              >
-                Go to tunnel settings
-              </button>
-            )}
           </div>
           <div className="cloudflare-guide__controls">
             <button
@@ -278,29 +261,31 @@ export function CloudflareTunnelGuide({
           <details className="cloudflare-guide__help">
             <summary>Troubleshoot a connection</summary>
             <dl>
-              <dt>
-                <code>allow_authenticate_via_warp</code>
-              </dt>
+              <dt>Name cannot be resolved</dt>
               <dd>
-                Save the Cloudflare One Client session duration in Access
-                settings and retry creating the application.
+                Check the team, Gateway DNS override and the device profile. Use
+                Traffic and DNS mode.
+              </dd>
+              <dt>Connection times out</dt>
+              <dd>
+                Check the /32 route, split tunnel exclusions, network policy
+                order and proxy port. Another VPN may control DNS or routing.
+              </dd>
+              <dt>Certificate warning</dt>
+              <dd>
+                Verify the certificate chain, expiration and hostname. Keep
+                certificate verification enabled.
               </dd>
               <dt>Enrollment request is invalid</dt>
               <dd>
-                Check device enrollment permissions and start a fresh sign-in
-                from Cloudflare One Client.
+                Check enrollment permissions and start a fresh sign-in in
+                Cloudflare One Client.
               </dd>
-              <dt>The browser works but the client cannot connect</dt>
+              <dt>Moving from a public address</dt>
               <dd>
-                Check that Cloudflare One Client is connected to your
-                organization and that the Access app allows client
-                authentication. Then check StreamerAI device pairing.
-              </dd>
-              <dt>502 Bad Gateway</dt>
-              <dd>
-                Check that cloudflared can reach the route's Service URL. A
-                loopback URL requires the connector to run on the StreamerAI
-                server.
+                Test private playback first. Remove only the published hostname
+                route and its public DNS record. Keep the connector, private
+                route and Gateway policies.
               </dd>
             </dl>
           </details>

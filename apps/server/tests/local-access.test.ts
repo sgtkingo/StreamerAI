@@ -24,7 +24,11 @@ afterEach(async () => {
 });
 const cookie = (response: { headers: Record<string, unknown> }) =>
   String(response.headers["set-cookie"]).split(";", 1)[0]!;
-function fixture(cloudflareFetch?: typeof fetch) {
+function fixture(
+  cloudflareFetch?: typeof fetch,
+  advertiseUrl?: string,
+  origin = "http://localhost",
+) {
   let time = Date.now();
   const directory = mkdtempSync(join(tmpdir(), "streamerai-access-test-"));
   const db = openStreamerDatabase({ filename: ":memory:" });
@@ -32,7 +36,8 @@ function fixture(cloudflareFetch?: typeof fetch) {
   const access = new LocalAccessService(db, {
     enabled: true,
     dataDirectory: directory,
-    origin: "http://localhost",
+    origin,
+    advertiseUrl,
     cloudflareFetch,
     verifyMasterPin: async (pin) => pin === "01234567",
     householdStatus: async () => ({
@@ -56,6 +61,69 @@ function fixture(cloudflareFetch?: typeof fetch) {
   };
 }
 describe("installation access", () => {
+  const privateAddress = "https://private.example.com:8445";
+  const tunnelRoute = "/api/v1/installation/cloudflare-tunnel";
+  async function ownerHeaders(app: FastifyInstance) {
+    return {
+      host: "localhost",
+      cookie: cookie(
+        await app.inject({
+          headers: { host: "localhost" },
+          method: "POST",
+          url: "/api/v1/installation/authorize",
+          payload: { masterPin: "01234567", admin: true },
+        }),
+      ),
+    };
+  }
+  it("shares the advertised HTTPS origin and server identity with the owner before any public setup", async () => {
+    const { app } = fixture(undefined, privateAddress, "https://localhost");
+    expect(
+      (await app.inject({ url: tunnelRoute, headers: { host: "localhost" } }))
+        .statusCode,
+    ).toBe(401);
+    const result = await app.inject({
+      url: tunnelRoute,
+      headers: await ownerHeaders(app),
+    });
+    expect(result.statusCode).toBe(200);
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.json()).toMatchObject({
+      advertisedOrigin: privateAddress,
+      config: null,
+      connectionLink: null,
+    });
+    const link = new URL(result.json().advertisedConnectionLink);
+    const discovery = await app.inject({
+      url: "/api/v1/installation/discovery",
+      headers: { host: new URL(privateAddress).host },
+    });
+    expect(discovery.json().url).toBe(privateAddress);
+    expect(link.protocol).toBe("streamerai:");
+    expect(link.host).toBe("connect");
+    expect(link.searchParams.get("url")).toBe(privateAddress);
+    expect(link.searchParams.get("serverId")).toBe(discovery.json().serverId);
+  });
+  it.each([
+    [undefined, "https://localhost"],
+    ["https://localhost:8443", "https://localhost"],
+    ["https://127.0.0.1:8443", "https://localhost"],
+    ["http://10.20.30.40:8080", "https://localhost"],
+    [privateAddress, "http://localhost"],
+  ])(
+    "omits private invitations for %s with web origin %s",
+    async (address, origin) => {
+      const { app } = fixture(undefined, address, origin);
+      const result = await app.inject({
+        url: tunnelRoute,
+        headers: await ownerHeaders(app),
+      });
+      expect(result.json()).toMatchObject({
+        advertisedOrigin: null,
+        advertisedConnectionLink: null,
+      });
+    },
+  );
   it("requires a signed Cloudflare assertion and separate device pairing on the registered hostname", async () => {
     const { publicKey, privateKey } = await generateKeyPair("RS256");
     const key = {
@@ -66,8 +134,8 @@ describe("installation access", () => {
     const fetcher = vi
       .fn<typeof fetch>()
       .mockImplementation(async () => Response.json({ keys: [key] }));
-    const { app } = fixture(fetcher);
-    const route = "/api/v1/installation/cloudflare-tunnel";
+    const { app } = fixture(fetcher, privateAddress, "https://localhost");
+    const route = tunnelRoute;
     const discovery = "/api/v1/installation/discovery";
     const origin = "https://cinema.example.com";
     const host = new URL(origin).host;
@@ -75,17 +143,17 @@ describe("installation access", () => {
     const audience = "a".repeat(64);
     const config = { origin, teamDomain, audience };
     expect(
-      (await app.inject({ method: "PUT", url: route, payload: config }))
-        .statusCode,
+      (
+        await app.inject({
+          method: "PUT",
+          url: route,
+          headers: { host: "localhost" },
+          payload: config,
+        })
+      ).statusCode,
     ).toBe(401);
-    const owner = cookie(
-      await app.inject({
-        method: "POST",
-        url: "/api/v1/installation/authorize",
-        payload: { masterPin: "01234567", admin: true },
-      }),
-    );
-    const local = { cookie: owner };
+    const local = await ownerHeaders(app);
+    const owner = local.cookie;
     expect(
       (
         await app.inject({
@@ -130,6 +198,15 @@ describe("installation access", () => {
     expect((await identity(await token("different-app"))).statusCode).toBe(401);
     expect((await identity(await token(audience, "-1m"))).statusCode).toBe(401);
     const remote = { host, "cf-access-jwt-assertion": await token(audience) };
+    const publicStatus = await app.inject({
+      url: route,
+      headers: { ...remote, cookie: owner },
+    });
+    expect(publicStatus.json()).toMatchObject({
+      canManage: false,
+      advertisedOrigin: null,
+      advertisedConnectionLink: null,
+    });
     expect((await identity(remote["cf-access-jwt-assertion"])).json().url).toBe(
       origin,
     );
@@ -176,7 +253,10 @@ describe("installation access", () => {
     expect((await identity(remote["cf-access-jwt-assertion"])).statusCode).toBe(
       403,
     );
-    expect((await app.inject({ url: discovery })).statusCode).toBe(200);
+    expect(
+      (await app.inject({ url: discovery, headers: { host: "localhost" } }))
+        .statusCode,
+    ).toBe(200);
   });
   it("lets the updater read the server version without a session while other server routes stay owner-only", async () => {
     const { app } = fixture();

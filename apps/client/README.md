@@ -48,7 +48,7 @@ Discovery uses IPv4 UDP port **47777**, multicast group **239.255.77.77**, plus 
 
 The server's advertised URL must be reachable from the client. For Docker, configure `STREAMERAI_ADVERTISE_URL` with the host's LAN address, for example `http://192.168.1.20:8080`. Multicast may be blocked by Docker bridge networking, Windows Docker Desktop, a VPN, router isolation or a firewall even when UDP is published. Use the server address or a connection QR link when discovery is unavailable. Native Linux host networking is another deployment option. `localhost` on a TV or phone refers to that device, not the home server.
 
-For remote access through Cloudflare, follow the [Cloudflare Tunnel setup guide](../../docs/CLOUDFLARE_TUNNEL.md).
+For private remote access, follow the [Cloudflare One (WARP) setup guide](../../docs/CLOUDFLARE_TUNNEL.md).
 
 For a private server routed through Cloudflare One, connect WARP to the
 organization that manages the server before entering its HTTPS address,

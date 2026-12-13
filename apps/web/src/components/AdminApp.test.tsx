@@ -70,40 +70,31 @@ function apiWith(status = ready) {
   } as unknown as StreamerApi;
 }
 
-it("follows the Cloudflare steps, saves the tunnel settings and shares the address", async () => {
+const privateStatus = {
+  available: true,
+  canManage: true,
+  config: null,
+  connectionLink: null,
+  advertisedOrigin: "https://cinema.example.com:8445",
+  advertisedConnectionLink:
+    "streamerai://connect?url=https%3A%2F%2Fcinema.example.com%3A8445&serverId=home",
+};
+
+async function openCloudflareGuide(api: StreamerApi) {
   window.history.replaceState({}, "", "/admin?tab=services");
+  render(<AdminApp api={api} />);
+  return within(
+    await screen.findByRole("region", { name: "Cloudflare One (WARP)" }),
+  );
+}
+
+it("guides private WARP setup and shares the advertised address without a public Access app", async () => {
   const user = userEvent.setup();
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");
   const api = apiWith();
-  const config = {
-    origin: "https://cinema.example.com",
-    teamDomain: "team.cloudflareaccess.com",
-    audience: "a".repeat(64),
-  };
-  const status = {
-    available: true,
-    canManage: true,
-    config,
-    connectionLink: "streamerai://connect?url=https%3A%2F%2Fcinema.example.com",
-  };
-  api.getCloudflareTunnel = vi.fn().mockResolvedValue({
-    ...status,
-    config: null,
-    connectionLink: null,
-  });
-  api.saveCloudflareTunnel = vi.fn().mockResolvedValue(status);
-  api.removeCloudflareTunnel = vi.fn().mockResolvedValue({
-    ...status,
-    config: null,
-    connectionLink: null,
-  });
-
-  render(<AdminApp api={api} />);
-
-  const service = within(
-    await screen.findByRole("region", { name: "Cloudflare Tunnel" }),
-  );
-  expect(service.getByRole("button", { name: "DNS" })).toHaveAttribute(
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue(privateStatus);
+  const service = await openCloudflareGuide(api);
+  expect(service.getByRole("button", { name: "Server" })).toHaveAttribute(
     "aria-current",
     "step",
   );
@@ -111,55 +102,93 @@ it("follows the Cloudflare steps, saves the tunnel settings and shares the addre
   expect(
     service.getByRole("heading", { name: "Connect your server" }),
   ).toHaveFocus();
+  await user.click(service.getByRole("button", { name: "Gateway" }));
+  expect(service.getByText("TCP 8445")).toBeVisible();
+  await user.click(service.getByRole("button", { name: "Route" }));
+  expect(service.getByText("10.20.30.40/32")).toBeVisible();
+  await user.click(service.getByRole("button", { name: "DNS" }));
+  expect(service.getByText("Override")).toBeVisible();
   await user.click(service.getByRole("button", { name: "Devices" }));
   expect(
     service.getByRole("link", {
       name: "Cloudflare device enrollment permissions",
     }),
   ).toBeVisible();
-
-  await user.click(service.getByRole("button", { name: "StreamerAI" }));
-  await user.click(
-    await service.findByRole("button", { name: "Go to tunnel settings" }),
+  expect(service.queryByLabelText("Application audience (AUD)")).toBeNull();
+  expect(service.getByLabelText("Advertised HTTPS address")).toHaveValue(
+    privateStatus.advertisedOrigin,
   );
-  const address = service.getByLabelText("Public HTTPS address");
-  expect(address).toHaveFocus();
-  fireEvent.change(address, { target: { value: config.origin } });
-  fireEvent.change(service.getByLabelText("Access team domain"), {
-    target: { value: config.teamDomain },
-  });
-  fireEvent.change(service.getByLabelText("Application audience (AUD)"), {
-    target: { value: config.audience },
-  });
-  await user.click(
-    service.getByRole("button", {
-      name: "Save tunnel settings",
-    }),
+  expect(service.getByLabelText("StreamerAI connection link")).toHaveValue(
+    privateStatus.advertisedConnectionLink,
   );
-  await waitFor(() =>
-    expect(api.saveCloudflareTunnel).toHaveBeenCalledWith(config),
-  );
-  expect(await service.findByText("Address saved")).toBeVisible();
-  expect(
-    service.getByLabelText("Optional StreamerAI connection link"),
-  ).toHaveValue(status.connectionLink);
   await user.click(service.getByRole("button", { name: "Copy address" }));
-  expect(clipboard).toHaveBeenCalledWith(config.origin);
+  expect(clipboard).toHaveBeenCalledWith(privateStatus.advertisedOrigin);
   clipboard.mockRejectedValueOnce(new Error("Clipboard unavailable"));
   await user.click(service.getByRole("button", { name: "Copy link" }));
-  expect(
-    service.getByLabelText("Optional StreamerAI connection link"),
-  ).toHaveFocus();
+  expect(clipboard).toHaveBeenCalledWith(
+    privateStatus.advertisedConnectionLink,
+  );
+  expect(service.getByLabelText("StreamerAI connection link")).toHaveFocus();
   expect(service.getByText("Copy the selected value manually.")).toBeVisible();
   clipboard.mockRestore();
+});
 
-  await user.click(service.getByText("Remove remote address"));
+it("shows only an example setting until the server advertises an HTTPS address", async () => {
+  const api = apiWith();
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue({
+    ...privateStatus,
+    advertisedOrigin: null,
+    advertisedConnectionLink: null,
+  });
+  const service = await openCloudflareGuide(api);
+  expect(await service.findByLabelText("Example server setting")).toHaveValue(
+    "STREAMERAI_ADVERTISE_URL=https://cinema.example.com:8445",
+  );
+  expect(service.queryByRole("button", { name: "Copy link" })).toBeNull();
+  expect(
+    service.queryByText("Previous public Cloudflare Access settings"),
+  ).toBeNull();
+});
+
+it("keeps legacy public settings separate from the private connection when editing and removing them", async () => {
+  const user = userEvent.setup();
+  const api = apiWith();
+  const config = {
+    origin: "https://old.example.com",
+    teamDomain: "team.cloudflareaccess.com",
+    audience: "a".repeat(64),
+  };
+  const status = {
+    ...privateStatus,
+    config,
+    connectionLink: "streamerai://connect?url=https%3A%2F%2Fold.example.com",
+  };
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue(status);
+  api.saveCloudflareTunnel = vi.fn().mockResolvedValue(status);
+  api.removeCloudflareTunnel = vi.fn().mockResolvedValue(privateStatus);
+  const service = await openCloudflareGuide(api);
+  await user.click(
+    await service.findByText("Previous public Cloudflare Access settings"),
+  );
+  expect(service.getByLabelText("Public HTTPS address")).toHaveValue(
+    config.origin,
+  );
+  fireEvent.change(service.getByLabelText("Access team domain"), {
+    target: { value: config.teamDomain.toUpperCase() },
+  });
+  await user.click(
+    service.getByRole("button", { name: "Save public settings" }),
+  );
+  expect(api.saveCloudflareTunnel).toHaveBeenCalledWith(config);
+  expect(await service.findByText("Public settings saved.")).toBeVisible();
+  await user.click(service.getByText("Remove public address"));
   expect(api.removeCloudflareTunnel).not.toHaveBeenCalled();
   await user.click(service.getByRole("button", { name: "Confirm removal" }));
-  expect(await service.findByText("Remote address removed.")).toBeVisible();
-  expect(
-    service.queryByRole("heading", { name: "Connect a device" }),
-  ).toBeNull();
+  expect(await service.findByText("Public address removed.")).toBeVisible();
+  expect(service.queryByLabelText("Public HTTPS address")).toBeNull();
+  expect(service.getByLabelText("StreamerAI connection link")).toHaveValue(
+    privateStatus.advertisedConnectionLink,
+  );
 });
 
 it("opens the household setup for a new household and administration after it", async () => {

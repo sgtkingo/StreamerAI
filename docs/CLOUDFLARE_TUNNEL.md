@@ -1,109 +1,131 @@
-# Remote access through Cloudflare Tunnel
+# Private remote access with Cloudflare One (WARP)
 
-The household owner can configure one Cloudflare Access hostname in
-**Administration → Services → Cloudflare Tunnel**. Complete local household
-setup with paired device access first. StreamerAI verifies the Access assertion
-for API requests to the registered hostname and still requires its own paired
-device for household data.
+Open **Administration → Services → Cloudflare One (WARP)** from a paired
+owner device. The guide shows the advertised HTTPS address and a connection
+link containing the server ID. It cannot verify the Cloudflare configuration.
+Complete the checks below before sharing the link.
 
-## Set up the public HTTPS address
+## 1. Prepare private HTTPS
 
-The guide above the form goes from **DNS → Tunnel → Access app → Route →
-StreamerAI → Devices**.
+Use a dedicated IP reachable from the connector. Replace the example
+`10.20.30.40`, `cinema.example.com` and port `8445` throughout. Use a name
+you control and a trusted certificate covering that name. Arrange renewal,
+for example with [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge).
+Keep the listener on the private interface and restrict other paths to it
+with the host firewall. Leave this hostname out of public DNS.
 
-1. **DNS.** Add your domain to Cloudflare and wait for it to become **Active**.
-   If switching nameservers, compare the imported records with your existing
-   DNS first. Choose a subdomain such as `cinema.example.com` for StreamerAI.
-   Cloudflare will add its DNS record when you publish the route.
-   [Cloudflare DNS setup](https://developers.cloudflare.com/dns/zone-setups/full-setup/setup/)
-2. **Tunnel.** In **Zero Trust → Networking → Tunnels**, create a
-   named **Cloudflared** tunnel. Follow the install instructions for the server
-   OS. On 64-bit Windows, install the 64-bit MSI and run Cloudflare's displayed
-   command in Command Prompt as administrator. With Docker Compose, run
-   `cloudflared` on the same network as StreamerAI. Keep the tunnel token with
-   the connector installation and wait for Cloudflare to confirm the connection.
-   [Cloudflare Tunnel installation](https://developers.cloudflare.com/tunnel/get-started/)
-3. **Access app.** Configure the client session before creating the application.
-   Under **Access controls → Access settings → Cloudflare One Client
-   authentication**, enable authentication using the client session and save a
-   **Session duration** such as 8 hours.
-   [Cloudflare client sessions](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/configure/client-sessions/)
+Set the following in the StreamerAI server environment. Keep
+`STREAMERAI_WEB_ORIGIN` on your existing local HTTPS origin if you have one.
 
-   Go to **Access controls → Applications →
-   Create new application → Self-hosted and private**. Add a **Public DNS**
-   destination for a hostname such as `cinema.example.com` and leave the path
-   blank. Create an **Allow** policy with **Include → Emails** and list the
-   intended users. Under **Authentication**, turn on **Authenticate with
-   Cloudflare One Client** and create the application. Reopen it and copy the
-   64-character **Application Audience (AUD) tag** from **Additional settings**.
-   Find your team domain under **Access settings → Manage your App Launcher**.
-   [Cloudflare Access application setup](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/self-hosted-public-app/)
-4. **Route.** In the tunnel, select **Routes → Add route →
-   Published application**. Use the same hostname and leave the path blank.
-   Set **Service URL** to `http://127.0.0.1:8444` for native Windows or Linux
-   on the same machine, or `http://web:8080` for Docker Compose on a shared
-   network. In **Additional application settings → Access**, enable
-   **Protect with Access**, enter the short team name (for
-   `team.cloudflareaccess.com`, enter `team`), and paste the application's AUD
-   tag. Keep the default HTTP Host Header. Select **Add route** to create the
-   tunnel CNAME. In the domain's **Cache Rules**, match **Hostname** to the
-   subdomain and select **Bypass cache**. The connector uses an outbound
-   connection, so you can set it up without port forwarding.
-   [Cloudflare route protection](https://developers.cloudflare.com/tunnel/reference/origin-parameters/#access-settings) ·
-   [Cache Rules settings](https://developers.cloudflare.com/cache/how-to/cache-rules/settings/#cache-eligibility)
-5. **StreamerAI.** Open administration through the local server
-   address and go to **Services → Cloudflare Tunnel**. Enter the public HTTPS
-   address (for example `https://cinema.example.com`), the full Access team
-   domain (for example `team.cloudflareaccess.com`), and the same AUD tag used
-   on the route. Select **Save tunnel settings**.
-6. **Devices.** Go to **Team & Resources → Devices → Device
-   profiles → Management** and select **Manage** under **Device enrollment
-   permissions**. Create an **Allow** policy with **Include → Emails** or add an
-   existing policy that matches the people who may enroll devices. Set an
-   available sign-in method such as One-time PIN. Save the policy and select
-   **Save** on the enrollment permissions page. These permissions are configured
-   separately from the Access application.
-   [Cloudflare device enrollment permissions](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/)
+```dotenv
+STREAMERAI_ACCESS_MODE=paired
+STREAMERAI_WEB_ORIGIN=https://localhost:8443
+STREAMERAI_ADVERTISE_URL=https://cinema.example.com:8445
+```
 
-   On the remote device, choose the organization mode
-   in **Cloudflare One Client**, enter the short team name and complete the
-   sign-in opened by the app. Select **Connect** if needed and wait for
-   **Connected**. Enter the plain HTTPS address in the StreamerAI client or
-   use the optional connection link shown in administration, which also
-   includes the expected server identity. Pair the device and verify that
-   you can open the household in the client from another network.
-   [Cloudflare One Client installation and sign-in](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/)
+Restart the server after changing the environment. The advertised URL is
+also used by LAN discovery. Make sure local clients can resolve and reach it,
+or keep the original local address handy for manual connections.
 
-## Troubleshoot a connection
+For a native installation, a separate Caddy listener on the same host can
+use the bundled loopback services. The API needs the original Host including
+the port. The static gateway on port 8444 expects a hostname without a custom
+port. Use your own certificate paths and keep the bundled gateway running.
 
-| What you see | What to check |
+```caddyfile
+https://cinema.example.com:8445 {
+	bind 10.20.30.40
+	tls /path/to/fullchain.pem /path/to/key.pem
+	handle /api/* {
+		reverse_proxy 127.0.0.1:4400 {
+			flush_interval -1
+		}
+	}
+	handle {
+		reverse_proxy 127.0.0.1:8444 {
+			header_up Host cinema.example.com
+		}
+	}
+}
+```
+
+For Docker Compose, proxy all paths to `web:8080` from the same Docker
+network and preserve Host including the port. If the proxy runs on the host,
+use `STREAMERAI_WEB_BIND=127.0.0.1` and forward to `127.0.0.1:8080`.
+Recreate the affected containers after changing their environment. Check
+that direct access to the unencrypted port is restricted.
+
+## 2. Connect the server
+
+Reuse an existing healthy `cloudflared` tunnel or install a connector from
+**Networking → Tunnels**. Keep the token on the server. Confirm the
+connector can reach the private listener. Skip the published application
+route and the public Access application.
+
+## 3. Restrict access before routing traffic
+
+Set [device enrollment permissions](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/)
+for approved identities. Enable the Gateway proxy for TCP and UDP.
+Configure [Gateway network policies](https://developers.cloudflare.com/cloudflare-one/traffic-controls/network-policies/)
+with a block for the entire dedicated IP, then place a narrow allow rule above it.
+Check for broader rules that might take precedence.
+
+| Order | Action | Identity | Destination | Protocol and port |
+| --- | --- | --- | --- | --- |
+| 1 | Allow | Approved users or group | `10.20.30.40/32` | TCP 8445 |
+| 2 | Block | Everyone | `10.20.30.40/32` | All |
+
+Use a dedicated address so this block does not disrupt unrelated services.
+
+## 4. Route one IP
+
+Create a [Tunnel CIDR route](https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/)
+for `10.20.30.40/32` through the connector. Select **Traffic and DNS** in
+the intended device profile. In Split Tunnels Include mode add the /32.
+In Exclude mode split any covering exclusion around the /32, preserving
+all other exclusions.
+
+## 5. Resolve the name privately
+
+Create a [Gateway DNS Override policy](https://developers.cloudflare.com/cloudflare-one/traffic-controls/dns-policies/#override)
+for the approved users. Match the exact **Host** `cinema.example.com` and
+return `10.20.30.40`. Omit the scheme and port in this rule.
+
+## 6. Connect and test a device
+
+1. [Install Cloudflare One Client](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/).
+   Sign in with the organization’s short team name and wait for **Connected**.
+2. Off the home network, verify the hostname resolves to the private IP.
+   Open `https://cinema.example.com:8445/api/v1/installation/discovery` and
+   check that the returned URL matches, including the port.
+3. Open the StreamerAI connection link or enter the full HTTPS address.
+   At **Connect this device**, select **Show pairing code** and approve
+   the matching code on an existing device under **Administration → Devices**.
+   The owner can also use the household Master PIN. A new hostname may
+   require pairing again.
+4. Open a profile, play a video and seek forward. On an external network
+   without WARP, verify that a fresh connection to the private site fails.
+
+## Migrate from a public hostname
+
+Keep local administration available. Verify private playback first. Back up
+the tunnel configuration and DNS record. Remove only the published route
+for the old hostname and its public DNS record. Keep the connector, private
+route, Gateway policies and any other applications using the tunnel.
+Check public DNS after cache expiry and test WARP again.
+
+If the previous address is registered in StreamerAI, the owner can expand
+**Previous public Cloudflare Access settings** and choose **Remove public
+address → Confirm removal**. This only clears the old registration in
+StreamerAI. It does not change Cloudflare DNS or routing.
+
+## Troubleshooting
+
+| Symptom | Check |
 | --- | --- |
-| `allow_authenticate_via_warp` when creating the Access app | Save the account's Cloudflare One Client session duration under **Access app** and retry. |
-| `Enrollment request is invalid` | Verify enrollment permissions under **Devices**, then start a fresh sign-in from Cloudflare One Client so it can issue a new browser enrollment request. |
-| The browser works but the StreamerAI client cannot connect | Check that Cloudflare One Client is connected to the correct organization and that client authentication is enabled on the Access application. Sign in again if the session expired. Once Access succeeds, complete StreamerAI device pairing. |
-| `502 Bad Gateway` | Check that StreamerAI is running and that `cloudflared` can reach the Service URL under **Route**. For a loopback URL the connector must be on the server. |
-
-Removing the address in local administration disables StreamerAI access
-through that hostname. Remove the published route from Cloudflare when
-decommissioning the tunnel.
-
-## Private route for media playback
-
-Cloudflare applies its video and large-transfer terms to public hostname
-routes on Free, Pro and Business plans. Cloudflare says the restriction does
-not apply to [private network routes](https://developers.cloudflare.com/cloudflare-one/faq/cloudflare-tunnels-faq/#large-file-and-streaming-traffic-through-tunnel).
-For regular remote playback, use a private Tunnel route with Cloudflare One
-Client:
-
-1. Provide StreamerAI through a private HTTPS reverse proxy with a certificate
-   trusted by your client devices. Preserve the request's Host header.
-2. Set `STREAMERAI_ADVERTISE_URL` to that private HTTPS origin on the StreamerAI
-   server. Keep `STREAMERAI_WEB_ORIGIN` on HTTPS as well. Leave paired device
-   access enabled.
-3. Configure the private route and DNS in Cloudflare so the proxy is reachable
-   only by your enrolled devices. Enter the private HTTPS address in the
-   StreamerAI client after connecting Cloudflare One Client.
-
-The private route uses StreamerAI's existing HTTPS connection and pairing
-flow. The **Cloudflare Tunnel** form above is for the public hostname route
-protected by Cloudflare Access.
+| Enrollment request is invalid | Check enrollment permissions and start a fresh sign-in in Cloudflare One Client. |
+| Hostname cannot be resolved | Check the team, device profile, DNS override and competing VPN or DNS settings. |
+| Connection times out | Check the /32, split tunnels, network policy order, listener port and host firewall. |
+| Certificate warning | Check the hostname, certificate chain and expiry. Keep certificate verification enabled. |
+| Host or origin rejected | Preserve the full Host on API requests. Compare both HTTPS server settings and the discovery URL. |
+| No connection link in Services | Use a paired owner session on the local server. Check the advertised HTTPS address, restart the server and reload Services. |

@@ -197,21 +197,41 @@ export class LocalAccessService {
       ? this.tunnel!.origin
       : this.options.origin;
   }
+  private connectionLink(origin: string) {
+    const link = new URL("streamerai://connect");
+    link.searchParams.set("url", origin);
+    link.searchParams.set(
+      "serverId",
+      this.database.settings.get<string>("server.instanceId")!,
+    );
+    return link.href;
+  }
   private tunnelStatus(request: FastifyRequest) {
     const config = this.tunnel;
-    const link = config ? new URL("streamerai://connect") : null;
-    if (link && config) {
-      link.searchParams.set("url", config.origin);
-      link.searchParams.set(
-        "serverId",
-        this.database.settings.get<string>("server.instanceId")!,
-      );
-    }
+    const canManage = this.enabled && !this.isTunnelHost(request);
+    // An advertised origin is a server setting. It does not prove WARP connectivity.
+    const address =
+      canManage && this.options.advertiseUrl
+        ? new URL(this.options.advertiseUrl)
+        : null;
+    const advertisedOrigin =
+      address?.protocol === "https:" &&
+      new URL(this.options.origin).protocol === "https:" &&
+      !/^(?:localhost|127\..*|\[::1\]|0\.0\.0\.0|\[::\])$/i.test(
+        address.hostname,
+      ) &&
+      address.origin !== config?.origin
+        ? address.origin
+        : null;
     return {
       available: this.enabled,
-      canManage: this.enabled && !this.isTunnelHost(request),
+      canManage,
       config,
-      connectionLink: link?.href ?? null,
+      connectionLink: config ? this.connectionLink(config.origin) : null,
+      advertisedOrigin,
+      advertisedConnectionLink: advertisedOrigin
+        ? this.connectionLink(advertisedOrigin)
+        : null,
     };
   }
   isSetupSession(request: FastifyRequest): boolean {
