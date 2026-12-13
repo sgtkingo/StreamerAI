@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.20.3 (2026-12-13)
+
 ### Fixed
 
 - Keep audio and video in sync when resuming or seeking in a transcoded
