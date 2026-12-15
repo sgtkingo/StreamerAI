@@ -119,15 +119,29 @@ it("keeps the image on the server and sends only the report through the official
     .fn()
     .mockImplementation(async () => Response.json({ number: 42 }));
   vi.stubGlobal("fetch", relay);
+  let cloudToken: string | null = null;
   registerBugReports(
     app,
     db,
     new NonPersistentMemorySecretStore(),
     () => true,
     () => [],
-    async () => "device-token",
+    async () => cloudToken,
   );
   try {
+    const status = () => app.inject("/api/v1/bug-reports");
+    const local = await status();
+    expect(local.headers["cache-control"]).toBe("no-store");
+    expect(local.json()).toEqual({
+      destination: "cloud-sign-in",
+      canConnectCloud: true,
+    });
+    cloudToken = "device-token";
+    expect((await status()).json()).toEqual({
+      destination: "cloud",
+      canConnectCloud: false,
+    });
+    expect(relay).not.toHaveBeenCalled();
     const payload = {
       id: randomUUID(),
       description: "Playback stopped",

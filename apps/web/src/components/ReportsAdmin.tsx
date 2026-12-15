@@ -147,9 +147,16 @@ export function ReportsAdmin() {
             </p>
           ) : (
             <AdminNote tone="warning">
-              {data.official
-                ? "Connect this household to Cloud to publish to GitHub. Reports stay in this inbox until published."
-                : "Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server to enable publishing."}
+              {data.official ? (
+                <>
+                  <a href="/admin?tab=cloud">Connect StreamerAI Cloud</a> and
+                  sign in to send reports to the StreamerAI project on GitHub.
+                  You can publish saved reports from this inbox after
+                  connecting.
+                </>
+              ) : (
+                "Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server to enable publishing."
+              )}
             </AdminNote>
           )}
         </section>
