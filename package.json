@@ -2,6 +2,7 @@
   "name": "streamer-ai",
   "version": "0.20.6",
   "private": true,
+  "license": "Apache-2.0",
   "description": "A local-first, conversational film and series discovery app with guided provider integrations.",
   "type": "module",
   "packageManager": "pnpm@10.17.1",

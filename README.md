@@ -6,6 +6,7 @@
   <a href="https://github.com/sgtkingo/StreamerAI/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/sgtkingo/StreamerAI?color=e50914&label=release" /></a>
   <a href="https://github.com/sgtkingo/StreamerAI/actions/workflows/ci.yml"><img alt="Windows and Linux CI" src="https://github.com/sgtkingo/StreamerAI/actions/workflows/ci.yml/badge.svg?branch=main" /></a>
   <a href="https://github.com/sgtkingo/StreamerAI/releases"><img alt="Release downloads" src="https://img.shields.io/github/downloads/sgtkingo/StreamerAI/total?color=595c66" /></a>
+  <a href="LICENSE"><img alt="Apache License 2.0" src="https://img.shields.io/badge/license-Apache--2.0-2571ad" /></a>
   <a href="CONTRIBUTING.md"><img alt="Contributions welcome" src="https://img.shields.io/badge/contributions-welcome-25845b" /></a>
 </p>
 
@@ -108,3 +109,8 @@ and [CONTRIBUTING.md](CONTRIBUTING.md) for checks before opening a pull request.
 - [Report a bug or suggest a feature](https://github.com/sgtkingo/StreamerAI/issues/new/choose). GitHub issues are public.
 - In the app, **Report a bug** saves a copy in household administration. Official builds use a linked Cloud account to send reports to the project. Automatic publishing is the default on new installations. Descriptions and filtered diagnostics can become public. Screenshots stay on your server. [Publishing settings and forks](docs/BUG_REPORTS.md)
 - For a suspected security issue, follow [private reporting instructions](SECURITY.md).
+
+## License
+
+StreamerAI source code is available under the [Apache License 2.0](LICENSE).
+Third-party software, models and media retain their respective licenses.
