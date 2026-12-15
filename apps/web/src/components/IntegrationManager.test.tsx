@@ -436,6 +436,47 @@ describe("integration manager", () => {
       .closest("article")!;
     expect(within(card).getByText("Connected")).toBeInTheDocument();
   });
+  it("lets a remote owner choose a server folder without invoking a dialog on the host", async () => {
+    const user = userEvent.setup();
+    const api = apiWith(
+      items.map((item) =>
+        item.id === "local-files" ? { ...item, configured: true } : item,
+      ),
+    );
+    const config = {
+      roots: [],
+      extensions: ["mkv"],
+      availableExtensions: ["mkv"],
+      scan: {
+        state: "idle" as const,
+        fileCount: 0,
+        error: null,
+        completedAt: null,
+      },
+    };
+    vi.mocked(api.getLocalFolders).mockResolvedValue(config);
+    api.addLocalFolder = vi.fn().mockResolvedValue({
+      ...config,
+      roots: [{ id: "movies", path: "/media" }],
+    });
+    api.browseServerFolders = vi
+      .fn()
+      .mockResolvedValueOnce({ path: null, parent: null, folders: ["/media"] })
+      .mockResolvedValue({ path: "/media", parent: "/", folders: [] });
+    render(<IntegrationManager api={api} context="settings" />);
+    const card = (await screen.findByText("Local folder or drive")).closest(
+      "article",
+    )!;
+    await user.click(within(card).getByRole("button", { name: "Settings" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Select folder" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "media" }));
+    await user.click(screen.getByRole("button", { name: "Use this folder" }));
+    expect(api.addLocalFolder).toHaveBeenCalledWith("/media");
+    expect(api.selectLocalFolder).not.toHaveBeenCalled();
+    expect(screen.getByText(".streamerai-downloads")).toBeVisible();
+  });
   it("shows the default local integration and connects a folder through Select folder", async () => {
     const user = userEvent.setup();
     const configured = items.map((item) =>

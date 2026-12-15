@@ -89,6 +89,27 @@ beforeEach(() => {
 });
 
 describe("glass weather accessibility and pause", () => {
+  it("keeps rendering weather after sustained slow frames", () => {
+    const view = render(<AmbientBackground theme={weatherTheme("rain")} />);
+    let time = 0;
+    const clock = vi
+      .spyOn(performance, "now")
+      .mockImplementation(() => (time += 20));
+    try {
+      for (let index = 1; index <= 14; index++) {
+        const previous = requestFrame.mock.calls.length;
+        requestFrame.mock.calls.at(-1)![0](index * 100);
+        expect(requestFrame.mock.calls.length).toBeGreaterThan(previous);
+      }
+      expect(view.container.querySelector(".theme-ambient")).toHaveAttribute(
+        "data-static",
+        "false",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it.each(["none", "cloudy", "snow", "rain", "storm", "fog"] as const)(
     "uses winter sun only for a clear day, with frost in %s",
     (weatherEffect) => {

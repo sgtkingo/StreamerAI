@@ -37,6 +37,7 @@ export function fixture(options: { households?: boolean } = {}) {
     "0009_encrypted_checkpoint.sql",
     "0010_account_pins.sql",
     "0011_households.sql",
+    "0012_report_issues.sql",
   ]) {
     if (migration === "0011_households.sql" && options.households === false)
       continue;

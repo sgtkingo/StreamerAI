@@ -6,7 +6,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { registerBugReports } from "../src/routes/bug-reports.js";
-import { EncryptedFileSecretStore } from "../src/stores/secret-store.js";
+import {
+  NonPersistentMemorySecretStore,
+  EncryptedFileSecretStore,
+} from "../src/stores/secret-store.js";
 
 it("keeps reports locally, gates moderation and publishes or closes the linked issue", async () => {
   const app = Fastify();
@@ -44,6 +47,21 @@ it("keeps reports locally, gates moderation and publishes or closes the linked i
         url: "/api/v1/admin/reports/" + id + "/" + action,
         headers,
       });
+    const defaults = await app.inject({
+      url: "/api/v1/admin/reports",
+      headers,
+    });
+    expect(defaults.json().mode).toBe("automatic");
+    expect((await send()).json().published).toBe(true);
+    expect(github).toHaveBeenCalledOnce();
+    await app.inject({
+      method: "PUT",
+      url: "/api/v1/admin/reports/mode",
+      headers,
+      payload: { mode: "review" },
+    });
+    await manage("delete");
+    github.mockClear();
     expect((await send()).statusCode).toBe(201);
     expect(await readFile(files.filename, "utf8")).not.toContain("test-token");
     expect(
@@ -91,5 +109,47 @@ it("keeps reports locally, gates moderation and publishes or closes the linked i
     await app.close();
     db.close();
     await rm(dir, { recursive: true });
+  }
+});
+
+it("keeps the image on the server and sends only the report through the official relay", async () => {
+  const app = Fastify();
+  const db = openStreamerDatabase({ filename: ":memory:" });
+  const relay = vi
+    .fn()
+    .mockImplementation(async () => Response.json({ number: 42 }));
+  vi.stubGlobal("fetch", relay);
+  registerBugReports(
+    app,
+    db,
+    new NonPersistentMemorySecretStore(),
+    () => true,
+    () => [],
+    async () => "device-token",
+  );
+  try {
+    const payload = {
+      id: randomUUID(),
+      description: "Playback stopped",
+      screenshot: "data:image/png;base64,iVBORw0KGgo=",
+    };
+    const result = await app.inject({
+      method: "POST",
+      url: "/api/v1/bug-reports",
+      payload,
+    });
+    expect(result.json()).toMatchObject({ published: true });
+    expect(relay.mock.calls[0]![1].body).not.toContain("base64");
+    const list = (await app.inject("/api/v1/admin/reports")).json();
+    expect(list.reports[0]).toMatchObject({
+      issue: 42,
+      repo: "sgtkingo/StreamerAI",
+      screenshot: true,
+    });
+    expect(JSON.stringify(list)).not.toContain("device-token");
+  } finally {
+    vi.unstubAllGlobals();
+    await app.close();
+    db.close();
   }
 });

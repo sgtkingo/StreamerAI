@@ -144,6 +144,28 @@ describe("server updates", () => {
     ).rejects.toMatchObject({ code: "UPDATE_BUSY" });
   });
 
+  it("returns progress before a manual download finishes", async () => {
+    const { service, fetcher } = fixture();
+    await service.updateSettings({ autoDownload: false });
+    await service.check();
+    let finish!: (value: Response) => void;
+    fetcher.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    expect(await service.download(false)).toMatchObject({
+      state: "downloading",
+      downloadedBytes: 0,
+      downloadBytes: archive.length,
+    });
+    await vi.waitFor(() => expect(finish).toBeDefined());
+    finish(new Response(archive));
+    await vi.waitFor(async () =>
+      expect((await service.status()).state).toBe("ready"),
+    );
+  });
   it("automatic download is the default and a tampered archive is discarded", async () => {
     const { state, service } = fixture({
       body: Buffer.from("tampered archive!!!!!"),

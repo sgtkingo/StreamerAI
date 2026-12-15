@@ -1924,3 +1924,35 @@
 .reports .reports__delete {
   color: #ffaba9;
 }
+
+.admin-page-heading h1 > .admin-icon {
+  width: 0.88em;
+  height: 0.88em;
+  vertical-align: -0.05em;
+  color: #e89468;
+  margin-right: 0.16em;
+}
+
+.warp-device {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  margin: 14px 0;
+  padding: 16px;
+  border: 1px solid #ffffff24;
+  border-radius: 10px;
+}
+.warp-device h4,
+.warp-device .field {
+  margin: 0;
+}
+.warp-device .field {
+  width: 100%;
+  min-width: 0;
+}
+.warp-device button {
+  white-space: normal;
+}
+.warp-device [role="status"]:empty {
+  display: none;
+}

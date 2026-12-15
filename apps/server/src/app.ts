@@ -120,6 +120,8 @@ import {
 import { AccountAuthService } from "./services/account-auth.js";
 import { AccountSyncService } from "./services/account-sync.js";
 import { registerDeploymentRoutes } from "./routes/deployment.js";
+import { OFFICIAL_BUILD } from "./version.js";
+import { DEFAULT_ACCOUNT_SERVICE_URL } from "./runtime-config.js";
 import { registerBugReports } from "./routes/bug-reports.js";
 import { LocalAccessService } from "./services/local-access.js";
 import { EncryptedHouseholdService } from "./services/encrypted-household.js";
@@ -784,6 +786,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localAccess.isOwner(request) ||
       (!localAccess.enabled && environment !== "production"),
     () => diagnosticLogs.snapshot(),
+    OFFICIAL_BUILD && accountServiceUrl === DEFAULT_ACCOUNT_SERVICE_URL
+      ? async () =>
+          (await accountAuth.getCredential(database.accounts.getHousehold().id))
+            ?.token ?? null
+      : undefined,
   );
   registerDeploymentRoutes(
     app,
@@ -1170,6 +1177,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     now,
     offlineDownloads,
     options.localFolderPicker,
+    (request) =>
+      localAccess.isOwner(request) ||
+      (!localAccess.enabled && environment !== "production"),
   );
   const externalSubtitleSource =
     options.externalSubtitleSource ??

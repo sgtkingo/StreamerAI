@@ -45,12 +45,41 @@ object Discovery {
                 while ((System.nanoTime() - started) / 1_000_000 < 2000 && !Thread.currentThread().isInterrupted) {
                     if (!retried && (System.nanoTime() - started) / 1_000_000 > 900) { send(); retried = true }
                     val packet = DatagramPacket(ByteArray(4097), 4097)
-                    try { socket.receive(packet); if (packet.length <= 4096) { val server = HomeServer.parse(JSONObject(String(packet.data, 0, packet.length, Charsets.UTF_8)), nonce); found[server.serverId + server.url] = server } } catch (_: SocketTimeoutException) { } catch (_: Exception) { }
+                    try {
+                        socket.receive(packet)
+                        if (packet.length > 4096) continue
+                        val server = HomeServer.parse(JSONObject(String(packet.data, 0, packet.length, Charsets.UTF_8)), nonce)
+                        val host = java.net.URI(server.url).host
+                        val sender = packet.address.hostAddress.orEmpty()
+                        if (packet.address is java.net.Inet4Address && packet.address.isSiteLocalAddress && host.matches(Regex("[0-9.]+"))) {
+                            val alternative = server.copy(url = ServerPolicy.origin(server.url.replaceFirst(host, sender)))
+                            found[alternative.serverId + alternative.url] = alternative
+                        }
+                        found[server.serverId + server.url] = server
+                    } catch (_: Exception) { /* Ignore unrelated datagrams and receive timeouts. */ }
                 }
                 return found.values.sortedBy { it.name }
             }
         } finally { if (lock?.isHeld == true) lock.release() }
     }
+    fun resolve(input: ConnectionInput, saved: HomeServer?, alternatives: List<String>): HomeServer {
+        val expected = input.serverId ?: saved?.takeIf { it.url == input.url }?.serverId
+        val urls = ServerPolicy.choices(input.url, alternatives)
+        for ((index, url) in urls.withIndex()) {
+            val server = try { verify(ConnectionInput(url, expected)) }
+            catch (e: java.io.IOException) {
+                if (e is javax.net.ssl.SSLException || index == urls.lastIndex) throw e
+                continue
+            }
+            if (expected == null && saved != null && saved.serverId == server.serverId && saved.url != url &&
+                (saved.url.startsWith("https:") || url.startsWith("http:"))) {
+                return try { verify(ConnectionInput(saved.url, saved.serverId)) } catch (_: Exception) { server }
+            }
+            return server
+        }
+        throw java.net.ConnectException()
+    }
+
     fun verify(input: ConnectionInput): HomeServer {
         val connection = URL(input.url + "/api/v1/installation/discovery").openConnection() as HttpURLConnection
         connection.connectTimeout = 5000; connection.readTimeout = 5000; connection.instanceFollowRedirects = false
@@ -63,6 +92,7 @@ object Discovery {
                 status in 300..399 && Regex("^https://[a-z0-9-]+\\.cloudflareaccess\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(redirect))) {
                 throw RemoteAccessRequired()
             }
+            if (status >= 500) throw java.net.ConnectException()
             require(status == 200) { "The server cannot be reached. Check its address and network." }
             val bytes = connection.inputStream.use { stream ->
                 val output = java.io.ByteArrayOutputStream()

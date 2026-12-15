@@ -9,6 +9,86 @@ function GuideLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
+function WarpDeviceSetup() {
+  const warp = (
+    window as Window & {
+      streamerDesktop?: {
+        warp?: (action: "install" | "enroll", team?: string) => Promise<string>;
+      };
+    }
+  ).streamerDesktop?.warp;
+  const [team, setTeam] = useState("");
+  const [message, setMessage] = useState("");
+  const [pending, setPending] = useState(false);
+  const valid = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
+  async function start(action: "install" | "enroll") {
+    if (!warp || pending) return;
+    setPending(true);
+    setMessage(
+      action === "install"
+        ? "Waiting for confirmation and verifying the download…"
+        : "Waiting for Cloudflare One…",
+    );
+    try {
+      const result = await warp(action, action === "enroll" ? team : undefined);
+      setMessage(
+        result === "cancelled"
+          ? "Cancelled."
+          : result === "started"
+            ? action === "install"
+              ? "Complete the Windows installer, then sign in below."
+              : "Finish sign-in in the browser, then connect Cloudflare One."
+            : action === "install"
+              ? "Could not open a verified installer. Use the official download link."
+              : "Check the team name and use Cloudflare One to sign in. Existing registrations are kept.",
+      );
+    } catch {
+      setMessage("Open Cloudflare One and sign in manually.");
+    } finally {
+      setPending(false);
+    }
+  }
+  return (
+    <div className="warp-device">
+      <h4>Set up this device</h4>
+      {warp && (
+        <button
+          className="button button--secondary"
+          type="button"
+          disabled={pending}
+          onClick={() => void start("install")}
+        >
+          Install Cloudflare One on this PC
+        </button>
+      )}
+      <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/">
+        Official downloads for all devices
+      </GuideLink>
+      {warp && (
+        <>
+          <label className="field">
+            <span>Cloudflare team name</span>
+            <input
+              value={team}
+              placeholder="your-team"
+              maxLength={63}
+              onChange={(e) => setTeam(e.target.value.trim().toLowerCase())}
+            />
+          </label>
+          <button
+            type="button"
+            className="button button--secondary"
+            disabled={!valid || pending}
+            onClick={() => void start("enroll")}
+          >
+            Start Cloudflare sign-in
+          </button>
+          <span role="status">{message}</span>
+        </>
+      )}
+    </div>
+  );
+}
 const steps = [
   {
     label: "Server",
@@ -185,6 +265,7 @@ const steps = [
             forward.
           </li>
         </ol>
+        <WarpDeviceSetup />
         <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/">
           Cloudflare device enrollment permissions
         </GuideLink>

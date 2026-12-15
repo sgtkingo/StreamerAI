@@ -6,6 +6,7 @@ export interface Env {
   GOOGLE_CLIENT_SECRET: string;
   BREVO_API_KEY?: string;
   MAIL_FROM?: string;
+  STREAMERAI_ISSUES_PAT?: string;
 }
 
 export interface Account {

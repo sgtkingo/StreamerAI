@@ -1182,6 +1182,7 @@ export class AccountAuthService {
         !path.startsWith("/api/v1/auth") &&
         !path.startsWith("/api/v1/admin/") &&
         path !== "/api/v1/profiles" &&
+        path !== "/api/v1/bug-reports" &&
         !params.profileId &&
         !grantId;
       if (defaultScoped && !defaultProfile)
@@ -1246,7 +1247,9 @@ export class AccountAuthService {
       }
       if (
         path.startsWith("/api/v1/integrations/local-files") &&
-        context.account.id !== "local"
+        !this.options.localAccess?.isOwner(request) &&
+        (context.account.id !== "local" ||
+          (this.options.localAccess?.enabled && request.method !== "GET"))
       )
         return error(
           reply,

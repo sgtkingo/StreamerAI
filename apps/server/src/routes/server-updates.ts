@@ -68,7 +68,7 @@ export function registerServerUpdateRoutes(
     handle(request, reply, () => service.check()),
   );
   app.post("/api/v1/server/updates/download", (request, reply) =>
-    handle(request, reply, () => service.download()),
+    handle(request, reply, () => service.download(false)),
   );
   app.post("/api/v1/server/updates/install", (request, reply) => {
     const body = request.body;

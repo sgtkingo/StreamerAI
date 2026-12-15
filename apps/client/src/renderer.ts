@@ -9,13 +9,16 @@ const error = (reason: unknown) => {
   element("connection-notice").hidden = false;
   element("notice-title").textContent = "Could not connect";
   element("retry-choice").hidden = !lastChoice;
+  element("edit-choice").hidden = !lastChoice;
   element("notice-detail").textContent =
     reason instanceof Error
       ? reason.message.replace(
-          /^Error invoking remote method '[^']+': (Error: )?/,
+          /^Error invoking remote method '[^']+': (?:[\w.]+Error: |Error: )?/,
           "",
         )
       : "The server could not be opened.";
+  element("connection-notice").scrollIntoView({ block: "nearest" });
+  if (lastChoice) element("retry-choice").focus();
 };
 function showState(state: ClientState) {
   selected = state.selected;
@@ -31,6 +34,7 @@ async function connect(address: string, expectedServerId?: string) {
   lastChoice = { address, expectedServerId };
   element("connection-notice").hidden = false;
   element("retry-choice").hidden = true;
+  element("edit-choice").hidden = true;
   element("notice-title").textContent = "Connecting to your home server…";
   element("notice-detail").textContent =
     "Checking the server address and identity.";
@@ -91,6 +95,12 @@ chooseServer.addEventListener("click", () => {
       element("address").focus();
     })
     .catch(error);
+});
+element("edit-choice").addEventListener("click", () => {
+  const input = element<HTMLInputElement>("address");
+  input.value = lastChoice?.address ?? "";
+  input.focus();
+  input.select();
 });
 element("retry-choice").addEventListener("click", () => {
   if (lastChoice) void connect(lastChoice.address, lastChoice.expectedServerId);

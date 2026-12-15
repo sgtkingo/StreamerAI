@@ -129,10 +129,25 @@ class MainActivity : Activity() {
         chooser.addView(body); root.addView(chooser, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         search.requestFocus()
     }
+    private var alternatives = emptyMap<String, List<String>>()
     private fun discover() {
         search.isEnabled = false; status.text = "Looking for your server…"; serverList.removeAllViews()
         worker.execute {
-            try { val found = Discovery.find(this); runOnUiThread { if (isDestroyed) return@runOnUiThread; status.text = if (found.isEmpty()) "No server found. Enter its address below." else "Choose your home server."; for (server in found) serverList.addView(button("${server.name}\n${server.url}") { connect(server.url, server.serverId) }) } }
+            try {
+                val found = Discovery.find(this).groupBy { it.serverId }
+                runOnUiThread {
+                    if (isDestroyed) return@runOnUiThread
+                    status.text = if (found.isEmpty()) "No server found. Enter its address below." else "Choose your home server."
+                    alternatives = found.mapValues { (id, items) ->
+                        val first = selected?.takeIf { it.serverId == id }?.url ?: items.first().url
+                        ServerPolicy.choices(first, items.map { it.url })
+                    }
+                    for ((id, items) in found) {
+                        val url = alternatives.getValue(id).first()
+                        serverList.addView(button("${items.first().name}\n$url") { connect(url, id) })
+                    }
+                }
+            }
             catch (_: Exception) { runOnUiThread { status.text = "Discovery is unavailable. Enter the server address below." } }
             finally { runOnUiThread { if (!isDestroyed) search.isEnabled = true } }
         }
@@ -185,6 +200,11 @@ class MainActivity : Activity() {
             if (willRetry) "$detail StreamerAI will try again automatically." else detail,
             retry = retry,
         )
+        if (!automatic) {
+            address.setText(value)
+            connectionCard.addView(button("Edit address") { address.requestFocus(); address.selectAll() })
+            connectionCard.addView(text("Use the address you paired with. A different IP or hostname may need approval again.", 14f))
+        }
         if (willRetry) {
             retryAction = retry
             scheduleRetry(minOf(2_000L shl retryAttempt.coerceIn(0, 4), 30_000L))
@@ -199,6 +219,8 @@ class MainActivity : Activity() {
         if (remoteVisible) showChooser(cancelConnection = false)
         web?.let { root.removeView(it); it.destroy() }
         web = null
+        val saved = selected
+        val choices = if (expected != null && !automatic) alternatives[expected].orEmpty() else emptyList()
         val input = try { ServerPolicy.connection(value) }
             catch (error: Exception) {
                 connectionNotice("Check the server address", error.message ?: "Enter the server address or connection link.")
@@ -207,7 +229,7 @@ class MainActivity : Activity() {
         connectionNotice(if (automatic) "Reconnecting to your home server" else "Connecting to your home server", "Checking the server address and identity…", checking = true)
         worker.execute {
             try {
-                val server = Discovery.verify(input.copy(serverId = expected ?: input.serverId))
+                val server = Discovery.resolve(input.copy(serverId = expected ?: input.serverId), saved, choices)
                 runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic) }
             } catch (error: Exception) {
                 runOnUiThread { if (!isDestroyed && version == connectionVersion) connectionFailed(value, expected, automatic, error) }
@@ -228,6 +250,7 @@ class MainActivity : Activity() {
             if (web === browser && remoteVisible) connectionFailed(server.url, server.serverId, automatic || opened, error)
         }
         browser.settings.apply {
+            userAgentString = "$userAgentString StreamerAI-AndroidChooser/1"
             javaScriptEnabled = true; domStorageEnabled = true; allowFileAccess = false; allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW; mediaPlaybackRequiresUserGesture = true
             safeBrowsingEnabled = true; setSupportMultipleWindows(true); javaScriptCanOpenWindowsAutomatically = false
@@ -243,6 +266,13 @@ class MainActivity : Activity() {
                 super.onPageStarted(view, url, favicon)
             }
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (request.url.toString() == "streamerai://choose-server") {
+                    if (web === view && remoteVisible && request.isForMainFrame && request.hasGesture() && ServerPolicy.sameOrigin(view.url ?: "", server.url)) {
+                        showChooser()
+                        discover()
+                    }
+                    return true
+                }
                 if (ServerPolicy.sameOrigin(request.url.toString(), server.url)) return false
                 if (request.isForMainFrame && request.hasGesture()) openExternal(request.url.toString())
                 else if (request.isForMainFrame && request.isRedirect) {

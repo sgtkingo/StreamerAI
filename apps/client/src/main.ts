@@ -28,7 +28,9 @@ import { loadClientState, saveClientState } from "./settings.js";
 import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
+import { downloadWarp, enrollWarp, validTeam } from "./warp-setup.js";
 import { windowsLocation } from "./location.js";
+import { resolveChoice, serverChoices } from "./server-choice.js";
 import { connectionError } from "./connection-error.js";
 
 /** A server installed on this PC by StreamerAI Setup (local HTTPS gateway). */
@@ -60,6 +62,7 @@ let recovery: {
   status: RecoveryStatus;
 } | null = null;
 
+let discovered = new Map<string, ServerAnnouncement[]>();
 /** LAN discovery plus the local server, which multicast does not announce. */
 async function findServers(): Promise<ServerAnnouncement[]> {
   const [lan, local] = await Promise.allSettled([
@@ -70,12 +73,9 @@ async function findServers(): Promise<ServerAnnouncement[]> {
     }),
   ]);
   const found = lan.status === "fulfilled" ? lan.value : [];
-  if (
-    local.status === "fulfilled" &&
-    !found.some((item) => item.serverId === local.value.serverId)
-  )
-    found.unshift(local.value);
-  return found;
+  if (local.status === "fulfilled") found.unshift(local.value);
+  discovered = serverChoices(found, state.selected);
+  return [...discovered.values()].map((choices) => choices[0]!);
 }
 let connecting: Promise<void> | null = null;
 app.enableSandbox();
@@ -253,11 +253,36 @@ async function openServer(
   signal?: AbortSignal,
 ) {
   const parsed = parseConnectionInput(input);
-  const announcement = await verifyDiscoveredServer(parsed.url, {
-    expectedServerId: expected ?? parsed.expectedServerId,
-    fetch: net.fetch as typeof fetch,
-    signal,
-  });
+  const id =
+    expected ??
+    parsed.expectedServerId ??
+    (parsed.url === state.selected?.url ? state.selected.serverId : undefined);
+  const verify = (url: string, expectedServerId?: string) =>
+    verifyDiscoveredServer(url, {
+      expectedServerId,
+      fetch: net.fetch as typeof fetch,
+      signal,
+    });
+  let announcement = await resolveChoice(
+    parsed.url,
+    id,
+    !signal && expected ? (discovered.get(expected) ?? []) : [],
+    verify,
+  );
+  const saved = state.selected;
+  if (
+    !id &&
+    saved?.serverId === announcement.serverId &&
+    saved.url !== announcement.url &&
+    (saved.url.startsWith("https:") || announcement.url.startsWith("http:"))
+  ) {
+    // Cookies belong to the paired origin. Reuse it if it still verifies.
+    try {
+      announcement = await verify(saved.url, saved.serverId);
+    } catch {
+      /* The entered address already verified. */
+    }
+  }
   signal?.throwIfAborted();
   const current = new BrowserWindow({
     width: 1280,
@@ -351,7 +376,7 @@ async function openServer(
     ]);
     if (status >= 400) throw navigationStatus(status);
     signal?.throwIfAborted();
-    if (!signal) {
+    if (!signal || !state.selected) {
       const nextState = { ...state, selected: announcement };
       await saveClientState(settingsFile, nextState);
       state = nextState;
@@ -399,6 +424,53 @@ app
     ipcMain.handle("desktop:choose-server", (event) => {
       if (trustedRemote(event)) showChooser();
     });
+    let settingUpWarp = false;
+    ipcMain.handle(
+      "desktop:warp",
+      async (event, action: unknown, team: unknown) => {
+        if (
+          process.platform !== "win32" ||
+          !trustedRemote(event) ||
+          !remote ||
+          settingUpWarp
+        )
+          return "unavailable";
+        const install = action === "install";
+        if (!install && (action !== "enroll" || !validTeam(team)))
+          return "unavailable";
+        settingUpWarp = true;
+        try {
+          const answer = await dialog.showMessageBox(remote, {
+            type: "question",
+            title: "Cloudflare One",
+            message: install
+              ? "Download and open the Cloudflare One installer on this PC?"
+              : "Sign in to Cloudflare One for " + team + "?",
+            detail: install
+              ? "StreamerAI will download 69 MB from Cloudflare and verify the installer. Review the Windows setup prompt to continue."
+              : "Only continue if you recognize this organization. It can manage network traffic on this device. Complete sign-in in your browser.",
+            buttons: ["Cancel", install ? "Open installer" : "Start sign-in"],
+            defaultId: 0,
+            cancelId: 0,
+          });
+          if (answer.response !== 1 || !trustedRemote(event))
+            return "cancelled";
+          if (install) {
+            const file = await downloadWarp(
+              app.getPath("temp"),
+              net.fetch as typeof fetch,
+            );
+            if (!trustedRemote(event)) return "cancelled";
+            if (await shell.openPath(file)) return "failed";
+          } else await enrollWarp(team as string);
+          return "started";
+        } catch {
+          return "failed";
+        } finally {
+          settingUpWarp = false;
+        }
+      },
+    );
     ipcMain.handle("device:location", async (event) => {
       const selectedUrl = state.selected?.url;
       const contents = remote?.webContents;
@@ -695,6 +767,10 @@ app
       updater = new ClientUpdater({
         currentVersion: app.getVersion(),
         directory: join(app.getPath("userData"), "updates"),
+        progress: (fraction) => {
+          for (const win of BrowserWindow.getAllWindows())
+            win.setProgressBar(fraction);
+        },
         fetch: net.fetch as typeof fetch,
         confirm: async (version) =>
           (
@@ -715,8 +791,12 @@ app
     }
     if (!pendingLink && !state.selected) {
       const found = await findServers().catch(() => []);
-      if (!pendingLink && found.length === 1)
-        await connect(found[0]!.url, found[0]!.serverId).catch(showError);
+      if (!pendingLink && found.length === 1) {
+        const only = found[0]!;
+        await connect(only.url, only.serverId).catch((reason) =>
+          startRecovery(only, connectionError(reason)),
+        );
+      }
     }
     starting = false;
     if (pendingLink) {

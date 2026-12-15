@@ -6,6 +6,7 @@ import {
   BugReportId,
 } from "@streamer-ai/contracts";
 import type { SecretStore } from "../stores/secret-store.js";
+import { DEFAULT_ACCOUNT_SERVICE_URL } from "../runtime-config.js";
 import { deploymentDiagnostics } from "./deployment.js";
 
 const prefix = "support.report.";
@@ -30,24 +31,73 @@ export function registerBugReports(
   secrets: SecretStore,
   owner: (r: FastifyRequest) => boolean,
   logs: () => Entry[],
+  cloudToken?: () => Promise<string | null>,
 ) {
   const active = new Set<string>();
   const recentSubmissions: number[] = [];
   const tokenKey = "support.github.pat";
+  let envCredential: string | undefined;
   app.addHook("onReady", async () => {
     const token = process.env.STREAMERAI_ISSUES_PAT?.trim();
-    const repo = process.env.STREAMERAI_GITHUB_REPO?.trim();
-    if (token && repo && secrets.capabilities.encryptedAtRest) {
+    const repo =
+      process.env.STREAMERAI_GITHUB_REPO?.trim() ||
+      (cloudToken ? "sgtkingo/StreamerAI" : "");
+    if (token && repo) {
       const credential = JSON.stringify({ repo, token });
+      if (!secrets.capabilities.encryptedAtRest) {
+        envCredential = credential;
+        return;
+      }
       if ((await secrets.get(tokenKey)) !== credential)
         await secrets.set(tokenKey, credential);
     }
   });
   const mode = () =>
-    db.settings.get<"review" | "automatic">("support.mode") ?? "review";
+    db.settings.get<"review" | "automatic">("support.mode") ?? "automatic";
   const save = (r: Report) => db.settings.set(prefix + r.id, r);
   async function github(r: Report, close: boolean) {
-    const saved = await secrets.get(tokenKey);
+    const saved = envCredential ?? (await secrets.get(tokenKey));
+    if (!saved && cloudToken) {
+      const token = await cloudToken();
+      if (!token || (r.repo && r.repo !== "sgtkingo/StreamerAI"))
+        throw Error("Cloud authorization required.");
+      const res = await fetch(
+        new URL("/v1/bug-reports", DEFAULT_ACCOUNT_SERVICE_URL),
+        {
+          method: "POST",
+          headers: {
+            authorization: "Bearer " + token,
+            "content-type": "application/json",
+          },
+          body: JSON.stringify(
+            close
+              ? { id: r.id, action: "close", number: r.issue }
+              : {
+                  id: r.id,
+                  action: "publish",
+                  description: r.description,
+                  logs: r.logs,
+                  diagnostics: r.diagnostics,
+                },
+          ),
+          redirect: "error",
+          signal: AbortSignal.timeout(18000),
+        },
+      );
+      if (!res.ok) throw Error("GitHub publishing is unavailable.");
+      const result = (await res.json()) as { number: number };
+      if (
+        !Number.isSafeInteger(result.number) ||
+        result.number <= 0 ||
+        (close && result.number !== r.issue)
+      )
+        throw Error("Invalid issue response.");
+      r.issue = result.number;
+      r.repo = "sgtkingo/StreamerAI";
+      r.attempted = true;
+      save(r);
+      return;
+    }
     if (!saved) throw Error("GitHub credentials are unavailable.");
     const { repo, token } = JSON.parse(saved);
     if (
@@ -152,7 +202,8 @@ export function registerBugReports(
       )
         return reply.code(400).send({ message: "Invalid screenshot." });
     }
-    if (db.settings.get(prefix + id)) return { id };
+    const existing = db.settings.get<Report>(prefix + id);
+    if (existing) return { id, published: !!existing.issue };
     const now = Date.now();
     while (recentSubmissions.length && recentSubmissions[0]! <= now - 60000)
       recentSubmissions.shift();
@@ -191,7 +242,7 @@ export function registerBugReports(
         active.delete(id);
       }
     }
-    return reply.code(201).send({ id });
+    return reply.code(201).send({ id, published: !!report.issue });
   }
   app.post("/api/v1/bug-reports", { bodyLimit: 15 * 1024 * 1024 }, submit);
 
@@ -207,7 +258,11 @@ export function registerBugReports(
       submit,
     );
     routes.get(admin, async () => ({
-      githubConfigured: await secrets.has(tokenKey),
+      githubConfigured:
+        !!envCredential ||
+        (await secrets.has(tokenKey)) ||
+        !!(await cloudToken?.().catch(() => null)),
+      official: !!cloudToken,
       mode: mode(),
       reports: db.settings
         .listByPrefix<Report>(prefix)

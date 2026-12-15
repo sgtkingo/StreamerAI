@@ -30,17 +30,26 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
     private data class Release(val version: String, val url: String, val filename: String, val bytes: Long, val sha256: String)
     private val preferences = activity.getSharedPreferences("streamerai-updates", Activity.MODE_PRIVATE)
 
+    private fun message(text: String) {
+        activity.runOnUiThread {
+            if (!activity.isDestroyed && !activity.isFinishing) android.widget.Toast.makeText(activity, text, android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
     fun checkDaily(force: Boolean = false) {
         val now = System.currentTimeMillis()
         if (!force && now - preferences.getLong("checkedAt", 0) < CHECK_INTERVAL_MS) return
         worker.execute {
             try {
-                val release = latest() ?: return@execute
+                val release = latest() ?: throw IllegalStateException("Missing release")
                 preferences.edit().putLong("checkedAt", now).apply()
-                if (!UpdatePolicy.isNewer(release.version, BuildConfig.VERSION_NAME)) return@execute
+                if (UpdatePolicy.compare(release.version, BuildConfig.VERSION_NAME) <= 0) {
+                    if (force) message("Up to date")
+                    return@execute
+                }
                 if (!force && preferences.getString("skipped", null) == release.version && now - preferences.getLong("skippedAt", 0) < 3 * CHECK_INTERVAL_MS) return@execute
                 activity.runOnUiThread { offer(release) }
-            } catch (_: Exception) { /* offline or rate-limited: try again tomorrow */ }
+            } catch (_: Exception) { if (force) message("Update check failed. Check your connection and try again.") }
         }
     }
 
@@ -78,18 +87,30 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
                 .show()
             return
         }
+        val bar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+        val progress = AlertDialog.Builder(activity).setTitle("Downloading StreamerAI ${release.version}")
+            .setView(bar).setCancelable(false).show()
         worker.execute {
             try {
                 val directory = File(activity.cacheDir, "updates").apply { mkdirs() }
                 directory.listFiles()?.forEach { it.delete() }
                 val file = File(directory, release.filename)
-                val bytes = fetch(release.url, release.bytes)
+                var last = -1
+                val bytes = fetch(release.url, release.bytes) { received ->
+                    val percent = (received * 100 / release.bytes).toInt()
+                    if (percent != last) {
+                        last = percent
+                        activity.runOnUiThread { if (!activity.isDestroyed) { bar.progress = percent; progress.setMessage("$percent% downloaded") } }
+                    }
+                }
                 val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
                 if (bytes.size.toLong() != release.bytes || digest != release.sha256) throw SecurityException("The update failed verification.")
                 file.writeBytes(bytes)
                 install(file)
             } catch (error: Exception) {
                 activity.runOnUiThread { if (!activity.isDestroyed) AlertDialog.Builder(activity).setMessage("The update could not be downloaded. ${error.message ?: ""}").setPositiveButton("OK", null).show() }
+            } finally {
+                activity.runOnUiThread { if (!activity.isDestroyed && progress.isShowing) progress.dismiss() }
             }
         }
     }
@@ -121,7 +142,7 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
         return true
     }
 
-    private fun fetch(address: String, limit: Long): ByteArray {
+    private fun fetch(address: String, limit: Long, progress: ((Long) -> Unit)? = null): ByteArray {
         var url = URL(address)
         repeat(6) {
             val connection = (url.openConnection() as HttpURLConnection).apply {
@@ -140,7 +161,7 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
                 connection.inputStream.use { input ->
                     val output = java.io.ByteArrayOutputStream()
                     val buffer = ByteArray(64 * 1024); var total = 0L
-                    while (true) { val read = input.read(buffer); if (read < 0) break; total += read; if (total > limit) throw SecurityException("Download too large"); output.write(buffer, 0, read) }
+                    while (true) { val read = input.read(buffer); if (read < 0) break; total += read; if (total > limit) throw SecurityException("Download too large"); output.write(buffer, 0, read); progress?.invoke(total) }
                     return output.toByteArray()
                 }
             } finally { connection.disconnect() }

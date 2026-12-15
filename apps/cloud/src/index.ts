@@ -1,3 +1,4 @@
+import { publishReport } from "./bug-reports.js";
 import { createAuth } from "./auth.js";
 import { encryptedCheckpoint } from "./encrypted-sync.js";
 import {
@@ -301,6 +302,8 @@ async function route(
   ) {
     throw new HttpError(403, "token_scope_forbidden");
   }
+  if (method === "POST" && path === "/v1/bug-reports")
+    return publishReport(request, env, principal, now);
   if (method === "GET" && path === "/v1/device/verify")
     return verifyGrant(request, env, principal, now);
   if (/^\/v1\/account\/master-pin(?:\/enroll)?$/.test(path))

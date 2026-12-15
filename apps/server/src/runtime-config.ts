@@ -5,7 +5,8 @@ import { LOG_LEVELS, type LogLevel } from "./logging.js";
 const DEFAULT_SERVER_PORT = 4400;
 const DEFAULT_OLLAMA_BASE_URL = "http://127.0.0.1:11434";
 const DEFAULT_OLLAMA_MODEL = "qwen3.5:4b";
-const DEFAULT_ACCOUNT_SERVICE_URL = "https://cloud.streamer-ai.workers.dev";
+export const DEFAULT_ACCOUNT_SERVICE_URL =
+  "https://cloud.streamer-ai.workers.dev";
 
 export interface RuntimeConfig {
   readonly deployment?: {

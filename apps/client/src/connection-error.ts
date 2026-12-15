@@ -7,7 +7,7 @@ export function connectionError(error: unknown): Error {
   if (error instanceof ServerConnectionError || error.name === "AbortError")
     return error;
   const message = error.message;
-  if (/\bERR_CERT_/.test(message))
+  if (/\bERR_(?:CERT_|SSL_)/.test(message))
     return new ServerConnectionError(
       "The server certificate is not trusted. Check the server address and certificate.",
       "identity",
@@ -18,7 +18,7 @@ export function connectionError(error: unknown): Error {
     );
   if (
     dns ||
-    /\bERR_(ADDRESS_UNREACHABLE|CONNECTION_TIMED_OUT|NETWORK_CHANGED)\b/.test(
+    /\bERR_(ADDRESS_UNREACHABLE|CONNECTION_\w+|INTERNET_DISCONNECTED|TIMED_OUT|FAILED|NETWORK_CHANGED)\b|fetch failed/i.test(
       message,
     ) ||
     error.name === "TimeoutError"
@@ -32,5 +32,10 @@ export function connectionError(error: unknown): Error {
       "unavailable",
     );
   }
+  if (/ERR_|net::|Invalid URL/i.test(message))
+    return new ServerConnectionError(
+      "Check the server address, including https:// and its port. Then search again or retry.",
+      "unavailable",
+    );
   return error;
 }

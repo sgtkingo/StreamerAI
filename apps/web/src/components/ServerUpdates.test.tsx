@@ -45,6 +45,42 @@ function mockServer(
 afterEach(() => vi.unstubAllGlobals());
 
 describe("server updates", () => {
+  it("confirms a successful check and shows the bytes of a manual download", async () => {
+    const current = { ...base, state: "idle", latestVersion: null };
+    mockServer(
+      { ...base, state: "idle", checkedAt: null },
+      { "/check": () => Response.json(current) },
+    );
+    const view = render(
+      <ToastProvider>
+        <ServerUpdatesPanel />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText("Not checked yet")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Check for updates" }));
+    await waitFor(() =>
+      expect(screen.getAllByText("Up to date").length).toBeGreaterThan(0),
+    );
+    view.unmount();
+    mockServer(
+      { ...base, state: "available" },
+      {
+        "/download": () =>
+          Response.json({
+            ...base,
+            state: "downloading",
+            downloadedBytes: base.downloadBytes! / 2,
+          }),
+      },
+    );
+    render(<ServerUpdatesPanel />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Download 0.2.0" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("progressbar")).toHaveAttribute("value", "50"),
+    );
+  });
   it("reminds only for offered updates after the snooze passes", () => {
     expect(shouldRemind(base)).toBe(true);
     expect(shouldRemind({ ...base, state: "idle" })).toBe(false);

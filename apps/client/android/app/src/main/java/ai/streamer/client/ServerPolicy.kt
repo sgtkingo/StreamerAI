@@ -6,6 +6,9 @@ import java.net.URLDecoder
 data class ConnectionInput(val url: String, val serverId: String? = null)
 
 object ServerPolicy {
+    fun choices(first: String, others: List<String>): List<String> =
+        (listOf(first) + others).distinct().filter { !first.startsWith("https:") || it.startsWith("https:") }.take(4)
+
     fun networkHint(error: Exception): String {
         val reason = when (error) {
             is java.net.UnknownHostException -> "The server name could not be resolved. Check the address."
