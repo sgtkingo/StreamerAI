@@ -55,3 +55,9 @@ The [release workflow](docs/RELEASING.md) interprets those markers on pushes to 
 Discuss code and behavior respectfully. Ask for clarification when a report is
 ambiguous and give contributors time to reply. Please follow the
 [community guidelines](CODE_OF_CONDUCT.md).
+
+## License
+
+StreamerAI uses the [Apache License 2.0](LICENSE). Section 5 covers submissions
+to this project. Include the source and license for any third-party material
+you contribute.

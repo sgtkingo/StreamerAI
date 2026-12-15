@@ -6,7 +6,7 @@
   "type": "module",
   "description": "A paired thin client for a StreamerAI home server.",
   "author": "StreamerAI",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "main": "dist/main.cjs",
   "scripts": {
     "build": "node scripts/build.mjs",
