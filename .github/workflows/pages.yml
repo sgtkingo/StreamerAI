@@ -1,6 +1,11 @@
 name: Public project website
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - ".github/workflows/pages.yml"
 permissions:
   contents: read
   pages: write
@@ -10,6 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   deploy:
+    if: github.repository == 'sgtkingo/StreamerAI'
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

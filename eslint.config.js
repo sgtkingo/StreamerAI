@@ -46,6 +46,7 @@ export default tseslint.config(
   },
   {
     files: [
+      "site/*.js",
       "apps/web/src/**/*.{ts,tsx}",
       "apps/web/vite.config.ts",
       "apps/client/src/renderer.ts",

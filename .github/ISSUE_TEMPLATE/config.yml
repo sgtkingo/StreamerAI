@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability privately
+    url: https://github.com/sgtkingo/StreamerAI/security/advisories/new
+    about: Share sensitive findings directly with the maintainers.
+  - name: Setup and troubleshooting
+    url: https://github.com/sgtkingo/StreamerAI/blob/main/docs/README.md
+    about: Find guides for the server, clients, backups and accounts.

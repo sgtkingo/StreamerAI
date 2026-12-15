@@ -1,13 +1,22 @@
 name: Feature request
-description: Describe an improvement to StreamerAI.
+description: Suggest an improvement for people using StreamerAI.
+labels: [enhancement]
 body:
   - type: textarea
     id: need
     attributes:
-      label: What would you like to do?
+      label: What are you trying to do?
+      description: Tell us where the current experience gets in your way.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: How should it work?
+      label: What would a good result look like?
+      description: A short example helps us understand the intended behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: What have you tried so far?
