@@ -149,7 +149,10 @@ describe("VideoPlayer output and episode flow", () => {
       ),
     ).toEqual(["Skip back 30 seconds", "Play", "Skip forward 30 seconds"]);
     expect(screen.getByRole("slider", { name: "Volume" })).toHaveValue("0.35");
-    expect(document.querySelector("video")!.volume).toBeCloseTo(0.35);
+    // The player applies volume in an effect after mounting the video.
+    await waitFor(() =>
+      expect(document.querySelector("video")?.volume).toBeCloseTo(0.35),
+    );
     fireEvent.click(forward);
     expect(document.querySelector("video")?.getAttribute("src")).toContain(
       "start=30.000",
