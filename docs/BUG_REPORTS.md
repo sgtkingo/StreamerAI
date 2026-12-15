@@ -9,12 +9,18 @@ from the inbox. Screenshots remain on the household server.
 
 ## Official server packages
 
-The runtime builder sets the public repository in the packaged server manifest
-when GitHub Actions builds `sgtkingo/StreamerAI`. A linked household uses its
-cloud device credential to submit reports through the StreamerAI Worker.
-The Worker authenticates the device, limits submissions per account and
-stores a reference to each issue so retries and closure stay with that account.
-The GitHub token lives only in the Worker secret store.
+GitHub Actions builds from `sgtkingo/StreamerAI` include the public repository
+name in the server manifest. A household linked to StreamerAI Cloud can
+publish to the original repository without setting up a GitHub token. The
+server submits reports to the StreamerAI Worker using its household device
+credential. The Worker authenticates the device, limits submissions per
+account, and stores the issue reference for retries and closure. The
+household owner signs in under **Administration → Cloud management**.
+Reports saved before sign-in can be published from the reports inbox.
+
+The project maintainer keeps the shared GitHub token in the Worker secret
+store. Anyone running the server package controls its process and can read a
+token it decrypts locally, including if the package ships only encrypted bytes.
 
 Before enabling this in production, apply the D1 migration
 `0012_report_issues.sql` using the regular cloud migration process. In
@@ -23,10 +29,12 @@ supply an Issues read/write token restricted to the official repository.
 Deploy the Worker with the migration in place. A disconnected household
 can keep reports local or configure its own repository.
 
-## Custom servers
+## Forks and custom servers
 
-Set `STREAMERAI_GITHUB_REPO=owner/repository` and
-`STREAMERAI_ISSUES_PAT` in the server environment. Use a fine-grained token
-with Issues read/write for that repository only. Restart the service.
-The server uses the local configuration first. Keep tokens out of published
-packages, container images and browser code.
+Fork builds default to saving reports locally. To publish issues, set
+`STREAMERAI_GITHUB_REPO=owner/repository` and your own
+`STREAMERAI_ISSUES_PAT` in the server's `.env` or service environment. Use a
+fine-grained token with Issues read/write for that repository only. Restart the
+service. Local credentials also take precedence on an official installation.
+Keep tokens out of source control, published packages, container images, and
+browser code.

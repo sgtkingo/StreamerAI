@@ -4,6 +4,7 @@ import {
   BugReportInput,
   BugReportMode,
   BugReportId,
+  type BugReportPublishing,
 } from "@streamer-ai/contracts";
 import type { SecretStore } from "../stores/secret-store.js";
 import { DEFAULT_ACCOUNT_SERVICE_URL } from "../runtime-config.js";
@@ -55,6 +56,13 @@ export function registerBugReports(
   const mode = () =>
     db.settings.get<"review" | "automatic">("support.mode") ?? "automatic";
   const save = (r: Report) => db.settings.set(prefix + r.id, r);
+  async function reportDestination(): Promise<
+    BugReportPublishing["destination"]
+  > {
+    if (envCredential || (await secrets.has(tokenKey))) return "custom";
+    if (!cloudToken) return "local";
+    return (await cloudToken().catch(() => null)) ? "cloud" : "cloud-sign-in";
+  }
   async function github(r: Report, close: boolean) {
     const saved = envCredential ?? (await secrets.get(tokenKey));
     if (!saved && cloudToken) {
@@ -244,6 +252,14 @@ export function registerBugReports(
     }
     return reply.code(201).send({ id, published: !!report.issue });
   }
+  app.get("/api/v1/bug-reports", async (req, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const destination = await reportDestination();
+    return {
+      destination,
+      canConnectCloud: destination === "cloud-sign-in" && owner(req),
+    };
+  });
   app.post("/api/v1/bug-reports", { bodyLimit: 15 * 1024 * 1024 }, submit);
 
   app.register(async (routes) => {
@@ -257,18 +273,18 @@ export function registerBugReports(
       { bodyLimit: 15 * 1024 * 1024 },
       submit,
     );
-    routes.get(admin, async () => ({
-      githubConfigured:
-        !!envCredential ||
-        (await secrets.has(tokenKey)) ||
-        !!(await cloudToken?.().catch(() => null)),
-      official: !!cloudToken,
-      mode: mode(),
-      reports: db.settings
-        .listByPrefix<Report>(prefix)
-        .map((row) => row.value)
-        .sort((a, b) => b.created.localeCompare(a.created)),
-    }));
+    routes.get(admin, async () => {
+      const destination = await reportDestination();
+      return {
+        githubConfigured: destination === "custom" || destination === "cloud",
+        official: !!cloudToken,
+        mode: mode(),
+        reports: db.settings
+          .listByPrefix<Report>(prefix)
+          .map((row) => row.value)
+          .sort((a, b) => b.created.localeCompare(a.created)),
+      };
+    });
     routes.put(admin + "/mode", async (req, reply) => {
       const parsed = BugReportMode.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send();

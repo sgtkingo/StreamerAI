@@ -52,7 +52,7 @@ pnpm --filter @streamer-ai/cloud typecheck
 pnpm --filter @streamer-ai/cloud test
 pnpm --filter @streamer-ai/cloud build
 pnpm --filter @streamer-ai/cloud db:migrate:remote
-pnpm --filter @streamer-ai/cloud deploy
+pnpm --filter @streamer-ai/cloud run deploy
 ```
 
 For the first deployment, add the secrets from a trusted terminal in

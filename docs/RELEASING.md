@@ -131,16 +131,13 @@ sekvence), aby ho servery nepovažovaly za prošlé.
 
 ## GitHub Issues pro hlášení chyb
 
-Na cílovém serveru nastavte při prvním spuštění `STREAMERAI_GITHUB_REPO` ve tvaru
-`owner/repo` a `STREAMERAI_ISSUES_PAT` s oprávněním Issues (read and write)
-jen pro tento repozitář. Při nasazení z GitHub Actions předejte hodnoty
-z GitHub Secrets do prostředí cílové služby. Server podporuje také vlastní
-`.env`. Při startu uloží kombinaci repozitáře a tokenu do svého šifrovaného
-trezoru. Po ověření lze vstupní hodnoty odstranit z prostředí i ze serverového
-`.env`. Při rotaci dodejte obě nové hodnoty a restartujte server.
+Oficiální balíček publikuje přes StreamerAI Cloud po propojení domácnosti
+a nastavení společného tokenu ve Workeru. Forky a vlastní instalace mohou
+použít `STREAMERAI_GITHUB_REPO` a vlastní `STREAMERAI_ISSUES_PAT` ze
+serverového `.env`. Postup najdete v [nastavení hlášení chyb](BUG_REPORTS.md).
 
-V **Administrator → Reports and bugs** správce domácnosti zvolí schvalování
-(výchozí) nebo automatické publikování. Do issue se předává popis, diagnostika
-a posledních až 100 filtrovaných událostí. Volitelný screenshot je součástí
-místního reportu. Vyřešení publikovaného reportu zavře issue na GitHubu.
-Smazání odstraní místní report včetně screenshotu.
+Nová instalace ukládá hlášení do administrace a pokouší se je automaticky
+publikovat. V **Administration → Reports and bugs** může správce zapnout
+schvalování. Do issue se předává popis, diagnostika a posledních až 100
+filtrovaných událostí. Screenshot zůstává u místního hlášení. Vyřešení
+publikovaného hlášení zavře issue na GitHubu.

@@ -1,4 +1,5 @@
-﻿import { useRef, useState } from "react";
+﻿import { BugReportPublishing } from "@streamer-ai/contracts";
+import { useEffect, useRef, useState } from "react";
 import { discardUpdateDraft, useUpdateDraft } from "./updateDraft";
 import { useUpdatePending } from "./updateSave";
 
@@ -9,7 +10,22 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [publishing, setPublishing] = useState<BugReportPublishing | null>(
+    null,
+  );
   const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch("/api/v1/bug-reports", { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) return;
+        const status = BugReportPublishing.safeParse(await response.json());
+        if (status.success && !controller.signal.aborted)
+          setPublishing(status.data);
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, []);
   function attach(next: File | null) {
     if (inputRef.current) inputRef.current.value = "";
     setNotice("");
@@ -87,13 +103,21 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       form.reset();
       await discardUpdateDraft(key);
       const result = await res.json?.().catch(() => null);
-      setNotice(
-        result?.published === true
-          ? "Report saved and published to GitHub."
-          : result?.published === false
-            ? "Report saved in household administration. GitHub publication is pending."
-            : "Report received.",
-      );
+      if (result?.published === true) {
+        setNotice("Report saved and published to GitHub.");
+      } else if (result?.published === false) {
+        const saved = "Report saved in household administration.";
+        const awaitingPublication =
+          publishing?.destination === "cloud" ||
+          publishing?.destination === "custom";
+        setNotice(
+          awaitingPublication
+            ? saved + " GitHub publication is pending."
+            : saved,
+        );
+      } else {
+        setNotice("Report received.");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Report could not be sent.");
     } finally {
@@ -103,6 +127,32 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
   return (
     <section id="settings-support" className="profile-page__section">
       <h2>Report a bug</h2>
+      {(publishing?.destination === "cloud-sign-in" || !publishing) && (
+        <p>
+          Help improve StreamerAI by sending bug reports to the project on
+          GitHub. To send reports to the project, the household owner must sign
+          in to StreamerAI Cloud and connect this server. You can save a local
+          report in the meantime.
+          {publishing?.canConnectCloud && (
+            <>
+              {" "}
+              <a href="/admin?tab=cloud">Connect StreamerAI Cloud</a>
+            </>
+          )}
+        </p>
+      )}
+      {publishing?.destination === "cloud" && (
+        <p>
+          This household is connected to StreamerAI Cloud. Reports can be sent
+          to the StreamerAI project on GitHub.
+        </p>
+      )}
+      {publishing?.destination === "local" && (
+        <p>
+          Reports are saved on this server. Your household administrator can
+          configure GitHub publishing for this build.
+        </p>
+      )}
       <form
         onSubmit={submit}
         onPaste={(event) => {

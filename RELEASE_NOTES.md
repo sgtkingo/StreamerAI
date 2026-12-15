@@ -6,7 +6,7 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+- Explain Cloud sign-in for sending bug reports to the StreamerAI project and link household owners to Cloud settings.
 
 ## v0.20.5 (2026-12-15)
 
