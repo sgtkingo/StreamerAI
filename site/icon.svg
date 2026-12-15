@@ -1,1 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="15" fill="#101117"/><path d="m25 17 24 15-24 15Z" fill="#f68d67"/></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="72" fill="#000"/>
+  <text x="58" y="344" fill="#e50914" font-family="Arial, Helvetica, sans-serif" font-size="248" font-weight="900">S</text>
+  <text x="204" y="344" fill="#fff" font-family="Arial, Helvetica, sans-serif" font-size="248" font-weight="900">AI</text>
+</svg>

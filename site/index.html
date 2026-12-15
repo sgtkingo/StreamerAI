@@ -3,191 +3,324 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>StreamerAI — Vaše domácí kino</title>
     <meta
       name="description"
-      content="StreamerAI — domácí server pro objevování filmů a seriálů. Vaše knihovna, profily a přehrávání pod vaší kontrolou."
+      content="Objevujte filmy a seriály podle nálady. StreamerAI propojí vaši knihovnu, domácí server a lokální AI."
     />
-    <meta name="theme-color" content="#101117" />
-    <title>StreamerAI — domácí kino po vašem</title>
+    <meta name="theme-color" content="#070708" />
+    <meta
+      property="og:image"
+      content="https://sgtkingo.github.io/StreamerAI/banner.jpg"
+    />
+    <link rel="icon" href="./icon.svg" />
     <link rel="stylesheet" href="./style.css" />
-    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <script src="./scene.js" defer></script>
+    <script src="./site.js" defer></script>
   </head>
-  <body>
+  <body id="top">
+    <a class="skip" href="#main"
+      ><span data-en="Skip to content">Přejít na obsah</span></a
+    >
     <header>
-      <a class="brand" href="#">STREAMER<span>AI</span></a>
-      <nav aria-label="Hlavní navigace">
-        <a href="#princip">Jak funguje</a><a href="#instalace">Instalace</a
-        ><a href="#podpora">Podpora</a
-        ><a href="https://github.com/sgtkingo/StreamerAI">GitHub ↗</a>
-      </nav>
-    </header>
-    <main>
-      <section class="hero">
-        <div>
-          <p class="eyebrow">VAŠE DOMÁCNOST. VAŠE KNIHOVNA.</p>
-          <h1>Dnes večer<br />něco <em>přesně pro vás.</em></h1>
-          <p class="lead">
-            Popište náladu. Objevte film. Pokračujte tam, kde jste skončili.
-            StreamerAI běží na vašem domácím serveru a spojuje vaše profily,
-            knihovnu a připojené zdroje.
-          </p>
-          <div class="actions">
-            <a
-              class="button"
-              href="https://github.com/sgtkingo/StreamerAI/releases"
-              >Vydání a soubory ke stažení ↗</a
-            ><a class="secondary" href="#instalace"
-              >Začít s domácím serverem ↓</a
-            >
-          </div>
-          <p class="note">
-            Vývojová verze · Nativní distribuce pro Windows/Linux se připravuje.
-          </p>
-        </div>
-        <div
-          class="cinema"
-          role="img"
-          aria-label="Ilustrace domácí knihovny filmů: propojené profily a soukromý domácí server"
+      <div class="wrap bar">
+        <a class="brand" href="#top" aria-label="StreamerAI"
+          ><span>STREAMER</span>AI</a
         >
-          <div class="orb"></div>
-          <div class="film film-one">
-            <span>VAŠE DALŠÍ DOBRODRUŽSTVÍ</span
-            ><strong>Za hranicí<br />všedního večera.</strong
-            ><i>Objevování podle nálady</i>
+        <nav>
+          <a href="#features"><span data-en="Features">Funkce</span></a
+          ><a href="#install"><span data-en="Installation">Instalace</span></a
+          ><a href="#community"><span data-en="Community">Komunita</span></a>
+        </nav>
+        <div class="tools">
+          <button id="lang" aria-label="Switch to English">EN</button>
+          <a class="github" href="https://github.com/sgtkingo/StreamerAI"
+            ><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                fill="currentColor"
+                stroke="none"
+                d="M12 .7a11.5 11.5 0 0 0-3.63 22.4c.58.1.79-.25.79-.55v-2.14c-3.2.7-3.87-1.35-3.87-1.35-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.71.08-.71 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.29 1.19-3.1-.12-.29-.52-1.47.11-3.05 0 0 .97-.31 3.17 1.18a11 11 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.58.23 2.76.11 3.05.74.81 1.19 1.84 1.19 3.1 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14v3.14c0 .31.21.66.79.55A11.5 11.5 0 0 0 12 .7Z"
+              /></svg
+            >GitHub<svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+        </div>
+      </div>
+    </header>
+    <main id="main">
+      <section class="hero">
+        <canvas aria-hidden="true" id="sky"></canvas>
+        <div class="wrap stage">
+          <div class="pitch">
+            <a
+              class="release"
+              href="https://github.com/sgtkingo/StreamerAI/releases/latest"
+              ><i></i><span id="version">v0.20.6</span
+              ><span class="divider"></span
+              ><span data-en="Latest release">Nové vydání</span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m9 6 6 6-6 6" /></svg
+            ></a>
+            <h1>
+              <span data-en="Your night.">Váš večer.</span><br /><em
+                ><span data-en="Your cinema.">Vaše kino.</span></em
+              >
+            </h1>
+            <p>
+              <span
+                data-en="Describe what you feel like watching. StreamerAI helps you find a film or series in your library and connected services, right on your home server."
+                >Řekněte, na co máte náladu. StreamerAI vám pomůže vybrat film
+                nebo seriál z vlastní knihovny a připojených služeb. Přímo na
+                vašem domácím serveru.</span
+              >
+            </p>
+            <div class="actions">
+              <a href="#install" class="primary"
+                ><svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg
+                ><span data-en="Get StreamerAI">Stáhnout StreamerAI</span></a
+              >
+              <a href="#features" class="secondary"
+                ><span data-en="How it works">Jak to funguje</span
+                ><svg aria-hidden="true" viewBox="0 0 24 24">
+                  <path d="M12 3v18m-7-7 7 7 7-7" /></svg
+              ></a>
+            </div>
           </div>
-          <div class="film film-two">
-            <span>ROZKOUKÁNO</span><strong>Pokračovat<br />v příběhu.</strong>
-            <div class="progress"></div>
-            <i>Vaše pozice. Váš profil.</i>
-          </div>
-          <div class="server">
-            <span class="light"></span> Jeden domácí server · Více klientů
+          <div class="controls" hidden>
+            <button id="motion" aria-label="Pozastavit animaci">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M9 6v12m6-12v12" /></svg
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M7 4v16l13-8z" />
+              </svg>
+            </button>
+            <div class="caption" aria-live="polite">
+              <small>01 / 03</small><span>Zatmění</span>
+            </div>
+            <button id="prev" aria-label="Předchozí scéna">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m15 6-6 6 6 6" />
+              </svg>
+            </button>
+            <button id="next" aria-label="Další scéna">
+              <svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="m9 6 6 6-6 6" />
+              </svg>
+            </button>
           </div>
         </div>
       </section>
-      <section id="princip">
-        <p class="eyebrow">JEDNODUCHÝ PRINCIP</p>
-        <h2>Jeden server.<br />Celá domácnost.</h2>
-        <div class="grid">
+      <section class="wrap block" id="features">
+        <div class="kicker">
+          <span data-en="How it works">Jak to funguje</span>
+        </div>
+        <h2>
+          <span data-en="“Something like Interstellar,"
+            >„Něco jako Interstellar,</span
+          ><br /><em
+            ><span data-en="but under two hours.”"
+              >ale do dvou hodin.“</span
+            ></em
+          >
+        </h2>
+        <div class="features">
           <article>
-            <span class="number">01</span>
-            <h3>Server doma</h3>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="10" cy="10" r="7" />
+              <path d="m15 15 6 6" />
+            </svg>
+            <h3>
+              <span data-en="Search in your own words"
+                >Hledejte vlastními slovy</span
+              >
+            </h3>
             <p>
-              StreamerAI spravuje knihovnu, připojené služby a přehrávání na
-              vašem počítači. Server musí být během používání zapnutý.
+              <span
+                data-en="Type or speak. Try a mood, an actor or a running time. Refine the shortlist in conversation with local AI powered by Ollama."
+                >Pište nebo mluvte. Zkuste náladu, herce i délku filmu. Lokální
+                AI přes Ollamu vám pomůže výběr postupně upřesnit.</span
+              >
             </p>
           </article>
           <article>
-            <span class="number">02</span>
-            <h3>Klient v prohlížeči</h3>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <rect x="2" y="4" width="20" height="14" rx="2" />
+              <path d="M8 21h8M10 9l4 2-4 2z" />
+            </svg>
+            <h3>
+              <span data-en="Play from your sources"
+                >Přehrávejte ze svých zdrojů</span
+              >
+            </h3>
             <p>
-              Na dalším zařízení otevřete adresu domácího serveru. Klient
-              nepotřebuje Node ani FFmpeg. Volitelný režim párování vyžaduje
-              schválení správce.
+              <span
+                data-en="Add your media folders and connect your services. If a source fails, the player can try the next available match."
+                >Přidejte složky s filmy a propojte služby, které používáte.
+                Když zdroj vypadne, přehrávač zkusí další dostupnou
+                variantu.</span
+              >
             </p>
           </article>
           <article>
-            <span class="number">03</span>
-            <h3>Data pod kontrolou</h3>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="9" cy="8" r="4" />
+              <path
+                d="M2 21v-2a6 6 0 0 1 6-5h2a6 6 0 0 1 6 5v2m0-17a4 4 0 0 1 0 8m2 3q4 1 4 6"
+              />
+            </svg>
+            <h3>
+              <span data-en="Pick up on another screen"
+                >Pokračujte na jiné obrazovce</span
+              >
+            </h3>
             <p>
-              Lokální knihovna funguje bez cloudového účtu. Připojené
-              internetové služby potřebují síť; AI je volitelná.
+              <span
+                data-en="Each of up to five profiles has its own history and favorites. Start on your computer and continue on Android TV."
+                >Každý z až pěti profilů má vlastní historii a oblíbené tituly.
+                Začněte na počítači a pokračujte na Android TV.</span
+              >
             </p>
           </article>
         </div>
       </section>
-      <section class="install" id="instalace">
+      <section id="install">
+        <div class="wrap block split">
+          <div>
+            <div class="kicker">
+              <span data-en="Installation">Instalace</span>
+            </div>
+            <h2><span data-en="Start at home.">Začněte doma.</span></h2>
+            <p>
+              <span
+                data-en="Run the server on one computer. Create a household, set a Master PIN and add your media sources in Administration. Then pair your other devices."
+                >Na jednom počítači spusťte domácí server. V administraci
+                vytvořte domácnost, nastavte hlavní PIN a přidejte vlastní
+                zdroje. Pak připojte ostatní zařízení.</span
+              >
+            </p>
+            <a
+              class="out"
+              href="https://github.com/sgtkingo/StreamerAI/blob/main/docs/README.md"
+              ><span data-en="Documentation">Dokumentace</span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+          <div class="downloads">
+            <a
+              data-artifact="StreamerAI-VERSION-win-x64-setup.exe"
+              href="https://github.com/sgtkingo/StreamerAI/releases/download/v0.20.6/StreamerAI-0.20.6-win-x64-setup.exe"
+              ><span
+                >Windows x64<small
+                  ><span data-en="Server and desktop app"
+                    >Server a aplikace</span
+                  ></small
+                ></span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg></a
+            ><a
+              data-artifact="StreamerAI-Client-VERSION-win-x64-setup.exe"
+              href="https://github.com/sgtkingo/StreamerAI/releases/download/v0.20.6/StreamerAI-Client-0.20.6-win-x64-setup.exe"
+              ><span
+                >Windows x64<small
+                  ><span data-en="Desktop client only"
+                    >Samostatný klient</span
+                  ></small
+                ></span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg></a
+            ><a
+              data-artifact="StreamerAI-Client-VERSION-android.apk"
+              href="https://github.com/sgtkingo/StreamerAI/releases/download/v0.20.6/StreamerAI-Client-0.20.6-android.apk"
+              ><span
+                >Android / Android TV<small
+                  ><span data-en="Client for Android 8 and later"
+                    >Klient pro Android 8 a vyšší</span
+                  ></small
+                ></span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg></a
+            ><a href="https://github.com/sgtkingo/StreamerAI/#docker-compose"
+              ><span
+                >Docker Compose<small
+                  ><span data-en="Build from source"
+                    >Sestavení ze zdrojového kódu</span
+                  ></small
+                ></span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+            <a
+              class="out"
+              href="https://github.com/sgtkingo/StreamerAI/releases"
+              ><span data-en="All releases and checksums"
+                >Všechna vydání a kontrolní součty</span
+              ><svg aria-hidden="true" viewBox="0 0 24 24">
+                <path d="M5 19 19 5M6 5h13v13" /></svg
+            ></a>
+          </div>
+        </div>
+      </section>
+      <section class="wrap block split" id="community">
         <div>
-          <p class="eyebrow">PRVNÍ INSTALACE</p>
-          <h2>Nejdřív server.<br />Potom váš večer.</h2>
+          <div class="kicker"><span data-en="Community">Komunita</span></div>
+          <h2>
+            <span data-en="Build StreamerAI together."
+              >Vylepšeme StreamerAI společně.</span
+            >
+          </h2>
           <p>
-            Server připraví instalační průvodce pro Windows nebo podporovaný
-            Linux. Zajistí potřebné komponenty a nabídne Ollamu i lokální model,
-            pokud chybí. Ostatním zařízením stačí webový prohlížeč. Instalační
-            vydání jsou zatím ve vývoji; dostupnost vždy ověřte v Releases.
+            <span
+              data-en="A fix, clear steps to reproduce a bug or feedback from your TV can all help. Read the guide to make your first contribution."
+              >Pomůže oprava v kódu, přesný popis chyby i zkušenost z vaší
+              televize. Přečtěte si, jak začít s prvním příspěvkem.</span
+            >
           </p>
           <a
-            class="button"
-            href="https://github.com/sgtkingo/StreamerAI/blob/main/docs/DEPLOYMENT.md"
-            >Otevřít instalační návod ↗</a
-          >
+            class="out"
+            href="https://github.com/sgtkingo/StreamerAI/blob/main/CONTRIBUTING.md"
+            ><span data-en="How to contribute">Jak přispět</span
+            ><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
         </div>
-        <ol>
-          <li>
-            <strong>Připravte domácí server.</strong>
-            <p>
-              Spusťte instalátor na počítači, který bude během používání
-              zapnutý. Průvodce připraví službu, soukromé úložiště a lokální
-              přístup.
-            </p>
-          </li>
-          <li>
-            <strong>Otevřete aplikaci.</strong>
-            <p>
-              Využijte již nainstalovanou Ollamu a model nebo potvrďte jejich
-              přípravu. Po instalaci se otevře prohlížeč pro vytvoření profilu a
-              připojení vašich služeb. Můžete pokračovat i bez AI.
-            </p>
-          </li>
-          <li>
-            <strong>Připojte další zařízení.</strong>
-            <p>
-              Před zapnutím LAN přístupu připravte důvěryhodné HTTPS a řízení
-              přístupu podle návodu.
-            </p>
-          </li>
-        </ol>
-      </section>
-      <section id="podpora">
-        <p class="eyebrow">PODPORA A SOUKROMÍ</p>
-        <h2>Pokud něco nehraje.</h2>
-        <div class="grid">
-          <article>
-            <h3>Nahlásit problém</h3>
-            <p>
-              V Nastavení připravte diagnostický souhrn, zkontrolujte ho a
-              uložte nebo odešlete přes GitHub. Nic se neodesílá automaticky.
-            </p>
-            <a href="https://github.com/sgtkingo/StreamerAI/issues/new/choose"
-              >Hlášení chyb ↗</a
+        <div>
+          <h3><span data-en="Report a bug">Nahlásit chybu</span></h3>
+          <p>
+            <span
+              data-en="In-app reports are saved on your server. To send them to the developers, the household owner signs in to StreamerAI Cloud. Descriptions and diagnostics may become public on GitHub. Screenshots stay on your server."
+              >Hlášení v aplikaci se uloží u vás doma. Pro odeslání přímo
+              vývojářům propojí správce domácnost se StreamerAI Cloud. Popis a
+              diagnostika se mohou zveřejnit na GitHubu, snímky obrazovky
+              zůstávají na serveru.</span
             >
-          </article>
-          <article>
-            <h3>Verze a známé problémy</h3>
-            <p>
-              Před aktualizací si přečtěte změny a ověřte dostupné balíčky pro
-              svůj systém.
-            </p>
-            <a href="https://github.com/sgtkingo/StreamerAI/releases"
-              >Poznámky k vydáním ↗</a
-            >
-          </article>
-          <article>
-            <h3>Vaše soukromí</h3>
-            <p>
-              Do veřejných hlášení nedávejte hesla, klíče, zálohy ani historii
-              sledování. Cloudová synchronizace a šifrování mají vlastní popsané
-              podmínky.
-            </p>
-            <a
-              href="https://github.com/sgtkingo/StreamerAI/blob/main/docs/DEPLOY_PLAN.md"
-              >Stav distribuce a obnovy ↗</a
-            >
-          </article>
+          </p>
+          <a
+            class="out"
+            href="https://github.com/sgtkingo/StreamerAI/issues/new/choose"
+            ><span data-en="Bugs and feature requests"
+              >Chyby a návrhy na GitHubu</span
+            ><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
+          <a
+            class="out"
+            href="https://github.com/sgtkingo/StreamerAI/security/advisories/new"
+            ><span data-en="Private security report"
+              >Soukromé hlášení zranitelnosti</span
+            ><svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M5 19 19 5M6 5h13v13" /></svg
+          ></a>
         </div>
       </section>
     </main>
-    <footer>
-      <a class="brand" href="#">STREAMER<span>AI</span></a>
-      <p>
-        Domácí kino po vašem.
-        <a href="https://github.com/sgtkingo/StreamerAI">Zdrojový repozitář</a>
-      </p>
-      <small
-        >Tento web nepřistupuje k domácí síti a neobsahuje přihlašování. Bez
-        vlastní analytiky; hosting GitHub může uchovávat provozní
-        záznamy.</small
-      >
+    <footer class="wrap bar">
+      <a class="brand" href="#top" aria-label="StreamerAI"
+        ><span>STREAMER</span>AI</a
+      ><a href="https://github.com/sgtkingo/StreamerAI/releases/latest"
+        ><span data-en="Release notes">Poznámky k vydání</span></a
+      ><a href="#top"><span data-en="Back to top ↑">Zpět nahoru ↑</span></a>
     </footer>
   </body>
 </html>
