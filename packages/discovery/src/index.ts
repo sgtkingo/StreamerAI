@@ -134,7 +134,7 @@ const close = (socket: Socket) =>
     }
   });
 export interface DiscoveryResponderOptions {
-  getAnnouncement(): AnnouncementInput | null;
+  getAnnouncement(peerAddress: string): AnnouncementInput | null;
   port?: number;
   group?: string | null;
   address?: string;
@@ -169,7 +169,7 @@ export async function startDiscoveryResponder(
     if (++next.count > 60) return;
     let source: AnnouncementInput | null;
     try {
-      source = options.getAnnouncement();
+      source = options.getAnnouncement(remote.address);
     } catch {
       return;
     }
@@ -231,9 +231,20 @@ export async function discoverServers(
   const socket = dgram.createSocket("udp4"),
     nonce = randomUUID(),
     found = new Map<string, ServerAnnouncement>();
-  socket.on("message", (packet) => {
+  socket.on("message", (packet, remote) => {
     const item = parseAnnouncement(parsePacket(packet), nonce);
-    if (item) found.set(`${item.serverId}:${item.url}`, item);
+    if (!item) return;
+    const url = new URL(item.url);
+    // Older servers may advertise a virtual adapter or a Docker bridge.
+    // Only substitute a private IPv4 sender for an IP literal, never a TLS name.
+    if (
+      /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname) &&
+      /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(remote.address)
+    ) {
+      url.hostname = remote.address;
+      found.set(item.serverId + ":" + url.origin, { ...item, url: url.origin });
+    }
+    found.set(item.serverId + ":" + item.url, item);
   });
   try {
     await bind(socket, 0, "0.0.0.0");
@@ -266,9 +277,7 @@ export async function discoverServers(
     const retry = setTimeout(send, Math.floor(timeout / 2));
     await new Promise((resolve) => setTimeout(resolve, timeout));
     clearTimeout(retry);
-    return [...found.values()].sort(
-      (a, b) => a.name.localeCompare(b.name) || a.url.localeCompare(b.url),
-    );
+    return [...found.values()].sort((a, b) => a.name.localeCompare(b.name));
   } finally {
     await close(socket);
   }

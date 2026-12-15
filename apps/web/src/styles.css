@@ -8588,3 +8588,121 @@ textarea:not(:disabled):hover {
   color: #e2d4c7;
   line-height: 1.45;
 }
+
+.profile-chooser__tools,
+.report-attachment {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 12px 22px;
+  margin-top: 22px;
+}
+.profile-chooser__tools :is(button, a) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: none;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.profile-chooser__tools :is(button, a):hover {
+  text-decoration: underline;
+}
+.profile-chooser__tools svg {
+  width: 19px;
+  height: 19px;
+}
+.profile-report {
+  color: var(--white);
+  background: #161619;
+  border: 1px solid #494950;
+  border-radius: 16px;
+  padding: 0;
+  max-width: min(94vw, 560px);
+  text-align: left;
+}
+.profile-report::backdrop {
+  background: #000b;
+}
+.profile-report__close {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: none;
+  border: 0;
+  font: inherit;
+  font-size: 26px;
+  color: inherit;
+  width: 44px;
+  height: 44px;
+  cursor: pointer;
+}
+.profile-report .profile-page__section {
+  margin: 0;
+  padding: 28px;
+}
+.profile-report fieldset {
+  border: 0;
+  padding: 0;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.profile-report :is(input, textarea) {
+  max-width: 100%;
+}
+.report-attachment {
+  margin: 8px 0;
+  justify-content: flex-start;
+  overflow-wrap: anywhere;
+}
+
+.folder-browser {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #ffffff38;
+  border-radius: 10px;
+}
+.folder-browser > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.folder-browser ul {
+  list-style: none;
+  padding: 0;
+  max-height: 240px;
+  overflow: auto;
+}
+.folder-browser button:not(.button) {
+  padding: 10px 12px;
+  border: 0;
+  background: #ffffff09;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.folder-browser li button:not(.button) {
+  width: 100%;
+  text-align: left;
+  margin: 1px 0;
+  overflow-wrap: anywhere;
+}
+.folder-browser li button::before {
+  content: "▸";
+  margin-right: 10px;
+  color: #ffad79;
+}
+.folder-browser button:not(.button):hover {
+  background: #ffffff20;
+}

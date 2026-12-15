@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+﻿import { useRef, useState } from "react";
 import { discardUpdateDraft, useUpdateDraft } from "./updateDraft";
 import { useUpdatePending } from "./updateSave";
 
@@ -9,6 +9,23 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  function attach(next: File | null) {
+    if (inputRef.current) inputRef.current.value = "";
+    setNotice("");
+    setId("");
+    setFile(null);
+    if (
+      next &&
+      (!["image/png", "image/jpeg", "image/webp"].includes(next.type) ||
+        next.size > 10 * 1024 * 1024)
+    ) {
+      setError("Choose a PNG, JPEG or WebP up to 10 MiB.");
+      return;
+    }
+    setError("");
+    setFile(next);
+  }
   const key = "support:" + scope;
   useUpdatePending(busy);
   useUpdateDraft(
@@ -32,12 +49,6 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
     setError("");
     setNotice("");
     try {
-      if (
-        file &&
-        (!["image/png", "image/jpeg", "image/webp"].includes(file.type) ||
-          file.size > 10 * 1024 * 1024)
-      )
-        throw Error("Choose a PNG, JPEG or WebP up to 10 MiB.");
       const screenshot = file
         ? await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -58,7 +69,9 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
             id: reportId,
             description,
             screenshot,
-            ...(scope === "admin" ? {} : { profileId: scope }),
+            ...(scope === "admin" || scope === "chooser"
+              ? {}
+              : { profileId: scope }),
           }),
         },
       );
@@ -73,7 +86,14 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       setId("");
       form.reset();
       await discardUpdateDraft(key);
-      setNotice("Report received.");
+      const result = await res.json?.().catch(() => null);
+      setNotice(
+        result?.published === true
+          ? "Report saved and published to GitHub."
+          : result?.published === false
+            ? "Report saved in household administration. GitHub publication is pending."
+            : "Report received.",
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : "Report could not be sent.");
     } finally {
@@ -83,7 +103,18 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
   return (
     <section id="settings-support" className="profile-page__section">
       <h2>Report a bug</h2>
-      <form onSubmit={submit}>
+      <form
+        onSubmit={submit}
+        onPaste={(event) => {
+          if (busy) return;
+          const image = Array.from(event.clipboardData.files).find((item) =>
+            item.type.startsWith("image/"),
+          );
+          if (!image) return;
+          event.preventDefault();
+          attach(image);
+        }}
+      >
         <fieldset disabled={busy}>
           <label className="field">
             What happened?
@@ -102,20 +133,33 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
           <label className="field">
             Screenshot (optional, PNG, JPEG or WebP up to 10 MiB)
             <input
+              ref={inputRef}
               type="file"
               accept="image/png,image/jpeg,image/webp"
-              onChange={(e) => {
-                setFile(e.target.files?.[0] ?? null);
-                setId("");
-                setNotice("");
-              }}
+              onChange={(e) => attach(e.target.files?.[0] ?? null)}
             />
           </label>
-          {file && <small>{file.name}</small>}
+          <small>
+            Copy a screenshot, then paste it here with Ctrl+V or ⌘V.
+          </small>
+          {file && (
+            <div className="report-attachment">
+              <span>
+                {file.name} · {(file.size / 1024 / 1024).toFixed(2)} MiB
+              </span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => attach(null)}
+              >
+                Remove screenshot
+              </button>
+            </div>
+          )}
           <p>
-            Recent diagnostic events are attached automatically. The description
-            and diagnostics may be sent to GitHub. Your server administrator can
-            view the screenshot.
+            Recent diagnostic events are attached automatically. Your report is
+            saved in household administration. The description and diagnostics
+            may be published on GitHub. Screenshots stay on your server.
           </p>
           <button
             className="button button--primary"

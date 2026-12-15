@@ -217,6 +217,11 @@ export interface IntegrationCatalogItem {
   };
 }
 
+export interface ServerFolders {
+  path: string | null;
+  parent: string | null;
+  folders: string[];
+}
 export interface LocalFolderConfig {
   roots: { id: string; path: string }[];
   extensions: string[];
@@ -574,6 +579,7 @@ export interface StreamerApi {
   ): Promise<IntegrationCatalogItem>;
   disconnectIntegration(id: string, profileId?: string): Promise<void>;
   getLocalFolders(): Promise<LocalFolderConfig>;
+  browseServerFolders?(path?: string): Promise<ServerFolders>;
   selectLocalFolder(): Promise<LocalFolderConfig | null>;
   addLocalFolder(path: string): Promise<LocalFolderConfig>;
   removeLocalFolder(rootId: string): Promise<LocalFolderConfig>;
@@ -931,6 +937,8 @@ const domainErrorMessages: Record<string, string> = {
   RATE_LIMITED: "The provider is busy. Wait a moment and try again.",
   ENVIRONMENT_LOCATIONS_UNAVAILABLE:
     "City search is temporarily unavailable. Please try again in a moment.",
+  FOLDER_BROWSE_FAILED:
+    "Cannot read that folder. Check the server's permissions or enter another path.",
   FOLDER_PICKER_LOCAL_ONLY:
     "Open StreamerAI on the home server to use Select folder, or enter the server path manually.",
   FOLDER_PICKER_BUSY: "A folder picker is already open on the home server.",
@@ -1461,6 +1469,11 @@ export const apiClient: StreamerApi = {
     ),
   getLocalFolders: () =>
     request<LocalFolderConfig>("/integrations/local-files"),
+  browseServerFolders: (path) =>
+    request<ServerFolders>("/admin/local-folders/browse", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
   selectLocalFolder: async () =>
     (await request<LocalFolderConfig | undefined>(
       "/integrations/local-files/select-folder",

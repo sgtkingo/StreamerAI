@@ -273,7 +273,7 @@ export function AmbientBackground({
     let frame = 0;
     let lastFrame = 0;
     let slowFrames = 0;
-    let performancePaused = false;
+    let frameInterval = 1000 / 30;
     let disposed = false;
     let lastWinterPaint = -1;
 
@@ -368,7 +368,7 @@ export function AmbientBackground({
           winterIceRef.current.age - lastWinterPaint >= 0.125
         ) {
           lastWinterPaint = winterIceRef.current.age;
-          paintWinter(Boolean(reducedMotion?.matches || performancePaused));
+          paintWinter(Boolean(reducedMotion?.matches));
           layerRef.current?.style.setProperty(
             "--winter-cloud-drift",
             `${(Math.sin(winterIceRef.current.age / 30) * 14).toFixed(2)}px`,
@@ -664,15 +664,14 @@ export function AmbientBackground({
       !disposed &&
       !pausedRef.current &&
       !document.hidden &&
-      !reducedMotion?.matches &&
-      !performancePaused;
+      !reducedMotion?.matches;
     const animate = (time: number) => {
       frame = 0;
       if (!canAnimate()) {
         if (!disposed && reducedMotion?.matches) synchronize();
         return;
       }
-      if (time - lastFrame >= 1000 / 30) {
+      if (time - lastFrame >= frameInterval) {
         const started = performance.now();
         draw(time, Math.min((time - (lastFrame || time)) / 1000, 0.08));
         lastFrame = time;
@@ -680,13 +679,10 @@ export function AmbientBackground({
           performance.now() - started > 12
             ? slowFrames + 1
             : Math.max(0, slowFrames - 1);
-        if (slowFrames >= 8) {
-          performancePaused = true;
-          if (layerRef.current) layerRef.current.dataset.static = "true";
-          canvas.style.visibility = "hidden";
-          searchSplash?.hide();
-          paintWinter(true);
-        }
+        // Keep animation alive on slower GPUs, recovering full speed once load drops.
+        slowFrames = Math.min(12, slowFrames);
+        if (slowFrames >= 8) frameInterval = 1000 / 15;
+        if (slowFrames === 0) frameInterval = 1000 / 30;
       }
       if (canAnimate()) frame = requestAnimationFrame(animate);
     };
@@ -696,14 +692,11 @@ export function AmbientBackground({
       frame = 0;
       lastFrame = 0;
       // Reduced motion renders the atmosphere through static CSS only.
-      canvas.style.visibility =
-        reducedMotion?.matches || performancePaused ? "hidden" : "visible";
-      if (reducedMotion?.matches || performancePaused) searchSplash?.hide();
-      paintWinter(Boolean(reducedMotion?.matches || performancePaused));
-      if (layerRef.current)
-        layerRef.current.dataset.static = String(
-          Boolean(reducedMotion?.matches || performancePaused),
-        );
+      const still = Boolean(reducedMotion?.matches);
+      canvas.style.visibility = still ? "hidden" : "visible";
+      if (still) searchSplash?.hide();
+      paintWinter(still);
+      if (layerRef.current) layerRef.current.dataset.static = String(still);
       if (canAnimate()) frame = requestAnimationFrame(animate);
     };
     resize();

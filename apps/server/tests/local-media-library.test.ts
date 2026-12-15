@@ -210,6 +210,33 @@ describe("local folder connector", () => {
     }
   });
 
+  it("browses server directories without exposing files or following relative paths", async () => {
+    const folder = await mkdtemp(join(tempRoot, "streamer-browse-"));
+    temporary.push(folder);
+    await mkdir(join(folder, "Movies"));
+    await mkdir(join(folder, ".hidden"));
+    await writeFile(join(folder, "file.txt"), "test");
+    const app = createApp({ environment: "test", logger: false });
+    const browse = (path?: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/admin/local-folders/browse",
+        payload: { path },
+      });
+    try {
+      const response = await browse(folder);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        path: folder,
+        folders: [join(folder, "Movies")],
+      });
+      expect((await browse()).json().folders.length).toBeGreaterThan(0);
+      expect((await browse("..")).statusCode).toBe(400);
+    } finally {
+      await app.close();
+    }
+  });
+
   it("opens the server folder picker and connects the selected folder", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-picked-local-"));
     temporary.push(folder);

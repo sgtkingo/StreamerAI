@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import {
   verifyRelease,
@@ -64,6 +64,7 @@ export interface ClientUpdaterOptions {
   confirm(version: string): Promise<boolean>;
   quit(): void;
   log?(message: string): void;
+  progress?(fraction: number): void;
 }
 
 /**
@@ -148,12 +149,32 @@ export class ClientUpdater {
     });
     if (!response.ok || !response.body)
       throw new Error(`Update download failed (HTTP ${response.status}).`);
-    await pipeline(
-      Readable.fromWeb(
-        response.body as import("node:stream/web").ReadableStream,
-      ),
-      createWriteStream(partial, { flags: "wx" }),
-    );
+    let received = 0;
+    const onProgress = this.options.progress;
+    let percent = -1;
+    try {
+      await pipeline(
+        Readable.fromWeb(
+          response.body as import("node:stream/web").ReadableStream,
+        ),
+        new Transform({
+          transform(chunk: Buffer, _encoding, next) {
+            received += chunk.length;
+            if (received > artifact.bytes)
+              return next(Error("The update exceeded its verified size."));
+            const current = Math.floor((received * 100) / artifact.bytes);
+            if (current !== percent) {
+              percent = current;
+              onProgress?.(current / 100);
+            }
+            next(null, chunk);
+          },
+        }),
+        createWriteStream(partial, { flags: "wx" }),
+      );
+    } finally {
+      onProgress?.(-1);
+    }
     if (!(await matches(partial, artifact))) {
       await rm(partial, { force: true });
       throw new Error("The downloaded app update failed verification.");

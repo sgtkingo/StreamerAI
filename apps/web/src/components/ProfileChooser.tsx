@@ -1,6 +1,8 @@
 import { ProfileAvatar } from "./ProfileAvatar";
 import { useEffect, useRef, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
+import { AdminIcon } from "./AdminUI";
+import { SupportPanel } from "./SupportPanel";
 import { Brand } from "./Brand";
 import { useToasts } from "./ToastProvider";
 import { useTheme } from "../theme/ThemeProvider";
@@ -27,6 +29,12 @@ export function ProfileChooser({
   onSignOut,
 }: ProfileChooserProps) {
   const theme = useTheme();
+  const reportDialog = useRef<HTMLDialogElement>(null);
+  const chooseServer = (
+    window as Window & {
+      streamerDesktop?: { chooseServer?: () => Promise<void> };
+    }
+  ).streamerDesktop?.chooseServer;
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [pending, setPending] = useState(false);
@@ -169,9 +177,57 @@ export function ProfileChooser({
           {profiles.length} of 5 profiles
           {accountName ? ` · ${accountName}` : ""}
         </small>
-        <p>
-          <a href="/admin">Open household administration</a>
-        </p>
+        <div className="profile-chooser__tools">
+          <a href="/admin">
+            <AdminIcon name="household" />
+            Open household administration
+          </a>
+          {chooseServer && (
+            <button
+              type="button"
+              onClick={() =>
+                void chooseServer().catch(() =>
+                  showToast("Could not open server selection.", "error"),
+                )
+              }
+            >
+              <AdminIcon name="connection" />
+              Choose home server
+            </button>
+          )}
+          {!chooseServer &&
+            navigator.userAgent.includes("StreamerAI-AndroidChooser/1") && (
+              <a href="streamerai://choose-server">
+                <AdminIcon name="connection" />
+                Choose home server
+              </a>
+            )}
+          <button
+            type="button"
+            onClick={() => {
+              reportDialog.current?.showModal();
+              reportDialog.current?.querySelector("textarea")?.focus();
+            }}
+          >
+            <AdminIcon name="reports" />
+            Report a bug
+          </button>
+        </div>
+        <dialog
+          ref={reportDialog}
+          aria-label="Report a bug"
+          className="profile-report"
+        >
+          <button
+            type="button"
+            className="profile-report__close"
+            aria-label="Close report"
+            onClick={() => reportDialog.current?.close()}
+          >
+            ×
+          </button>
+          <SupportPanel scope="chooser" />
+        </dialog>
       </div>
       {adding && (
         <div className="profile-chooser__overlay" role="presentation">

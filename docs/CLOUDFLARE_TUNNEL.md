@@ -1,6 +1,6 @@
 # Private remote access with Cloudflare One (WARP)
 
-Open **Administration → Services → Cloudflare One (WARP)** from a paired
+Open **Administration → Configuration → Connection → Cloudflare One (WARP)** from a paired
 owner device. The guide shows the advertised HTTPS address and a connection
 link containing the server ID. It cannot verify the Cloudflare configuration.
 Complete the checks below before sharing the link.
@@ -93,6 +93,15 @@ return `10.20.30.40`. Omit the scheme and port in this rule.
 
 ## 6. Connect and test a device
 
+On a Windows PC running the StreamerAI desktop client, open **Devices**
+in the guide and choose **Install Cloudflare One on this PC**. Confirm in
+the native dialog and complete Windows setup. The client checks the pinned
+installer size and SHA-256 before opening it. Enter the short team name,
+choose **Start Cloudflare sign-in** and complete authentication in the
+browser. An existing registration is never deleted by StreamerAI.
+
+For other platforms or a browser, use the official download link.
+
 1. [Install Cloudflare One Client](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/).
    Sign in with the organization’s short team name and wait for **Connected**.
 2. Off the home network, verify the hostname resolves to the private IP.
@@ -128,4 +137,4 @@ StreamerAI. It does not change Cloudflare DNS or routing.
 | Connection times out | Check the /32, split tunnels, network policy order, listener port and host firewall. |
 | Certificate warning | Check the hostname, certificate chain and expiry. Keep certificate verification enabled. |
 | Host or origin rejected | Preserve the full Host on API requests. Compare both HTTPS server settings and the discovery URL. |
-| No connection link in Services | Use a paired owner session on the local server. Check the advertised HTTPS address, restart the server and reload Services. |
+| No connection link in Connection | Use a paired owner session on the local server. Check the advertised HTTPS address, restart the server and reload Connection. |

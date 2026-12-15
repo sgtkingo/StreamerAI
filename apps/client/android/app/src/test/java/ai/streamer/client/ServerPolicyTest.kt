@@ -2,6 +2,11 @@ package ai.streamer.client
 import org.junit.Assert.*
 import org.junit.Test
 class ServerPolicyTest {
+    @Test fun prefersSavedOriginAndNeverDowngradesTls() {
+        val saved = "https://home.local:8443"
+        val lan = "https://192.168.1.2:8443"
+        assertEquals(listOf(saved,lan), ServerPolicy.choices(saved, listOf(lan, saved, "http://192.168.1.2:8080")))
+    }
     @Test fun explainsPrivateDnsAndRouteFailures() {
         val dns = ServerPolicy.networkHint(java.net.UnknownHostException())
         assertTrue(dns.contains("name could not be resolved"))

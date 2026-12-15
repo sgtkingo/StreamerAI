@@ -6,7 +6,22 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- Server discovery prefers the local network and paired address, checks the
+  identity of alternative addresses and offers recovery steps when offline.
+- Owners can browse folders on the server, see download locations, track
+  update progress and confirm that an installation is up to date.
+- Weather animations slow down on busy devices and resume at full speed
+  when load drops. Theme optimization only affects theme effects.
+
+### Added
+
+- Open server selection and bug reporting from the profile chooser. Paste
+  screenshots into reports. New reports default to GitHub publishing with
+  a local copy in administration. Existing review preferences are retained.
+- Configuration → Connection contains private WARP setup. The Windows client
+  offers a verified Cloudflare One installer and optional team sign-in.
 
 ## v0.20.4 (2026-12-13)
 

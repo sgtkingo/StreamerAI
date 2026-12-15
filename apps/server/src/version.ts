@@ -9,7 +9,7 @@ const RELEASE_VERSION =
  * manifest one directory above this module. `pnpm release:version` keeps the
  * workspace manifests in step.
  */
-function readServerVersion(): string {
+function readServerManifest() {
   try {
     const manifest = JSON.parse(
       readFileSync(new URL("../package.json", import.meta.url), "utf8"),
@@ -18,11 +18,17 @@ function readServerVersion(): string {
       typeof manifest.version === "string" &&
       RELEASE_VERSION.test(manifest.version)
     )
-      return manifest.version;
+      return {
+        version: manifest.version,
+        official:
+          "issuesRepository" in manifest &&
+          manifest.issuesRepository === "sgtkingo/StreamerAI",
+      };
   } catch {
     // Fall through to a recognisable non-release value.
   }
-  return "0.0.0";
+  return { version: "0.0.0", official: false };
 }
 
-export const SERVER_VERSION = readServerVersion();
+export const { version: SERVER_VERSION, official: OFFICIAL_BUILD } =
+  readServerManifest();

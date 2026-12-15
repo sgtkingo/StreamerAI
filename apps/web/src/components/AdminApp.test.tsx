@@ -81,13 +81,40 @@ const privateStatus = {
 };
 
 async function openCloudflareGuide(api: StreamerApi) {
-  window.history.replaceState({}, "", "/admin?tab=services");
+  window.history.replaceState({}, "", "/admin?tab=connection");
   render(<AdminApp api={api} />);
   return within(
     await screen.findByRole("region", { name: "Cloudflare One (WARP)" }),
   );
 }
 
+it("moves WARP setup to Connection and waits for an explicit install or sign-in action", async () => {
+  const user = userEvent.setup();
+  const api = apiWith();
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue(privateStatus);
+  const warp = vi.fn().mockResolvedValue("started");
+  vi.stubGlobal("streamerDesktop", { warp });
+  window.history.replaceState({}, "", "/admin?tab=services");
+  render(<AdminApp api={api} />);
+  await user.click(await screen.findByRole("button", { name: "Connection" }));
+  expect(window.location.search).toContain("tab=connection");
+  const guide = within(
+    await screen.findByRole("region", { name: "Cloudflare One (WARP)" }),
+  );
+  await user.click(guide.getByRole("button", { name: "Devices" }));
+  expect(warp).not.toHaveBeenCalled();
+  await user.click(
+    guide.getByRole("button", { name: "Install Cloudflare One on this PC" }),
+  );
+  expect(warp).toHaveBeenCalledWith("install", undefined);
+  const signIn = guide.getByRole("button", {
+    name: "Start Cloudflare sign-in",
+  });
+  expect(signIn).toBeDisabled();
+  await user.type(guide.getByLabelText("Cloudflare team name"), "example-team");
+  await user.click(signIn);
+  expect(warp).toHaveBeenCalledWith("enroll", "example-team");
+});
 it("guides private WARP setup and shares the advertised address without a public Access app", async () => {
   const user = userEvent.setup();
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");

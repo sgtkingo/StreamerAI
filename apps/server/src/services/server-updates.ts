@@ -335,9 +335,11 @@ export class ServerUpdateService {
   }
 
   /** Downloads and verifies the archive of the offered release. */
-  async download(): Promise<ServerUpdateStatus> {
+  async download(waitForCompletion = true): Promise<ServerUpdateStatus> {
     this.#requireSupported();
     await this.#load();
+    if (!waitForCompletion && this.#state === "downloading")
+      return this.status();
     if (this.#operation) await this.#operation.catch(() => undefined);
     if (this.#state === "ready") return this.status();
     if (!this.#latest || !this.#envelopeText)
@@ -345,7 +347,9 @@ export class ServerUpdateService {
         "UPDATE_NOT_AVAILABLE",
         "No newer StreamerAI release is available.",
       );
-    await this.#startDownload();
+    const download = this.#startDownload();
+    if (waitForCompletion) await download;
+    else void download.catch(() => undefined);
     return this.status();
   }
 

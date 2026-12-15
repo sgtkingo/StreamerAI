@@ -141,6 +141,13 @@ export function buildRuntime(
         manifest.name === "@streamer-ai/server" ? "dist" : "src";
       compileDirectory(path.join(source, "src"), path.join(target, directory));
       const runtimeManifest = rewriteExports(manifest);
+      // Only public configuration belongs in a downloadable server package.
+      if (
+        manifest.name === "@streamer-ai/server" &&
+        process.env.GITHUB_REPOSITORY?.toLowerCase() === "sgtkingo/streamerai"
+      ) {
+        runtimeManifest.issuesRepository = "sgtkingo/StreamerAI";
+      }
       delete runtimeManifest.devDependencies;
       delete runtimeManifest.scripts;
       writeFileSync(

@@ -15,6 +15,7 @@ type Reports = {
   mode: "automatic" | "review";
   reports: Report[];
   githubConfigured: boolean;
+  official?: boolean;
 };
 const endpoint = "/api/v1/admin/reports";
 async function request(path: string, options?: RequestInit) {
@@ -118,7 +119,7 @@ export function ReportsAdmin() {
           <label className="field">
             Publishing mode
             <select
-              disabled={busy || !data.githubConfigured}
+              disabled={busy}
               value={data.mode}
               onChange={(e) => {
                 const mode = e.target.value as Reports["mode"];
@@ -146,8 +147,9 @@ export function ReportsAdmin() {
             </p>
           ) : (
             <AdminNote tone="warning">
-              Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server
-              to enable publishing.
+              {data.official
+                ? "Connect this household to Cloud to publish to GitHub. Reports stay in this inbox until published."
+                : "Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server to enable publishing."}
             </AdminNote>
           )}
         </section>

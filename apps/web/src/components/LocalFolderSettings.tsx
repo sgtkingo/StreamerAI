@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
-import type { LocalFolderConfig, StreamerApi } from "../api/client";
+import type {
+  LocalFolderConfig,
+  ServerFolders,
+  StreamerApi,
+} from "../api/client";
 import { safeErrorMessage } from "../api/client";
 import { useUpdateDraft } from "./updateDraft";
 
@@ -14,6 +18,19 @@ export function LocalFolderSettings({
   const [path, setPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [browser, setBrowser] = useState<ServerFolders | null>(null);
+  async function browse(folder?: string) {
+    if (!api.browseServerFolders) return run(() => api.selectLocalFolder());
+    setBusy(true);
+    setError("");
+    try {
+      setBrowser(await api.browseServerFolders(folder));
+    } catch (reason) {
+      setError(safeErrorMessage(reason));
+    } finally {
+      setBusy(false);
+    }
+  }
   // A typed path is a draft; updating must not implicitly add or scan a new folder.
   useUpdateDraft("local-folder-path", path, Boolean(path), (value) => {
     if (typeof value === "string") setPath(value);
@@ -63,16 +80,17 @@ export function LocalFolderSettings({
   return (
     <div className="local-folder-settings">
       <p className="integration-block__hint">
-        Select a folder when using StreamerAI in a browser on the home server.
-        Otherwise, enter the folder's absolute path as it appears on the server.
-        Subfolders are scanned automatically; symbolic links are skipped.
+        Choose a folder on your home server. StreamerAI scans its subfolders and
+        skips symbolic links. In Docker, use the mounted path inside the
+        container.
       </p>
       <div className="local-folder-settings__add">
         <button
           className="button button--secondary local-folder-settings__select"
           type="button"
           disabled={busy}
-          onClick={() => void run(() => api.selectLocalFolder())}
+          onClick={() => void browse()}
+          aria-expanded={!!browser}
         >
           <svg
             aria-hidden="true"
@@ -111,6 +129,59 @@ export function LocalFolderSettings({
           Add folder
         </button>
       </div>
+      {busy && <p role="status">Reading server folders…</p>}
+      {browser && (
+        <fieldset className="folder-browser" disabled={busy}>
+          <legend>Choose a server folder</legend>
+          <div>
+            <strong>{browser.path ?? "Drives and mounts"}</strong>
+            {browser.path && (
+              <button
+                type="button"
+                onClick={() => void browse(browser.parent ?? undefined)}
+              >
+                Up one level
+              </button>
+            )}
+          </div>
+          <ul>
+            {browser.folders.map((folder) => (
+              <li key={folder}>
+                <button type="button" onClick={() => void browse(folder)}>
+                  {folder.split(/[\\/]/).at(-1) || folder}
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!browser.folders.length && <p>No visible subfolders.</p>}
+          <div>
+            <button type="button" onClick={() => setBrowser(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button button--primary"
+              disabled={!browser.path}
+              onClick={() =>
+                void run(async () => {
+                  const next = await api.addLocalFolder(browser.path!);
+                  setBrowser(null);
+                  setPath("");
+                  return next;
+                })
+              }
+            >
+              Use this folder
+            </button>
+          </div>
+        </fieldset>
+      )}
+      <h4>Download destinations</h4>
+      <p className="integration-block__hint">
+        Choose a connected folder when saving a title. Library downloads go into{" "}
+        <code>.streamerai-downloads</code> and Fast search files into{" "}
+        <code>Fast Search</code> inside that folder.
+      </p>
       {config?.roots.length ? (
         <ul className="local-folder-settings__roots">
           {config.roots.map((root) => (

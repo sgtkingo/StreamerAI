@@ -169,6 +169,13 @@ export function ServerUpdatesPanel() {
     try {
       const value = await action();
       setStatus(value);
+      if (
+        name === "check" &&
+        value.state === "idle" &&
+        !value.error &&
+        value.checkedAt
+      )
+        showToast("Up to date", "success");
       return value;
     } catch (reason) {
       if (
@@ -231,7 +238,7 @@ export function ServerUpdatesPanel() {
           : "success";
   const label = {
     unsupported: "Unavailable",
-    idle: "Up to date",
+    idle: status.checkedAt ? "Up to date" : "Not checked yet",
     checking: "Checking…",
     available: `Version ${latestVersion} available`,
     downloading:
@@ -336,13 +343,25 @@ export function ServerUpdatesPanel() {
           not start, the previous one is restored automatically.
         </AdminNote>
       )}
-      {progress !== null && (
-        <progress
-          className="server-updates__progress"
-          max={100}
-          value={progress}
-          aria-label="Update download progress"
-        />
+      {(state === "downloading" || pending === "download") && (
+        <div role="status">
+          <progress
+            className="server-updates__progress"
+            max={100}
+            value={progress ?? undefined}
+            aria-label="Update download progress"
+          />
+          <small>
+            {progress === null
+              ? "Starting download…"
+              : megabytes(status.downloadedBytes ?? 0) +
+                " of " +
+                megabytes(status.downloadBytes!) +
+                " (" +
+                progress +
+                "%)"}
+          </small>
+        </div>
       )}
       {state === "ready" && status.downloadBytes && (
         <p>

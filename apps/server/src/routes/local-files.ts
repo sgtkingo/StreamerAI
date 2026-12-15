@@ -1,4 +1,6 @@
-import type { FastifyInstance } from "fastify";
+import { readdir, realpath, stat } from "node:fs/promises";
+import { dirname, isAbsolute, join, parse, resolve } from "node:path";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   LOCAL_MEDIA_EXTENSIONS,
   type LocalMediaLibrary,
@@ -14,6 +16,7 @@ export function registerLocalFilesRoutes(
   now: () => Date,
   downloads: OfflineDownloadManager,
   selectFolder: () => Promise<string | null> = pickServerFolder,
+  canBrowse: (request: FastifyRequest) => boolean = () => false,
 ): void {
   let selectingFolder = false;
   const updateState = async () => {
@@ -29,6 +32,75 @@ export function registerLocalFilesRoutes(
     ...library.getConfig(),
     availableExtensions: LOCAL_MEDIA_EXTENSIONS,
   });
+  // A service or container cannot display a native dialog in the viewer's session.
+  app.post<{ Body: { path?: string } }>(
+    "/api/v1/admin/local-folders/browse",
+    {
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          properties: { path: { type: "string", maxLength: 2048 } },
+        },
+      },
+    },
+    async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!canBrowse(request))
+        return reply
+          .code(403)
+          .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+      const requested = request.body.path;
+      const windows = process.platform === "win32";
+      if (!requested) {
+        const paths = windows
+          ? Array.from("ABCDEFGHIJKLMNOPQRSTUVWXYZ", (drive) => drive + ":\\")
+          : ["/"];
+        const roots = await Promise.all(
+          paths.map(async (path) =>
+            (await stat(path).catch(() => null))?.isDirectory() ? path : null,
+          ),
+        );
+        return { path: null, parent: null, folders: roots.filter(Boolean) };
+      }
+      try {
+        if (
+          !isAbsolute(requested) ||
+          (windows && !/^[a-z]:[\\/]/i.test(requested))
+        )
+          throw Error();
+        const path = await realpath(requested);
+        if (
+          resolve(requested) !== path &&
+          (!windows || resolve(requested).toLowerCase() !== path.toLowerCase())
+        )
+          throw Error();
+        const folders = (await readdir(path, { withFileTypes: true }))
+          .filter(
+            (entry) =>
+              entry.isDirectory() &&
+              !entry.isSymbolicLink() &&
+              !entry.name.startsWith(".") &&
+              !entry.name.startsWith("$"),
+          )
+          .map((entry) => join(path, entry.name))
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        return {
+          path,
+          parent: path === parse(path).root ? null : dirname(path),
+          folders,
+        };
+      } catch {
+        return reply.code(400).send({
+          error: {
+            code: "FOLDER_BROWSE_FAILED",
+            message:
+              "Cannot read that folder. Check the server's permissions or enter another path.",
+          },
+        });
+      }
+    },
+  );
   app.get("/api/v1/integrations/local-files", async () => ({
     ...config(),
   }));

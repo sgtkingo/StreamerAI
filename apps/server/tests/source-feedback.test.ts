@@ -18,6 +18,8 @@ it("shares separate profile votes across an account and validates file identity"
   databases.push(db);
   const preview = new PreviewContentProvider();
   const base = preview.bootstrapTitles().find((item) => item.kind === "movie")!;
+  // Equal freshness keeps the tie-break independent of the system clock.
+  const checkedAt = new Date().toISOString();
   const movie = CatalogTitleSchema.parse({
     ...base,
     sources: ["a", "b"].map((id) => ({
@@ -29,7 +31,7 @@ it("shares separate profile votes across an account and validates file identity"
       format: base.formats[0],
       seasonNumber: null,
       episodeNumber: null,
-      checkedAt: new Date().toISOString(),
+      checkedAt,
     })),
   });
   const app = createApp({

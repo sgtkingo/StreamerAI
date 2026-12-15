@@ -25,3 +25,20 @@ it("retains a failed report and retries with the same identifier", async () => {
     profileId: "alex",
   });
 });
+
+it("accepts a pasted screenshot on the chooser without selecting or unlocking a profile", async () => {
+  const send = vi.fn().mockResolvedValue(Response.json({ published: true }));
+  vi.stubGlobal("fetch", send);
+  render(<SupportPanel scope="chooser" />);
+  const input = screen.getByLabelText("What happened?");
+  fireEvent.change(input, { target: { value: "Unable to connect" } });
+  const file = new File(["data"], "screen.png", { type: "image/png" });
+  fireEvent.paste(input, { clipboardData: { files: [file] } });
+  expect(screen.getByText(/screen.png/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Send report" }));
+  await screen.findByText(/saved and published/);
+  const report = JSON.parse(send.mock.calls[0]![1].body);
+  expect(send.mock.calls[0]![0]).toBe("/api/v1/bug-reports");
+  expect(report.profileId).toBeUndefined();
+  expect(report.screenshot).toMatch(/^data:image\/png;base64,/);
+});

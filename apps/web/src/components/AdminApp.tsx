@@ -40,6 +40,7 @@ type AdminSection =
   | "cloud"
   | "profiles"
   | "devices"
+  | "connection"
   | "services"
   | "backups"
   | "updates"
@@ -53,6 +54,8 @@ const sectionCopy: Record<AdminSection, string> = {
     "Connect your household, check synchronization and manage your online account.",
   profiles: "Manage personal spaces, profile access and viewing data.",
   devices: "Approve new connections and manage who can use this home server.",
+  connection:
+    "Set up private access to your home server and connect devices through Cloudflare One.",
   services:
     "Services and the AI agent are shared by every profile in the household.",
   backups:
@@ -71,7 +74,7 @@ const navGroups: { label: string; items: AdminSection[] }[] = [
   },
   {
     label: "Configuration",
-    items: ["services", "backups", "updates", "security"],
+    items: ["services", "connection", "backups", "updates", "security"],
   },
   { label: "Help", items: ["support", "reports"] },
 ];
@@ -452,6 +455,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               Administration <span aria-hidden="true">/</span> {section}
             </p>
             <h1>
+              <AdminIcon name={section} />{" "}
               {section === "reports"
                 ? "Reports and bugs"
                 : section[0]!.toUpperCase() + section.slice(1)}
@@ -555,7 +559,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               onPairingResolved={clearPairingLink}
             />
           )}
-          {section === "services" && <CloudflareTunnelSetup api={api} />}
+          {section === "connection" && <CloudflareTunnelSetup api={api} />}
           {section === "services" &&
             (first ? (
               <>
