@@ -1,18 +1,27 @@
-// The planet and corona are painted once per resize. Only the terrain and
-// nearby particles need to be projected again as the camera moves.
-const canvas = document.querySelector("#sky");
-const ctx = canvas.getContext("2d", { alpha: false });
-const backdrop = document.createElement("canvas");
-const sky = backdrop.getContext("2d");
+const sky = document.querySelector("#sky");
 const palettes = [
-  [255, 31, 32],
-  [75, 141, 255],
   [255, 158, 53],
+  [75, 141, 255],
+  [199, 75, 67],
 ];
 const scenes = {
-  cs: ["Zatmění", "Polární noc", "Zlatá hodina"],
-  en: ["Eclipse", "Polar night", "Golden hour"],
+  cs: ["Zlatá hodina", "Polární noc", "Zatmění"],
+  en: ["Golden hour", "Polar night", "Eclipse"],
 };
+
+// Each depth band has a transparent area above its crest. The compositor
+// can move it independently without tracing the entire height field again.
+function layer(tag = "canvas") {
+  const element = document.createElement(tag);
+  sky.append(element);
+  return element;
+}
+const starsLayer = layer();
+const planet = layer("div");
+planet.className = "planet";
+const corona = [layer(), layer()];
+const terrain = Array.from({ length: 6 }, () => layer());
+const sparks = layer();
 const motion = document.querySelector("#motion");
 const reduced = matchMedia("(prefers-reduced-motion: reduce)");
 let paused = reduced.matches;
@@ -26,7 +35,6 @@ let targetX = 0,
 let time = 0,
   frame = 0,
   last = 0;
-let interval = 1000 / 30;
 const TAU = Math.PI * 2;
 let seed = 2371;
 function random() {
@@ -66,103 +74,109 @@ function clouds(x, y) {
   }
   return sum;
 }
-function paintSky() {
-  const density = Math.min(scale, 1550 / width, 1120 / height);
-  const w = (backdrop.width = Math.round(width * density));
-  const h = (backdrop.height = Math.round(height * density));
-  const pixels = sky.createImageData(w, h);
-  const data = pixels.data;
-  const rgb = palettes[scene];
-  const r = radius * density;
-  for (let row = 0; row < h; row++) {
-    const y = (row - cy * density) / r;
-    for (let col = 0; col < w; col++) {
-      const x = (col - cx * density) / r;
-      const d = Math.sqrt(x * x + y * y);
-      const edge = d - 1;
-      const i = (row * w + col) * 4;
-      data[i + 3] = 255;
-      const grain = (random() - 0.5) * 5;
-      const sun = Math.exp(-((x + 0.73) ** 2 + (y - 0.68) ** 2) * 2.1);
-      const rim = 0.08 + 0.72 * sun + 0.28 * Math.max(0, x - y);
-      let intensity = 0,
-        light = 0;
-      if (edge > 0) {
-        const dust = clouds(x * 3 + 13, y * 3 + 31);
-        const wisps = clouds((10 * x) / d + dust * 2, (10 * y) / d + dust * 2);
-        const rays = Math.pow(wisps, 3) * 5;
-        const hot = 1 + sun * 1.6;
-        intensity =
-          (0.16 + 1.2 * rim) *
-          (0.26 + 1.9 * dust * dust) *
-          Math.exp(-edge * 1.8);
-        intensity += hot * (0.46 + rays) * Math.exp(-edge * 10);
-        intensity +=
-          0.18 *
-          Math.pow(dust * 1.4, 3) *
-          Math.exp(-Math.abs(y + 0.45 * x - 0.22) * 1.3);
-        intensity +=
-          0.28 * Math.exp(-Math.abs(y - 0.95) * 5 - Math.abs(x) * 0.5);
-        light += rim * Math.exp(-edge * 45) * (0.23 + 0.6 * rays);
-      } else {
-        const texture = clouds(4 * x, 4 * y);
-        intensity =
-          0.01 +
-          0.045 * texture * texture +
-          rim * (0.36 + texture) * Math.exp(edge * 23);
-        intensity += 0.12 * sun * texture;
-      }
-      light += Math.exp(-Math.abs(edge) * r * 0.69) * (0.2 + 1.6 * rim);
-      const glare = Math.exp(
-        -Math.abs(y - 0.68) * 90 - Math.abs(x + 0.73) * 2.9,
-      );
-      light += 0.42 * glare + 1.75 * Math.pow(sun, 60);
-      intensity += 0.7 * glare + 1.65 * Math.pow(sun, 12);
-      for (let channel = 0; channel < 3; channel++) {
-        data[i + channel] =
-          [6, 6, 9][channel] +
-          grain +
-          rgb[channel] * intensity +
-          light * [250, 213, 181][channel];
-      }
+// Two currents share a single noise map. Sample only the annulus and
+// tint it on scene changes. The sharp limb is drawn separately at native resolution.
+function createCoronaMap() {
+  const size = 480;
+  const opacity = new Uint8ClampedArray(size * size);
+  const r = size / 3.2;
+  for (let row = 0; row < size; row++) {
+    const y = (row - size / 2) / r;
+    for (let col = 0; col < size; col++) {
+      const x = (col - size / 2) / r;
+      const d = Math.sqrt(x * x + y * y),
+        edge = d - 1;
+      if (edge < 0 || edge > 0.58) continue;
+      const swirl = clouds(x * 4, y * 4) * 1.8;
+      const wisps = clouds((11 * x) / d + swirl, (11 * y) / d + swirl);
+      const fade = Math.min(1, (0.58 - edge) * 8, edge * 50);
+      opacity[row * size + col] = 520 * wisps ** 3 * Math.exp(-edge * 6) * fade;
     }
   }
-  sky.putImageData(pixels, 0, 0);
-  sky.fillStyle = "#fff";
-  for (const [x, y, size, alpha] of stars) {
-    if (Math.hypot(x * width - cx, y * height - cy) < radius) continue;
-    sky.globalAlpha = alpha * 0.75;
-    sky.fillRect(x * w, y * h, 0.6 + size ** 4 * 1.7, 0.6 + size ** 4 * 1.7);
+  return opacity;
+}
+const coronaMap = createCoronaMap();
+function tintCorona() {
+  const [red, green, blue] = palettes[scene];
+  const size = Math.sqrt(coronaMap.length);
+  const ctx = corona[0].getContext("2d");
+  const image = ctx.createImageData(size, size);
+  const data = image.data;
+  for (let i = 0; i < coronaMap.length; i++) {
+    data[i * 4] = red;
+    data[i * 4 + 1] = green;
+    data[i * 4 + 2] = blue;
+    data[i * 4 + 3] = coronaMap[i];
   }
-  sky.globalAlpha = 1;
+  for (const canvas of corona) {
+    if (canvas.width !== size) canvas.width = canvas.height = size;
+    canvas.getContext("2d").putImageData(image, 0, 0);
+  }
+  sky.style.setProperty("--glow", palettes[scene].join(" "));
+}
+function place(element, x, y, w, h) {
+  Object.assign(element.style, {
+    left: x + "px",
+    top: y + "px",
+    width: w + "px",
+    height: h + "px",
+  });
+}
+function surface(canvas, x, y, w, h) {
+  place(canvas, x, y, w, h);
+  const ctx = canvas.getContext("2d");
+  const pixelWidth = Math.ceil(w * scale);
+  const pixelHeight = Math.ceil(h * scale);
+  if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+    canvas.width = pixelWidth;
+    canvas.height = pixelHeight;
+  } else {
+    ctx.resetTransform();
+    ctx.clearRect(0, 0, pixelWidth, pixelHeight);
+  }
+  ctx.setTransform(scale, 0, 0, scale, -x * scale, -y * scale);
+  return ctx;
+}
+function paintStars() {
+  const ctx = surface(starsLayer, 0, 0, width, height);
+  ctx.fillStyle = "#fff";
+  for (const [x, y, size, alpha] of stars) {
+    ctx.globalAlpha = alpha * 0.7;
+    const side = 0.5 + size ** 4 * 1.6;
+    ctx.fillRect(x * width, y * height, side, side);
+  }
 }
 function resize() {
-  width = canvas.clientWidth;
-  height = canvas.clientHeight;
-  if (!width || !height) return;
+  const w = sky.clientWidth,
+    h = sky.clientHeight;
+  if (!w || !h) return;
+  const density = Math.min(devicePixelRatio, 1.5, 1900 / w);
+  if (width === w && height === h && scale === density) return;
+  width = w;
+  height = h;
+  scale = density;
   compact = width <= 690;
-  scale = Math.min(devicePixelRatio, 1.65, 2050 / width);
-  canvas.width = Math.round(width * scale);
-  canvas.height = Math.round(height * scale);
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
   radius = compact
     ? Math.min(width * 0.289, 155)
     : Math.min(width * 0.171, height * 0.286);
   cx = width * (compact ? 0.55 : width < 910 ? 0.794 : 0.739);
   cy = compact ? height - radius * 1.73 - 65 : height * 0.443;
-  paintSky();
+  sky.style.setProperty("--radius", radius + "px");
+  place(planet, cx - radius, cy - radius, radius * 2, radius * 2);
+  for (const layer of corona) {
+    place(
+      layer,
+      cx - radius * 1.6,
+      cy - radius * 1.6,
+      radius * 3.2,
+      radius * 3.2,
+    );
+  }
+  paintStars();
+  paintTerrain();
   draw();
 }
-function draw() {
-  const moveX = cameraX * radius * 0.062,
-    moveY = cameraY * radius * 0.046;
-  ctx.drawImage(
-    backdrop,
-    -width * 0.017 + moveX,
-    -height * 0.018 + moveY,
-    width * 1.034,
-    height * 1.036,
-  );
+function paintTerrain() {
   const horizon = cy + radius * 0.53;
   const color = palettes[scene].join(",");
   const rows = compact ? 65 : 95;
@@ -170,28 +184,36 @@ function draw() {
   const unit = Math.max(radius, width * 0.19);
   // Project a height field in strips from back to front. Filling the near
   // side of each strip occludes the lines behind its crest.
+  const top = Math.max(0, Math.floor(horizon - unit * 0.8));
+  const contexts = terrain.map((canvas) =>
+    surface(
+      canvas,
+      -width * 0.08,
+      top,
+      width * 1.16,
+      height - top + unit * 0.25,
+    ),
+  );
   for (let layer = 0; layer <= rows; layer++) {
+    const band = Math.floor((layer * terrain.length) / (rows + 1));
+    const ctx = contexts[band];
     const depth = layer / rows;
     const z = 4.8 - 4.1 * depth;
     const perspective = 1 / z;
-    const center = cx + moveX * perspective * 8;
-    const y0 =
-      horizon + unit * (1.97 * perspective - 0.31) + moveY * perspective * 6;
-    const phase = time * 0.23;
+    const y0 = horizon + unit * (1.97 * perspective - 0.31);
     const path = new Path2D();
     let firstX = 0,
       lastX = 0;
     for (let j = 0; j <= cols; j++) {
-      const x =
-        (j / cols - 0.5) * width * 1.24 + width * 0.5 + moveX * perspective * 3;
-      const u = (x - center) / unit;
+      const x = (j / cols - 0.5) * width * 1.18 + width * 0.5;
+      const u = (x - cx) / unit;
       const world = u * z;
       const ridge =
-        0.48 * Math.sin(world * 0.78 + z * 2 + phase) +
-        0.35 * Math.sin(world * 1.44 - z * 3.1 + phase * 0.6) +
+        0.48 * Math.sin(world * 0.78 + z * 2) +
+        0.35 * Math.sin(world * 1.44 - z * 3.1) +
         0.17 * Math.cos(world * 2.35 + z * 0.8);
       const detail =
-        noise(world * 0.85 + 15, z * 2.1 + phase) * 0.34 +
+        noise(world * 0.85 + 15, z * 2.1) * 0.34 +
         noise(world * 2.5 + 42, z * 6) * 0.12;
       const valley = 1 - Math.exp(-u * u * 1.3);
       const height3d =
@@ -209,8 +231,8 @@ function draw() {
       lastX = x;
     }
     const fill = new Path2D(path);
-    fill.lineTo(lastX, height + 10);
-    fill.lineTo(firstX, height + 10);
+    fill.lineTo(lastX, height + unit * 0.25);
+    fill.lineTo(firstX, height + unit * 0.25);
     fill.closePath();
     ctx.fillStyle =
       "rgb(" +
@@ -228,29 +250,56 @@ function draw() {
     ctx.lineWidth = 0.6 + 1.05 * depth;
     ctx.stroke(path);
   }
-  for (let i = 0; i < 200; i++) {
+  const dust = surface(sparks, -width * 0.06, 0, width * 1.12, height);
+  dust.fillStyle = "rgb(" + color + ")";
+  for (let i = 0; i < (compact ? 75 : 190); i++) {
     const [x, y, size, alpha] = stars[i];
-    const px = x * width + moveX * size * 7 + Math.sin(time * 0.4 + y * 30) * 5;
-    const py =
-      horizon +
-      (((((y * height - time * size * 10) % height) + height) % height) -
-        height * 0.46);
-    ctx.fillStyle = "rgba(" + color + "," + alpha * 0.94 + ")";
-    ctx.beginPath();
-    ctx.arc(px, py, size * size * 1.8 + 0.28, 0, TAU);
-    ctx.fill();
+    dust.globalAlpha = alpha * 0.75;
+    dust.beginPath();
+    dust.arc(
+      x * width,
+      horizon + (y - 0.45) * height,
+      size * size * 1.6 + 0.28,
+      0,
+      TAU,
+    );
+    dust.fill();
   }
 }
+function translate(element, x, y, extra = "") {
+  element.style.transform = "translate3d(" + x + "px," + y + "px,0) " + extra;
+}
+function draw() {
+  const x = cameraX * radius * 0.058,
+    y = cameraY * radius * 0.046;
+  translate(planet, x, y);
+  translate(corona[0], x, y, "rotate(" + time * 0.067 + "rad)");
+  translate(
+    corona[1],
+    x,
+    y,
+    "rotate(" + (-time * 0.042 + 2) + "rad) scaleX(-1)",
+  );
+  terrain.forEach((canvas, index) => {
+    const depth = (index + 1) / terrain.length;
+    const drift = Math.sin(time * 0.21 + index * 0.8) * radius * 0.04;
+    const lift = Math.cos(time * 0.29 + index) * radius * 0.012;
+    translate(canvas, (x + drift) * depth * 2.35, (y + lift) * depth * 1.65);
+  });
+  translate(
+    sparks,
+    x * 2.6 + Math.sin(time * 0.3) * 9,
+    y * 2.4 + Math.cos(time * 0.39) * 17,
+  );
+}
 function tick(now) {
-  if (now - last >= interval - 1) {
-    time += Math.min(0.075, (now - last) / 1000);
-    const start = performance.now();
-    last = now;
-    cameraX += (targetX - cameraX) * 0.09;
-    cameraY += (targetY - cameraY) * 0.09;
-    draw();
-    interval = performance.now() - start > 22 ? 1000 / 15 : 1000 / 30;
-  }
+  const elapsed = Math.min(0.06, (now - last) / 1000);
+  last = now;
+  time += elapsed;
+  const follow = 1 - Math.exp(-elapsed * 4.5);
+  cameraX += (targetX - cameraX) * follow;
+  cameraY += (targetY - cameraY) * follow;
+  draw();
   frame = requestAnimationFrame(tick);
 }
 function schedule() {
@@ -285,7 +334,8 @@ function labels() {
 function changeScene(step) {
   scene = (scene + step + palettes.length) % palettes.length;
   labels();
-  paintSky();
+  tintCorona();
+  paintTerrain();
   draw();
 }
 document.querySelector("#prev").onclick = () => changeScene(-1);
@@ -313,8 +363,10 @@ window.addEventListener(
 new IntersectionObserver(([entry]) => {
   visible = entry.isIntersecting;
   schedule();
-}).observe(canvas);
-new ResizeObserver(resize).observe(canvas);
+}).observe(sky);
+new ResizeObserver(resize).observe(sky);
+tintCorona();
+resize();
 document.querySelector(".controls").hidden = false;
 labels();
 schedule();
