@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.20.5 (2026-12-15)
+
 ### Fixed
 
 - Server discovery prefers the local network and paired address, checks the
