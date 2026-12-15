@@ -157,45 +157,13 @@ footer a:hover,
   height: 100%;
   z-index: -2;
 }
+#sky:not(:empty) {
+  background: #060609;
+}
 #sky > * {
   position: absolute;
   pointer-events: none;
   transform-origin: center;
-}
-#sky .planet {
-  border-radius: 50%;
-  background:
-    radial-gradient(
-      circle at 20% 85%,
-      rgb(var(--glow) / 0.13),
-      transparent 60%
-    ),
-    #09080a;
-  box-shadow:
-    inset 0 0 calc(var(--radius) * 0.08) rgb(var(--glow) / 0.74),
-    0 0 3px 1px #fff3d4,
-    0 0 calc(var(--radius) * 0.08) 4px rgb(var(--glow)),
-    0 0 calc(var(--radius) * 0.34) calc(var(--radius) * 0.05)
-      rgb(var(--glow) / 0.67),
-    0 0 calc(var(--radius) * 0.95) calc(var(--radius) * 0.17)
-      rgb(var(--glow) / 0.35);
-}
-.planet:after {
-  content: "";
-  position: absolute;
-  width: 110%;
-  height: 45%;
-  left: -48.3%;
-  top: 52.5%;
-  background:
-    radial-gradient(ellipse, #fff8f1 0%, #fff8ef77 3%, transparent 10%),
-    radial-gradient(ellipse 52% 2%, #fff5dcaa, transparent),
-    radial-gradient(
-      ellipse 21% 49%,
-      rgb(var(--glow) / 0.78),
-      rgb(var(--glow) / 0.23) 45%,
-      transparent
-    );
 }
 .hero:after {
   content: "";

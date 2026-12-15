@@ -17,9 +17,12 @@ function layer(tag = "canvas") {
   return element;
 }
 const starsLayer = layer();
-const planet = layer("div");
-planet.className = "planet";
+// The stationary rim and flare are baked into the translucent foreground.
+// Only the two currents underneath it rotate.
 const corona = [layer(), layer()];
+const planet = layer("img");
+planet.alt = "";
+const snapshots = ["gold.webp", "blue.webp", "red.webp"];
 const terrain = Array.from({ length: 6 }, () => layer());
 const sparks = layer();
 const motion = document.querySelector("#motion");
@@ -75,7 +78,7 @@ function clouds(x, y) {
   return sum;
 }
 // Two currents share a single noise map. Sample only the annulus and
-// tint it on scene changes. The sharp limb is drawn separately at native resolution.
+// tint it on scene changes.
 function createCoronaMap() {
   const size = 480;
   const opacity = new Uint8ClampedArray(size * size);
@@ -90,7 +93,7 @@ function createCoronaMap() {
       const swirl = clouds(x * 4, y * 4) * 1.8;
       const wisps = clouds((11 * x) / d + swirl, (11 * y) / d + swirl);
       const fade = Math.min(1, (0.58 - edge) * 8, edge * 50);
-      opacity[row * size + col] = 520 * wisps ** 3 * Math.exp(-edge * 6) * fade;
+      opacity[row * size + col] = 780 * wisps ** 3 * Math.exp(-edge * 4) * fade;
     }
   }
   return opacity;
@@ -112,7 +115,7 @@ function tintCorona() {
     if (canvas.width !== size) canvas.width = canvas.height = size;
     canvas.getContext("2d").putImageData(image, 0, 0);
   }
-  sky.style.setProperty("--glow", palettes[scene].join(" "));
+  planet.src = snapshots[scene];
 }
 function place(element, x, y, w, h) {
   Object.assign(element.style, {
@@ -161,8 +164,9 @@ function resize() {
     : Math.min(width * 0.171, height * 0.286);
   cx = width * (compact ? 0.55 : width < 910 ? 0.794 : 0.739);
   cy = compact ? height - radius * 1.73 - 65 : height * 0.443;
-  sky.style.setProperty("--radius", radius + "px");
-  place(planet, cx - radius, cy - radius, radius * 2, radius * 2);
+  // In each snapshot, the planet spans 2 of the image's 4.5 radii.
+  const extent = radius * 2.25;
+  place(planet, cx - extent, cy - extent, extent * 2, extent * 2);
   for (const layer of corona) {
     place(
       layer,
