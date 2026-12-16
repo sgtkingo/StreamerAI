@@ -6,7 +6,25 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Share a Cloud connection link, QR code or six-digit code to start pairing a
+  device with a home server. The household owner still approves the device
+  locally.
+- Disconnect the current device from the profile chooser. The app asks for
+  confirmation before removing the pairing.
+
+### Improved
+
+- Manage download storage separately from folders scanned for local media.
+  StreamerAI can prioritize titles already downloaded to the home server.
+
+### Fixed
+
+- Rain, snow, storms and seasonal effects resume after pausing. Fog and clouds
+  move when theme animations are enabled.
+- Appearance settings can allow theme motion on devices that request reduced
+  motion. The performance option pauses theme effects only.
 
 ## v0.20.6 (2026-12-15)
 
