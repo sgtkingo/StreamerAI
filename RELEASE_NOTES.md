@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.22.0 (2026-12-16)
+
 ### Added
 
 - Turn on **Use WARP for auto-connect** to share the server's private address.
