@@ -28,3 +28,4 @@ Také ještě uprav UI/UX chybové hlášky.
 10. Animace se zastavili i bez zapnuté Optimalizace. Optimalizace by měla vypnout jen animace spojené s Theme.
 
 11. Clouflare Tunnel průvodce by si mohl sám stáhnout a nainstalovat Cloudflare One Client - případně jej i nakonfigurovat
+

@@ -25,6 +25,8 @@ and approved future decisions remain authoritative in [`../instructions`](../ins
   search, agent and sync providers.
 - [`HARNESS_PLAN.md`](HARNESS_PLAN.md) - planned local-model harness improvements,
   web search and the model test results behind them.
+- [`HARNESS_HANDOFF.md`](HARNESS_HANDOFF.md) - implementation brief for that work,
+  starting with AI source selection.
 - [`VALIDATION.md`](VALIDATION.md) - second-sight findings, verified invariants
   and external release gates.
 - [`FIRST_FLIGHT.md`](FIRST_FLIGHT.md) - observed Docker, Ollama and responsive UI
