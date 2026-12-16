@@ -1784,6 +1784,32 @@ export class AccountAuthService {
         );
       }
     });
+    app.post("/api/v1/auth/disconnect", async (request, reply) => {
+      const problem = await this.options.localAccess?.disconnectCurrent(
+        request,
+        reply,
+      );
+      if (problem)
+        return error(
+          reply,
+          409,
+          problem,
+          "This device could not be disconnected.",
+        );
+      // Leave the household's cloud connection and other devices intact.
+      const session = this.session(request);
+      if (session) this.options.database.auth.revokeSession(session.tokenHash);
+      setCookie(
+        reply,
+        request,
+        COOKIE,
+        "",
+        0,
+        this.options.localAccess?.publicOrigin(request) ??
+          this.options.webOrigin,
+      );
+      return reply.code(204).send();
+    });
     app.post("/api/v1/auth/logout", async (request, reply) => {
       const context = this.context(request);
       if (context?.session) {

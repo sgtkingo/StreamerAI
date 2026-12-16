@@ -135,6 +135,65 @@ async function connect(
   });
 }
 
+it("disconnects only the requesting installation and allows recovery with the Master PIN", async () => {
+  const { app, cloudRequests } = server((cloud = fixture()), "disconnect");
+  const admin = await owner(app);
+  await setup(app, admin);
+  const authorize = (admin: boolean) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/installation/authorize",
+      headers,
+      payload: { masterPin: "01234567", admin },
+    });
+  const status = async (cookie: string) =>
+    (
+      await app.inject({
+        url: "/api/v1/installation/status",
+        headers: { ...headers, cookie },
+      })
+    ).json();
+  const disconnect = (cookie: string, clientId: string) =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/auth/disconnect",
+      headers: { ...headers, cookie },
+      payload: { clientId },
+    });
+  const viewer = getCookie(await authorize(false));
+  const ownerId = (await status(admin)).clientId;
+  const viewerId = (await status(viewer)).clientId;
+  expect(viewerId).toBeTruthy();
+  expect((await disconnect(viewer, ownerId)).statusCode).toBe(409);
+  expect((await status(viewer)).paired).toBe(true);
+  const result = await disconnect(viewer, viewerId);
+  expect(result.statusCode).toBe(204);
+  for (const name of [
+    "streamer_installation",
+    "streamer_local_pair",
+    "streamer_session",
+  ]) {
+    expect(result.cookies.find((cookie) => cookie.name === name)?.maxAge).toBe(
+      0,
+    );
+  }
+  expect((await status(viewer)).paired).toBe(false);
+  expect(
+    (
+      await app.inject({
+        url: "/api/v1/profiles",
+        headers: { ...headers, cookie: viewer },
+      })
+    ).statusCode,
+  ).toBe(401);
+  expect((await status(admin)).role).toBe("owner");
+  expect((await disconnect(admin, ownerId)).statusCode).toBe(204);
+  expect((await status(admin)).paired).toBe(false);
+  const restored = await authorize(true);
+  expect((await status(getCookie(restored))).role).toBe("owner");
+  expect(cloudRequests).toEqual([]);
+});
+
 it("pairs clients locally, preserves the household and PIN through cloud attach/detach, and authorizes cloud recovery locally", async () => {
   const f = (cloud = fixture()),
     first = server(f, "first"),

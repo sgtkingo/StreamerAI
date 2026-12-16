@@ -16,6 +16,8 @@ interface ProfileChooserProps {
   error?: string;
   onRetry?: () => void;
   accountName?: string;
+  onDisconnect?: () => Promise<void>;
+  serverRole?: "owner" | "viewer" | null;
   onSignOut?: () => Promise<void>;
 }
 
@@ -26,9 +28,14 @@ export function ProfileChooser({
   error,
   onRetry,
   accountName,
+  onDisconnect,
+  serverRole,
   onSignOut,
 }: ProfileChooserProps) {
   const theme = useTheme();
+  const disconnectDialog = useRef<HTMLDialogElement>(null);
+  const [disconnecting, setDisconnecting] = useState(false);
+  const [disconnectError, setDisconnectError] = useState("");
   const reportDialog = useRef<HTMLDialogElement>(null);
   const chooseServer = (
     window as Window & {
@@ -212,7 +219,70 @@ export function ProfileChooser({
             <AdminIcon name="reports" />
             Report a bug
           </button>
+          {onDisconnect && (
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              onClick={() => {
+                setDisconnectError("");
+                disconnectDialog.current?.showModal();
+              }}
+            >
+              <AdminIcon name="disconnect" />
+              Disconnect from server
+            </button>
+          )}
         </div>
+        {onDisconnect && (
+          <dialog
+            ref={disconnectDialog}
+            className="profile-chooser__form profile-disconnect"
+            aria-labelledby="disconnect-title"
+            aria-describedby="disconnect-description"
+            onCancel={(event) => {
+              if (disconnecting) event.preventDefault();
+            }}
+          >
+            <h2 id="disconnect-title">Disconnect from server?</h2>
+            <p id="disconnect-description">
+              {serverRole === "owner"
+                ? "To restore administrator access on this device, use your Master PIN in household administration."
+                : serverRole === "viewer"
+                  ? "You’ll need to pair this device again to watch."
+                  : "You can reconnect to this local server at any time."}{" "}
+              Your profiles, downloads and other devices won’t be affected.
+            </p>
+            {disconnectError && <p role="alert">{disconnectError}</p>}
+            <div className="profile-chooser__actions">
+              <button
+                type="button"
+                className="button button--secondary"
+                disabled={disconnecting}
+                onClick={() => disconnectDialog.current?.close()}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="button button--danger"
+                disabled={disconnecting}
+                onClick={async () => {
+                  setDisconnecting(true);
+                  setDisconnectError("");
+                  try {
+                    await onDisconnect();
+                  } catch (reason) {
+                    setDisconnectError(safeErrorMessage(reason));
+                  } finally {
+                    setDisconnecting(false);
+                  }
+                }}
+              >
+                {disconnecting ? "Disconnecting…" : "Disconnect"}
+              </button>
+            </div>
+          </dialog>
+        )}
         <dialog
           ref={reportDialog}
           aria-label="Report a bug"

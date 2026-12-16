@@ -8943,6 +8943,22 @@ textarea:not(:disabled):hover {
   max-width: min(94vw, 560px);
   text-align: left;
 }
+.profile-disconnect {
+  max-width: calc(100vw - 32px);
+  padding: clamp(18px, 5vw, 30px);
+  color: var(--white);
+  text-align: left;
+}
+.profile-disconnect p {
+  line-height: 1.5;
+}
+.profile-disconnect [role="alert"] {
+  color: #ff9ba0;
+}
+.profile-disconnect .profile-chooser__actions {
+  flex-wrap: wrap;
+}
+.profile-disconnect::backdrop,
 .profile-report::backdrop {
   background: #000b;
 }

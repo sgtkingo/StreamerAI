@@ -5,7 +5,7 @@ import {
 } from "@streamer-ai/contracts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
-import type { AuthStatus, StreamerApi } from "./api/client";
+import { ApiError, type AuthStatus, type StreamerApi } from "./api/client";
 
 vi.mock("./theme/AmbientBackground", () => ({ AmbientBackground: () => null }));
 vi.mock("./components/AppShell", () => ({
@@ -63,7 +63,81 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function disconnectButton() {
+  const button = await screen.findByRole("button", {
+    name: "Disconnect from server",
+  });
+  // jsdom does not implement native modal dialogs.
+  const dialog = document.querySelector<HTMLDialogElement>(
+    ".profile-disconnect",
+  )!;
+  dialog.showModal = () => {
+    dialog.open = true;
+  };
+  dialog.close = () => {
+    dialog.open = false;
+  };
+  return button;
+}
+
 describe("account access and profile PIN", () => {
+  it("requires confirmation and returns the disconnected device to pairing", async () => {
+    const api = makeApi();
+    api.getInstallationStatus = vi
+      .fn()
+      .mockResolvedValueOnce({
+        enabled: true,
+        claimed: true,
+        paired: true,
+        role: "viewer",
+        clientId: "tv",
+      })
+      .mockResolvedValue({
+        enabled: true,
+        claimed: true,
+        paired: false,
+        role: null,
+      });
+    api.disconnectServer = vi.fn().mockResolvedValue(undefined);
+    render(<App api={api} />);
+    const button = await disconnectButton();
+    fireEvent.click(button);
+    expect(
+      screen.getByRole("dialog", { name: "Disconnect from server?" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.disconnectServer).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+    expect(
+      await screen.findByRole("button", { name: "Show pairing code" }),
+    ).toBeVisible();
+    expect(api.disconnectServer).toHaveBeenCalledExactlyOnceWith("tv");
+    expect(api.getProfiles).toHaveBeenCalledTimes(1);
+    expect(api.logout).not.toHaveBeenCalled();
+  });
+
+  it("keeps a failed disconnect visible and waits for explicit local reconnection after retry", async () => {
+    const api = makeApi();
+    api.disconnectServer = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError("Please retry."))
+      .mockResolvedValue(undefined);
+    render(<App api={api} />);
+    fireEvent.click(await disconnectButton());
+    const confirm = screen.getByRole("button", { name: "Disconnect" });
+    fireEvent.click(confirm);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Please retry.");
+    fireEvent.click(confirm);
+    const reconnect = await screen.findByRole("button", { name: "Reconnect" });
+    expect(api.getProfiles).toHaveBeenCalledTimes(1);
+    fireEvent.click(reconnect);
+    expect(
+      await screen.findByRole("button", { name: "Disconnect from server" }),
+    ).toBeVisible();
+    expect(api.getProfiles).toHaveBeenCalledTimes(2);
+  });
   it("sends an unfinished household to administration without cloud or account choices", async () => {
     const api = makeApi({
       ...loggedIn,
