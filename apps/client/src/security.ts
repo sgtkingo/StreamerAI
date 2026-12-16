@@ -1,5 +1,66 @@
 import { normalizeServerUrl } from "@streamer-ai/discovery";
 
+const cloudOrigin = "https://cloud.streamer-ai.workers.dev";
+const qrKey = /^[0-9a-f]{64}$/;
+
+export async function resolveCloudConnection(
+  input: string,
+  fetcher: typeof fetch,
+  signal?: AbortSignal,
+): Promise<string> {
+  const url = URL.parse(input);
+  const key =
+    url?.origin === cloudOrigin && url.pathname === "/connect"
+      ? url.hash.slice(1)
+      : "";
+  const code = /^\d{6}$/.test(input) ? input : "";
+  if (!code && !qrKey.test(key)) return input;
+  const timeout = AbortSignal.timeout(10_000);
+  const response = await fetcher(
+    `${cloudOrigin}/v1/connection-invites/resolve`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(code ? { code } : { key }),
+      redirect: "error",
+      signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    },
+  ).catch((error: unknown) => {
+    signal?.throwIfAborted();
+    throw new Error(
+      "Cloud pairing is unavailable. Check your internet connection and try again.",
+      { cause: error },
+    );
+  });
+  if (response.status === 404)
+    throw new Error(
+      "This invitation has expired or is no longer available. Ask the server owner for a new code.",
+    );
+  if (response.status === 429)
+    throw new Error(
+      "Too many code attempts. Wait a few minutes and try again.",
+    );
+  if (!response.ok)
+    throw new Error("Cloud pairing is unavailable. Try again shortly.");
+  const data = (await response.json()) as {
+    origin?: unknown;
+    serverId?: unknown;
+  };
+  if (
+    typeof data.origin !== "string" ||
+    typeof data.serverId !== "string" ||
+    !data.serverId
+  )
+    throw new Error("Cloud pairing returned invalid server information.");
+  const link = new URL("streamerai://connect");
+  link.search = new URLSearchParams({
+    url: data.origin,
+    serverId: data.serverId,
+    invitation: key || "manual",
+  }).toString();
+  return link.href;
+}
+
 export const REMOTE_WEB_PREFERENCES = Object.freeze({
   sandbox: true,
   contextIsolation: true,
@@ -45,6 +106,7 @@ export function isServerMicrophoneRequest(
 export function parseConnectionInput(value: unknown): {
   url: string;
   expectedServerId?: string;
+  invitation?: string;
 } {
   if (typeof value !== "string" || value.length > 4096)
     throw new Error("Enter a server address or scan its connection QR code.");
@@ -55,9 +117,19 @@ export function parseConnectionInput(value: unknown): {
     const serverId = link.searchParams.get("serverId");
     if (serverId && !/^[a-zA-Z0-9:_-]{1,160}$/.test(serverId))
       throw new Error("Invalid server identity.");
+    const url = normalizeServerUrl(link.searchParams.get("url") ?? "");
+    const invitation = link.searchParams.get("invitation");
+    if (
+      invitation !== null &&
+      (!serverId ||
+        !url.startsWith("https://") ||
+        (invitation !== "manual" && !qrKey.test(invitation)))
+    )
+      throw new Error("Invalid server invitation.");
     return {
-      url: normalizeServerUrl(link.searchParams.get("url") ?? ""),
+      url,
       ...(serverId ? { expectedServerId: serverId } : {}),
+      ...(invitation ? { invitation } : {}),
     };
   }
   return { url: normalizeServerUrl(value) };

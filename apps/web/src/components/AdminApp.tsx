@@ -24,7 +24,7 @@ import {
 import { IntegrationManager } from "./IntegrationManager";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { SpeechSetup } from "./SpeechSetup";
-import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
+import { ConnectionSettings } from "./ConnectionSettings";
 import { SupportPanel } from "./SupportPanel";
 import { ReportsAdmin } from "./ReportsAdmin";
 import { useToasts } from "./ToastProvider";
@@ -58,7 +58,7 @@ const sectionCopy: Record<AdminSection, string> = {
   profiles: "Manage personal spaces, profile access and viewing data.",
   devices: "Approve new connections and manage who can use this home server.",
   connection:
-    "Set up private access to your home server and connect devices through Cloudflare One.",
+    "Pair devices, manage local discovery and configure remote access.",
   storage:
     "Choose where this server saves downloads for all profiles. Manage folders to scan separately in Services.",
   services:
@@ -576,7 +576,9 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               onPairingResolved={clearPairingLink}
             />
           )}
-          {section === "connection" && <CloudflareTunnelSetup api={api} />}
+          {section === "connection" && (
+            <ConnectionSettings api={api} pairedAccess={installation.enabled} />
+          )}
           {section === "services" &&
             (first ? (
               <>

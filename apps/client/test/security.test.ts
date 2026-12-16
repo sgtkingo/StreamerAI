@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import {
   isSafeExternalUrl,
   isServerNavigation,
@@ -9,6 +9,7 @@ import {
   isTrustedShellFrame,
   parseConnectionInput,
   REMOTE_WEB_PREFERENCES,
+  resolveCloudConnection,
 } from "../src/security.js";
 import { loadClientState, saveClientState } from "../src/settings.js";
 
@@ -97,6 +98,42 @@ it("accepts manual/QR server addresses while blocking native URL handlers and ac
       "https://home.local",
     ),
   ).toBe(false);
+});
+it("resolves server codes and scanned invitations through the fixed cloud origin", async () => {
+  const fetcher = vi.fn(async () =>
+    Response.json({
+      origin: "https://home.example.test",
+      serverId: "home-1",
+    }),
+  );
+  const key = "a".repeat(64);
+  for (const [input, query, invitation] of [
+    ["012345", { code: "012345" }, "manual"],
+    [`https://cloud.streamer-ai.workers.dev/connect#${key}`, { key }, key],
+  ] as const) {
+    const result = await resolveCloudConnection(input, fetcher);
+    expect(fetcher).toHaveBeenLastCalledWith(
+      "https://cloud.streamer-ai.workers.dev/v1/connection-invites/resolve",
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        body: JSON.stringify(query),
+      }),
+    );
+    expect(parseConnectionInput(result)).toEqual({
+      url: "https://home.example.test",
+      expectedServerId: "home-1",
+      invitation,
+    });
+  }
+  const other = `https://unrelated.example/connect#${key}`;
+  expect(await resolveCloudConnection(other, fetcher)).toBe(other);
+  expect(fetcher).toHaveBeenCalledTimes(2);
+  expect(() =>
+    parseConnectionInput(
+      "streamerai://connect?url=http%3A%2F%2F192.168.1.2&serverId=home-1&invitation=manual",
+    ),
+  ).toThrow("Invalid server invitation.");
 });
 it("persists a random client identity independently of the selected household", async () => {
   const directory = await mkdtemp(join(tmpdir(), "streamerai-client-"));

@@ -58,6 +58,34 @@ The native shell provides discovery, navigation, persisted server selection
 and web playback. Platform WebView/Chromium codec support still determines
 direct playback capability; the existing server transcoding path is unchanged.
 
+### Invitations from the server
+
+On a paired installation, open **Administration → Connection**. A cloud-linked
+household with a client-reachable HTTPS origin can show a QR invitation and a
+six-digit server code. Both expire after five minutes and refresh while the
+invitation panel remains open. The panel retries a failed automatic refresh
+after a temporary outage. **Stop sharing** cancels the invitation. A phone
+or tablet can scan the QR with its camera and choose the StreamerAI app or the
+browser. The QR grants viewer access once and ends sharing for that invitation.
+The native chooser and the hosted
+`/connect` page also accept the six-digit code. This opens a local pairing
+request, whose confirmation code the owner matches in **Administration → Devices**.
+
+The server and client need internet access to exchange the server origin and
+identity through StreamerAI Cloud. The client connects directly to the configured
+HTTPS origin after lookup. A private endpoint still requires the appropriate
+network or Cloudflare One (WARP) connection and a trusted certificate. Configure
+the Cloudflare connection in the same section or set a reachable
+`STREAMERAI_ADVERTISE_URL` on an HTTPS installation. The hosted `/connect`
+page also works with self-hosted copies of the Cloud Worker. Native six-digit
+lookup uses the official StreamerAI Cloud.
+
+The **Discoverable on the local network** switch controls UDP discovery
+responses immediately. Manual addresses and existing connections remain
+available. Deployments with `STREAMERAI_DISCOVERY_ENABLED=false` keep discovery
+disabled. Apply Cloud D1 migration `0013_connection_invites.sql` before
+deploying the Worker with invitation support.
+
 ## Cloud and backups
 
 Cloud device tokens are scoped to one household after registration. Initial

@@ -12,7 +12,10 @@ import { ConnectionRecovery } from "./components/ConnectionRecovery";
 import { DownloadProvider } from "./components/DownloadManager";
 import { ServerUpdateReminder } from "./components/ServerUpdates";
 import { Brand } from "./components/Brand";
-import { clearPairingSession } from "./components/client-pairing-session";
+import {
+  clearPairingSession,
+  takeServerInvitation,
+} from "./components/client-pairing-session";
 import { ProfileChooser } from "./components/ProfileChooser";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { safeErrorMessage } from "./api/client";
@@ -107,6 +110,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
           if (!active) return;
           setInstallation(status);
           if (status.enabled && !status.paired) return;
+          takeServerInvitation();
         } catch {
           if (active)
             setAuthError(

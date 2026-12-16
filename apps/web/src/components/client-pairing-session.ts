@@ -7,6 +7,16 @@ export interface PairingRequest {
   verificationUriComplete?: string;
 }
 
+export function takeServerInvitation() {
+  const url = new URL(window.location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const key = fragment.get("connect");
+  if (key === null) return null;
+  url.hash = "";
+  window.history.replaceState(window.history.state, "", url);
+  return { key, serverId: fragment.get("serverId") };
+}
+
 const key = "streamer.installation.pending-pairing.v1";
 type PairingSession = {
   serverId: string | null;

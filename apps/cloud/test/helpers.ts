@@ -38,8 +38,14 @@ export function fixture(options: { households?: boolean } = {}) {
     "0010_account_pins.sql",
     "0011_households.sql",
     "0012_report_issues.sql",
+    "0013_connection_invites.sql",
   ]) {
-    if (migration === "0011_households.sql" && options.households === false)
+    if (
+      ["0011_households.sql", "0013_connection_invites.sql"].includes(
+        migration,
+      ) &&
+      options.households === false
+    )
       continue;
     sqlite.exec(
       readFileSync(

@@ -3,6 +3,8 @@ import type { StreamerDatabase } from "@streamer-ai/database";
 import { startDiscoveryResponder } from "@streamer-ai/discovery";
 import { householdIdKey } from "./household-state.js";
 
+export const lanVisibilityKey = "server.lanDiscoveryVisible";
+
 export function advertisedServerUrl(
   webOrigin: string,
   explicit?: string,
@@ -46,6 +48,8 @@ export function startHouseholdDiscovery(
 ) {
   return startDiscoveryResponder({
     getAnnouncement: (peer) => {
+      if (database.settings.get<boolean>(lanVisibilityKey) === false)
+        return null;
       const account = database.accounts.getHousehold();
       return {
         serverId: database.settings.get<string>("server.instanceId")!,

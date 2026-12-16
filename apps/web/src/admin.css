@@ -55,6 +55,49 @@
   font-size: 14px;
   line-height: 1.6;
 }
+.connection-settings__invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  margin: 1rem 0;
+}
+
+.connection-settings__invite img {
+  padding: 0.35rem;
+  background: white;
+  border-radius: 0.65rem;
+}
+
+.connection-settings__invite > div {
+  flex: 1 1 17rem;
+}
+
+.connection-settings__code {
+  font:
+    700 2rem ui-monospace,
+    monospace;
+  letter-spacing: 0.13em;
+}
+
+.connection-settings__actions,
+.connection-settings__switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.connection-settings__switch {
+  margin-block: 0.8rem;
+}
+
+.connection-settings__switch input {
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  accent-color: var(--accent);
+}
+
 .profile-page__section.cloudflare-tunnel {
   container-type: inline-size;
   padding: clamp(16px, 3vw, 32px);

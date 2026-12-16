@@ -725,6 +725,14 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     verifyMasterPin: (pin) => accountAuth.authorizeHouseholdPin(pin),
     householdStatus: () => accountAuth.installationHouseholdStatus(),
     advertiseUrl: runtimeConfig.deployment?.advertiseUrl,
+    discoveryEnabled: runtimeConfig.deployment?.discoveryEnabled,
+    cloud: accountServiceUrl
+      ? {
+          url: accountServiceUrl,
+          getCredential: (accountId) => accountAuth.getCredential(accountId),
+          fetch: options.accountFetch,
+        }
+      : undefined,
   });
   localAccess.register(app);
   const accountSync: AccountSyncService | undefined = accountServiceUrl

@@ -6,13 +6,83 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { StrictMode } from "react";
 import { InstallationAccess } from "./InstallationAccess";
+import { savePairingSession } from "./client-pairing-session";
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   window.sessionStorage.clear();
   window.history.replaceState({}, "", "/");
+});
+
+it("redeems a scanned server invitation once and clears it from the URL", async () => {
+  const key = "a".repeat(64);
+  window.history.replaceState({}, "", `/#connect=${key}&serverId=server-1`);
+  const fetcher = vi
+    .fn()
+    .mockResolvedValue(Response.json({ status: "approved" }));
+  vi.stubGlobal("fetch", fetcher);
+  const connected = vi.fn();
+  render(
+    <StrictMode>
+      <InstallationAccess
+        status={{
+          enabled: true,
+          claimed: true,
+          paired: false,
+          role: null,
+          serverId: "server-1",
+        }}
+        onConnected={connected}
+      />
+    </StrictMode>,
+  );
+  await waitFor(() => expect(connected).toHaveBeenCalledOnce());
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/installation/connection/redeem",
+    expect.objectContaining({
+      body: JSON.stringify({ key, serverId: "server-1" }),
+    }),
+  );
+  expect(window.location.hash).toBe("");
+});
+
+it("starts normal device approval through a server code even after an old request expired", async () => {
+  savePairingSession("server-1", "TV", {
+    requestId: "old-request",
+    code: "111111",
+    expiresAt: new Date(Date.now() - 10_000).toISOString(),
+  });
+  window.history.replaceState({}, "", "/#connect=manual&serverId=server-1");
+  const fetcher = vi.fn().mockResolvedValue(
+    Response.json({
+      requestId: "request-1",
+      code: "234567",
+      expiresAt: new Date(Date.now() + 300_000).toISOString(),
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const connected = vi.fn();
+  render(
+    <InstallationAccess
+      status={{
+        enabled: true,
+        claimed: true,
+        paired: false,
+        role: null,
+        serverId: "server-1",
+      }}
+      onConnected={connected}
+    />,
+  );
+  expect(await screen.findByLabelText("Pairing code 234567")).toBeVisible();
+  expect(connected).not.toHaveBeenCalled();
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(
+    "/api/v1/installation/pair",
+    expect.objectContaining({ method: "POST" }),
+  );
 });
 
 it("resumes the same pending request after a refresh and clears it after approval", async () => {

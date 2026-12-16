@@ -4,11 +4,29 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
+import { randomUUID } from "node:crypto";
 import {
   openStreamerDatabase,
   type StreamerDatabase,
 } from "@streamer-ai/database";
 import { LocalAccessService } from "../src/services/local-access.js";
+import { householdIdKey } from "../src/services/household-state.js";
+import { lanVisibilityKey } from "../src/services/server-discovery.js";
+
+const qrUrls = vi.hoisted(() => [] as string[]);
+vi.mock("qrcode", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("qrcode")>();
+  return {
+    ...actual,
+    toDataURL: (
+      value: string,
+      options: import("qrcode").QRCodeToDataURLOptions,
+    ) => {
+      qrUrls.push(value);
+      return actual.toDataURL(value, options);
+    },
+  };
+});
 
 const fixtures: {
   app: FastifyInstance;
@@ -16,6 +34,7 @@ const fixtures: {
   directory: string;
 }[] = [];
 afterEach(async () => {
+  qrUrls.length = 0;
   for (const { app, db, directory } of fixtures.splice(0)) {
     await app.close();
     db.close();
@@ -28,6 +47,7 @@ function fixture(
   cloudflareFetch?: typeof fetch,
   advertiseUrl?: string,
   origin = "http://localhost",
+  cloud?: ConstructorParameters<typeof LocalAccessService>[1]["cloud"],
 ) {
   let time = Date.now();
   const directory = mkdtempSync(join(tmpdir(), "streamerai-access-test-"));
@@ -39,6 +59,7 @@ function fixture(
     origin,
     advertiseUrl,
     cloudflareFetch,
+    cloud,
     verifyMasterPin: async (pin) => pin === "01234567",
     householdStatus: async () => ({
       householdReady: true,
@@ -76,6 +97,131 @@ describe("installation access", () => {
       ),
     };
   }
+  it("allows only the owner to change LAN visibility and preserves direct identity checks", async () => {
+    const { app, db } = fixture();
+    const url = "/api/v1/installation/connection";
+    const update = {
+      method: "PUT",
+      url,
+      payload: { lanVisible: false },
+    } as const;
+    expect(
+      (await app.inject({ ...update, headers: { host: "localhost" } }))
+        .statusCode,
+    ).toBe(401);
+    const viewer = await app.inject({
+      method: "POST",
+      url: "/api/v1/installation/authorize",
+      headers: { host: "localhost" },
+      payload: { masterPin: "01234567", admin: false },
+    });
+    expect(
+      (
+        await app.inject({
+          ...update,
+          headers: { host: "localhost", cookie: cookie(viewer) },
+        })
+      ).statusCode,
+    ).toBe(403);
+    const headers = await ownerHeaders(app);
+    expect((await app.inject({ url, headers })).json().lanVisible).toBe(true);
+    expect((await app.inject({ ...update, headers })).json().lanVisible).toBe(
+      false,
+    );
+    expect(db.settings.get(lanVisibilityKey)).toBe(false);
+    expect(
+      (
+        await app.inject({
+          url: "/api/v1/installation/discovery",
+          headers: { host: "localhost" },
+        })
+      ).statusCode,
+    ).toBe(200);
+  });
+
+  it("publishes an invitation and grants only one viewer at the invited HTTPS origin", async () => {
+    const transport = vi.fn(async () =>
+      Response.json({
+        code: "012345",
+        expiresAt: Date.now() + 300_000,
+      }),
+    );
+    const { app, db, advance } = fixture(
+      undefined,
+      privateAddress,
+      "https://localhost",
+      {
+        url: "https://cloud.example.test",
+        getCredential: async () => ({ token: "secret" }),
+        fetch: transport,
+      },
+    );
+    const account = db.accounts.getLocal();
+    db.accounts.linkCloudUser(account.id, { cloudUserId: "cloud-account" });
+    const householdId = randomUUID();
+    db.settings.set(householdIdKey(account.id), householdId);
+    const serverId = db.settings.get<string>("server.instanceId");
+    const url = "/api/v1/installation/connection/invite";
+    const headers = await ownerHeaders(app);
+    const publish = () =>
+      app.inject({ method: "POST", url, headers, payload: {} });
+    const invitation = await publish();
+    expect(invitation.statusCode).toBe(200);
+    expect(invitation.json()).toMatchObject({
+      code: "012345",
+      expiresInMs: 300_000,
+    });
+    expect(transport).toHaveBeenCalledWith(
+      new URL("https://cloud.example.test/v1/connection-invites"),
+      expect.objectContaining({
+        method: "POST",
+        body: expect.stringContaining(householdId),
+      }),
+    );
+    const qr = new URL(qrUrls.at(-1)!);
+    const redeem = (host: string, key: string) =>
+      app.inject({
+        method: "POST",
+        url: "/api/v1/installation/connection/redeem",
+        headers: { host },
+        payload: { key, serverId },
+      });
+    const host = new URL(privateAddress).host;
+    expect(qr.origin + qr.pathname).toBe("https://cloud.example.test/connect");
+    expect((await redeem("localhost", qr.hash.slice(1))).statusCode).toBe(403);
+    const joined = await redeem(host, qr.hash.slice(1));
+    expect(joined.statusCode).toBe(200);
+    expect(joined.headers["set-cookie"]).toContain("HttpOnly");
+    expect(joined.headers["set-cookie"]).toContain("Secure");
+    const status = await app.inject({
+      url: "/api/v1/installation/status",
+      headers: { host, cookie: cookie(joined) },
+    });
+    expect(status.json()).toMatchObject({ role: "viewer", paired: true });
+    expect((await redeem(host, qr.hash.slice(1))).statusCode).toBe(403);
+    const next = await publish();
+    expect(next.json().id).not.toBe(invitation.json().id);
+    const nextKey = new URL(qrUrls.at(-1)!).hash.slice(1);
+    expect(nextKey).not.toBe(qr.hash.slice(1));
+    const change = (method: "POST" | "DELETE", inviteId: string) =>
+      app.inject({ method, url, headers, payload: { inviteId } });
+    expect((await change("POST", invitation.json().id)).statusCode).toBe(409);
+    await change("DELETE", invitation.json().id);
+    expect((await publish()).json().id).toBe(next.json().id);
+    transport.mockRejectedValueOnce(new Error("Cloud offline"));
+    expect((await change("DELETE", next.json().id)).statusCode).toBe(503);
+    expect((await redeem(host, nextKey)).statusCode).toBe(403);
+    expect((await change("DELETE", next.json().id)).statusCode).toBe(200);
+    expect(transport).toHaveBeenLastCalledWith(
+      expect.any(URL),
+      expect.objectContaining({ method: "DELETE" }),
+    );
+    expect((await change("POST", next.json().id)).statusCode).toBe(409);
+    await publish();
+    const lastKey = new URL(qrUrls.at(-1)!).hash.slice(1);
+    advance(300_000);
+    expect((await redeem(host, lastKey)).statusCode).toBe(403);
+  });
   it("shares the advertised HTTPS origin and server identity with the owner before any public setup", async () => {
     const { app } = fixture(undefined, privateAddress, "https://localhost");
     expect(

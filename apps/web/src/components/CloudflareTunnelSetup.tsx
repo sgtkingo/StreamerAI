@@ -58,7 +58,13 @@ function ConnectionValue({
   );
 }
 
-export function CloudflareTunnelSetup({ api }: { api: StreamerApi }) {
+export function CloudflareTunnelSetup({
+  api,
+  onChanged,
+}: {
+  api: StreamerApi;
+  onChanged?(): void;
+}) {
   const [status, setStatus] = useState<CloudflareTunnelStatus | null>(null);
   const [draft, setDraft] = useState<CloudflareTunnelConfig>(empty);
   const [error, setError] = useState("");
@@ -121,6 +127,7 @@ export function CloudflareTunnelSetup({ api }: { api: StreamerApi }) {
           });
       setStatus(value);
       setDraft(value.config ?? empty);
+      onChanged?.();
       setFeedback(
         remove ? "Public address removed." : "Public settings saved.",
       );

@@ -3,7 +3,7 @@ package ai.streamer.client
 import java.net.URI
 import java.net.URLDecoder
 
-data class ConnectionInput(val url: String, val serverId: String? = null)
+data class ConnectionInput(val url: String, val serverId: String? = null, val invitation: String? = null)
 
 object ServerPolicy {
     fun choices(first: String, others: List<String>): List<String> =
@@ -38,7 +38,16 @@ object ServerPolicy {
         val query = (uri.rawQuery ?: "").split("&").associate { part -> val pieces = part.split("=", limit = 2); URLDecoder.decode(pieces[0], "UTF-8") to URLDecoder.decode(pieces.getOrElse(1) { "" }, "UTF-8") }
         val id = query["serverId"]
         require(id == null || Regex("[a-zA-Z0-9:_-]{1,160}").matches(id)) { "Invalid server identity." }
-        return ConnectionInput(origin(query["url"] ?: ""), id)
+        val url = query["url"] ?: ""
+        val invitation = query["invitation"]
+        return if (invitation == null) ConnectionInput(origin(url), id)
+        else invitedConnection(url, id, invitation)
+    }
+    fun invitedConnection(url: String, id: String?, invitation: String): ConnectionInput {
+        val destination = origin(url)
+        require(destination.startsWith("https://") && id != null && Regex("[a-zA-Z0-9:_-]{1,160}").matches(id) &&
+            (invitation == "manual" || CloudConnection.keyPattern.matches(invitation))) { "Invalid server invitation." }
+        return ConnectionInput(destination, id, invitation)
     }
     fun sameOrigin(value: String, selected: String): Boolean = try {
         val uri = URI(value)

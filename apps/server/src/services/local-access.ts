@@ -5,7 +5,16 @@ import { networkInterfaces } from "node:os";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import { toDataURL } from "qrcode";
-import { householdHasData, householdReadyKey } from "./household-state.js";
+import {
+  householdHasData,
+  householdIdKey,
+  householdReadyKey,
+} from "./household-state.js";
+import {
+  ConnectionInviteError,
+  ConnectionInvites,
+} from "./connection-invites.js";
+import { lanVisibilityKey } from "./server-discovery.js";
 import {
   cloudflareAccessVerifier,
   parseCloudflareTunnel,
@@ -36,6 +45,8 @@ const PAIR_COOKIE = "streamer_local_pair";
 const STATE = "server.localAccess";
 const TUNNEL_SETTING = "server.cloudflareTunnel";
 const TUNNEL_ROUTE = "/api/v1/installation/cloudflare-tunnel";
+const CONNECTION_ROUTE = "/api/v1/installation/connection";
+const REDEEM_INVITE_ROUTE = `${CONNECTION_ROUTE}/redeem`;
 const hash = (value: string) =>
   createHash("sha256").update(value).digest("hex");
 const readCookie = (request: FastifyRequest, name: string) =>
@@ -90,6 +101,12 @@ export interface LocalAccessOptions {
     cloudConfigured: boolean;
   }>;
   advertiseUrl?: string;
+  discoveryEnabled?: boolean;
+  cloud?: {
+    url: string;
+    getCredential(accountId: string): Promise<{ token: string } | null>;
+    fetch?: typeof fetch;
+  };
   cloudflareFetch?: typeof fetch;
 }
 
@@ -99,6 +116,7 @@ export class LocalAccessService {
   private tunnel: CloudflareTunnelConfig | null;
   private verifyTunnel: ReturnType<typeof cloudflareAccessVerifier> | null;
   private readonly now: () => number;
+  private readonly connectionInvites?: ConnectionInvites;
   private readonly pending = new Map<string, Pairing>();
   private readonly budgets = new Map<
     string,
@@ -116,6 +134,13 @@ export class LocalAccessService {
       ? cloudflareAccessVerifier(this.tunnel, options.cloudflareFetch)
       : null;
     this.now = () => (options.now?.() ?? new Date()).getTime();
+    if (this.enabled && options.cloud?.url.startsWith("https://"))
+      this.connectionInvites = new ConnectionInvites(
+        options.cloud.url,
+        options.cloud.getCredential,
+        options.cloud.fetch ?? fetch,
+        this.now,
+      );
     if (!database.settings.get<string>("server.instanceId"))
       database.settings.set("server.instanceId", randomUUID());
     const retiredKey = resolve(
@@ -267,6 +292,45 @@ export class LocalAccessService {
         ? this.connectionLink(advertisedOrigin)
         : null,
     };
+  }
+  private invitationOrigin() {
+    if (this.tunnel) return this.tunnel.origin;
+    const configured = new URL(this.options.origin);
+    if (configured.protocol !== "https:") return null;
+    const url = new URL(this.options.advertiseUrl ?? configured.origin);
+    return url.protocol === "https:" &&
+      !/^(?:localhost\.?|127\..*|0\.0\.0\.0|\[::1\]|\[::\])$/i.test(
+        url.hostname,
+      )
+      ? url.origin
+      : null;
+  }
+  private connectionSettings() {
+    const lanAvailable = this.options.discoveryEnabled !== false;
+    return {
+      lanAvailable,
+      lanVisible:
+        lanAvailable && this.database.settings.get(lanVisibilityKey) !== false,
+      cloudAvailable: !!this.connectionInvites,
+      cloudLinked: !!this.database.accounts.getRequired(
+        this.householdAccountId(),
+      ).cloudUserId,
+      invitationOrigin: this.invitationOrigin(),
+      inviteId:
+        this.connectionInvites?.currentId(this.invitationTarget()) ?? null,
+    };
+  }
+  private invitationTarget() {
+    const accountId = this.householdAccountId();
+    const cloudUserId =
+      this.database.accounts.getRequired(accountId).cloudUserId;
+    const householdId = this.database.settings.get<string>(
+      householdIdKey(accountId),
+    );
+    const origin = this.invitationOrigin();
+    const serverId = this.database.settings.get<string>("server.instanceId")!;
+    if (!origin || !cloudUserId || !householdId) return null;
+    return { accountId, cloudUserId, householdId, origin, serverId };
   }
   isSetupSession(request: FastifyRequest): boolean {
     return (
@@ -631,6 +695,7 @@ export class LocalAccessService {
         "/api/v1/installation/setup",
         "/api/v1/installation/pair",
         "/api/v1/installation/poll",
+        REDEEM_INVITE_ROUTE,
         "/api/v1/health/live",
         "/api/v1/health/ready",
         // The updater's health check reads it without a session.
@@ -679,6 +744,91 @@ export class LocalAccessService {
           ) ?? 0) > this.now(),
         serverId: this.database.settings.get<string>("server.instanceId"),
       };
+    });
+    app.get(CONNECTION_ROUTE, async (_request, reply) => {
+      reply.header("cache-control", "no-store");
+      return this.connectionSettings();
+    });
+    app.put(CONNECTION_ROUTE, async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      const { lanVisible } = record(request.body);
+      if (typeof lanVisible !== "boolean")
+        return fail(reply, 400, "INVALID_CONNECTION_SETTINGS");
+      if (this.options.discoveryEnabled === false)
+        return fail(reply, 409, "LAN_DISCOVERY_DISABLED");
+      this.database.settings.set(lanVisibilityKey, lanVisible);
+      return this.connectionSettings();
+    });
+    const changeInvite = async (
+      request: FastifyRequest,
+      reply: FastifyReply,
+    ) => {
+      reply.header("cache-control", "no-store");
+      const accountId = this.householdAccountId();
+      try {
+        if (!this.connectionInvites)
+          return fail(reply, 409, "CONNECTION_CLOUD_REQUIRED");
+        const { inviteId } = record(request.body);
+        if (request.method === "DELETE") {
+          if (typeof inviteId !== "string" || !inviteId)
+            return fail(reply, 400, "INVALID_CONNECTION_SETTINGS");
+          await this.connectionInvites.stop(accountId, inviteId);
+          return { stopped: true };
+        }
+        if (
+          inviteId !== undefined &&
+          (typeof inviteId !== "string" || !inviteId)
+        )
+          return fail(reply, 400, "INVALID_CONNECTION_SETTINGS");
+        if (!this.state().claimed)
+          return fail(reply, 409, "CONNECTION_CLOUD_REQUIRED");
+        if (!this.invitationOrigin())
+          return fail(reply, 409, "CONNECTION_ADDRESS_REQUIRED");
+        const target = this.invitationTarget();
+        if (!target) return fail(reply, 409, "CONNECTION_CLOUD_REQUIRED");
+        const { expiresAt, ...invitation } =
+          await this.connectionInvites.publish(target, inviteId);
+        return {
+          ...invitation,
+          expiresInMs: Math.max(0, expiresAt - this.now()),
+        };
+      } catch (error) {
+        if (error instanceof ConnectionInviteError)
+          return fail(reply, error.status, error.code);
+        throw error;
+      }
+    };
+    app.post(`${CONNECTION_ROUTE}/invite`, changeInvite);
+    app.delete(`${CONNECTION_ROUTE}/invite`, changeInvite);
+    app.post(REDEEM_INVITE_ROUTE, async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (
+        !this.budget(`connection-invite:${request.ip}`, 10) ||
+        !this.budget("connection-invite:global", 100)
+      )
+        return fail(reply, 429, "RATE_LIMITED");
+      const target = this.invitationTarget();
+      const input = record(request.body);
+      const actor = this.actor(request);
+      if (
+        !target ||
+        new URL(target.origin).host !==
+          new URL(`https://${request.headers.host}`).host ||
+        !this.state().claimed ||
+        input.serverId !== target.serverId ||
+        !this.connectionInvites?.redeem(target, input.key, () => {
+          if (!actor || actor.setupPending)
+            this.issue(
+              request,
+              reply,
+              "viewer",
+              "Device connected by QR",
+              target.accountId,
+            );
+        })
+      )
+        return fail(reply, 403, "CONNECTION_INVITE_REJECTED");
+      return { status: "approved" };
     });
     app.post("/api/v1/installation/setup", async (request, reply) => {
       reply.header("cache-control", "no-store");
