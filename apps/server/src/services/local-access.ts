@@ -181,6 +181,40 @@ export class LocalAccessService {
     }
     return device;
   }
+  private isLastOwner(state: AccessState, device: InstallationDevice) {
+    const now = this.now();
+    return (
+      device.role === "owner" &&
+      !state.devices.some(
+        (other) =>
+          other.id !== device.id &&
+          other.role === "owner" &&
+          !other.setupPending &&
+          !other.revoked &&
+          other.expiresAt > now &&
+          other.lastSeenAt + 30 * 86_400_000 > now,
+      )
+    );
+  }
+  async disconnectCurrent(request: FastifyRequest, reply: FastifyReply) {
+    if (!this.enabled) return;
+    const canRecover =
+      this.isOwner(request) &&
+      (await this.options.householdStatus?.())?.masterPinEnabled;
+    // The cookie identifies the device. Reject stale confirmations from another tab.
+    const actor = this.actor(request);
+    if (!actor || actor.id !== record(request.body).clientId)
+      return "DEVICE_CHANGED";
+    const state = this.state();
+    const device = state.devices.find((item) => item.id === actor.id);
+    if (!device) return "DEVICE_CHANGED";
+    if (!canRecover && this.isLastOwner(state, device))
+      return "LAST_OWNER_REQUIRED";
+    device.revoked = true;
+    this.save(state);
+    this.cookie(request, reply, COOKIE, "", 0);
+    this.cookie(request, reply, PAIR_COOKIE, "", 0);
+  }
   isOwner(request: FastifyRequest): boolean {
     const actor = this.actor(request);
     return actor?.role === "owner" && !actor.setupPending;
@@ -809,15 +843,7 @@ export class LocalAccessService {
         (item) => item.id === id && !item.revoked,
       );
       if (!device) return fail(reply, 404, "DEVICE_NOT_FOUND");
-      if (
-        device.role === "owner" &&
-        state.devices.filter(
-          (item) =>
-            item.role === "owner" &&
-            !item.revoked &&
-            item.expiresAt > this.now(),
-        ).length <= 1
-      )
+      if (this.isLastOwner(state, device))
         return fail(reply, 409, "LAST_OWNER_REQUIRED");
       device.revoked = true;
       this.save(state);

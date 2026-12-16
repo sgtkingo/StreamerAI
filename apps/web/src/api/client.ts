@@ -550,6 +550,7 @@ export interface StreamerApi {
     cloudEnabled: boolean;
   }>;
   logout?(): Promise<void>;
+  disconnectServer?(clientId?: string): Promise<void>;
   disconnectCloud?(): Promise<{ ok: boolean }>;
   getAccount?(): Promise<AccountOverview>;
   revokeAccountDevice?(deviceId: string): Promise<void>;
@@ -858,6 +859,10 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  DEVICE_CHANGED:
+    "This device's connection changed. Reload the page and try again.",
+  LAST_OWNER_REQUIRED:
+    "Set a Master PIN in household administration before disconnecting the last administrator.",
   SPEECH_NOT_READY:
     "Ask the household owner to enable Voice search in Administration → Services.",
   SPEECH_NOT_INSTALLED:
@@ -1408,6 +1413,11 @@ export const apiClient: StreamerApi = {
       body: JSON.stringify(input),
     }),
   logout: () => request<void>("/auth/logout", { method: "POST" }),
+  disconnectServer: (clientId) =>
+    request<void>("/auth/disconnect", {
+      method: "POST",
+      body: JSON.stringify({ clientId }),
+    }),
   disconnectCloud: () =>
     request("/account/cloud/disconnect", { method: "POST" }),
   getAccount: () => request<AccountOverview>("/account"),

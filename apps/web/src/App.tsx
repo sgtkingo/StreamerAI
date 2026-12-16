@@ -12,6 +12,7 @@ import { ConnectionRecovery } from "./components/ConnectionRecovery";
 import { DownloadProvider } from "./components/DownloadManager";
 import { ServerUpdateReminder } from "./components/ServerUpdates";
 import { Brand } from "./components/Brand";
+import { clearPairingSession } from "./components/client-pairing-session";
 import { ProfileChooser } from "./components/ProfileChooser";
 import { Onboarding } from "./components/onboarding/Onboarding";
 import { safeErrorMessage } from "./api/client";
@@ -44,6 +45,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     null,
   );
   const [authError, setAuthError] = useState("");
+  const [disconnected, setDisconnected] = useState(false);
   const [authVersion, setAuthVersion] = useState(0);
   const [lockedProfile, setLockedProfile] = useState<ViewerProfile | null>(
     null,
@@ -95,7 +97,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
   }, [api]);
 
   useEffect(() => {
-    if (forceOnboarding) return;
+    if (forceOnboarding || disconnected) return;
     let active = true;
     const initialize = async () => {
       setAuthError("");
@@ -175,18 +177,33 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     return () => {
       active = false;
     };
-  }, [api, forceOnboarding, loadProfiles, authVersion]);
+  }, [api, forceOnboarding, loadProfiles, authVersion, disconnected]);
+
+  const resetSession = useCallback(() => {
+    setActiveProfile(null);
+    setRerunProfile(null);
+    setLockedProfile(null);
+    setProfiles([]);
+    setProfilesError("");
+    setAuth(null);
+    setInstallation(null);
+    setSetupState("loading");
+    setAuthVersion((value) => value + 1);
+  }, []);
+
+  const disconnectServer = api.disconnectServer;
+  const disconnect =
+    disconnectServer &&
+    (async () => {
+      await disconnectServer(installation?.clientId);
+      clearPairingSession();
+      // Trusted local servers grant access automatically on the next request.
+      setDisconnected(!installation?.enabled);
+      resetSession();
+    });
 
   useEffect(() => {
-    const expire = () => {
-      setActiveProfile(null);
-      setRerunProfile(null);
-      setLockedProfile(null);
-      setProfiles([]);
-      setAuth(null);
-      setSetupState("loading");
-      setAuthVersion((value) => value + 1);
-    };
+    const expire = resetSession;
     window.addEventListener("streamer:auth-required", expire);
     const refreshHousehold = () => setAuthVersion((value) => value + 1);
     window.addEventListener("streamer:household-changed", refreshHousehold);
@@ -197,9 +214,10 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
         refreshHousehold,
       );
     };
-  }, []);
+  }, [resetSession]);
 
   useEffect(() => {
+    if (disconnected) return;
     const lock = () => {
       setActiveProfile(null);
       setRerunProfile(null);
@@ -208,7 +226,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     };
     window.addEventListener("streamer:profile-locked", lock);
     return () => window.removeEventListener("streamer:profile-locked", lock);
-  }, [loadProfiles]);
+  }, [loadProfiles, disconnected]);
 
   const selectProfile = (profile: ViewerProfile) => {
     if (profile.pinEnabled) {
@@ -249,6 +267,20 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
   };
 
   const renderScreen = () => {
+    if (disconnected)
+      return (
+        <main className="installation-screen">
+          <Brand />
+          <h1>Disconnected from server</h1>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => setDisconnected(false)}
+          >
+            Reconnect
+          </button>
+        </main>
+      );
     if (!forceOnboarding && installation?.enabled && !installation.paired)
       return (
         <InstallationAccess
@@ -338,6 +370,8 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
               void loadProfiles();
             }}
             onSelect={selectProfile}
+            onDisconnect={disconnect}
+            serverRole={installation?.role}
             onCreate={async (name) => {
               const created = await api.createProfile({
                 name,
@@ -418,7 +452,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
       onProfileUpdated={updateProfile}
     >
       {renderScreen()}
-      {!forceOnboarding && api === apiClient && (
+      {!forceOnboarding && !disconnected && api === apiClient && (
         <ConnectionRecovery
           onRecovered={() => {
             if (

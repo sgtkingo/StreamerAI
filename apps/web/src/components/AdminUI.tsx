@@ -10,6 +10,7 @@ import { createPortal } from "react-dom";
 
 const paths = {
   pair: "M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h3v3h3v3h-6zM12 3v3m0 6h3m6 0v3M3 12h3m6 3v6",
+  disconnect: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
   household: "m3 10 9-7 9 7M5 9v12h14V9M9 21v-8h6v8",
   cloud: "M7 18h11a4 4 0 0 0 .4-8A6.5 6.5 0 0 0 6 8.5 4.8 4.8 0 0 0 7 18Z",
   profiles:
