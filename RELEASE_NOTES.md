@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.21.0 (2026-12-16)
+
 ### Added
 
 - Share a Cloud connection link, QR code or six-digit code to start pairing a
