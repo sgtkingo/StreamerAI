@@ -341,6 +341,13 @@ export function ServerUpdatesPanel() {
           <strong>Installing the update.</strong> StreamerAI stops for a minute
           or two and this page reloads when it is back. If the new version does
           not start, the previous one is restored automatically.
+          <div
+            className="server-updates__progress server-updates__progress--installing"
+            role="progressbar"
+            aria-label="Update installation in progress"
+          >
+            <span />
+          </div>
         </AdminNote>
       )}
       {(state === "downloading" || pending === "download") && (

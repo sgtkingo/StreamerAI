@@ -121,6 +121,11 @@ describe("server updates", () => {
     );
     expect(await screen.findByText(/Installing the update\./)).toBeTruthy();
     expect(
+      screen.getByRole("progressbar", {
+        name: "Update installation in progress",
+      }),
+    ).not.toHaveAttribute("aria-valuenow");
+    expect(
       calls.filter((call) => call.path === "/install").map((call) => call.body),
     ).toEqual([
       {
