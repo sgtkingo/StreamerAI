@@ -475,7 +475,7 @@ describe("integration manager", () => {
     await user.click(screen.getByRole("button", { name: "Use this folder" }));
     expect(api.addLocalFolder).toHaveBeenCalledWith("/media");
     expect(api.selectLocalFolder).not.toHaveBeenCalled();
-    expect(screen.getByText(".streamerai-downloads")).toBeVisible();
+    expect(screen.queryByText("Download destinations")).not.toBeInTheDocument();
   });
   it("shows the default local integration and connects a folder through Select folder", async () => {
     const user = userEvent.setup();
@@ -655,6 +655,96 @@ describe("integration manager", () => {
     ).toBeInTheDocument();
   });
 
+  it("keeps a typed server path across browsing and failed attempts, then submits with Enter", async () => {
+    const user = userEvent.setup();
+    const api = apiWith(items.map((item) => ({ ...item, configured: true })));
+    api.browseServerFolders = vi
+      .fn()
+      .mockResolvedValue({ path: null, parent: null, folders: ["/media"] });
+    const config = await api.getLocalFolders();
+    vi.mocked(api.addLocalFolder)
+      .mockRejectedValueOnce(new Error())
+      .mockResolvedValue({
+        ...config,
+        roots: [{ id: "movies", path: "/media/Filmy" }],
+      });
+    render(<IntegrationManager api={api} context="settings" />);
+    const card = (await screen.findByText("Local folder or drive")).closest(
+      "article",
+    )!;
+    const button = (name: string) => within(card).getByRole("button", { name });
+    await user.click(button("Settings"));
+    await screen.findByText("Connect your first folder");
+    expect(within(card).queryByRole("textbox")).not.toBeInTheDocument();
+    await user.click(button("Enter path"));
+    expect(button("Add folder")).toBeDisabled();
+    await user.type(within(card).getByRole("textbox"), "/media/Filmy");
+    await user.click(button("Select folder"));
+    await user.click(
+      await within(card).findByRole("button", { name: "Cancel" }),
+    );
+    expect(button("Select folder")).toHaveFocus();
+    expect(api.addLocalFolder).not.toHaveBeenCalled();
+    await user.click(button("Enter path"));
+    await user.keyboard("{Enter}");
+    expect(await within(card).findByRole("alert")).toBeVisible();
+    expect(within(card).getByRole("textbox")).toHaveValue("/media/Filmy");
+    await user.click(button("Add folder"));
+    expect(await within(card).findByText("/media/Filmy")).toBeVisible();
+    expect(api.addLocalFolder).toHaveBeenLastCalledWith("/media/Filmy");
+    expect(within(card).queryByRole("textbox")).not.toBeInTheDocument();
+  });
+
+  it("retries a failed scan and only removes a folder after confirmation", async () => {
+    const user = userEvent.setup();
+    const api = apiWith(items.map((item) => ({ ...item, configured: true })));
+    const empty = await api.getLocalFolders();
+    const config = {
+      ...empty,
+      roots: [{ id: "movies", path: "/media/Filmy" }],
+    };
+    vi.mocked(api.getLocalFolders).mockResolvedValue({
+      ...config,
+      scan: { ...config.scan, state: "failed", error: "Folder offline" },
+    });
+    vi.mocked(api.scanLocalFolders).mockResolvedValue({
+      ...config,
+      scan: {
+        ...config.scan,
+        state: "complete",
+        fileCount: 56,
+        completedAt: "2026-12-16T08:30:00Z",
+      },
+    });
+    vi.mocked(api.removeLocalFolder).mockResolvedValue(empty);
+    render(<IntegrationManager api={api} context="settings" />);
+    const card = (await screen.findByText("Local folder or drive")).closest(
+      "article",
+    )!;
+    const button = (name: string) => within(card).getByRole("button", { name });
+    await user.click(button("Settings"));
+    expect(await within(card).findByRole("alert")).toHaveTextContent(
+      "Folder offline",
+    );
+    await user.click(button("Retry scan"));
+    expect(await within(card).findByText("56 files indexed")).toBeVisible();
+    expect(card.querySelector("time")).toHaveAttribute(
+      "datetime",
+      "2026-12-16T08:30:00Z",
+    );
+    expect(button("Scan now")).toBeEnabled();
+    await user.click(button("Remove /media/Filmy"));
+    await user.click(button("Cancel"));
+    expect(api.removeLocalFolder).not.toHaveBeenCalled();
+    await user.click(button("Remove /media/Filmy"));
+    await user.click(button("Remove folder"));
+    expect(api.removeLocalFolder).toHaveBeenCalledWith("movies");
+    expect(
+      await within(card).findByText("Connect your first folder"),
+    ).toBeVisible();
+    expect(within(card).queryByText("Scan now")).not.toBeInTheDocument();
+  });
+
   it("connects a local folder and saves a video format filter", async () => {
     const user = userEvent.setup();
     const api = apiWith(items.map((item) => ({ ...item, configured: false })));
@@ -689,8 +779,9 @@ describe("integration manager", () => {
     await user.click(
       within(streams).getByRole("button", { name: /Local folder or drive/i }),
     );
+    await user.click(await screen.findByRole("button", { name: "Enter path" }));
     await user.type(
-      await screen.findByLabelText("Folder or mounted drive path"),
+      screen.getByLabelText("Folder or mounted drive path"),
       "D:\\Movies",
     );
     await user.click(screen.getByRole("button", { name: "Add folder" }));

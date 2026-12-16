@@ -144,10 +144,6 @@ export function registerLocalFilesRoutes(
     },
   );
   app.delete("/api/v1/integrations/local-files", async (_request, reply) => {
-    for (const root of library.getConfig().roots) {
-      downloads.cancelRoot(root.id);
-      downloads.forgetRoot(root.id);
-    }
     library.disconnect();
     await updateState();
     return reply.code(204).send();
@@ -200,7 +196,6 @@ export function registerLocalFilesRoutes(
     },
     async (request, reply) => {
       const rootId = (request.params as { rootId: string }).rootId;
-      downloads.cancelRoot(rootId);
       const removed = library.removeRoot(rootId);
       if (!removed)
         return reply.code(404).send({
@@ -209,7 +204,6 @@ export function registerLocalFilesRoutes(
             message: "This folder is not connected.",
           },
         });
-      downloads.forgetRoot(rootId);
       await updateState();
       return config();
     },
@@ -245,6 +239,135 @@ export function registerLocalFilesRoutes(
     return config();
   });
 
+  app.put<{ Body: { hours: number } }>(
+    "/api/v1/integrations/local-files/auto-scan",
+    {
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["hours"],
+          properties: { hours: { type: "integer", enum: [0, 1, 6, 24] } },
+        },
+      },
+    },
+    async (request) => {
+      library.setScanInterval(request.body.hours);
+      return config();
+    },
+  );
+
+  // Viewers can choose a destination without reading the server's filesystem paths.
+  app.get("/api/v1/download-destinations", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return {
+      roots: downloads.storage.roots.map(({ id, path }, index) => ({
+        id,
+        path: canBrowse(request) ? path : `Storage ${index + 1}`,
+      })),
+    };
+  });
+
+  app.register(async (storage) => {
+    storage.addHook("onRequest", async (request, reply) => {
+      reply.header("Cache-Control", "no-store");
+      if (!canBrowse(request))
+        return reply
+          .code(403)
+          .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+    });
+    storage.get("/api/v1/admin/storage", () => downloads.storageStatus());
+    storage.post<{ Body: { path: string } }>(
+      "/api/v1/admin/storage/roots",
+      {
+        schema: {
+          body: {
+            type: "object",
+            required: ["path"],
+            additionalProperties: false,
+            properties: {
+              path: { type: "string", minLength: 1, maxLength: 2048 },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        try {
+          await downloads.storage.add(request.body.path);
+        } catch {
+          return reply
+            .code(400)
+            .send({ error: { code: "DOWNLOAD_STORAGE_INVALID" } });
+        }
+        return downloads.storageStatus();
+      },
+    );
+    storage.delete<{ Params: { id: string } }>(
+      "/api/v1/admin/storage/roots/:id",
+      {
+        schema: {
+          params: {
+            type: "object",
+            required: ["id"],
+            properties: { id: { type: "string", format: "uuid" } },
+          },
+        },
+      },
+      async (request, reply) => {
+        try {
+          downloads.removeDestination(request.params.id);
+        } catch {
+          return reply
+            .code(409)
+            .send({ error: { code: "DOWNLOAD_STORAGE_IN_USE" } });
+        }
+        return downloads.storageStatus();
+      },
+    );
+    storage.put<{
+      Body: {
+        maxConcurrent: number;
+        limitBytes: number | null;
+        defaultId?: string;
+      };
+    }>(
+      "/api/v1/admin/storage",
+      {
+        schema: {
+          body: {
+            type: "object",
+            required: ["maxConcurrent", "limitBytes"],
+            additionalProperties: false,
+            properties: {
+              maxConcurrent: { type: "integer", minimum: 1, maximum: 10 },
+              limitBytes: {
+                anyOf: [
+                  {
+                    type: "integer",
+                    minimum: 1,
+                    maximum: Number.MAX_SAFE_INTEGER,
+                  },
+                  { type: "null" },
+                ],
+              },
+              defaultId: { type: "string", format: "uuid" },
+            },
+          },
+        },
+      },
+      async (request, reply) => {
+        try {
+          downloads.storage.configure(request.body);
+        } catch {
+          return reply
+            .code(400)
+            .send({ error: { code: "DOWNLOAD_STORAGE_INVALID" } });
+        }
+        downloads.drain();
+        return downloads.storageStatus();
+      },
+    );
+  });
   const profileParams = {
     type: "object",
     required: ["profileId"],

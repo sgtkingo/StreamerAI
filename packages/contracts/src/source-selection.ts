@@ -164,6 +164,8 @@ export function rankPlayableSources<T extends SourceSelectionEvidence>(
         (context.correctness
           ? context.correctness(b) - context.correctness(a)
           : 0) ||
+        Number(b.providerId === "downloaded") -
+          Number(a.providerId === "downloaded") ||
         (preferences.mode === "by-order"
           ? rank(a.providerId) - rank(b.providerId)
           : 0) ||

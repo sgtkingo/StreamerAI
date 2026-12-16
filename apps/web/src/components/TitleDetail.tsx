@@ -206,10 +206,10 @@ export function TitleDetail({
   const [adding, setAdding] = useState(false);
   const [titlePriority, setTitlePriority] = useState(title.priority ?? "low");
   const [priorityBusy, setPriorityBusy] = useState(false);
-  const [localRoots, setLocalRoots] = useState<{ id: string; path: string }[]>(
-    [],
-  );
-  const [localRootsLoaded, setLocalRootsLoaded] = useState(false);
+  const [downloadRoots, setDownloadRoots] = useState<
+    { id: string; path: string }[]
+  >([]);
+  const [downloadRootsLoaded, setDownloadRootsLoaded] = useState(false);
   const [offlineJobs, setOfflineJobs] = useState<OfflineDownload[]>([]);
   const [offlineJobsLoaded, setOfflineJobsLoaded] = useState(false);
   const [seriesDownloadProgress, setSeriesDownloadProgress] =
@@ -307,14 +307,14 @@ export function TitleDetail({
   useEffect(() => {
     let active = true;
     void api
-      .getLocalFolders()
+      .getDownloadDestinations()
       .then((config) => {
         if (!active) return;
-        setLocalRoots(config.roots);
+        setDownloadRoots(config.roots);
       })
       .catch(() => undefined)
       .finally(() => {
-        if (active) setLocalRootsLoaded(true);
+        if (active) setDownloadRootsLoaded(true);
       });
     void api
       .getOfflineDownloads(profileId)
@@ -691,7 +691,10 @@ export function TitleDetail({
             ...(current.sources ?? []),
             ...(
               downloadManager?.details[current.id]?.title.sources ?? []
-            ).filter((source) => source.providerId !== "local-files"),
+            ).filter(
+              (source) =>
+                !["local-files", "downloaded"].includes(source.providerId),
+            ),
           ].map((source) => [source.id, source]),
         ).values(),
       ].filter((source) =>
@@ -801,8 +804,8 @@ export function TitleDetail({
     const jobs = downloadJobsFor(episode, source);
     const active = jobs.find((job) => job.state === "downloading");
     const saved = jobs.findLast((job) => job.state === "complete");
-    const availableOffline = sourcesFor(episode).some(
-      (candidate) => candidate.providerId === "local-files",
+    const availableOffline = sourcesFor(episode).some((candidate) =>
+      ["local-files", "downloaded"].includes(candidate.providerId),
     );
     return {
       active,
@@ -861,9 +864,9 @@ export function TitleDetail({
         showToast(message, "error");
         return;
       }
-      if (localRoots.length === 0) {
+      if (downloadRoots.length === 0) {
         const message =
-          "Connect a Local folder or drive in Settings before downloading.";
+          "Choose a destination in Administration → Storage & Downloads first.";
         setSeriesDownloadProgress({
           requestId,
           status: "failed",
@@ -930,7 +933,7 @@ export function TitleDetail({
           };
           const localCopy = (workingDetail.title.sources ?? []).some(
             (source) =>
-              source.providerId === "local-files" &&
+              ["local-files", "downloaded"].includes(source.providerId) &&
               source.seasonNumber === selection.seasonNumber &&
               source.episodeNumber === selection.episodeNumber,
           );
@@ -1083,7 +1086,7 @@ export function TitleDetail({
       current.id,
       current.kind,
       detail,
-      localRoots.length,
+      downloadRoots.length,
       offlineJobs,
       profileId,
       showToast,
@@ -1097,7 +1100,7 @@ export function TitleDetail({
         activeSeriesDownloadRequestId,
       ) ||
       !detail ||
-      !localRootsLoaded ||
+      !downloadRootsLoaded ||
       !offlineJobsLoaded
     )
       return;
@@ -1138,9 +1141,9 @@ export function TitleDetail({
       showToast(message, "error");
       return;
     }
-    if (localRoots.length === 0) {
+    if (downloadRoots.length === 0) {
       const message =
-        "Connect a Local folder or drive in Settings before downloading.";
+        "Choose a destination in Administration → Storage & Downloads first.";
       setSeriesDownloadProgress({
         requestId: activeSeriesDownloadRequestId,
         status: "failed",
@@ -1152,7 +1155,7 @@ export function TitleDetail({
       showToast(message, "error");
       return;
     }
-    if (localRoots.length > 1) {
+    if (downloadRoots.length > 1) {
       setSeriesDownloadProgress({
         requestId: activeSeriesDownloadRequestId,
         status: "choosing-folder",
@@ -1162,20 +1165,20 @@ export function TitleDetail({
       });
       setChooseRoot({
         batchRequestId: activeSeriesDownloadRequestId,
-        rootId: localRoots[0]!.id,
+        rootId: downloadRoots[0]!.id,
         label: `all available episodes of ${current.title}`,
       });
       return;
     }
     void runSeriesDownloadBatch(
       activeSeriesDownloadRequestId,
-      localRoots[0]!.id,
+      downloadRoots[0]!.id,
     );
   }, [
     current.title,
     detail,
-    localRoots,
-    localRootsLoaded,
+    downloadRoots,
+    downloadRootsLoaded,
     offlineJobsLoaded,
     downloadManager,
     runSeriesDownloadBatch,
@@ -1207,9 +1210,9 @@ export function TitleDetail({
       });
       return;
     }
-    if (localRoots.length === 0) {
+    if (downloadRoots.length === 0) {
       showToast(
-        "Connect a Local folder or drive in Settings before downloading.",
+        "Choose a destination in Administration → Storage & Downloads first.",
         "error",
       );
       return;
@@ -1243,8 +1246,8 @@ export function TitleDetail({
       showToast("No downloadable source is available for this title.", "error");
       return;
     }
-    const rootId = localRoots[0]!.id;
-    if (localRoots.length > 1) {
+    const rootId = downloadRoots[0]!.id;
+    if (downloadRoots.length > 1) {
       setChooseRoot({
         sourceId: source.id,
         rootId,
@@ -1290,8 +1293,8 @@ export function TitleDetail({
     : undefined;
   const selectedHasLocalCopy =
     selectedEpisode !== null &&
-    sourcesFor(selectedEpisode).some(
-      (source) => source.providerId === "local-files",
+    sourcesFor(selectedEpisode).some((source) =>
+      ["local-files", "downloaded"].includes(source.providerId),
     );
   const episodePlayable =
     selectedHasLocalCopy ||
@@ -2000,8 +2003,8 @@ export function TitleDetail({
                     const key = `${episode.seasonNumber}:${episode.episodeNumber}`;
                     const search = episodeSearches[key];
                     const outcome = playbackOutcomes[key];
-                    const hasLocalCopy = sourcesFor(selection).some(
-                      (source) => source.providerId === "local-files",
+                    const hasLocalCopy = sourcesFor(selection).some((source) =>
+                      ["local-files", "downloaded"].includes(source.providerId),
                     );
                     const availability =
                       hasLocalCopy || outcome === "ready"
@@ -2255,7 +2258,7 @@ export function TitleDetail({
             <strong>Delete offline copy?</strong>
             <p>
               This permanently deletes the downloaded file for{" "}
-              {confirmDelete.label} from your local folder.
+              {confirmDelete.label} from download storage.
             </p>
             <div>
               <button type="button" onClick={() => setConfirmDelete(null)}>
@@ -2294,7 +2297,7 @@ export function TitleDetail({
                   )
                 }
               >
-                {localRoots.map((root) => (
+                {downloadRoots.map((root) => (
                   <option key={root.id} value={root.id}>
                     {root.path}
                   </option>

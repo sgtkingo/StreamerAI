@@ -5,6 +5,7 @@ const sourceMarks: Record<string, { label: string; asset: string }> = {
   webshare: { label: "Webshare", asset: "webshare" },
   hellspy: { label: "Hellspy", asset: "hellspy" },
   csfd: { label: "ČSFD", asset: "csfd" },
+  downloaded: { label: "Downloaded", asset: "downloaded" },
   "local-files": { label: "Local files", asset: "local-files" },
   ftp: { label: "FTP", asset: "ftp" },
   ftps: { label: "FTPS", asset: "ftps" },

@@ -11,7 +11,7 @@ import { TitleDetail } from "./TitleDetail";
 import { ToastProvider } from "./ToastProvider";
 
 const offlineApi = {
-  getLocalFolders: vi.fn().mockResolvedValue({
+  getDownloadDestinations: vi.fn().mockResolvedValue({
     roots: [],
     extensions: [],
     availableExtensions: [],
@@ -994,7 +994,7 @@ describe("TitleDetail", () => {
         .fn()
         .mockResolvedValue({ title: movie, related: [], series: null }),
       checkPlayback: vi.fn().mockResolvedValue({ ok: true }),
-      getLocalFolders: vi.fn().mockResolvedValue({
+      getDownloadDestinations: vi.fn().mockResolvedValue({
         roots: [{ id: "root-1", path: "D:\\Movies" }],
         extensions: ["mkv"],
         availableExtensions: ["mkv"],
@@ -1137,9 +1137,7 @@ describe("TitleDetail", () => {
     await user.click(
       await screen.findByRole("button", { name: "Download Sample Movie" }),
     );
-    expect(
-      await screen.findByText(/Connect a Local folder or drive in Settings/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Storage & Downloads/)).toBeInTheDocument();
     expect(api.startOfflineDownload).not.toHaveBeenCalled();
   });
 
@@ -1169,7 +1167,7 @@ describe("TitleDetail", () => {
         .fn()
         .mockResolvedValue({ title: movie, related: [], series: null }),
       checkPlayback: vi.fn().mockResolvedValue({ ok: true }),
-      getLocalFolders: vi.fn().mockResolvedValue({
+      getDownloadDestinations: vi.fn().mockResolvedValue({
         roots: [{ id: "root-1", path: "D:\\Movies" }],
         extensions: ["mkv"],
         availableExtensions: ["mkv"],
@@ -1258,7 +1256,7 @@ describe("TitleDetail", () => {
         .fn()
         .mockResolvedValue({ title: movie, related: [], series: null }),
       checkPlayback: vi.fn().mockResolvedValue({ ok: true }),
-      getLocalFolders: vi.fn().mockResolvedValue({
+      getDownloadDestinations: vi.fn().mockResolvedValue({
         roots: [{ id: "root-1", path: "D:\\Movies" }],
         extensions: ["mkv"],
         availableExtensions: ["mkv"],

@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, opendir, realpath, stat } from "node:fs/promises";
-import { extname, join, relative, sep } from "node:path";
+import { basename, extname, join, relative, sep } from "node:path";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import type { MediaFormat, TitleSource } from "@streamer-ai/contracts";
 
@@ -34,6 +34,7 @@ export interface LocalMediaFile {
 interface LocalSettings {
   roots: LocalRoot[];
   extensions: LocalMediaExtension[];
+  scanIntervalHours?: number;
 }
 interface ManagedFileLink {
   path: string;
@@ -97,6 +98,9 @@ export class LocalMediaLibrary {
   private readonly hasSavedConfig: boolean;
   private settings: LocalSettings;
   private files = new Map<string, LocalMediaFile>();
+  private readonly downloads = new Map<string, LocalMediaFile>();
+  private readonly downloadRoots = new Map<string, string>();
+  private autoScan?: ReturnType<typeof setInterval>;
   private managedLinks = new Map<string, ManagedFileLink>();
   private scanController: AbortController | null = null;
   private scanJob: Promise<void> | null = null;
@@ -109,6 +113,7 @@ export class LocalMediaLibrary {
     const saved = database.settings.get<LocalSettings>(CONFIG_KEY);
     this.hasSavedConfig = saved !== null;
     this.settings = {
+      scanIntervalHours: saved?.scanIntervalHours ?? 0,
       roots: Array.isArray(saved?.roots) ? saved.roots : [],
       extensions: Array.isArray(saved?.extensions)
         ? saved.extensions.filter((value): value is LocalMediaExtension =>
@@ -132,24 +137,49 @@ export class LocalMediaLibrary {
       error: null,
       completedAt: null,
     };
+    this.scheduleScans();
+  }
+
+  private scheduleScans() {
+    clearInterval(this.autoScan);
+    if (this.settings.scanIntervalHours)
+      this.autoScan = setInterval(() => {
+        if (this.settings.roots.length && !this.scanJob) this.startScan();
+      }, this.settings.scanIntervalHours * 3600000).unref();
+  }
+
+  setScanInterval(hours: number) {
+    this.settings.scanIntervalHours = hours;
+    this.saveConfig();
+    this.scheduleScans();
   }
 
   getConfig() {
     return {
       roots: [...this.settings.roots],
+      scanIntervalHours: this.settings.scanIntervalHours ?? 0,
       extensions: [...this.settings.extensions],
       scan: { ...this.status },
     };
   }
 
   getFile(id: string): LocalMediaFile | null {
-    return this.files.get(id) ?? null;
+    return this.downloads.get(id) ?? this.files.get(id) ?? null;
   }
   allFiles(): LocalMediaFile[] {
-    return [...this.files.values()];
+    return [...this.downloads.values(), ...this.files.values()];
   }
-  uniqueFiles(): LocalMediaFile[] {
-    const files = this.allFiles().sort(
+  downloadLink(file: LocalMediaFile) {
+    return this.downloads.has(file.id)
+      ? this.managedLinks.get(file.path)
+      : undefined;
+  }
+  hasDownloads() {
+    return this.downloads.size > 0;
+  }
+  uniqueFiles(providerId = "local-files"): LocalMediaFile[] {
+    if (providerId === "downloaded") return [...this.downloads.values()];
+    const files = [...this.files.values()].sort(
       (a, b) =>
         Number(this.managedLinks.has(b.path)) -
         Number(this.managedLinks.has(a.path)),
@@ -186,6 +216,46 @@ export class LocalMediaLibrary {
   }
   getRoot(id: string): LocalRoot | null {
     return this.settings.roots.find((root) => root.id === id) ?? null;
+  }
+
+  // Hydrate the separate saved-file index from durable download records.
+  // Playback still verifies the canonical path on demand, even after a restart.
+  registerDownload(
+    root: LocalRoot,
+    path: string,
+    sizeBytes: number,
+    titleId?: string,
+    selected?: { seasonNumber: number; episodeNumber: number },
+  ) {
+    if (!inside(root.path, path)) throw Error("Invalid download destination.");
+    const id = fileId(path);
+    this.files.delete(id);
+    this.downloadRoots.set(root.id, root.path);
+    this.downloads.set(id, {
+      id,
+      rootId: root.id,
+      path,
+      name: basename(path),
+      sizeBytes,
+      modifiedMs: this.now().getTime(),
+    });
+    if (titleId) {
+      const prior = this.managedLinks.get(path);
+      this.managedLinks.set(path, {
+        path,
+        titleId,
+        seasonNumber: selected?.seasonNumber ?? prior?.seasonNumber ?? null,
+        episodeNumber: selected?.episodeNumber ?? prior?.episodeNumber ?? null,
+      });
+    }
+    return id;
+  }
+
+  unregisterDownload(path: string) {
+    const titleId = this.managedLinks.get(path)?.titleId;
+    this.downloads.delete(fileId(path));
+    this.unlinkManagedFile(path);
+    this.enrichLibrary(undefined, "downloaded", titleId);
   }
 
   /** Preserve the exact catalog identity of a managed download across scans. */
@@ -250,15 +320,9 @@ export class LocalMediaLibrary {
   }
 
   removeRoot(id: string): boolean {
-    const root = this.getRoot(id);
     const count = this.settings.roots.length;
     this.settings.roots = this.settings.roots.filter((root) => root.id !== id);
     if (this.settings.roots.length === count) return false;
-    if (root) {
-      for (const path of this.managedLinks.keys())
-        if (inside(root.path, path)) this.managedLinks.delete(path);
-      this.saveManagedLinks();
-    }
     this.saveConfig();
     this.startScan();
     return true;
@@ -266,8 +330,6 @@ export class LocalMediaLibrary {
 
   disconnect(): void {
     this.settings.roots = [];
-    this.managedLinks.clear();
-    this.saveManagedLinks();
     this.saveConfig();
     this.startScan();
   }
@@ -324,16 +386,25 @@ export class LocalMediaLibrary {
     await this.scanJob;
   }
   async close(): Promise<void> {
+    clearInterval(this.autoScan);
     this.scanController?.abort();
     await this.scanJob;
   }
 
-  async resolveFile(id: string): Promise<LocalMediaFile> {
-    const file = this.files.get(id);
-    const root = file && this.getRoot(file.rootId);
+  async resolveFile(
+    id: string,
+    providerId = "local-files",
+  ): Promise<LocalMediaFile> {
+    const downloaded = providerId === "downloaded";
+    const file = (downloaded ? this.downloads : this.files).get(id);
+    const root =
+      file &&
+      (downloaded
+        ? this.downloadRoots.get(file.rootId)
+        : this.getRoot(file.rootId)?.path);
     if (!file || !root) throw new Error("Local file is no longer indexed.");
     const canonical = await realpath(file.path);
-    if (!inside(root.path, canonical) || canonical !== file.path)
+    if (!inside(root, canonical) || canonical !== file.path)
       throw new Error("Local file moved outside its connected folder.");
     if (!(await stat(canonical)).isFile())
       throw new Error("Local file is unavailable.");
@@ -373,9 +444,10 @@ export class LocalMediaLibrary {
             )
           )
             continue;
+          const id = fileId(path);
+          if (this.downloads.has(id)) continue;
           try {
             const info = await stat(path);
-            const id = fileId(path);
             next.set(id, {
               id,
               rootId: root.id,
@@ -425,18 +497,31 @@ export class LocalMediaLibrary {
       }
     }
     signal.throwIfAborted();
+    // A transfer can finish while the scanner awaits filesystem operations.
+    for (const id of this.downloads.keys()) next.delete(id);
     this.files = next;
     this.database.settings.set(INDEX_KEY, [...next.values()]);
     this.enrichLibrary();
   }
 
-  enrichLibrary(profileId?: string): void {
+  enrichLibrary(
+    profileId?: string,
+    providerId = "local-files",
+    onlyTitle?: string,
+  ): void {
     const profiles = profileId
       ? [this.database.profiles.get(profileId)].filter(
           (value) => value !== null,
         )
       : this.database.profiles.list();
-    const existing = this.database.titles.list();
+    // A completed catalog transfer only changes one movie or series.
+    const target = onlyTitle ? this.database.titles.get(onlyTitle) : null;
+    const existing = target ? [target] : this.database.titles.list();
+    const previousIds = new Set(
+      target?.sources
+        ?.filter((source) => source.providerId === providerId)
+        .map((source) => source.candidateId),
+    );
     const matchedByKey = new Map<string, (typeof existing)[number]>();
     for (const item of existing)
       for (const label of [item.title, item.originalTitle]) {
@@ -453,9 +538,12 @@ export class LocalMediaLibrary {
         files: LocalMediaFile[];
       }
     >();
-    for (const file of this.uniqueFiles()) {
+    for (const file of this.uniqueFiles(providerId)) {
       const link = this.managedLinks.get(file.path);
-      const linkedTitle = link && this.database.titles.get(link.titleId);
+      if (target && link?.titleId !== target.id && !previousIds.has(file.id))
+        continue;
+      const linkedTitle =
+        target ?? (link && this.database.titles.get(link.titleId));
       const parsed = episode(file.name);
       const kind = linkedTitle?.kind ?? (parsed ? "series" : "movie");
       const rawTitle =
@@ -465,7 +553,7 @@ export class LocalMediaLibrary {
           .replace(/\b(?:19|20)\d{2}\b.*$/, "")
           .trim();
       const key = normalize(rawTitle);
-      if (!key) continue;
+      if (!key && !linkedTitle) continue;
       const matched = linkedTitle ?? matchedByKey.get(`${kind}:${key}`);
       const titleId = matched?.id ?? `local-${digest(kind + ":" + key, 24)}`;
       const group = groups.get(titleId) ?? {
@@ -481,7 +569,7 @@ export class LocalMediaLibrary {
     const touched = new Set(
       existing
         .filter((item) =>
-          item.sources?.some((source) => source.providerId === "local-files"),
+          item.sources?.some((source) => source.providerId === providerId),
         )
         .map((item) => item.id),
     );
@@ -536,7 +624,9 @@ export class LocalMediaLibrary {
           return [
             {
               id: sourceId(titleId, file.id),
-              providerId: "local-files",
+              providerId,
+              supportsHttpRange: true,
+              directPlay: true,
               candidateId: file.id,
               releaseName: file.name,
               sizeBytes: file.sizeBytes,
@@ -549,7 +639,7 @@ export class LocalMediaLibrary {
         });
       this.database.titles.replaceProviderSources(
         titleId,
-        "local-files",
+        providerId,
         localSources,
       );
       if (localSources.length > 0)
@@ -562,7 +652,15 @@ export class LocalMediaLibrary {
               state: "saved",
             });
         }
-      if (localSources.length === 0 && title.metadataProvider === "local-files")
+      if (
+        localSources.length === 0 &&
+        title.metadataProvider === "local-files" &&
+        !title.sources?.some(
+          (source) =>
+            source.providerId !== providerId &&
+            ["local-files", "downloaded"].includes(source.providerId),
+        )
+      )
         for (const profile of profiles)
           this.database.library.remove(profile.id, titleId);
     }
@@ -571,7 +669,11 @@ export class LocalMediaLibrary {
   ensureProfileLibrary(profileId: string): void {
     if (!this.database.profiles.get(profileId)) return;
     for (const title of this.database.titles.list()) {
-      if (!title.sources?.some((source) => source.providerId === "local-files"))
+      if (
+        !title.sources?.some((source) =>
+          ["local-files", "downloaded"].includes(source.providerId),
+        )
+      )
         continue;
       if (!this.database.library.get(profileId, title.id))
         this.database.library.upsert({

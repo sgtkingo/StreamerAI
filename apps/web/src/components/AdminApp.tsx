@@ -35,6 +35,8 @@ import { ServerUpdateReminder, ServerUpdatesPanel } from "./ServerUpdates";
 import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 import { useUpdatePending, useUpdateSave, UpdateSaveError } from "./updateSave";
 
+import { StorageSettings } from "./StorageSettings";
+
 type AdminSection =
   | "household"
   | "cloud"
@@ -42,6 +44,7 @@ type AdminSection =
   | "devices"
   | "connection"
   | "services"
+  | "storage"
   | "backups"
   | "updates"
   | "security"
@@ -56,6 +59,8 @@ const sectionCopy: Record<AdminSection, string> = {
   devices: "Approve new connections and manage who can use this home server.",
   connection:
     "Set up private access to your home server and connect devices through Cloudflare One.",
+  storage:
+    "Choose where this server saves downloads for all profiles. Manage folders to scan separately in Services.",
   services:
     "Services and the AI agent are shared by every profile in the household.",
   backups:
@@ -74,7 +79,14 @@ const navGroups: { label: string; items: AdminSection[] }[] = [
   },
   {
     label: "Configuration",
-    items: ["services", "connection", "backups", "updates", "security"],
+    items: [
+      "services",
+      "storage",
+      "connection",
+      "backups",
+      "updates",
+      "security",
+    ],
   },
   { label: "Help", items: ["support", "reports"] },
 ];
@@ -430,9 +442,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 >
                   <AdminIcon name={item} />
                   <span>
-                    {item === "reports"
-                      ? "Reports and bugs"
-                      : item[0]!.toUpperCase() + item.slice(1)}
+                    {item === "storage"
+                      ? "Storage & Downloads"
+                      : item === "reports"
+                        ? "Reports and bugs"
+                        : item[0]!.toUpperCase() + item.slice(1)}
                   </span>
                 </button>
               ))}
@@ -456,9 +470,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             </p>
             <h1>
               <AdminIcon name={section} />{" "}
-              {section === "reports"
-                ? "Reports and bugs"
-                : section[0]!.toUpperCase() + section.slice(1)}
+              {section === "storage"
+                ? "Storage & Downloads"
+                : section === "reports"
+                  ? "Reports and bugs"
+                  : section[0]!.toUpperCase() + section.slice(1)}
             </h1>
             {sectionCopy[section] && <p>{sectionCopy[section]}</p>}
           </div>
@@ -466,6 +482,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             <ServerUpdateReminder onReview={() => selectSection("updates")} />
           )}
           {section === "updates" && <ServerUpdatesPanel />}
+          {section === "storage" && <StorageSettings api={api} />}
           {section === "household" && (
             <>
               <div className="admin-overview" aria-label="Household overview">

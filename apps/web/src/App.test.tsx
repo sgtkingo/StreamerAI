@@ -100,6 +100,12 @@ function createApi(): StreamerApi {
         selected,
       })),
     disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+    getDownloadDestinations: vi.fn().mockResolvedValue({ roots: [] }),
+    getDownloadStorage: vi.fn(),
+    configureDownloadStorage: vi.fn(),
+    addDownloadDestination: vi.fn(),
+    removeDownloadDestination: vi.fn(),
+    setLocalScanInterval: vi.fn(),
     getLocalFolders: vi.fn().mockResolvedValue({
       roots: [],
       extensions: ["mkv", "avi", "mp4"],

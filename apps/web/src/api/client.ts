@@ -222,7 +222,25 @@ export interface ServerFolders {
   parent: string | null;
   folders: string[];
 }
+export interface DownloadSettings {
+  maxConcurrent: number;
+  limitBytes: number | null;
+  defaultId?: string;
+}
+export interface DownloadStorageConfig extends DownloadSettings {
+  usedBytes: number;
+  roots: {
+    id: string;
+    path: string;
+    freeBytes: number | null;
+    totalBytes: number | null;
+    writable: boolean;
+    activeCount: number;
+    savedCount: number;
+  }[];
+}
 export interface LocalFolderConfig {
+  scanIntervalHours?: number;
   roots: { id: string; path: string }[];
   extensions: string[];
   availableExtensions: string[];
@@ -234,6 +252,7 @@ export interface LocalFolderConfig {
   };
 }
 export interface OfflineDownload {
+  queued?: boolean;
   id: string;
   profileId: string;
   titleId: string;
@@ -578,6 +597,14 @@ export interface StreamerApi {
     profileId?: string,
   ): Promise<IntegrationCatalogItem>;
   disconnectIntegration(id: string, profileId?: string): Promise<void>;
+  getDownloadDestinations(): Promise<{ roots: { id: string; path: string }[] }>;
+  getDownloadStorage(): Promise<DownloadStorageConfig>;
+  configureDownloadStorage(
+    settings: DownloadSettings,
+  ): Promise<DownloadStorageConfig>;
+  addDownloadDestination(path: string): Promise<DownloadStorageConfig>;
+  removeDownloadDestination(id: string): Promise<DownloadStorageConfig>;
+  setLocalScanInterval(hours: number): Promise<LocalFolderConfig>;
   getLocalFolders(): Promise<LocalFolderConfig>;
   browseServerFolders?(path?: string): Promise<ServerFolders>;
   selectLocalFolder(): Promise<LocalFolderConfig | null>;
@@ -949,6 +976,10 @@ const domainErrorMessages: Record<string, string> = {
     "The StreamerAI MCP bridge is missing from this server build. Rebuild or reinstall the server.",
   FOLDER_PICKER_FAILED:
     "The folder picker is unavailable. Enter the folder path manually.",
+  DOWNLOAD_STORAGE_INVALID:
+    "Choose an existing, writable folder on the server that is not already connected.",
+  DOWNLOAD_STORAGE_IN_USE:
+    "This folder contains saved or active downloads. Manage them in Downloads before removing it.",
   LOCAL_FOLDER_INVALID:
     "The home server could not access that folder. Enter an absolute path that exists on the server and is available to StreamerAI.",
 };
@@ -1467,6 +1498,31 @@ export const apiClient: StreamerApi = {
         method: "DELETE",
       },
     ),
+  getDownloadDestinations: () =>
+    request<{ roots: { id: string; path: string }[] }>(
+      "/download-destinations",
+    ),
+  getDownloadStorage: () => request<DownloadStorageConfig>("/admin/storage"),
+  configureDownloadStorage: (settings) =>
+    request<DownloadStorageConfig>("/admin/storage", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
+  addDownloadDestination: (path) =>
+    request<DownloadStorageConfig>("/admin/storage/roots", {
+      method: "POST",
+      body: JSON.stringify({ path }),
+    }),
+  removeDownloadDestination: (id) =>
+    request<DownloadStorageConfig>(
+      "/admin/storage/roots/" + encodeURIComponent(id),
+      { method: "DELETE" },
+    ),
+  setLocalScanInterval: (hours) =>
+    request<LocalFolderConfig>("/integrations/local-files/auto-scan", {
+      method: "PUT",
+      body: JSON.stringify({ hours }),
+    }),
   getLocalFolders: () =>
     request<LocalFolderConfig>("/integrations/local-files"),
   browseServerFolders: (path) =>

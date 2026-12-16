@@ -305,8 +305,6 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const playbackMediaEngine =
     options.playbackMediaEngine ?? new FfmpegPlaybackMediaEngine();
   const localMediaLibrary = new LocalMediaLibrary(database, now);
-  if (localMediaLibrary.getConfig().roots.length > 0)
-    localMediaLibrary.startScan();
   const webshareClient = new WebshareClient({
     secretStore: stores.secretStore,
     fetch: options.providerFetch ?? defaultProviderFetch(),
@@ -351,6 +349,12 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localMediaLibrary,
       (input) => playbackTicketStore.issue(input),
       now,
+    ),
+    new LocalMediaProvider(
+      localMediaLibrary,
+      (input) => playbackTicketStore.issue(input),
+      now,
+      "downloaded",
     ),
     ...(options.mediaProviders ?? []),
   ]);
@@ -486,7 +490,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   };
   const providerDescriptors = [
     ...metadata.list().map((provider) => provider.descriptor()),
-    ...media.list().map((provider) => provider.descriptor()),
+    ...media
+      .list()
+      .map((provider) => provider.descriptor())
+      .filter((item) => item.id !== "downloaded"),
     ...subtitleProviders.list().map((provider) => provider.descriptor()),
     ollamaAgent.descriptor(),
   ];
@@ -638,6 +645,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
           metadata,
           media,
           mediaProviderOrder,
+          hasDownloads: () => localMediaLibrary.hasDownloads(),
           mediaSourceMode,
           sourceSelectionContext,
           integrationStateStore: stores.integrationStateStore,
@@ -667,7 +675,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     contentProvider,
     (profileId, providerId, source) =>
       media.get(providerId) !== null &&
-      stores.integrationStateStore.isConfigured(providerId, profileId) &&
+      (providerId === "downloaded"
+        ? localMediaLibrary.hasDownloads()
+        : stores.integrationStateStore.isConfigured(providerId, profileId)) &&
       (!source || !sourceFailureCache.isUnavailable(profileId, source)),
     mediaProviderOrder,
     mediaSourceMode,
@@ -1043,6 +1053,13 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     }
     if (!(await stores.secretStore.isReady()))
       throw new Error("Account credential storage is not ready.");
+    await offlineDownloads.storage.initialize(
+      environment === "test"
+        ? undefined
+        : resolve(runtimeConfig.server.dataDir, "StreamerAI", "Downloads"),
+    );
+    if (localMediaLibrary.getConfig().roots.length)
+      localMediaLibrary.startScan();
     if (environment !== "test") {
       await localMediaLibrary.ensureDefaultRoot(
         resolve(runtimeConfig.server.dataDir, "StreamerAI", "Local", "Library"),
@@ -1149,6 +1166,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     maskProfiles: (request, profiles) =>
       accountAuth.maskProfiles(request, profiles),
     ensureLocalLibrary: (profileId) =>
+      localMediaLibrary.hasDownloads() ||
       stores.integrationStateStore.isConfigured("local-files", profileId)
         ? localMediaLibrary.ensureProfileLibrary(profileId)
         : Promise.resolve(),
@@ -1290,7 +1308,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   registerMediaSourcePreferenceRoutes(app, {
     database,
     store: sourcePreferences,
-    providerIds: () => media.list().map((provider) => provider.descriptor().id),
+    providerIds: () =>
+      media
+        .list()
+        .map((provider) => provider.descriptor().id)
+        .filter((id) => id !== "downloaded"),
   });
   registerSourceFeedbackRoutes(app, database);
   registerSourceAiPickRoutes(app, {

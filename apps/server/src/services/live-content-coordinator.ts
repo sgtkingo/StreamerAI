@@ -229,6 +229,7 @@ export interface LiveContentCoordinatorOptions {
     titleId?: string,
   ) => SourceSelectionContext;
   integrationStateStore: IntegrationStateStore;
+  hasDownloads?: () => boolean;
   /** Resolve only opaque vault pointers; adapters fetch their own credentials. */
   secretRefForProvider?: (
     providerId: string,
@@ -863,10 +864,15 @@ function uniqueFormats(formats: readonly MediaFormat[]): MediaFormat[] {
 }
 
 function sourceId(titleId: string, ref: MediaCandidateRef): string {
-  return createHash("sha256")
-    .update(`${titleId}\u0000${ref.providerId}\u0000${ref.candidateId}`)
-    .digest("hex")
-    .slice(0, 32);
+  return (
+    createHash("sha256")
+      // Migrated downloads keep their previous source IDs and playback preferences.
+      .update(
+        `${titleId}\u0000${ref.providerId === "downloaded" ? "local-files" : ref.providerId}\u0000${ref.candidateId}`,
+      )
+      .digest("hex")
+      .slice(0, 32)
+  );
 }
 
 function episodeNumber(
@@ -970,6 +976,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   readonly #candidateScores = new Map<string, number>();
   readonly #candidateEvidence = new Map<string, SourceSelectionEvidence>();
   readonly #integrationStateStore: IntegrationStateStore;
+  readonly #hasDownloads: () => boolean;
   readonly #secretRefForProvider: (
     providerId: string,
     profileId: string,
@@ -1025,6 +1032,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     this.#mediaSourceMode = options.mediaSourceMode ?? (() => "auto");
     this.#sourceSelectionContext = options.sourceSelectionContext;
     this.#integrationStateStore = options.integrationStateStore;
+    this.#hasDownloads = options.hasDownloads ?? (() => false);
     this.#secretRefForProvider = options.secretRefForProvider ?? (() => null);
     this.#inference = options.inference;
     this.#inferenceForProfile =
@@ -2865,7 +2873,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const provider = await this.#directProvider(profileId, providerId);
     const context = this.#directContext(profileId, query);
     const scope = this.scopedContext(providerId, context);
-    if (providerId === "local-files")
+    if (providerId === "local-files" || providerId === "downloaded")
       return provider.searchText!({ query, offset, limit }, scope);
     return this.#mediaResults.load(
       this.providerCacheKey(providerId, scope, [
@@ -2958,10 +2966,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         .get(key)
         ?.some(
           (ref) =>
-            this.#integrationStateStore.isConfigured(
-              ref.providerId,
-              profileId,
-            ) && !this.isUnavailableSource(profileId, ref),
+            this.sourceConfigured(ref.providerId, profileId) &&
+            !this.isUnavailableSource(profileId, ref),
         ) === true;
     title = {
       ...title,
@@ -3043,14 +3049,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     // was created. Keep local candidates aligned with the current catalog.
     for (const [key, candidates] of job.candidates) {
       const remote = candidates.filter(
-        (candidate) => candidate.providerId !== "local-files",
+        (candidate) =>
+          !["local-files", "downloaded"].includes(candidate.providerId),
       );
       if (remote.length > 0) job.candidates.set(key, remote);
       else job.candidates.delete(key);
     }
     for (const source of title.sources ?? []) {
       if (
-        source.providerId !== "local-files" ||
+        !["local-files", "downloaded"].includes(source.providerId) ||
         source.seasonNumber === null ||
         source.episodeNumber === null
       )
@@ -3312,7 +3319,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             inspected >= 20 ||
             sources.filter((source) => source.providerId === providerId)
               .length >= 8 ||
-            !this.#integrationStateStore.isConfigured(providerId, profileId)
+            !this.sourceConfigured(providerId, profileId)
           )
             break;
           let candidates: MediaCandidate[];
@@ -3356,14 +3363,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               structure,
             );
             if (
-              parsed?.season !== episode.seasonNumber ||
-              parsed.episode !== episode.episodeNumber ||
-              !titleMatchesRelease(
-                candidate,
-                title.title,
-                title.originalTitle,
-                null,
-              )
+              candidate.ref.providerId === "downloaded"
+                ? candidate.seasonNumber !== episode.seasonNumber ||
+                  candidate.episodeNumber !== episode.episodeNumber
+                : parsed?.season !== episode.seasonNumber ||
+                  parsed.episode !== episode.episodeNumber ||
+                  !titleMatchesRelease(
+                    candidate,
+                    title.title,
+                    title.originalTitle,
+                    null,
+                  )
             )
               continue;
             const refKey = `${candidate.ref.providerId}:${candidate.ref.candidateId}`;
@@ -3425,7 +3435,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const ranked = this.prioritizeSources(
       profileId,
       sources.filter((source) =>
-        this.#integrationStateStore.isConfigured(source.providerId, profileId),
+        this.sourceConfigured(source.providerId, profileId),
       ),
       title,
     );
@@ -3548,9 +3558,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               );
               const variant = await provider.inspect(item.candidate, scope);
               signal.throwIfAborted();
-              if (
-                !this.#integrationStateStore.isConfigured(providerId, profileId)
-              )
+              if (!this.sourceConfigured(providerId, profileId))
                 throw new Error("Source was disconnected.");
               this.assertPlayableVariant(profileId, title, item, variant);
               return { item, variant };
@@ -3841,6 +3849,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     return missing;
   }
 
+  private sourceConfigured(id: string, profileId: string) {
+    return id === "downloaded"
+      ? this.#hasDownloads()
+      : this.#integrationStateStore.isConfigured(id, profileId);
+  }
   private async activeProviders<T>(
     providers: ReadonlyMap<string, T>,
     profileId: string,
@@ -3849,8 +3862,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const states = await Promise.all(
       entries.map(([id]) => this.#integrationStateStore.get(id, profileId)),
     );
-    const active = entries.filter(
-      (_, index) => states[index]?.configured === true,
+    const active = entries.filter(([id], index) =>
+      id === "downloaded"
+        ? this.#hasDownloads()
+        : states[index]?.configured === true,
     );
     if (providers !== this.#mediaProviders) return active;
     return orderMediaSources(
@@ -4265,7 +4280,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           try {
             const scope = this.scopedContext(id, context);
             const search = () => provider.search(request, scope);
-            const results = await (id === "local-files"
+            const results = await (id === "local-files" || id === "downloaded"
               ? search()
               : this.#mediaResults.load(
                   this.providerCacheKey(id, scope, request),
@@ -4323,12 +4338,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       }
       successful += 1;
       const providerId = providers[index]![0];
-      if (
-        !this.#integrationStateStore.isConfigured(
-          providerId,
-          context.profileId ?? "default",
-        )
-      ) {
+      if (!this.sourceConfigured(providerId, context.profileId ?? "default")) {
         batches.push([]);
         allSucceeded = false;
         continue;
@@ -4616,10 +4626,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             if (
               providerFinds >= desiredPlayableSources ||
               (providerFinds > 0 && !searchAllVariants) ||
-              !this.#integrationStateStore.isConfigured(
-                providerId,
-                context.profileId ?? "default",
-              )
+              !this.sourceConfigured(providerId, context.profileId ?? "default")
             )
               break;
             const searchLimit = metadata.kind === "series" ? 50 : 20;
@@ -4657,6 +4664,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               reason: string;
             }> = [];
             const matching = mediaCandidates.filter((candidate) => {
+              // Downloaded files are already matched by catalog and episode IDs.
+              if (candidate.ref.providerId === "downloaded") return true;
               if (
                 !titleMatchesRelease(
                   candidate,
@@ -4730,7 +4739,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                     scope,
                   );
                 const variant = await (searchAllVariants ||
-                candidate.ref.providerId === "local-files"
+                ["local-files", "downloaded"].includes(candidate.ref.providerId)
                   ? inspect()
                   : this.#variantResults.load(
                       this.providerCacheKey(
@@ -4780,7 +4789,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       context.signal?.throwIfAborted();
       for (let index = inspected.length - 1; index >= 0; index--) {
         if (
-          !this.#integrationStateStore.isConfigured(
+          !this.sourceConfigured(
             inspected[index]!.candidate.ref.providerId,
             context.profileId ?? "default",
           )
@@ -4857,8 +4866,14 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               releaseName: item.candidate.releaseName,
               sizeBytes: item.candidate.sizeBytes,
               format: item.variant.format,
-              seasonNumber: episode?.season ?? null,
-              episodeNumber: episode?.episode ?? null,
+              seasonNumber:
+                ref.providerId === "downloaded"
+                  ? item.candidate.seasonNumber
+                  : (episode?.season ?? null),
+              episodeNumber:
+                ref.providerId === "downloaded"
+                  ? item.candidate.episodeNumber
+                  : (episode?.episode ?? null),
               checkedAt: item.variant.provenance.retrievedAt,
               rankingScore,
               qualityVotes:

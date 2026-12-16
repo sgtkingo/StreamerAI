@@ -1356,6 +1356,11 @@ export function IntegrationManager({
                           <LocalFolderSettings
                             api={api}
                             onConfigured={(configured) => {
+                              // Keep the picker available after the last folder is removed.
+                              if (!configured)
+                                setAddedIds((ids) => [
+                                  ...new Set([...ids, item.id]),
+                                ]);
                               setItems((current) =>
                                 current.map((entry) =>
                                   entry.id === item.id
