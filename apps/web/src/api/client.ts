@@ -193,6 +193,22 @@ export interface CloudflareTunnelStatus {
   advertisedOrigin?: string | null;
   advertisedConnectionLink?: string | null;
 }
+export interface ServerConnectionSettings {
+  lanAvailable: boolean;
+  lanVisible: boolean;
+  cloudAvailable: boolean;
+  cloudLinked: boolean;
+  invitationOrigin: string | null;
+  inviteId: string | null;
+}
+
+export interface ServerConnectionInvite {
+  id: string;
+  code: string;
+  expiresInMs: number;
+  qrCodeDataUrl: string;
+  connectUrl: string;
+}
 
 export interface IntegrationCatalogItem {
   id: string;
@@ -448,6 +464,10 @@ export interface StreamerApi {
     config: CloudflareTunnelConfig,
   ): Promise<CloudflareTunnelStatus>;
   removeCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
+  getServerConnectionSettings?(): Promise<ServerConnectionSettings>;
+  setLanDiscovery?(lanVisible: boolean): Promise<ServerConnectionSettings>;
+  publishConnectionInvite?(inviteId?: string): Promise<ServerConnectionInvite>;
+  stopConnectionInvite?(inviteId: string): Promise<void>;
   getInstallationStatus?(): Promise<
     import("../components/InstallationAccess").InstallationStatus
   >;
@@ -859,6 +879,18 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  CONNECTION_CLOUD_REQUIRED:
+    "Link this household to StreamerAI Cloud to create an invitation.",
+  CONNECTION_ADDRESS_REQUIRED:
+    "Configure an HTTPS address that the new device can reach.",
+  CONNECTION_SERVER_CHANGED:
+    "Refresh this household's cloud connection before creating an invitation.",
+  CONNECTION_CLOUD_UNAVAILABLE:
+    "StreamerAI Cloud could not complete the request. Try again shortly.",
+  CONNECTION_BUSY:
+    "A connection invitation is being updated. Try again shortly.",
+  CONNECTION_INVITE_CHANGED:
+    "This invitation has been used, cancelled or replaced. Show a new code to pair another device.",
   DEVICE_CHANGED:
     "This device's connection changed. Reload the page and try again.",
   LAST_OWNER_REQUIRED:
@@ -1342,6 +1374,22 @@ export const apiClient: StreamerApi = {
     }),
   removeCloudflareTunnel: () =>
     request("/installation/cloudflare-tunnel", { method: "DELETE" }),
+  getServerConnectionSettings: () => request("/installation/connection"),
+  setLanDiscovery: (lanVisible) =>
+    request("/installation/connection", {
+      method: "PUT",
+      body: JSON.stringify({ lanVisible }),
+    }),
+  publishConnectionInvite: (inviteId) =>
+    request("/installation/connection/invite", {
+      method: "POST",
+      body: JSON.stringify({ inviteId }),
+    }),
+  stopConnectionInvite: (inviteId) =>
+    request("/installation/connection/invite", {
+      method: "DELETE",
+      body: JSON.stringify({ inviteId }),
+    }),
   beginHouseholdSetup: () =>
     request("/installation/setup", { method: "POST", body: "{}" }),
   startDeviceAuthorization: (input) =>

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { StreamerApi } from "../api/client";
 import type { InstallationStatus } from "./InstallationAccess";
 import { AdminIcon, AdminHelp } from "./AdminUI";
@@ -8,6 +8,7 @@ import {
   clearPairingSession,
   readPairingSession,
   savePairingSession,
+  takeServerInvitation,
   type PairingRequest,
 } from "./client-pairing-session";
 import "./client-pairing.css";
@@ -120,7 +121,7 @@ export function ClientPairing({
     };
   }, [request, phase, signIn, requestInstallation]);
 
-  const submit = async () => {
+  const submit = useCallback(async () => {
     if (running.current || !name.trim()) return;
     running.current = true;
     setBusy(true);
@@ -161,7 +162,47 @@ export function ClientPairing({
       running.current = false;
       setBusy(false);
     }
-  };
+  }, [name, requestInstallation, status.serverId]);
+
+  useEffect(() => {
+    const invitation = takeServerInvitation();
+    if (!invitation) return;
+    if (!status.serverId || invitation.serverId !== status.serverId) {
+      setError("This invitation is for a different home server.");
+      return;
+    }
+    if (invitation.key === "manual") {
+      if (!request || Date.parse(request.expiresAt) <= Date.now())
+        void submit();
+      return;
+    }
+    if (!/^[0-9a-f]{64}$/.test(invitation.key)) return;
+    clearPairingSession();
+    setRequest(null);
+    setPhase("name");
+    running.current = true;
+    setBusy(true);
+    void requestInstallation("connection/redeem", {
+      key: invitation.key,
+      serverId: status.serverId,
+    })
+      .then(
+        () => {
+          setPhase("approved");
+          connected.current();
+        },
+        () => {
+          setPhase("name");
+          setError(
+            "This QR invitation is unavailable. Scan a new QR code or request access below.",
+          );
+        },
+      )
+      .finally(() => {
+        running.current = false;
+        setBusy(false);
+      });
+  }, [request, requestInstallation, status.serverId, submit]);
   const authorize = async (masterPin: string) => {
     const input = {
       masterPin,

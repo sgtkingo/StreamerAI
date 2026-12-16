@@ -15,6 +15,10 @@ import {
 } from "@streamer-ai/database";
 import { fixture } from "../../cloud/test/helpers.js";
 import {
+  parseConnectionInput,
+  resolveCloudConnection,
+} from "../../client/src/security.js";
+import {
   registeredHousehold,
   profileOperation,
 } from "../../cloud/test/household-helpers.js";
@@ -134,6 +138,53 @@ async function connect(
     payload: { deviceCode: started.json().deviceCode },
   });
 }
+
+it("resolves an owner's server code in the desktop chooser and revokes it through the real cloud routes", async () => {
+  const f = (cloud = fixture());
+  const { app, database } = server(f, "invite");
+  const cookie = await owner(app);
+  await setup(app, cookie);
+  expect((await connect(f, app, cookie)).json().status).toBe("approved");
+  const admin = { ...headers, cookie };
+  const origin = "https://home.example.test";
+  const saved = await app.inject({
+    method: "PUT",
+    url: "/api/v1/installation/cloudflare-tunnel",
+    headers: admin,
+    payload: {
+      origin,
+      teamDomain: "home.cloudflareaccess.com",
+      audience: "a".repeat(64),
+    },
+  });
+  expect(saved.statusCode).toBe(200);
+  const url = "/api/v1/installation/connection/invite";
+  const published = await app.inject({
+    method: "POST",
+    url,
+    headers: admin,
+    payload: {},
+  });
+  expect(published.statusCode).toBe(200);
+  const { id, code } = published.json();
+  const lookup = () =>
+    resolveCloudConnection(code, (input, init) =>
+      f.worker.fetch(new Request(String(input), init), f.env),
+    );
+  expect(parseConnectionInput(await lookup())).toEqual({
+    url: origin,
+    expectedServerId: database.settings.get("server.instanceId"),
+    invitation: "manual",
+  });
+  const removed = await app.inject({
+    method: "DELETE",
+    url,
+    headers: admin,
+    payload: { inviteId: id },
+  });
+  expect(removed.statusCode).toBe(200);
+  await expect(lookup()).rejects.toThrow("no longer available");
+});
 
 it("disconnects only the requesting installation and allows recovery with the Master PIN", async () => {
   const { app, cloudRequests } = server((cloud = fixture()), "disconnect");

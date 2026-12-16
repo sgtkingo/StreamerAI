@@ -48,6 +48,11 @@ import type { Clock, Env, SessionReader } from "./types.js";
 import { emailLogin, manageEmailLogin } from "./email-login.js";
 import { mailConfigured } from "./mail.js";
 import { listConnections, removeLoginMethod } from "./connections.js";
+import { connectionPage, connectionScript } from "./connection-page.js";
+import {
+  publishConnectionInvite,
+  resolveConnectionInvite,
+} from "./connection-invites.js";
 import { deleteAccount, deletionStatus } from "./account-deletion.js";
 import { emailApproval, emailApprovalError } from "./email-approval.js";
 import {
@@ -128,6 +133,9 @@ export function createWorker(
         env.DB.prepare(
           "DELETE FROM cloud_device_grant WHERE expires_at < ?",
         ).bind(now - 86_400_000),
+        env.DB.prepare(
+          "DELETE FROM cloud_connection_invite WHERE expires_at <= ?",
+        ).bind(now),
         env.DB.prepare("DELETE FROM cloud_pin_reset WHERE expires_at < ?").bind(
           now,
         ),
@@ -177,6 +185,14 @@ async function route(
       return new Response(page("account"), {
         headers: { "content-type": "text/html; charset=utf-8" },
       });
+    if (path === "/connect")
+      return new Response(connectionPage, {
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    if (path === "/assets/connect.js")
+      return new Response(connectionScript, {
+        headers: { "content-type": "application/javascript; charset=utf-8" },
+      });
     if (path === "/assets/auth.js")
       return new Response(browserScript, {
         headers: { "content-type": "application/javascript; charset=utf-8" },
@@ -189,6 +205,8 @@ async function route(
   const origin = request.headers.get("origin");
   if (origin && origin !== env.AUTH_ORIGIN)
     throw new HttpError(403, "origin_forbidden");
+  if (method === "POST" && path === "/v1/connection-invites/resolve")
+    return resolveConnectionInvite(request, env, now);
   if (
     method === "POST" &&
     [
@@ -270,6 +288,8 @@ async function route(
   const principal = await authenticate(request, env, authFactory(env), now);
   if (principal.method === "browser" && method !== "GET")
     sameOrigin(request, env.AUTH_ORIGIN);
+  if (path === "/v1/connection-invites" && ["POST", "DELETE"].includes(method))
+    return publishConnectionInvite(request, env, principal, now);
   if (method === "GET" && path === "/v1/account")
     return json(
       principal.method === "device"

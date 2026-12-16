@@ -77,6 +77,7 @@ class MainActivity : Activity() {
     private lateinit var address: EditText
     private lateinit var search: Button
     private lateinit var connectionCard: LinearLayout
+    private lateinit var pairingCode: EditText
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -118,6 +119,20 @@ class MainActivity : Activity() {
         body.addView(status)
         search = button("Search again") { discover() }; body.addView(search)
         serverList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; body.addView(serverList)
+        body.addView(text("Use a server code", 17f))
+        pairingCode = EditText(this).apply {
+            setSingleLine(true); hint = "Six-digit code from the server"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
+            contentDescription = "Six-digit code from the server"
+        }
+        body.addView(pairingCode)
+        body.addView(button("Find server") {
+            val code = pairingCode.text.toString()
+            if (CloudConnection.codePattern.matches(code)) connect(code)
+            else connectionNotice("Check the server code", "Enter the six-digit code shown in Administration → Connection.")
+        })
         body.addView(text("Server address or QR connection link", 17f))
         address = EditText(this).apply { setSingleLine(true); hint = "https://streamerai.local:8443"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); contentDescription = "Server URL or QR connection link" }
         body.addView(address)
@@ -186,6 +201,7 @@ class MainActivity : Activity() {
         val willRetry = automatic && !trustError
         val detail = when {
             access -> error.message.orEmpty()
+            error is CloudConnectionError -> error.message.orEmpty()
             error is InvalidServerIdentity -> error.message.orEmpty()
             trustError -> "The server certificate is not trusted. Check the server's certificate and your device's trusted CA settings."
             else -> ServerPolicy.networkHint(error)
@@ -201,9 +217,11 @@ class MainActivity : Activity() {
             retry = retry,
         )
         if (!automatic) {
-            address.setText(value)
-            connectionCard.addView(button("Edit address") { address.requestFocus(); address.selectAll() })
-            connectionCard.addView(text("Use the address you paired with. A different IP or hostname may need approval again.", 14f))
+            val isCode = CloudConnection.codePattern.matches(value)
+            val field = if (isCode) pairingCode else address
+            field.setText(value)
+            connectionCard.addView(button(if (isCode) "Edit code" else "Edit address") { field.requestFocus(); field.selectAll() })
+            if (!isCode) connectionCard.addView(text("Use the address you paired with. A different IP or hostname may need approval again.", 14f))
         }
         if (willRetry) {
             retryAction = retry
@@ -221,7 +239,8 @@ class MainActivity : Activity() {
         web = null
         val saved = selected
         val choices = if (expected != null && !automatic) alternatives[expected].orEmpty() else emptyList()
-        val input = try { ServerPolicy.connection(value) }
+        val lookup = CloudConnection.lookup(value)
+        val input = try { if (lookup == null) ServerPolicy.connection(value) else null }
             catch (error: Exception) {
                 connectionNotice("Check the server address", error.message ?: "Enter the server address or connection link.")
                 return
@@ -229,8 +248,12 @@ class MainActivity : Activity() {
         connectionNotice(if (automatic) "Reconnecting to your home server" else "Connecting to your home server", "Checking the server address and identity…", checking = true)
         worker.execute {
             try {
-                val server = Discovery.resolve(input.copy(serverId = expected ?: input.serverId), saved, choices)
-                runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic) }
+                val target = input ?: CloudConnection.resolve(checkNotNull(lookup))
+                val server = Discovery.resolve(
+                    target.copy(serverId = expected ?: target.serverId), saved,
+                    if (target.invitation == null) choices else emptyList(),
+                )
+                runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic, target.invitation, value) }
             } catch (error: Exception) {
                 runOnUiThread { if (!isDestroyed && version == connectionVersion) connectionFailed(value, expected, automatic, error) }
             }
@@ -241,13 +264,13 @@ class MainActivity : Activity() {
         loadTimeout = null
     }
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openServer(server: HomeServer, automatic: Boolean) {
+    private fun openServer(server: HomeServer, automatic: Boolean, invitation: String? = null, original: String = server.url) {
         cancelMicrophoneRequest()
         web?.let { root.removeView(it); it.destroy() }
         val browser = WebView(this); web = browser
         var opened = false
         fun fail(error: Exception) {
-            if (web === browser && remoteVisible) connectionFailed(server.url, server.serverId, automatic || opened, error)
+            if (web === browser && remoteVisible) connectionFailed(if (opened) server.url else original, server.serverId, automatic || opened, error)
         }
         browser.settings.apply {
             userAgentString = "$userAgentString StreamerAI-AndroidChooser/1"
@@ -343,7 +366,9 @@ class MainActivity : Activity() {
         browser.isFocusable = true; browser.isFocusableInTouchMode = true
         root.addView(browser, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         chooser.visibility = View.GONE; remoteVisible = true; browser.requestFocus()
-        browser.loadUrl(server.url, mapOf("X-Streamer-Client-Id" to clientId))
+        val destination = if (invitation == null) server.url
+            else "${server.url}/#connect=$invitation&serverId=${Uri.encode(server.serverId)}"
+        browser.loadUrl(destination, mapOf("X-Streamer-Client-Id" to clientId))
     }
     private fun openExternal(value: String) { if (ServerPolicy.safeExternal(value)) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: Exception) { status.text = "No browser is available to open this link." } }
     private fun showChooser(cancelConnection: Boolean = true) {

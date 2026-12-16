@@ -9,7 +9,11 @@ const error = (reason: unknown) => {
   element("connection-notice").hidden = false;
   element("notice-title").textContent = "Could not connect";
   element("retry-choice").hidden = !lastChoice;
-  element("edit-choice").hidden = !lastChoice;
+  const edit = element("edit-choice");
+  edit.hidden = !lastChoice;
+  edit.textContent = /^\d{6}$/.test(lastChoice?.address ?? "")
+    ? "Edit code"
+    : "Edit address";
   element("notice-detail").textContent =
     reason instanceof Error
       ? reason.message.replace(
@@ -39,6 +43,7 @@ async function connect(address: string, expectedServerId?: string) {
   element("notice-detail").textContent =
     "Checking the server address and identity.";
   element<HTMLButtonElement>("connect").disabled = true;
+  element<HTMLButtonElement>("connect-code").disabled = true;
   try {
     await window.streamerClient.connect(lastChoice);
     element("connection-notice").hidden = true;
@@ -48,6 +53,7 @@ async function connect(address: string, expectedServerId?: string) {
   } finally {
     connecting = false;
     element<HTMLButtonElement>("connect").disabled = false;
+    element<HTMLButtonElement>("connect-code").disabled = false;
   }
 }
 const recovery = element("recovery");
@@ -97,7 +103,9 @@ chooseServer.addEventListener("click", () => {
     .catch(error);
 });
 element("edit-choice").addEventListener("click", () => {
-  const input = element<HTMLInputElement>("address");
+  const input = element<HTMLInputElement>(
+    /^\d{6}$/.test(lastChoice?.address ?? "") ? "server-code" : "address",
+  );
   input.value = lastChoice?.address ?? "";
   input.focus();
   input.select();
@@ -141,6 +149,10 @@ element("refresh").addEventListener("click", () => void discover());
 element("manual-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void connect(element<HTMLInputElement>("address").value.trim());
+});
+element("code-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  void connect(element<HTMLInputElement>("server-code").value.trim());
 });
 element("reconnect").addEventListener("click", () => {
   if (selected) void connect(selected.url, selected.serverId);

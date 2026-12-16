@@ -23,6 +23,7 @@ import {
   isTrustedShellFrame,
   parseConnectionInput,
   REMOTE_WEB_PREFERENCES,
+  resolveCloudConnection,
 } from "./security.js";
 import { loadClientState, saveClientState } from "./settings.js";
 import type { ClientState, RecoveryStatus } from "./types.js";
@@ -252,7 +253,9 @@ async function openServer(
   expected?: string,
   signal?: AbortSignal,
 ) {
-  const parsed = parseConnectionInput(input);
+  const parsed = parseConnectionInput(
+    await resolveCloudConnection(input, net.fetch as typeof fetch, signal),
+  );
   const id =
     expected ??
     parsed.expectedServerId ??
@@ -266,7 +269,9 @@ async function openServer(
   let announcement = await resolveChoice(
     parsed.url,
     id,
-    !signal && expected ? (discovered.get(expected) ?? []) : [],
+    !signal && expected && !parsed.invitation
+      ? (discovered.get(expected) ?? [])
+      : [],
     verify,
   );
   const saved = state.selected;
@@ -365,8 +370,14 @@ async function openServer(
   signal?.addEventListener("abort", stopLoading, { once: true });
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
+    const destination = new URL(announcement.url);
+    if (parsed.invitation)
+      destination.hash = new URLSearchParams({
+        connect: parsed.invitation,
+        serverId: announcement.serverId,
+      }).toString();
     await Promise.race([
-      current.loadURL(announcement.url),
+      current.loadURL(parsed.invitation ? destination.href : announcement.url),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
           () => reject(new Error("The home server took too long to respond.")),
