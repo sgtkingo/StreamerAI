@@ -89,6 +89,65 @@ beforeEach(() => {
 });
 
 describe("glass weather accessibility and pause", () => {
+  it.each(["rain", "snow", "storm"] as const)(
+    "restarts %s drawing after optimization and canvas restoration",
+    (weather) => {
+      const theme = { ...weatherTheme(weather), id: "winter" as const };
+      const { container, rerender } = render(
+        <AmbientBackground theme={theme} />,
+      );
+      const canvas = container.querySelector("canvas")!;
+      const paint = vi.spyOn(canvas.getContext("2d")!, "drawImage");
+      rerender(<AmbientBackground theme={theme} enabled={false} />);
+      expect(canvas.hidden).toBe(true);
+      requestFrame.mockClear();
+      act(() => window.dispatchEvent(new Event("focus")));
+      expect(requestFrame).not.toHaveBeenCalled();
+      rerender(<AmbientBackground theme={theme} />);
+      expect(canvas.hidden).toBe(false);
+      expect(requestFrame).toHaveBeenCalledOnce();
+      const tick = (time: number) =>
+        act(() => requestFrame.mock.calls.at(-1)![0](time));
+      paint.mockClear();
+      tick(1000);
+      tick(1050);
+      expect(paint).toHaveBeenCalled();
+      requestFrame.mockClear();
+      act(() => canvas.dispatchEvent(new Event("contextrestored")));
+      expect(requestFrame).toHaveBeenCalledOnce();
+      paint.mockClear();
+      tick(2000);
+      tick(2050);
+      expect(paint).toHaveBeenCalled();
+    },
+  );
+
+  it("pauses fog drift with playback and resumes after the page is restored", () => {
+    const theme = {
+      ...weatherTheme("rain"),
+      id: "winter" as const,
+      weatherEffect: "fog" as const,
+    };
+    const { container, rerender } = render(<AmbientBackground theme={theme} />);
+    const layer = container.querySelector(".theme-ambient--fog")!;
+    expect(layer).toHaveAttribute("data-static", "false");
+    expect(layer).toHaveAttribute("data-paused", "false");
+    hidden = true;
+    act(() => document.dispatchEvent(new Event("visibilitychange")));
+    expect(layer).toHaveAttribute("data-paused", "true");
+    hidden = false;
+    act(() => window.dispatchEvent(new Event("pageshow")));
+    expect(layer).toHaveAttribute("data-paused", "false");
+    rerender(<AmbientBackground theme={theme} paused />);
+    requestFrame.mockClear();
+    act(() => window.dispatchEvent(new Event("focus")));
+    expect(layer).toHaveAttribute("data-paused", "true");
+    expect(requestFrame).not.toHaveBeenCalled();
+    rerender(<AmbientBackground theme={theme} enabled={false} />);
+    expect(layer).toHaveAttribute("data-static", "true");
+    expect(requestFrame).not.toHaveBeenCalled();
+  });
+
   it("keeps rendering weather after sustained slow frames", () => {
     const view = render(<AmbientBackground theme={weatherTheme("rain")} />);
     let time = 0;
@@ -416,6 +475,30 @@ describe("glass weather accessibility and pause", () => {
     });
     expect(cancelFrame).toHaveBeenCalled();
     expect(requestFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows explicit theme motion on reduced-motion devices while respecting optimization", () => {
+    reducedMotion = true;
+    const theme = weatherTheme("storm");
+    const { container, rerender } = render(<AmbientBackground theme={theme} />);
+    const canvas = container.querySelector("canvas")!;
+    expect(canvas.style.visibility).toBe("hidden");
+    expect(requestFrame).not.toHaveBeenCalled();
+    rerender(<AmbientBackground theme={theme} animateDespiteReducedMotion />);
+    expect(canvas.style.visibility).toBe("visible");
+    expect(requestFrame).toHaveBeenCalledOnce();
+    rerender(
+      <AmbientBackground
+        theme={theme}
+        animateDespiteReducedMotion
+        enabled={false}
+      />,
+    );
+    expect(cancelFrame).toHaveBeenCalled();
+    expect(canvas.hidden).toBe(true);
+    rerender(<AmbientBackground theme={theme} />);
+    expect(canvas.style.visibility).toBe("hidden");
+    expect(requestFrame).toHaveBeenCalledOnce();
   });
 
   it("honors reduced-motion changes after switching from rain to storm", () => {

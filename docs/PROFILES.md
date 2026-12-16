@@ -43,14 +43,14 @@ new-profile onboarding reuses them automatically.
 
 ## Appearance and device context
 
-Every profile exposes `appearance: { mode, ambientMotion, seasonalMode,
+Every profile exposes `appearance: { mode, ambientMotion, optimizePerformance, seasonalMode,
 weatherOverride, daylightOverride }`. New and missing preferences default to
-`{ "mode": "auto", "ambientMotion": true, "seasonalMode": "auto",
+`{ "mode": "auto", "ambientMotion": true, "optimizePerformance": false, "seasonalMode": "auto",
 "weatherOverride": "auto", "daylightOverride": "auto" }`.
 Modes are `auto`, `cinematic`, `spring`, `summer`, `autumn`, `winter`,
 `christmas` and `new-year`; the mode union remains backward compatible.
 `seasonalMode` remembers the last non-Cinematic mode. Older records with a pinned
-mode infer that remembered choice; the other new fields default to `auto`.
+mode infer that remembered choice.
 
 The top-bar control beside the medallion and the chooser offer only **Seasonal**
 and **Cinematic**. Seasonal uses the remembered seasonal choice; toggling
@@ -92,8 +92,19 @@ the device. Without automatic weather, Seasonal still combines calendar season
 and local day/night, or uses the selected visual overrides. Christmas includes
 colorful lights and decorative snow; New Year's Eve includes bounded fireworks
 and decorative snow. Festive snow is decoration and does not imply measured
-snowfall. Reduced motion retains static atmosphere; hidden pages and playback
-pause animation. Cinematic retains the previous appearance and stops ambient
+snowfall.
+
+Seasonal weather moves when **Ambient motion** is on and **Optimize for speed
+and smoothness** is off. Optimization pauses theme effects only. Playback and
+hidden tabs also pause the background until the viewer returns.
+
+When the system requests reduced motion, the background stays still by default.
+To animate the theme, select **Allow theme animations on this device** in
+Appearance. This option only appears when system motion reduction is active
+and the profile allows animation. The exception stays on the device and applies
+to all profiles there. Other interface animations keep following system settings.
+
+Cinematic retains the previous appearance and stops ambient
 animation and recurring weather requests. See
 [`ADAPTIVE_THEMES_PLAN.md`](ADAPTIVE_THEMES_PLAN.md) for composition, clock and
 rendering details.

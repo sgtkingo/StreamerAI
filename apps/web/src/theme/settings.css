@@ -27,6 +27,25 @@
   margin: 0;
 }
 
+.theme-reduced-motion {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-reduced-motion {
+    display: block;
+    margin-top: 12px;
+    padding: 12px 16px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .theme-reduced-motion :is(p, label) {
+    margin: 0;
+  }
+}
+
 .theme-performance-option {
   margin-top: 1rem;
 }

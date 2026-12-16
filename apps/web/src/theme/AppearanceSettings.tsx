@@ -411,6 +411,38 @@ export function AppearanceSettings({
                   : "Stops rain animations and other effects while keeping the selected season, weather and lighting."}
             </InfoTip>
           </div>
+          {!cinematic &&
+            theme.appearance.ambientMotion &&
+            !theme.appearance.optimizePerformance && (
+              <div className="theme-reduced-motion">
+                <p className="settings-note">
+                  {locale === "cs"
+                    ? "Toto zařízení má zapnuté omezení pohybu. Animace počasí a sezónních motivů jsou ve výchozím nastavení pozastavené."
+                    : locale === "de"
+                      ? "Auf diesem Gerät ist die Bewegung reduziert. Wetter- und Jahreszeitenanimationen sind standardmäßig pausiert."
+                      : "This device requests reduced motion. Weather and seasonal animations are paused by default."}
+                </p>
+                <label className="theme-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={environment.animateDespiteReducedMotion === true}
+                    onChange={(event) =>
+                      updateEnvironment({
+                        ...environment,
+                        animateDespiteReducedMotion: event.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    {locale === "cs"
+                      ? "Povolit animace motivu na tomto zařízení"
+                      : locale === "de"
+                        ? "Designanimationen auf diesem Gerät zulassen"
+                        : "Allow theme animations on this device"}
+                  </span>
+                </label>
+              </div>
+            )}
           <p className="settings-note">
             Seasonal blends the season, local time and optional weather.
             Cinematic keeps the original black, white and red.
@@ -490,8 +522,8 @@ export function AppearanceSettings({
               </p>
             )}
           <p className="settings-note theme-muted-note theme-saved-note">
-            Saved per profile. Motion pauses during playback and respects
-            reduced-motion preferences.
+            Theme preferences are saved per profile. Motion pauses during
+            playback.
           </p>
           {theme.saving && <p role="status">Saving appearance…</p>}
           {theme.appearanceError && (

@@ -265,9 +265,7 @@ export function ThemeProvider({
     setEnvironment(value);
     const saved = writeDeviceEnvironment(value);
     setStorageError(
-      saved
-        ? ""
-        : "Time and weather settings could not be saved on this device.",
+      saved ? "" : "Appearance settings could not be saved on this device.",
     );
     if (!value.weatherEnabled) clearWeatherCache();
     return saved;
@@ -522,6 +520,7 @@ export function ThemeProvider({
           effectiveAppearance.ambientMotion &&
           !effectiveAppearance.optimizePerformance
         }
+        animateDespiteReducedMotion={environment.animateDespiteReducedMotion}
         paused={playbackActive}
       />
       <div className="theme-content">{children}</div>

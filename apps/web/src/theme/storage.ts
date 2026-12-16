@@ -18,6 +18,7 @@ export interface DeviceEnvironment {
   autoDetectTime: boolean;
   timeZone: string;
   manualClock: { instant: string; setAt: string } | null;
+  animateDespiteReducedMotion?: boolean;
   weatherEnabled: boolean;
   location: WeatherLocation | null;
 }
@@ -83,6 +84,9 @@ export function parseDeviceEnvironment(
             instant: (manualClock as { instant: string }).instant,
             setAt: (manualClock as { setAt: string }).setAt,
           },
+    ...(value.animateDespiteReducedMotion === true
+      ? { animateDespiteReducedMotion: true }
+      : {}),
     weatherEnabled: value.weatherEnabled,
     location:
       value.weatherEnabled && location?.success
