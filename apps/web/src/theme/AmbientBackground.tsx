@@ -135,10 +135,12 @@ function createSprite(
 export function AmbientBackground({
   theme,
   enabled = true,
+  animateDespiteReducedMotion = false,
   paused = false,
 }: {
   theme: ResolvedTheme;
   enabled?: boolean;
+  animateDespiteReducedMotion?: boolean;
   paused?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -147,9 +149,7 @@ export function AmbientBackground({
   const winterIceRef = useRef(createWinterIce());
   const motionPreferenceRef = useRef<MediaQueryList>();
   const pausedRef = useRef(paused);
-  const synchronizedPauseRef = useRef(paused);
   const synchronizeRef = useRef<() => void>(() => undefined);
-  pausedRef.current = paused;
   const christmas = theme.id === "christmas";
   const newYear = theme.id === "new-year";
   const festive = christmas || newYear;
@@ -222,9 +222,11 @@ export function AmbientBackground({
       return clearWinter;
     // Retain the media query across weather changes so preference events keep
     // reaching the active scene after the previous scene removes its listener.
-    const reducedMotion = (motionPreferenceRef.current ??= window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ));
+    const reducedMotion = animateDespiteReducedMotion
+      ? undefined
+      : (motionPreferenceRef.current ??= window.matchMedia?.(
+          "(prefers-reduced-motion: reduce)",
+        ));
     const context = canvas.getContext("2d", { alpha: true });
     if (!context) return clearWinter;
 
@@ -687,7 +689,6 @@ export function AmbientBackground({
       if (canAnimate()) frame = requestAnimationFrame(animate);
     };
     const synchronize = () => {
-      synchronizedPauseRef.current = pausedRef.current;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       lastFrame = 0;
@@ -696,7 +697,10 @@ export function AmbientBackground({
       canvas.style.visibility = still ? "hidden" : "visible";
       if (still) searchSplash?.hide();
       paintWinter(still);
-      if (layerRef.current) layerRef.current.dataset.static = String(still);
+      if (layerRef.current) {
+        layerRef.current.dataset.static = String(still);
+        layerRef.current.dataset.paused = String(!canAnimate());
+      }
       if (canAnimate()) frame = requestAnimationFrame(animate);
     };
     resize();
@@ -707,6 +711,14 @@ export function AmbientBackground({
       resize();
       draw(0, 0);
     };
+    // A restored tab or GPU context may have lost its outstanding frame.
+    const restoreCanvas = () => {
+      handleResize();
+      synchronize();
+    };
+    canvas.addEventListener("contextrestored", restoreCanvas);
+    window.addEventListener("pageshow", synchronize);
+    window.addEventListener("focus", synchronize);
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", synchronize);
     reducedMotion?.addEventListener("change", synchronize);
@@ -716,17 +728,20 @@ export function AmbientBackground({
       clearWinter();
       synchronizeRef.current = () => undefined;
       if (frame) cancelAnimationFrame(frame);
+      canvas.removeEventListener("contextrestored", restoreCanvas);
+      window.removeEventListener("pageshow", synchronize);
+      window.removeEventListener("focus", synchronize);
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", synchronize);
       reducedMotion?.removeEventListener("change", synchronize);
     };
-  }, [sceneTheme, enabled]);
+  }, [sceneTheme, enabled, animateDespiteReducedMotion]);
 
   useEffect(() => {
-    if (synchronizedPauseRef.current !== paused) {
-      synchronizedPauseRef.current = paused;
-      synchronizeRef.current();
-    }
+    // Only a committed playback change may stop the running frame loop.
+    if (pausedRef.current === paused) return;
+    pausedRef.current = paused;
+    synchronizeRef.current();
   }, [paused]);
 
   if (theme.id === "cinematic") return null;

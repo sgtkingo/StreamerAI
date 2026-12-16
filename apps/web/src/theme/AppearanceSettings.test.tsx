@@ -23,7 +23,7 @@ import {
 } from "./storage";
 
 const { ambientBackground } = vi.hoisted(() => ({
-  ambientBackground: vi.fn(() => null),
+  ambientBackground: vi.fn((_props: unknown) => null),
 }));
 vi.mock("./AmbientBackground", () => ({
   AmbientBackground: ambientBackground,
@@ -266,6 +266,33 @@ describe("appearance settings", () => {
       location: null,
     });
     expect(api.getEnvironmentWeather).not.toHaveBeenCalled();
+  });
+
+  it("keeps the reduced-motion exception on the device and lets optimization take priority", () => {
+    renderSettings();
+    const label = "Allow theme animations on this device";
+    const allow = screen.getByLabelText(label);
+    const before = appearance();
+    expect(allow).not.toBeChecked();
+    fireEvent.click(allow);
+    expect(appearance()).toEqual(before);
+    expect(
+      JSON.parse(localStorage.getItem(DEVICE_ENVIRONMENT_STORAGE_KEY)!),
+    ).toMatchObject({ animateDespiteReducedMotion: true });
+    const optimize = screen.getByRole("checkbox", {
+      name: "Optimize for speed and smoothness",
+    });
+    fireEvent.click(optimize);
+    expect(screen.queryByLabelText(label)).toBeNull();
+    expect(ambientBackground.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: false,
+    });
+    fireEvent.click(optimize);
+    expect(screen.getByLabelText(label)).toBeChecked();
+    expect(ambientBackground.mock.calls.at(-1)?.[0]).toMatchObject({
+      enabled: true,
+      animateDespiteReducedMotion: true,
+    });
   });
 
   it("previews a chosen season, weather and lighting without sharing a location", () => {

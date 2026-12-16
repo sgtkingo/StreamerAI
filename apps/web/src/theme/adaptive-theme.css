@@ -571,6 +571,38 @@ html[data-theme="winter"] .composer-form {
   opacity: 0.85;
 }
 
+/* Fog and overcast skies also need motion in seasons without particles. */
+:is(.theme-ambient--fog, .theme-ambient--cloudy)[data-static="false"]
+  .theme-ambient__haze {
+  inset: -5% -14%;
+  width: auto;
+  height: auto;
+  background:
+    radial-gradient(ellipse 32% 14% at 20% 60%, #adbfce38, transparent),
+    radial-gradient(ellipse 45% 21% at 73% 48%, #b8cadb30, transparent),
+    linear-gradient(172deg, transparent 24%, #92a3b320 59%, transparent 85%);
+  animation: theme-haze-drift var(--drift-duration, 19s) ease-in-out infinite
+    alternate;
+}
+
+.theme-ambient--cloudy[data-static="false"] .theme-ambient__haze {
+  opacity: 0.42;
+  --drift-duration: 27s;
+}
+
+.theme-ambient[data-paused="true"] .theme-ambient__haze {
+  animation-play-state: paused;
+}
+
+@keyframes theme-haze-drift {
+  from {
+    transform: translate3d(-10%, 2%, 0);
+  }
+  to {
+    transform: translate3d(10%, -2%, 0);
+  }
+}
+
 .theme-ambient--rain .theme-ambient__haze {
   opacity: var(--rain-haze, 0);
   background:
@@ -1024,6 +1056,12 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* Only an explicit device opt-in can make the layer non-static here. */
+  .theme-ambient[data-static="false"] .theme-ambient__haze {
+    animation-duration: var(--drift-duration, 19s) !important;
+    animation-iteration-count: infinite !important;
+  }
+
   html[data-theme],
   html[data-theme] body,
   html[data-theme] *,
@@ -1031,25 +1069,5 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
   .theme-ambient__wash,
   .theme-ambient__haze {
     transition: none !important;
-  }
-
-  .theme-ambient__particles {
-    display: none;
-  }
-
-  .theme-ambient .theme-ambient__festive-snow {
-    opacity: 0.42;
-  }
-
-  .theme-ambient .theme-ambient__static-fireworks {
-    opacity: 0.4;
-  }
-
-  .theme-ambient .theme-ambient__wet-glass {
-    opacity: 0.65;
-  }
-
-  .theme-ambient .theme-ambient__frost-rim {
-    opacity: 0.3;
   }
 }

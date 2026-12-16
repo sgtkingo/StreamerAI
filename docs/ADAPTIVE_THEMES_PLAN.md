@@ -297,8 +297,11 @@ state updates. No animation framework, video background or WebGL is needed.
 
 Start with at most 40 particles on desktop and 16 on compact screens, a device
 pixel-ratio cap of 1.5 and a 30 fps ceiling. Pause animation on hidden pages and
-while video is playing. `prefers-reduced-motion`, the Ambient motion checkbox,
-and slow-frame detection select a static treatment while retaining the palette.
+while video is playing. Sustained slow frames lower the target to 15 fps until
+performance recovers. Disabling Ambient motion or enabling performance
+optimization keeps a static theme. The system reduced-motion preference also
+selects a static theme unless the viewer explicitly allows theme motion on
+this device.
 Christmas and New Year's Eve retain a static festive treatment with decorative
 snow and lights or fireworks when motion is disabled; festive animation remains
 within the shared particle and frame-rate budgets.
