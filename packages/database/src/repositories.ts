@@ -877,12 +877,27 @@ export class CatalogTitlesRepository {
     replacement: CanonicalTitleData["sources"],
   ): CanonicalTitleRecord {
     const existing = this.getRequired(titleId);
+    // A migrated download keeps its old source ID. Replace the scanned entry in
+    // the same write so playback preferences remain valid throughout migration.
+    const migrated = new Set(
+      providerId === "downloaded"
+        ? replacement?.map((source) => source.id)
+        : [],
+    );
     const sources = [
       ...(replacement ?? []),
       ...(existing.sources ?? []).filter(
-        (source) => source.providerId !== providerId,
+        (source) =>
+          source.providerId !== providerId &&
+          !(source.providerId === "local-files" && migrated.has(source.id)),
       ),
-    ].slice(0, 1_000);
+    ]
+      .sort(
+        (a, b) =>
+          Number(b.providerId === "downloaded") -
+          Number(a.providerId === "downloaded"),
+      )
+      .slice(0, 1_000);
     const formats = [
       ...new Map(
         sources.map((source) => [JSON.stringify(source.format), source.format]),

@@ -1,3 +1,4 @@
+import { DownloadStorage } from "./download-storage.js";
 import { randomUUID } from "node:crypto";
 import {
   access,
@@ -26,6 +27,7 @@ export interface OfflineDownload {
   sourceId: string;
   rootId: string;
   state: "downloading" | "complete" | "failed" | "cancelled";
+  queued?: boolean;
   bytes: number;
   totalBytes: number | null;
   error: string | null;
@@ -42,6 +44,7 @@ interface SavedDownload {
   job: OfflineDownload;
   target: string;
   candidateId: string;
+  episode?: { seasonNumber: number; episodeNumber: number };
 }
 const savedKey = (
   job: Pick<OfflineDownload, "profileId" | "titleId" | "sourceId" | "rootId">,
@@ -63,6 +66,12 @@ export class OfflineDownloadManager {
   private running = new Map<string, Promise<void>>();
   private saved = new Map<string, SavedDownload>();
   private preferred: PreferredSourceStore;
+  readonly storage: DownloadStorage;
+  private active = new Set<OfflineDownload>();
+  private savedBytes = 0;
+  private queue: Array<() => void> = [];
+  private reservedPaths = new Set<string>();
+  private deleting = new Set<string>();
 
   constructor(
     private readonly database: StreamerDatabase,
@@ -71,13 +80,154 @@ export class OfflineDownloadManager {
     private readonly fetchSource: typeof fetch = globalThis.fetch,
   ) {
     this.preferred = new PreferredSourceStore(database);
+    this.storage = new DownloadStorage(database, local.getConfig().roots);
     for (const record of database.settings.get<SavedDownload[]>(SAVED_KEY) ??
-      [])
+      []) {
       if (
-        record?.job?.state === "complete" &&
-        typeof record.target === "string"
+        record?.job?.state !== "complete" ||
+        typeof record.target !== "string"
       )
-        this.saved.set(savedKey(record.job), record);
+        continue;
+      this.saved.set(savedKey(record.job), record);
+      const root = this.storage.getRoot(record.job.rootId);
+      if (!root) continue;
+      const source = record.job.direct
+        ? undefined
+        : database.titles
+            .get(record.job.titleId)
+            ?.sources?.find((s) => s.id === record.job.sourceId);
+      if (
+        !record.episode &&
+        source &&
+        source.seasonNumber !== null &&
+        source.episodeNumber !== null
+      )
+        record.episode = {
+          seasonNumber: source.seasonNumber,
+          episodeNumber: source.episodeNumber,
+        };
+      record.candidateId = this.local.registerDownload(
+        root,
+        record.target,
+        record.job.bytes,
+        record.job.direct ? undefined : record.job.titleId,
+        record.episode,
+      );
+    }
+    this.savedBytes = this.usedBytes();
+    if (this.local.hasDownloads())
+      this.local.enrichLibrary(undefined, "downloaded");
+  }
+
+  private persistSaved() {
+    this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
+    this.savedBytes = this.usedBytes();
+  }
+
+  private usedBytes() {
+    let used = 0;
+    for (const { job } of this.saved.values()) used += job.bytes;
+    return used;
+  }
+
+  async storageStatus() {
+    const config = await this.storage.describe();
+    const jobs = [...this.jobs.values()].filter(
+      (job) => job.state === "downloading",
+    );
+    return {
+      ...config,
+      usedBytes: this.usedBytes(),
+      roots: config.roots.map((root) => ({
+        ...root,
+        savedCount: [...this.saved.values()].filter(
+          (record) => record.job.rootId === root.id,
+        ).length,
+        activeCount: jobs.filter((job) => job.rootId === root.id).length,
+      })),
+    };
+  }
+
+  removeDestination(id: string) {
+    if (
+      [...this.saved.values()].some((entry) => entry.job.rootId === id) ||
+      [...this.jobs.values()].some(
+        (job) => job.state === "downloading" && job.rootId === id,
+      )
+    )
+      throw Error("This destination still has downloads.");
+    this.storage.remove(id);
+  }
+
+  private checkQuota(job: OfflineDownload, bytes: number) {
+    const limit = this.storage.limitBytes;
+    if (limit === null) return;
+    let used = this.savedBytes;
+    for (const other of this.active) {
+      if (other.state !== "downloading" || other.queued) continue;
+      const prior = this.saved.get(savedKey(other))?.job.bytes ?? 0;
+      used += Math.max(0, (other === job ? bytes : other.bytes) - prior);
+    }
+    if (used > limit) throw Error("Download storage limit reached.");
+  }
+
+  drain() {
+    while (this.active.size < this.storage.maxConcurrent && this.queue.length)
+      this.queue.shift()!();
+  }
+
+  private enqueue(
+    job: OfflineDownload,
+    transfer: (signal: AbortSignal) => Promise<void>,
+  ) {
+    const key = savedKey(job);
+    if (
+      !this.storage.getRoot(job.rootId) ||
+      this.deleting.has(key) ||
+      [...this.jobs.values()].some(
+        (other) => other.state === "downloading" && savedKey(other) === key,
+      )
+    )
+      throw Error("Destination unavailable or download already active.");
+    const controller = new AbortController();
+    this.jobs.set(job.id, job);
+    this.controllers.set(job.id, controller);
+    job.queued = true;
+    const task = new Promise<void>((resolve) => {
+      const start = () => {
+        this.active.add(job);
+        job.queued = false;
+        controller.signal.removeEventListener("abort", cancel);
+        void transfer(controller.signal)
+          .catch((error: unknown) => {
+            job.state = controller.signal.aborted ? "cancelled" : "failed";
+            job.error = controller.signal.aborted
+              ? null
+              : error instanceof Error
+                ? error.message
+                : "Download failed.";
+          })
+          .finally(() => {
+            this.active.delete(job);
+            resolve();
+            this.drain();
+          });
+      };
+      const cancel = () => {
+        this.queue.splice(this.queue.indexOf(start), 1);
+        job.state = "cancelled";
+        job.queued = false;
+        resolve();
+      };
+      controller.signal.addEventListener("abort", cancel, { once: true });
+      this.queue.push(start);
+      this.drain();
+    }).finally(() => {
+      this.controllers.delete(job.id);
+      this.running.delete(job.id);
+    });
+    this.running.set(job.id, task);
+    return { ...job };
   }
 
   list(profileId: string): OfflineDownload[] {
@@ -108,7 +258,7 @@ export class OfflineDownloadManager {
     const source = title?.sources?.find((item) => item.id === input.sourceId);
     if (!source || source.providerId !== "webshare")
       throw new Error("Choose a Webshare source to save offline.");
-    if (!this.local.getRoot(input.rootId))
+    if (!this.storage.getRoot(input.rootId))
       throw new Error("Choose a connected destination folder.");
     const existing = this.saved.get(savedKey(input));
     if (existing && !input.replaceExisting)
@@ -141,36 +291,21 @@ export class OfflineDownloadManager {
       totalBytes: source.sizeBytes,
       error: null,
     };
-    this.jobs.set(id, job);
-    const controller = new AbortController();
-    this.controllers.set(id, controller);
-    const task = this.transfer(
-      job,
-      source.candidateId,
-      source.releaseName,
-      source.seasonNumber !== null && source.episodeNumber !== null
-        ? {
-            seasonNumber: source.seasonNumber,
-            episodeNumber: source.episodeNumber,
-          }
-        : undefined,
-      controller.signal,
-      existing,
-    )
-      .catch((error: unknown) => {
-        job.state = controller.signal.aborted ? "cancelled" : "failed";
-        job.error = controller.signal.aborted
-          ? null
-          : error instanceof Error
-            ? error.message
-            : "Download failed.";
-      })
-      .finally(() => {
-        this.controllers.delete(id);
-        this.running.delete(id);
-      });
-    this.running.set(id, task);
-    return { ...job };
+    return this.enqueue(job, (signal) =>
+      this.transfer(
+        job,
+        source.candidateId,
+        source.releaseName,
+        source.seasonNumber !== null && source.episodeNumber !== null
+          ? {
+              seasonNumber: source.seasonNumber,
+              episodeNumber: source.episodeNumber,
+            }
+          : undefined,
+        signal,
+        existing,
+      ),
+    );
   }
 
   /** Saves a Fast Search file (Webshare) into the root's "Fast Search" folder. */
@@ -182,7 +317,7 @@ export class OfflineDownloadManager {
   }): Promise<OfflineDownload> {
     if (!this.database.profiles.get(input.profileId))
       throw new Error("Profile not found.");
-    if (!this.local.getRoot(input.rootId))
+    if (!this.storage.getRoot(input.rootId))
       throw new Error("Choose a connected destination folder.");
     const ref = { providerId: "webshare", candidateId: input.candidateId };
     const key = {
@@ -225,30 +360,11 @@ export class OfflineDownloadManager {
       label: file.name,
       direct: true,
     };
-    this.jobs.set(id, job);
-    const controller = new AbortController();
-    this.controllers.set(id, controller);
-    const task = this.transferDirect(
-      job,
-      input.candidateId,
-      file.name,
-      controller.signal,
-      existing,
-    )
-      .catch((error: unknown) => {
-        job.state = controller.signal.aborted ? "cancelled" : "failed";
-        job.error = controller.signal.aborted
-          ? null
-          : error instanceof Error
-            ? error.message
-            : "Download failed.";
-      })
-      .finally(() => {
-        this.controllers.delete(id);
-        this.running.delete(id);
-      });
-    this.running.set(id, task);
-    return { ...job };
+    if (this.saved.get(savedKey(key)) !== existing)
+      throw Error("This download has changed.");
+    return this.enqueue(job, (signal) =>
+      this.transferDirect(job, input.candidateId, file.name, signal, existing),
+    );
   }
 
   cancel(id: string, profileId: string): boolean {
@@ -266,6 +382,19 @@ export class OfflineDownloadManager {
     );
     if (!entry) return false;
     const [key, record] = entry;
+    if (this.deleting.has(key)) return false;
+    this.deleting.add(key);
+    try {
+      return await this.removeRecord(key, record, profileId);
+    } finally {
+      this.deleting.delete(key);
+    }
+  }
+  private async removeRecord(
+    key: string,
+    record: SavedDownload,
+    profileId: string,
+  ) {
     if (
       [...this.jobs.values()].some(
         (job) => job.state === "downloading" && savedKey(job) === key,
@@ -274,10 +403,16 @@ export class OfflineDownloadManager {
       throw new Error("Wait for the replacement download to finish first.");
     if (record.job.direct) return this.removeDirect(key, record);
 
-    const root = this.local.getRoot(record.job.rootId);
+    const root = this.storage.getRoot(record.job.rootId);
     if (!root || (await realpath(root.path)) !== root.path)
       throw new Error("The saved file's destination folder is unavailable.");
-    const managedFolder = join(root.path, ".streamerai-downloads");
+    const managedFolder = dirname(dirname(record.target));
+    if (
+      ![".streamerai-downloads", "Movies", "TV Shows"].some(
+        (name) => managedFolder === join(root.path, name),
+      )
+    )
+      throw Error("Invalid managed folder.");
     if ((await realpath(managedFolder)) !== managedFolder)
       throw new Error("The managed download folder has changed.");
     const targetFolder = dirname(record.target);
@@ -315,13 +450,11 @@ export class OfflineDownloadManager {
     } catch {
       // Keep the managed folder when it still contains other files.
     }
-    this.local.unlinkManagedFile(record.target);
+    this.local.unregisterDownload(record.target);
     this.saved.delete(key);
     for (const job of this.jobs.values())
       if (savedKey(job) === key) this.jobs.delete(job.id);
-    this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
-    this.local.startScan();
-    await this.local.waitForScan();
+    this.persistSaved();
 
     const remoteSource = this.database.titles
       .get(record.job.titleId)
@@ -345,18 +478,6 @@ export class OfflineDownloadManager {
     return true;
   }
 
-  cancelRoot(rootId: string): void {
-    for (const job of this.jobs.values())
-      if (job.rootId === rootId && job.state === "downloading")
-        this.controllers.get(job.id)?.abort();
-  }
-
-  forgetRoot(rootId: string): void {
-    for (const [key, record] of this.saved)
-      if (record.job.rootId === rootId) this.saved.delete(key);
-    this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
-  }
-
   async close(): Promise<void> {
     for (const controller of this.controllers.values()) controller.abort();
     await Promise.all(this.running.values());
@@ -369,6 +490,7 @@ export class OfflineDownloadManager {
     temporary: string,
     signal: AbortSignal,
   ): Promise<void> {
+    this.checkQuota(job, job.totalBytes ?? 0);
     const url = validatePlaybackSourceUrl(
       await this.webshare
         .forProfile(job.profileId)
@@ -388,11 +510,13 @@ export class OfflineDownloadManager {
       throw new Error("File exceeds the 30 GB offline limit.");
     job.totalBytes =
       Number.isFinite(stated) && stated > 0 ? stated : job.totalBytes;
+    this.checkQuota(job, job.totalBytes ?? 0);
     const output = await open(temporary, "wx");
     try {
       for await (const chunk of response.body) {
         signal.throwIfAborted();
         const buffer = Buffer.from(chunk);
+        this.checkQuota(job, job.bytes + buffer.length);
         job.bytes += buffer.length;
         if (job.bytes > MAX_BYTES)
           throw new Error("File exceeds the 30 GB offline limit.");
@@ -411,11 +535,11 @@ export class OfflineDownloadManager {
     await output.close();
   }
 
-  private async directFolder(rootId: string): Promise<string> {
-    const root = this.local.getRoot(rootId);
+  private async prepareFolder(rootId: string, name: string): Promise<string> {
+    const root = this.storage.getRoot(rootId);
     if (!root || (await realpath(root.path)) !== root.path)
       throw new Error("Destination folder is unavailable.");
-    const folder = join(root.path, DIRECT_FOLDER);
+    const folder = join(root.path, name);
     await mkdir(folder, { recursive: true });
     if ((await realpath(folder)) !== folder)
       throw new Error("Destination folder changed while preparing download.");
@@ -429,7 +553,7 @@ export class OfflineDownloadManager {
     signal: AbortSignal,
     existing?: SavedDownload,
   ): Promise<void> {
-    const folder = await this.directFolder(job.rootId);
+    const folder = await this.prepareFolder(job.rootId, DIRECT_FOLDER);
     const name = safeName(filename);
     if (!name) throw new Error("Source filename is invalid.");
     let target = existing?.target;
@@ -445,42 +569,29 @@ export class OfflineDownloadManager {
           copy === 1 ? name : `${base} (${copy})${extension}`,
         );
         try {
-          await access(candidate);
-        } catch {
+          if (!this.reservedPaths.has(candidate)) await access(candidate);
+        } catch (reason) {
+          if ((reason as NodeJS.ErrnoException).code !== "ENOENT") throw reason;
+          if (this.reservedPaths.has(candidate)) continue;
           target = candidate;
           break;
         }
         if (copy > 99) throw new Error("Too many files with the same name.");
       }
     }
-    const temporary = `${target}.part-${job.id}`;
+    this.reservedPaths.add(target);
     try {
-      await this.download(job, candidateId, temporary, signal);
-      await rename(temporary, target!);
-    } catch (error) {
-      await rm(temporary, { force: true });
-      throw error;
+      await this.saveTransfer(job, candidateId, target, signal);
+    } finally {
+      this.reservedPaths.delete(target);
     }
-    this.local.startScan();
-    await this.local.waitForScan();
-    const indexed = this.local
-      .allFiles()
-      .find((file) => file.path === target && file.rootId === job.rootId);
-    // Mark complete and saved together so the job never drops out of list().
-    job.state = "complete";
-    this.saved.set(savedKey(job), {
-      job: { ...job },
-      target: target!,
-      candidateId: indexed?.id ?? "",
-    });
-    this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
   }
 
   private async removeDirect(
     key: string,
     record: SavedDownload,
   ): Promise<boolean> {
-    const folder = await this.directFolder(record.job.rootId);
+    const folder = await this.prepareFolder(record.job.rootId, DIRECT_FOLDER);
     if (dirname(record.target) !== folder)
       throw new Error("The saved file is outside the Fast Search folder.");
     try {
@@ -493,9 +604,8 @@ export class OfflineDownloadManager {
     this.saved.delete(key);
     for (const job of this.jobs.values())
       if (savedKey(job) === key) this.jobs.delete(job.id);
-    this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
-    this.local.startScan();
-    await this.local.waitForScan();
+    this.persistSaved();
+    this.local.unregisterDownload(record.target);
     return true;
   }
 
@@ -508,26 +618,29 @@ export class OfflineDownloadManager {
     signal: AbortSignal,
     existing?: SavedDownload,
   ): Promise<void> {
-    const root = this.local.getRoot(job.rootId);
-    if (!root || (await realpath(root.path)) !== root.path)
-      throw new Error("Destination folder is unavailable.");
-    const folder = join(root.path, ".streamerai-downloads");
-    await mkdir(folder, { recursive: true });
-    if ((await realpath(folder)) !== folder)
-      throw new Error("Destination folder changed while preparing download.");
+    const folder = await this.prepareFolder(
+      job.rootId,
+      selectedEpisode ? "TV Shows" : "Movies",
+    );
     const name = safeName(filename);
     if (!name) throw new Error("Source filename is invalid.");
     if (existing) {
-      const resolved = await this.local.resolveFile(existing.candidateId);
-      const part = relative(folder, existing.target);
+      const resolved = await this.local.resolveFile(
+        existing.candidateId,
+        "downloaded",
+      );
+      const parent = dirname(dirname(existing.target));
       if (
         resolved.path !== existing.target ||
         resolved.rootId !== job.rootId ||
-        part === ".." ||
-        part.startsWith(`..${sep}`) ||
-        isAbsolute(part)
+        (parent !== folder &&
+          parent !==
+            join(
+              this.storage.getRoot(job.rootId)!.path,
+              ".streamerai-downloads",
+            ))
       )
-        throw new Error(
+        throw Error(
           "The saved offline file is no longer in its managed folder.",
         );
     }
@@ -536,66 +649,72 @@ export class OfflineDownloadManager {
       : join(folder, job.id);
     if (!existing) await mkdir(jobFolder);
     const target = existing?.target ?? join(jobFolder, name);
-    const temporary = `${target}.part-${job.id}`;
-    let downloaded = false;
+    try {
+      await this.saveTransfer(
+        job,
+        candidateId,
+        target,
+        signal,
+        selectedEpisode,
+      );
+    } catch (error) {
+      if (!existing) await rmdir(jobFolder).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  private async saveTransfer(
+    job: OfflineDownload,
+    candidateId: string,
+    target: string,
+    signal: AbortSignal,
+    episode?: { seasonNumber: number; episodeNumber: number },
+  ) {
+    const root = this.storage.getRoot(job.rootId)!;
+    const temporary = join(
+      await this.prepareFolder(job.rootId, ".temporary"),
+      job.id + ".part",
+    );
     try {
       await this.download(job, candidateId, temporary, signal);
-      await rename(temporary, target);
-      downloaded = true;
-      await this.local.linkManagedFile(target, job.titleId, selectedEpisode);
-      this.local.startScan();
-      await this.local.waitForScan();
+      if ((await realpath(dirname(target))) !== dirname(target))
+        throw Error("Destination changed during download.");
       signal.throwIfAborted();
-      if (this.local.getConfig().scan.state === "failed")
-        throw new Error(
-          "The file was saved, but the local library scan failed.",
-        );
-      const indexed = this.local
-        .allFiles()
-        .find((file) => file.path === target && file.rootId === job.rootId);
-      const title = this.database.titles.get(job.titleId);
-      const localSource = title?.sources?.find(
-        (source) =>
-          source.providerId === "local-files" &&
-          (source.candidateId === indexed?.id ||
-            (indexed?.contentHash !== undefined &&
-              this.local.getFile(source.candidateId)?.contentHash ===
-                indexed.contentHash)),
-      );
-      if (!indexed || !localSource)
-        throw new Error("The saved file was not indexed in Library.");
-      job.state = "complete";
-      this.saved.set(savedKey(job), {
-        job: { ...job },
-        target,
-        candidateId: indexed.id,
-      });
-      this.database.settings.set(SAVED_KEY, [...this.saved.values()]);
-      const remote = title?.sources?.find(
-        (source) => source.id === job.sourceId,
-      );
-      const episode =
-        remote?.seasonNumber !== null &&
-        remote?.episodeNumber !== null &&
-        remote?.seasonNumber !== undefined &&
-        remote?.episodeNumber !== undefined
-          ? {
-              seasonNumber: remote.seasonNumber,
-              episodeNumber: remote.episodeNumber,
-            }
-          : undefined;
-      this.preferred.set(job.profileId, job.titleId, localSource.id, episode);
+      await rename(temporary, target);
     } catch (error) {
       await rm(temporary, { force: true });
-      if (!existing) {
-        this.local.unlinkManagedFile(target);
-        await rm(jobFolder, { recursive: true, force: true });
-        if (downloaded) {
-          this.local.startScan();
-          await this.local.waitForScan();
-        }
-      }
       throw error;
+    }
+    const indexedId = this.local.registerDownload(
+      root,
+      target,
+      job.bytes,
+      job.direct ? undefined : job.titleId,
+      episode,
+    );
+    const record = {
+      job: { ...job, state: "complete" as const },
+      target,
+      candidateId: indexedId,
+      episode,
+    };
+    this.saved.set(savedKey(job), record);
+    this.persistSaved();
+    job.state = "complete";
+    this.local.enrichLibrary(
+      undefined,
+      "downloaded",
+      job.direct ? undefined : job.titleId,
+    );
+    if (!job.direct) {
+      const source = this.database.titles
+        .get(job.titleId)
+        ?.sources?.find(
+          (item) =>
+            item.providerId === "downloaded" && item.candidateId === indexedId,
+        );
+      if (source)
+        this.preferred.set(job.profileId, job.titleId, source.id, episode);
     }
   }
 }

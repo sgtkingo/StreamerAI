@@ -38,7 +38,10 @@ export function validatePlaybackSourceUrl(
   providerId?: string,
 ): string {
   const directUrl = new URL(value);
-  if (providerId === "local-files" && directUrl.protocol === "file:") {
+  if (
+    (providerId === "local-files" || providerId === "downloaded") &&
+    directUrl.protocol === "file:"
+  ) {
     if (
       directUrl.hostname ||
       directUrl.search ||

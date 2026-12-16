@@ -737,7 +737,9 @@ export function FastSearchPage({
                       <span
                         title={
                           downloadBlocked
-                            ? item.providerId === "local-files"
+                            ? ["local-files", "downloaded"].includes(
+                                item.providerId,
+                              )
                               ? "This file is already on the home server."
                               : "Saving offline is available for Webshare video files."
                             : undefined

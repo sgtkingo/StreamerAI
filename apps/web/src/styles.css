@@ -4107,87 +4107,402 @@ textarea:not(:disabled):hover {
   font-size: 12px;
 }
 .local-folder-settings {
+  container-type: inline-size;
   display: grid;
-  gap: 14px;
+  gap: 16px;
   width: 100%;
   min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  color: #e7e8eb;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
 }
-.local-folder-settings > p {
-  margin: 0;
-}
-.local-folder-settings__add {
-  display: grid;
-  gap: 8px;
-  width: 100%;
-}
-.local-folder-settings__add .button {
-  justify-self: start;
-}
-.local-folder-settings__select svg {
-  width: 17px;
-  height: 17px;
-}
-.local-folder-settings__roots {
-  display: grid;
-  gap: 7px;
+.local-folder-settings :is(p, h4, ul, dl, dd, fieldset, legend) {
   margin: 0;
   padding: 0;
+  min-width: 0;
+}
+.local-folder-settings ul {
   list-style: none;
 }
-.local-folder-settings__roots li,
-.local-folder-settings__scan {
+.local-folder-settings p,
+.local-library-status small {
+  color: #a9acb7;
+  font-size: 12px;
+}
+.local-folder-settings [role="alert"],
+.local-confirm p {
+  color: #ffb6b3;
+}
+.local-folder-settings [role="alert"] {
+  padding: 10px;
+  background: #48282961;
+  border-radius: 8px;
+}
+.local-folder-settings svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+}
+.local-folder-settings button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 7px 11px;
+  min-height: 36px;
+  border: 1px solid #44454f;
+  border-radius: 8px;
+  color: #eeeef2;
+  background: #25252b;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.local-folder-settings button:not(:disabled):hover,
+.local-actions button[aria-expanded="true"]:not(.local-primary) {
+  background: #323239;
+  border-color: #72737d;
+  filter: none;
+}
+.local-folder-settings .local-primary {
+  background: #9de4c2;
+  border-color: transparent;
+  color: #10291e;
+}
+.local-folder-settings button.local-primary:not(:disabled):hover {
+  background: #b6f0d4;
+}
+.local-folder-settings button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.local-library-status,
+.local-root,
+.local-library-status [role="status"],
+.folder-browser > div,
+.local-confirm,
+.local-actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.local-library-status,
+.local-root {
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+.local-library-status {
+  flex-wrap: wrap;
+  background: linear-gradient(110deg, #20332d, #1a2323);
+  border: 1px solid #345047;
+}
+.local-library-status [role="status"] > svg {
+  width: 23px;
+  height: 23px;
+  color: #9de4c2;
+}
+.local-library-status strong {
+  color: #e2fff0;
+  font-size: 14px;
+}
+.local-library-status small {
+  display: block;
+  color: #b0c7bf;
+}
+.local-library-status[data-state="failed"] {
+  background: #352327;
+  border-color: #704146;
+}
+.local-library-status[data-state="failed"] :is(svg, strong, small) {
+  color: #ffc0bc;
+}
+.local-library-status button {
+  background: #ffffff09;
+  border-color: #ffffff36;
+}
+.local-folders,
+.local-roots {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.local-folder-settings h4,
+.local-formats legend {
+  color: #f3f3f5;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.local-folder-settings h4 span,
+.local-formats legend span {
+  color: #bfc1ca;
+  font-size: 11px;
+  font-weight: 500;
+  background: #ffffff0d;
+  padding: 2px 7px;
+  border-radius: 10px;
+}
+.local-roots {
+  gap: 6px;
+}
+.local-roots li,
+.local-folder-settings .folder-browser,
+.local-path {
+  background: #10101399;
+  border: 1px solid #36363e;
+  border-radius: 9px;
+}
+.local-root {
+  padding: 9px 8px 9px 12px;
+}
+.local-root > svg,
+.folder-browser li svg:first-child {
+  color: #9de4c2;
+}
+.local-root > div {
+  flex: 1;
+  min-width: 0;
+}
+.local-folder-settings code {
+  color: #c1c6d1;
+  display: block;
+  font-size: 12px;
+}
+.local-root button {
+  padding: 8px;
+  background: transparent;
+  color: #bbbcc7;
+  border-color: transparent;
+}
+.local-root button:not(:disabled):hover,
+.local-confirm button:last-child {
+  color: #ffc0bc;
+  background: #3c2123;
+  border-color: #794547;
+}
+.local-confirm {
+  flex-wrap: wrap;
+  justify-content: end;
+  padding: 10px;
+  border-top: 1px solid #393239;
+}
+.local-confirm p {
+  flex-basis: 100%;
+}
+.local-actions {
+  flex-wrap: wrap;
+}
+.local-actions button {
+  flex: 1 1 120px;
+  min-height: 39px;
+}
+.local-path,
+.local-folder-settings .folder-browser {
+  padding: 12px;
+}
+.local-path {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+.local-path .field {
+  gap: 6px;
+  min-width: 0;
+}
+.local-path input {
+  font-size: 13px;
+  min-height: 37px;
+  padding: 0 9px;
+  min-width: 0;
+}
+.local-path input::placeholder {
+  color: #9296a0;
+}
+.local-path p {
+  grid-column: 1/-1;
+}
+.folder-browser legend {
+  color: #c5c6cf;
+  font-weight: 600;
+}
+.folder-browser > div:last-child {
+  flex-wrap: wrap;
+  justify-content: end;
+}
+.folder-browser ul,
+.folder-browser > p {
+  max-height: 210px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 10px 0;
+  border-block: 1px solid #34343b;
+  padding-block: 6px;
+}
+.folder-browser li button {
+  width: 100%;
+  text-align: left;
+  justify-content: start;
+  background: transparent;
+  border-color: transparent;
+}
+.folder-browser li svg:last-child {
+  margin-left: auto;
+  color: #a9acb7;
+}
+.folder-browser li button:focus-visible {
+  outline-offset: -2px;
+}
+.local-auto,
+.storage-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  min-width: 0;
-  color: #b8bac3;
-  font-size: 11px;
+  flex-wrap: wrap;
+  gap: 10px;
 }
-.local-folder-settings__roots li {
+.local-auto select {
   padding: 8px;
-  border: 1px solid #393941;
+  color: inherit;
+  background: #25252b;
+  border: 1px solid #44454f;
   border-radius: 7px;
 }
-.local-folder-settings__roots span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.storage-settings,
+.storage-root {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
 }
-.local-folder-settings__roots button,
-.local-folder-settings__scan button {
-  flex: none;
-  border: 0;
-  background: transparent;
-  color: #d8d9df;
-  cursor: pointer;
+.storage-settings {
+  grid-template-columns: minmax(0, 1fr);
 }
-.local-folder-settings__formats {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px 12px;
+.storage-root {
+  background: #111114;
+  padding: 16px;
+  border: 1px solid #3c3d43;
+  border-radius: 12px;
+}
+.storage-root meter {
+  width: 100%;
+  height: 13px;
+}
+.storage-root small {
+  font-size: 12px;
+  color: #bcc1ca;
+}
+.storage-heading strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.storage-heading strong svg {
+  vertical-align: middle;
+  margin-right: 6px;
+  color: #9de4c2;
+}
+.storage-heading span {
+  color: #9de4c2;
+  background: #1b332a;
+  border-radius: 12px;
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.storage-root .local-actions button {
+  flex: auto;
+}
+.storage-settings > p {
+  position: sticky;
+  bottom: 15px;
   margin: 0;
-  border: 1px solid #393941;
-  border-radius: 8px;
-  padding: 11px;
+  padding: 14px;
+  background: #1a332a;
+  border-radius: 10px;
+  color: #bbf6d5;
 }
-.local-folder-settings__formats legend {
-  color: #c6c7cf;
-  font-size: 11px;
+.storage-settings > [role="alert"] {
+  background: #3c2123;
+  color: #ffb6b3;
 }
-.local-folder-settings__formats label {
-  display: inline-flex;
+.storage-add,
+.storage-limits {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+.storage-add .field,
+.storage-limits .field {
+  flex: 1 1 190px;
+  min-width: 0;
+}
+.storage-add button {
+  flex: 1 0 auto;
+}
+.storage-add input,
+.storage-limits input,
+.storage-limits select {
+  min-width: 0;
+}
+.storage-add button:not(:disabled),
+.storage-add button:disabled {
+  min-height: 44px;
+}
+.local-formats {
+  border: 0;
+}
+.local-formats > div {
+  margin-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+}
+.local-formats label {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  color: #c6c7cf;
-  font-size: 11px;
+  gap: 6px;
+  min-height: 34px;
+  border: 1px solid #393941;
+  border-radius: 7px;
+  padding: 5px 8px;
+  cursor: pointer;
+  color: #adb0bc;
+  font-size: 12px;
 }
-.local-folder-settings__formats input {
-  accent-color: #8fdbb6;
+.local-formats input {
+  margin: 0;
+  accent-color: #99dcba;
+  cursor: inherit;
 }
-.local-folder-settings [role="alert"] {
-  color: #f0a6a4;
-  font-size: 11px;
+.local-formats label:has(:checked) {
+  background: #83dcb30d;
+  border-color: #334940;
+  color: #dcf4e8;
+}
+.local-formats label:hover {
+  border-color: #84bba2;
+}
+.local-formats p {
+  margin-top: 8px;
+}
+@container (max-width: 335px) {
+  .local-path {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .local-library-status button {
+    width: 100%;
+  }
+}
+@media (pointer: coarse) {
+  .local-folder-settings button,
+  .local-formats label {
+    min-height: 44px;
+  }
 }
 
 .connection-card__header {
@@ -8662,47 +8977,4 @@ textarea:not(:disabled):hover {
   margin: 8px 0;
   justify-content: flex-start;
   overflow-wrap: anywhere;
-}
-
-.folder-browser {
-  min-width: 0;
-  padding: 16px;
-  border: 1px solid #ffffff38;
-  border-radius: 10px;
-}
-.folder-browser > div {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-  overflow-wrap: anywhere;
-}
-.folder-browser ul {
-  list-style: none;
-  padding: 0;
-  max-height: 240px;
-  overflow: auto;
-}
-.folder-browser button:not(.button) {
-  padding: 10px 12px;
-  border: 0;
-  background: #ffffff09;
-  color: inherit;
-  cursor: pointer;
-  border-radius: 5px;
-}
-.folder-browser li button:not(.button) {
-  width: 100%;
-  text-align: left;
-  margin: 1px 0;
-  overflow-wrap: anywhere;
-}
-.folder-browser li button::before {
-  content: "▸";
-  margin-right: 10px;
-  color: #ffad79;
-}
-.folder-browser button:not(.button):hover {
-  background: #ffffff20;
 }

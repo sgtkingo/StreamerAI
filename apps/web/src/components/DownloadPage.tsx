@@ -356,6 +356,7 @@ export function DownloadPage({
                       : `${title?.title ?? job.titleId} · ${source ? episodeCode(source) : "Source"}`}
                   </strong>
                   <p>
+                    {job.queued && "Queued · "}
                     {job.label ?? source?.releaseName ?? job.sourceId} ·{" "}
                     {formatDownloadSize(job.bytes)}
                     {job.totalBytes

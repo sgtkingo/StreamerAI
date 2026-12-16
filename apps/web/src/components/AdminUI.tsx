@@ -17,6 +17,7 @@ const paths = {
   devices: "M3 4h18v13H3zM8 21h8m-4-4v4",
   connection:
     "M12 12v9m-4 0 4-9 4 9m-7-3h6M10 9a2 2 0 1 1 4 0 2 2 0 1 1-4 0M7 5a6 6 0 0 0 0 8m10-8a6 6 0 0 1 0 8M4 2a10 10 0 0 0 0 14M20 2a10 10 0 0 1 0 14",
+  storage: "M3 13 6 4h12l3 9v7H3zM3 13h18M7 16h1m3 0h1",
   services: "M8 3v5m8-5v5M6 8h12v3a6 6 0 0 1-12 0V8Zm6 9v4",
   backups: "M3 11a9 9 0 1 1 2.6 7M3 4v7h7m2-4v5l3 2",
   updates:

@@ -281,7 +281,7 @@ export function TitleCard({
       ));
   const availableOffline = (
     episode ? alternateSources : (item.sources ?? [])
-  ).some((source) => source.providerId === "local-files");
+  ).some((source) => ["local-files", "downloaded"].includes(source.providerId));
   const displayAvailability =
     checkStatus === "failed"
       ? "unavailable"

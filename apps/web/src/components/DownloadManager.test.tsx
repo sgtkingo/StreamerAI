@@ -136,7 +136,7 @@ describe("DownloadProvider", () => {
     const api = {
       getTitleDetail: vi.fn().mockResolvedValue(withSpecials),
       getOfflineDownloads: vi.fn().mockResolvedValue({ items: [] }),
-      getLocalFolders: vi.fn().mockResolvedValue({
+      getDownloadDestinations: vi.fn().mockResolvedValue({
         roots: [{ id: "root-1", path: "D:\\Downloads" }],
       }),
       checkPlayback: vi.fn(),
@@ -181,7 +181,7 @@ describe("DownloadProvider", () => {
             ? [{ ...job, state: "cancelled" }]
             : [job],
       })),
-      getLocalFolders: vi.fn().mockResolvedValue({
+      getDownloadDestinations: vi.fn().mockResolvedValue({
         roots: [{ id: "root-1", path: "D:\\Downloads" }],
       }),
       startOfflineDownload: vi.fn().mockImplementation(async () => {

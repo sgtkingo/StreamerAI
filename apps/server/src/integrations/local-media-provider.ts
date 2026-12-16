@@ -48,13 +48,15 @@ export class LocalMediaProvider implements MediaProvider {
       input: PlaybackTicketInput,
     ) => string,
     private readonly now = () => new Date(),
+    private readonly id: "local-files" | "downloaded" = "local-files",
   ) {}
 
   descriptor(): ProviderDescriptor & { family: "media" } {
     return {
-      id: "local-files",
+      id: this.id,
       family: "media",
-      displayName: "Local folder or drive",
+      displayName:
+        this.id === "downloaded" ? "Downloaded" : "Local folder or drive",
       connectorVersion: VERSION,
       capabilities: [
         "movie-search",
@@ -76,11 +78,15 @@ export class LocalMediaProvider implements MediaProvider {
   }
 
   async health(_context: ProviderContext): Promise<ProviderHealth> {
+    const available =
+      this.id === "downloaded"
+        ? this.library.hasDownloads()
+        : this.library.getConfig().roots.length > 0;
     return ProviderHealthSchema.parse({
-      status: this.library.getConfig().roots.length ? "healthy" : "unavailable",
+      status: available ? "healthy" : "unavailable",
       checkedAt: this.now().toISOString(),
       latencyMs: null,
-      code: this.library.getConfig().roots.length ? null : "PERMISSION_MISSING",
+      code: available ? null : "PERMISSION_MISSING",
       connectorVersion: VERSION,
     });
   }
@@ -94,8 +100,20 @@ export class LocalMediaProvider implements MediaProvider {
     const original = request.originalTitle && normalize(request.originalTitle);
     const retrievedAt = this.now().toISOString();
     return this.library
-      .uniqueFiles()
+      .uniqueFiles(this.id)
       .filter((file) => {
+        const linked = this.library.downloadLink(file);
+        if (linked)
+          return (
+            linked.titleId === request.titleId &&
+            (request.seasonNumber === null ||
+              linked.seasonNumber === request.seasonNumber) &&
+            (request.episodeNumber === null ||
+              linked.episodeNumber === request.episodeNumber)
+          );
+        // Fast Search files without a catalog link remain available by name
+        // through searchText and via their indexed Library entry.
+        if (this.id === "downloaded") return false;
         const name = normalize(file.name);
         if (!name.includes(title) && (!original || !name.includes(original)))
           return false;
@@ -116,14 +134,20 @@ export class LocalMediaProvider implements MediaProvider {
       })
       .slice(0, request.limit)
       .map((file) => ({
-        ref: { providerId: "local-files", candidateId: file.id },
+        ref: { providerId: this.id, candidateId: file.id },
         releaseName: file.name,
         sizeBytes: file.sizeBytes,
-        seasonNumber: episode(file.name)?.season ?? null,
-        episodeNumber: episode(file.name)?.number ?? null,
+        seasonNumber:
+          this.library.downloadLink(file)?.seasonNumber ??
+          episode(file.name)?.season ??
+          null,
+        episodeNumber:
+          this.library.downloadLink(file)?.episodeNumber ??
+          episode(file.name)?.number ??
+          null,
         confidence: 0.9,
         provenance: {
-          providerId: "local-files",
+          providerId: this.id,
           retrievedAt,
           connectorVersion: VERSION,
           confidence: 0.9,
@@ -142,7 +166,7 @@ export class LocalMediaProvider implements MediaProvider {
     const words = normalize(request.query).split(" ").filter(Boolean);
     const retrievedAt = this.now().toISOString();
     return this.library
-      .uniqueFiles()
+      .uniqueFiles(this.id)
       .filter((file) => {
         const name = ` ${normalize(file.name)} `;
         return words.every((word) => name.includes(word));
@@ -150,14 +174,14 @@ export class LocalMediaProvider implements MediaProvider {
       .sort((a, b) => a.name.localeCompare(b.name))
       .slice(request.offset, request.offset + request.limit)
       .map((file) => ({
-        ref: { providerId: "local-files", candidateId: file.id },
+        ref: { providerId: this.id, candidateId: file.id },
         releaseName: file.name,
         sizeBytes: file.sizeBytes,
         seasonNumber: null,
         episodeNumber: null,
         confidence: 0.9,
         provenance: {
-          providerId: "local-files",
+          providerId: this.id,
           retrievedAt,
           connectorVersion: VERSION,
           confidence: 0.9,
@@ -169,9 +193,9 @@ export class LocalMediaProvider implements MediaProvider {
 
   private async file(raw: MediaCandidateRef): Promise<LocalMediaFile> {
     const ref = MediaCandidateRefSchema.parse(raw);
-    if (ref.providerId !== "local-files")
+    if (ref.providerId !== this.id)
       throw new Error("Invalid local media source.");
-    return this.library.resolveFile(ref.candidateId);
+    return this.library.resolveFile(ref.candidateId, this.id);
   }
 
   async inspect(
@@ -181,7 +205,7 @@ export class LocalMediaProvider implements MediaProvider {
     const file = await this.file(raw);
     const ext = extname(file.name).slice(1).toLowerCase();
     return {
-      ref: { providerId: "local-files", candidateId: file.id },
+      ref: { providerId: this.id, candidateId: file.id },
       variantId: file.id,
       format: {
         label: ext.toUpperCase(),
@@ -195,7 +219,7 @@ export class LocalMediaProvider implements MediaProvider {
       supportsHttpRange: true,
       embeddedSubtitles: [],
       provenance: {
-        providerId: "local-files",
+        providerId: this.id,
         retrievedAt: this.now().toISOString(),
         connectorVersion: VERSION,
         confidence: 1,
@@ -222,7 +246,7 @@ export class LocalMediaProvider implements MediaProvider {
     const url = this.issuePlaybackTicket({
       grantId,
       profileId: request.profileId,
-      providerId: "local-files",
+      providerId: this.id,
       titleId: request.titleId,
       seasonNumber: request.seasonNumber,
       episodeNumber: request.episodeNumber,
@@ -238,7 +262,7 @@ export class LocalMediaProvider implements MediaProvider {
     return PlaybackGrantSchema.parse({
       grantId,
       titleId: request.titleId,
-      providerId: "local-files",
+      providerId: this.id,
       variantId: file.id,
       url,
       supportsHttpRange: true,

@@ -561,6 +561,241 @@ describe("local folder connector", () => {
     }
   });
 
+  it("keeps download storage separate from scan settings and enforces the default", async () => {
+    const parent = await mkdtemp(join(tempRoot, "streamer-storage-"));
+    temporary.push(parent);
+    const folders = ["Films", "Downloads", "External"].map((name) =>
+      join(parent, name),
+    );
+    for (const dir of folders) await mkdir(dir);
+    const app = createApp({ environment: "test", logger: false });
+    try {
+      const storage = "/api/v1/admin/storage";
+      const scan = "/api/v1/integrations/local-files";
+      const request = async (
+        method: "GET" | "POST" | "PUT" | "DELETE",
+        url: string,
+        payload?: Record<string, unknown>,
+      ) => {
+        const result = await app.inject({ method, url, payload });
+        expect(result.statusCode, result.body).toBeLessThan(300);
+        return result.body ? result.json() : null;
+      };
+      await request("POST", scan + "/roots", { path: folders[0] });
+      expect((await request("GET", storage)).roots).toEqual([]);
+      await request("POST", storage + "/roots", { path: folders[1] });
+      const { roots } = await request("POST", storage + "/roots", {
+        path: folders[2],
+      });
+      expect(roots[1]).toMatchObject({
+        writable: true,
+        freeBytes: expect.any(Number),
+      });
+      const settings = {
+        defaultId: roots[1].id,
+        maxConcurrent: 1,
+        limitBytes: 1024,
+      };
+      await request("PUT", storage, settings);
+      expect(
+        (await request("GET", "/api/v1/download-destinations")).roots[0].id,
+      ).toBe(roots[1].id);
+      expect((await request("GET", scan)).roots).toHaveLength(1);
+      expect(
+        await request("PUT", scan + "/auto-scan", { hours: 6 }),
+      ).toMatchObject({ scanIntervalHours: 6 });
+      await request("DELETE", scan);
+      expect((await request("GET", storage)).roots).toHaveLength(2);
+      expect(
+        (await request("DELETE", storage + "/roots/" + roots[1].id)).roots[0]
+          .id,
+      ).toBe(roots[0].id);
+      expect(
+        (
+          await app.inject({
+            method: "PUT",
+            url: storage,
+            payload: { maxConcurrent: 0, limitBytes: null },
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(
+        await request("PUT", storage, { maxConcurrent: 3, limitBytes: null }),
+      ).toMatchObject({ maxConcurrent: 3, limitBytes: null });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it("migrates a saved episode in place and plays it with the scanner disconnected", async () => {
+    const folder = await mkdtemp(join(tempRoot, "streamer-migrate-"));
+    temporary.push(folder);
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    db.profiles.create({ id: "default", name: "Viewer", locale: "en" });
+    const library = new LocalMediaLibrary(db);
+    const tickets = new InMemoryPlaybackTicketStore();
+    try {
+      await writeFile(join(folder, "Show.S01E01.mkv"), "pilot");
+      const root = await library.addRoot(folder);
+      await library.waitForScan();
+      const title = db.titles.list()[0]!;
+      const dir = join(folder, ".streamerai-downloads", "legacy");
+      await mkdir(dir, { recursive: true });
+      const target = join(dir, "opaque.mkv");
+      await writeFile(target, "test");
+      const episode = { seasonNumber: 1, episodeNumber: 3 };
+      await library.linkManagedFile(target, title.id, episode);
+      library.startScan();
+      await library.waitForScan();
+      const original = db.titles
+        .get(title.id)!
+        .sources!.find((source) => source.episodeNumber === 3)!;
+      const job = {
+        id: "old",
+        profileId: "default",
+        rootId: root.id,
+        titleId: title.id,
+        sourceId: "a".repeat(32),
+        bytes: 4,
+        totalBytes: 4,
+        error: null,
+        state: "complete",
+      };
+      db.settings.set("local-files.saved-downloads", [
+        { job, target, candidateId: original.candidateId },
+      ]);
+      const downloads = new OfflineDownloadManager(
+        db,
+        library,
+        {} as WebshareClient,
+      );
+      library.disconnect();
+      await library.waitForScan();
+      expect(library.getConfig().scan.fileCount).toBe(0);
+      expect(db.titles.get(title.id)?.sources).toMatchObject([
+        { ...episode, providerId: "downloaded", id: original.id },
+      ]);
+      const media = new LocalMediaProvider(
+        library,
+        (input) => tickets.issue(input),
+        undefined,
+        "downloaded",
+      );
+      expect(
+        await media.search(
+          {
+            titleId: title.id,
+            title: "Show",
+            kind: "series",
+            year: null,
+            originalTitle: null,
+            ...episode,
+            externalRefs: [],
+            limit: 10,
+          },
+          {} as never,
+        ),
+      ).toMatchObject([{ ...episode, ref: { providerId: "downloaded" } }]);
+      const coordinator = new LiveContentCoordinator({
+        agent: {} as AgentProvider,
+        metadata: { descriptor: () => ({ id: "tmdb" }) } as MetadataProvider,
+        media,
+        hasDownloads: () => library.hasDownloads(),
+        integrationStateStore: new NonPersistentMemoryIntegrationStateStore(),
+        inference: {
+          provider: "ollama",
+          baseUrl: "http://127.0.0.1:11434",
+          model: "test",
+          minimumVersion: "0.5.0",
+          contextTokens: 4096,
+          maxOutputTokens: 512,
+          timeoutMs: 60000,
+        },
+        localeForProfile: () => "en",
+      });
+      const grant = await new StreamerCore(
+        db,
+        () => new Date(),
+        coordinator,
+      ).preparePlayback("default", title.id, episode);
+      expect(tickets.get(grant.grantId)?.providerId).toBe("downloaded");
+      expect(await readFile(target, "utf8")).toBe("test");
+      expect(() => downloads.removeDestination(root.id)).toThrow(
+        /still has downloads/,
+      );
+      expect(await downloads.removeSaved("old", "default")).toBe(true);
+      expect(library.hasDownloads()).toBe(false);
+    } finally {
+      await library.close();
+      db.close();
+    }
+  });
+
+  it("queues, cancels and limits transfers without rescanning or requiring a scan root", async () => {
+    const folder = await mkdtemp(join(tempRoot, "streamer-queue-"));
+    temporary.push(folder);
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    db.profiles.create({ id: "default", name: "Viewer", locale: "en" });
+    const local = new LocalMediaLibrary(db);
+    const scan = vi.spyOn(local, "startScan");
+    const client = {
+      forProfile: () => ({
+        fileInfo: async () => ({
+          name: "Film.mkv",
+          size: 5,
+          downloadable: true,
+        }),
+        createVideoLink: async () => "https://download.webshare.cz/file",
+      }),
+    } as unknown as WebshareClient;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const fetchSource = vi.fn(async () => {
+      await pending;
+      return new Response("movie", { headers: { "content-length": "5" } });
+    });
+    const downloads = new OfflineDownloadManager(
+      db,
+      local,
+      client,
+      fetchSource,
+    );
+    try {
+      await downloads.storage.add(folder);
+      downloads.storage.configure({ maxConcurrent: 1, limitBytes: 8 });
+      const rootId = downloads.storage.roots[0]!.id;
+      const start = (candidateId: string) =>
+        downloads.startDirect({ profileId: "default", rootId, candidateId });
+      await start("first");
+      const second = await start("second");
+      expect(second.queued).toBe(true);
+      expect(downloads.cancel(second.id, "default")).toBe(true);
+      expect((await start("third")).queued).toBe(true);
+      await vi.waitFor(() => expect(fetchSource).toHaveBeenCalledOnce());
+      release();
+      await vi.waitFor(() =>
+        expect(downloads.list("default").map((j) => j.state)).toEqual([
+          "complete",
+          "cancelled",
+          "failed",
+        ]),
+      );
+      expect((await downloads.storageStatus()).usedBytes).toBe(5);
+      expect(downloads.list("default").at(-1)?.error).toMatch(/limit/);
+      expect(scan).not.toHaveBeenCalled();
+      expect(await readdir(join(folder, ".temporary"))).toEqual([]);
+      expect(local.uniqueFiles()).toEqual([]);
+      expect(local.uniqueFiles("downloaded")).toHaveLength(1);
+    } finally {
+      release();
+      await downloads.close();
+      await local.close();
+      db.close();
+    }
+  });
+
   it("downloads a verified Webshare source into the chosen root and indexes it", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-local-"));
     temporary.push(folder);
@@ -679,19 +914,17 @@ describe("local folder connector", () => {
       expect(
         db.titles
           .get("movie-1")
-          ?.sources?.some((source) => source.providerId === "local-files"),
+          ?.sources?.some((source) => source.providerId === "downloaded"),
       ).toBe(true);
       expect(db.titles.get("movie-1")?.sources?.[0]?.providerId).toBe(
-        "local-files",
+        "downloaded",
       );
-      expect(db.titles.get("movie-1")?.availabilityProvider).toBe(
-        "local-files",
-      );
+      expect(db.titles.get("movie-1")?.availabilityProvider).toBe("downloaded");
       expect(
         db.titles
           .list()
           .filter((item) =>
-            item.sources?.some((source) => source.providerId === "local-files"),
+            item.sources?.some((source) => source.providerId === "downloaded"),
           ),
       ).toHaveLength(1);
       expect(fetchSource).toHaveBeenCalledWith(
@@ -754,12 +987,22 @@ describe("local folder connector", () => {
       expect(restarted.list("default").at(-1)?.state).toBe("failed");
       expect(await readFile(path, "utf8")).toBe("other");
       expect(
-        (await readdir(join(folder, ".streamerai-downloads", job.id))).every(
+        (await readdir(join(folder, "Movies", job.id))).every(
           (name) => !name.includes(".part"),
         ),
       ).toBe(true);
       local.removeRoot(root.id);
       await local.waitForScan();
+      expect(db.titles.get("movie-1")?.sources?.[0]?.providerId).toBe(
+        "downloaded",
+      );
+      expect(
+        await local.resolveFile(localSource!.candidateId, "downloaded"),
+      ).toMatchObject({ path });
+      const saved = restarted
+        .list("default")
+        .find((item) => item.state === "complete")!;
+      expect(await restarted.removeSaved(saved.id, "default")).toBe(true);
       expect(db.titles.get("movie-1")?.sources?.[0]?.providerId).toBe(
         "webshare",
       );

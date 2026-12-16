@@ -9,8 +9,9 @@ provider's alternate title queries or background episode updates. Failure and
 inspection limits apply per provider. Normalized results merge after validation,
 and disconnected providers remain excluded.
 
-Source ranking is a profile preference stored in SQLite. `Auto` is the default:
-playable files are ordered first by preferred audio language (primary, secondary,
+Source ranking is a profile preference stored in SQLite. Both modes prefer a
+saved **Downloaded** copy when it passes the playback filters. The default
+`Auto` mode ranks remaining files by preferred audio language (primary, secondary,
 unknown, other), then by a 0–100 score. The score combines title match (60),
 source file rating (30), and resolution capped at the requesting device's display
 height (10). File rating uses the Wilson lower bound of positive/negative votes,
@@ -18,8 +19,8 @@ so one positive vote cannot produce the maximum rating; missing ratings score 0.
 `By Order` compares the provider positions configured in Settings before language
 and score. Both modes can additionally require verified seeking (HTTP Range) and
 direct playback; sources without confirmed support are excluded when enabled.
-Settings supports drag-and-drop, keyboard arrow keys and move buttons; local
-storage starts first in this order. The mode controls Recommended, cached
+Settings supports drag-and-drop, keyboard arrow keys and move buttons. Local
+folders start first among the configurable integrations. The mode controls Recommended, cached
 playback fallback and discovery/manual episode results. Explicitly selected or
 remembered title/episode files still take precedence at playback. All connected
 providers search in parallel with separate limits. Older stored source records
@@ -515,10 +516,12 @@ The built-in `local-files` media adapter is connected by default on a new
 installation. It creates `<STREAMERAI_DATA_DIR>/StreamerAI/Local/Library` and
 shows that root in Connections and Settings. An explicit disconnect is retained
 across restarts. Add more absolute folders or mounted drives accessible to the
-home server. **Select folder** opens a native directory picker on the server
-machine when StreamerAI is opened locally; remote browsers can enter a server
-path manually. Each root is scanned recursively in the background. Symlinks are
-skipped, and the index is refreshed when roots or enabled formats change. All
+home server, including read-only mounts. **Select folder** browses directories
+on the home server. **Enter path** accepts an absolute server path. For Docker,
+use the path inside the container. Each root is scanned recursively in the
+background. Symlinks and registered downloads are skipped. The index refreshes
+on startup and when roots or formats change. Automatic rescans are off by
+default. Choose hourly, every six hours or daily for changing libraries. All
 supported formats are enabled initially: MKV, AVI, MP4, M4V, MOV, WebM, MPG,
 MPEG, TS and M2TS. The scan limit is 50,000 files, with at most 1,000 sources
 stored for one title. Folder paths and file URLs stay on the server. Playback
@@ -532,18 +535,30 @@ Removing a root removes its indexed sources from Library after the next scan.
 An inaccessible root is skipped during a scan, so its indexed sources also
 disappear. A later scan can restore them when the drive returns.
 
-The download control in title and episode details copies a selected Webshare
-variant into a connected root. Source menus offer the same control for each
-downloadable variant. The file is staged under `.streamerai-downloads`, then
-renamed and indexed into Library. The downloaded local source becomes the
-default for that movie or exact episode. Starting playback with another source
-updates that default. Completed downloads are remembered across server restarts;
-an explicit confirmation is required before replacing a saved copy. Active
-downloads can be cancelled and show byte progress, but do not resume after a
-server restart. They are limited to 30 GB. Failed or cancelled transfers remove
-their temporary file. The source must have a supported video extension and a
-current Webshare download link. Other media adapters can add their own download
-capability through the provider contract later.
+### Storage & Downloads
+
+In **Administration → Storage & Downloads**, add writable folders, choose a
+default destination and check disk usage. New installations use
+`<STREAMERAI_DATA_DIR>/StreamerAI/Downloads`. During an upgrade, StreamerAI
+copies existing library destinations and their IDs once. The first is the
+default. Existing files stay in place, including copies under
+`.streamerai-downloads`. Review the default if your previous library used
+a read-only mount.
+
+With multiple destinations, choose one when saving a title. New Webshare
+downloads use `Movies`, `TV Shows` or `Fast Search` under that destination.
+Transfers stage in `.temporary`. Each completed file is registered as
+**Downloaded** and can play without a folder scan or a connected local
+integration. Playback prefers saved copies by default. A manual source choice
+still takes precedence. Disconnecting a scan folder leaves downloads intact.
+
+The server allows two simultaneous transfers by default. Set a value from one
+to ten. Extra transfers wait in a queue. The optional storage limit covers
+saved downloads across profiles and destinations, with a separate 30 GB
+limit per transfer. Reducing the storage limit leaves existing files intact.
+Open **Downloads** in the relevant profile to stop transfers or delete saved
+copies before removing an occupied destination. Active transfers do not resume
+after a server restart.
 
 The ticket store is deliberately memory-only and holds at most one active
 playback grant. The in-app player uses the same-origin `PlaybackMediaEngine`

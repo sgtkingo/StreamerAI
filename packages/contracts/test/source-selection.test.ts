@@ -24,6 +24,26 @@ const context: SourceSelectionContext = {
 };
 
 describe("source selection", () => {
+  it.each(["auto", "by-order"] as const)(
+    "prefers a saved download in %s mode",
+    (mode) => {
+      const sources = [
+        { providerId: "local-files", format: { audioLanguages: ["cs"] } },
+        {
+          providerId: "webshare",
+          qualityVotes: { positive: 100, negative: 0 },
+        },
+        { providerId: "downloaded", format: { audioLanguages: [] } },
+      ];
+      expect(
+        rankPlayableSources(sources, {
+          ...context,
+          preferences: { ...context.preferences, mode },
+        })[0],
+      ).toBe(sources[2]);
+    },
+  );
+
   it("ranks preferred audio above a higher scoring source", () => {
     const sources = [
       {

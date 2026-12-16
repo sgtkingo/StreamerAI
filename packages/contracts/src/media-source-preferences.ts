@@ -25,8 +25,8 @@ export function resolveMediaSourceOrder(
   saved: readonly string[],
   known: readonly string[],
 ): string[] {
-  return [...new Set([...saved, "local-files", ...known])].filter((id) =>
-    known.includes(id),
+  return [...new Set(["downloaded", ...saved, "local-files", ...known])].filter(
+    (id) => known.includes(id),
   );
 }
 
@@ -57,11 +57,14 @@ export function rankMediaSources<
     const index = order.indexOf(source.providerId);
     return index < 0 ? order.length : index;
   };
-  return [...sources].sort((a, b) =>
-    mode === "by-order"
-      ? providerRank(a) - providerRank(b) ||
-        mediaSourceRankingScore(b) - mediaSourceRankingScore(a)
-      : mediaSourceRankingScore(b) - mediaSourceRankingScore(a),
+  return [...sources].sort(
+    (a, b) =>
+      Number(b.providerId === "downloaded") -
+        Number(a.providerId === "downloaded") ||
+      (mode === "by-order"
+        ? providerRank(a) - providerRank(b) ||
+          mediaSourceRankingScore(b) - mediaSourceRankingScore(a)
+        : mediaSourceRankingScore(b) - mediaSourceRankingScore(a)),
   );
 }
 

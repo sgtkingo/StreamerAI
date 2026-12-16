@@ -74,7 +74,9 @@ export function registerPlaybackRoutes(
       ticket.providerId,
     );
     const engineSource =
-      ticket.providerId === "local-files" && url.startsWith("file:")
+      (ticket.providerId === "local-files" ||
+        ticket.providerId === "downloaded") &&
+      url.startsWith("file:")
         ? fileURLToPath(url)
         : url;
     sources.clear();

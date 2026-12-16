@@ -521,11 +521,11 @@ export function DownloadProvider({
                 coverage.episodesTotal - coverage.episodesAvailable,
               )
             : missingFromDetails;
-        const roots = (await api.getLocalFolders()).roots;
+        const roots = (await api.getDownloadDestinations()).roots;
         if (run.stopped) return finish("stopped");
         if (roots.length === 0) {
           const message =
-            "Connect a Local folder in Settings before downloading.";
+            "Choose a destination in Administration → Storage & Downloads first.";
           finish("failed", message);
           showToast(message, "error");
           return;
@@ -833,10 +833,10 @@ export function DownloadProvider({
     (title: CatalogTitle, source: TitleSource, replaceExisting = false) => {
       void (async () => {
         try {
-          const roots = (await api.getLocalFolders()).roots;
+          const roots = (await api.getDownloadDestinations()).roots;
           if (roots.length === 0) {
             showToast(
-              "Connect a Local folder in Settings before downloading.",
+              "Choose a destination in Administration → Storage & Downloads first.",
               "error",
             );
             return;
@@ -896,10 +896,10 @@ export function DownloadProvider({
       void (async () => {
         try {
           if (!api.startDirectDownload) return;
-          const roots = (await api.getLocalFolders()).roots;
+          const roots = (await api.getDownloadDestinations()).roots;
           if (roots.length === 0) {
             showToast(
-              "Connect a Local folder in Settings before downloading.",
+              "Choose a destination in Administration → Storage & Downloads first.",
               "error",
             );
             return;
