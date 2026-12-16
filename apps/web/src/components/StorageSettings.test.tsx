@@ -29,13 +29,11 @@ it("manages writable destinations and limits independently of library folders", 
     addDownloadDestination: vi
       .fn()
       .mockResolvedValue({ ...settings, roots: [first, second] }),
-    configureDownloadStorage: vi
-      .fn()
-      .mockImplementation(async (options) => ({
-        ...settings,
-        ...options,
-        roots: [second, first],
-      })),
+    configureDownloadStorage: vi.fn().mockImplementation(async (options) => ({
+      ...settings,
+      ...options,
+      roots: [second, first],
+    })),
     browseServerFolders: vi
       .fn()
       .mockResolvedValue({ path: second.path, parent: "/media", folders: [] }),
