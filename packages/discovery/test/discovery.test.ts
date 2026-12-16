@@ -151,14 +151,12 @@ it("bounds the identity response before parsing it", async () => {
   expect(cancelled).toBe(true);
 });
 
-it("reports Cloudflare Access without following the sign-in redirect", async () => {
+it("rejects discovery redirects without following them", async () => {
   const fetcher: typeof fetch = async (_url, init) => {
     expect(init?.redirect).toBe("manual");
-    return Response.redirect(
-      "https://home.cloudflareaccess.com/cdn-cgi/access/login",
-    );
+    return Response.redirect("https://other.example.test/login");
   };
   await expect(
     verifyDiscoveredServer("https://cinema.example.com", { fetch: fetcher }),
-  ).rejects.toThrow("Cloudflare One Client (WARP)");
+  ).rejects.toThrow("redirected discovery");
 });

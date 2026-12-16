@@ -16,11 +16,6 @@ import {
 } from "./connection-invites.js";
 import { lanVisibilityKey } from "./server-discovery.js";
 import {
-  cloudflareAccessVerifier,
-  parseCloudflareTunnel,
-  type CloudflareTunnelConfig,
-} from "./cloudflare-access.js";
-import {
   isConnectorRoute,
   isToolRoute,
   LOOPBACK_ADDRESSES,
@@ -43,7 +38,7 @@ const householdSetupRoutes = new Set([
 const COOKIE = "streamer_installation";
 const PAIR_COOKIE = "streamer_local_pair";
 const STATE = "server.localAccess";
-const TUNNEL_SETTING = "server.cloudflareTunnel";
+const WARP_INVITES = "server.warpInvites";
 const TUNNEL_ROUTE = "/api/v1/installation/cloudflare-tunnel";
 const CONNECTION_ROUTE = "/api/v1/installation/connection";
 const REDEEM_INVITE_ROUTE = `${CONNECTION_ROUTE}/redeem`;
@@ -107,14 +102,11 @@ export interface LocalAccessOptions {
     getCredential(accountId: string): Promise<{ token: string } | null>;
     fetch?: typeof fetch;
   };
-  cloudflareFetch?: typeof fetch;
 }
 
 /** Installation authorization is independent of optional cloud identity. */
 export class LocalAccessService {
   readonly enabled: boolean;
-  private tunnel: CloudflareTunnelConfig | null;
-  private verifyTunnel: ReturnType<typeof cloudflareAccessVerifier> | null;
   private readonly now: () => number;
   private readonly connectionInvites?: ConnectionInvites;
   private readonly pending = new Map<string, Pairing>();
@@ -127,12 +119,6 @@ export class LocalAccessService {
     private readonly options: LocalAccessOptions,
   ) {
     this.enabled = options.enabled;
-    this.tunnel = this.enabled
-      ? parseCloudflareTunnel(database.settings.get(TUNNEL_SETTING))
-      : null;
-    this.verifyTunnel = this.tunnel
-      ? cloudflareAccessVerifier(this.tunnel, options.cloudflareFetch)
-      : null;
     this.now = () => (options.now?.() ?? new Date()).getTime();
     if (this.enabled && options.cloud?.url.startsWith("https://"))
       this.connectionInvites = new ConnectionInvites(
@@ -244,60 +230,47 @@ export class LocalAccessService {
     const actor = this.actor(request);
     return actor?.role === "owner" && !actor.setupPending;
   }
-  private isTunnelHost(request: FastifyRequest): boolean {
-    const host = request.headers.host?.toLowerCase();
-    const configured = this.tunnel && new URL(this.tunnel.origin).host;
-    return (
-      !!configured && (host === configured || host === `${configured}:443`)
-    );
+  get webOrigin() {
+    return this.options.origin;
   }
-  publicOrigin(request: FastifyRequest): string {
-    return this.isTunnelHost(request)
-      ? this.tunnel!.origin
-      : this.options.origin;
-  }
-  private connectionLink(origin: string) {
+  private connectionLink(origin: string, requiresWarp = false) {
     const link = new URL("streamerai://connect");
     link.searchParams.set("url", origin);
+    if (requiresWarp) link.searchParams.set("warp", "1");
     link.searchParams.set(
       "serverId",
       this.database.settings.get<string>("server.instanceId")!,
     );
     return link.href;
   }
-  private tunnelStatus(request: FastifyRequest) {
-    const config = this.tunnel;
-    const canManage = this.enabled && !this.isTunnelHost(request);
-    // An advertised origin is a server setting. It does not prove WARP connectivity.
-    const address =
-      canManage && this.options.advertiseUrl
-        ? new URL(this.options.advertiseUrl)
-        : null;
-    const advertisedOrigin =
-      address?.protocol === "https:" &&
-      new URL(this.options.origin).protocol === "https:" &&
-      !/^(?:localhost|127\..*|\[::1\]|0\.0\.0\.0|\[::\])$/i.test(
-        address.hostname,
-      ) &&
-      address.origin !== config?.origin
-        ? address.origin
-        : null;
+  private get requiresWarp() {
+    return this.database.settings.get<boolean>(WARP_INVITES) === true;
+  }
+  private advertisedHttpsOrigin() {
+    if (!this.options.advertiseUrl) return null;
+    return this.httpsOrigin(this.options.advertiseUrl);
+  }
+  private tunnelStatus() {
+    const advertisedOrigin = this.enabled ? this.advertisedHttpsOrigin() : null;
+    const requiresWarp = this.requiresWarp;
     return {
       available: this.enabled,
-      canManage,
-      config,
-      connectionLink: config ? this.connectionLink(config.origin) : null,
+      canManage: this.enabled,
+      requiresWarp,
       advertisedOrigin,
       advertisedConnectionLink: advertisedOrigin
-        ? this.connectionLink(advertisedOrigin)
+        ? this.connectionLink(advertisedOrigin, requiresWarp)
         : null,
     };
   }
   private invitationOrigin() {
-    if (this.tunnel) return this.tunnel.origin;
+    if (this.requiresWarp) return this.advertisedHttpsOrigin();
+    return this.httpsOrigin(this.options.advertiseUrl ?? this.options.origin);
+  }
+  private httpsOrigin(value: string) {
     const configured = new URL(this.options.origin);
     if (configured.protocol !== "https:") return null;
-    const url = new URL(this.options.advertiseUrl ?? configured.origin);
+    const url = new URL(value);
     return url.protocol === "https:" &&
       !/^(?:localhost\.?|127\..*|0\.0\.0\.0|\[::1\]|\[::\])$/i.test(
         url.hostname,
@@ -316,6 +289,7 @@ export class LocalAccessService {
         this.householdAccountId(),
       ).cloudUserId,
       invitationOrigin: this.invitationOrigin(),
+      requiresWarp: this.requiresWarp,
       inviteId:
         this.connectionInvites?.currentId(this.invitationTarget()) ?? null,
     };
@@ -330,7 +304,14 @@ export class LocalAccessService {
     const origin = this.invitationOrigin();
     const serverId = this.database.settings.get<string>("server.instanceId")!;
     if (!origin || !cloudUserId || !householdId) return null;
-    return { accountId, cloudUserId, householdId, origin, serverId };
+    return {
+      accountId,
+      cloudUserId,
+      householdId,
+      origin,
+      serverId,
+      requiresWarp: this.requiresWarp,
+    };
   }
   isSetupSession(request: FastifyRequest): boolean {
     return (
@@ -419,7 +400,7 @@ export class LocalAccessService {
   ) {
     reply.header(
       "set-cookie",
-      `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${this.publicOrigin(request).startsWith("https:") ? "; Secure" : ""}`,
+      `${name}=${value}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${age}${request.protocol === "https" || this.webOrigin.startsWith("https:") ? "; Secure" : ""}`,
     );
   }
   private issue(
@@ -464,71 +445,45 @@ export class LocalAccessService {
     return { id: device.id, role };
   }
   register(app: FastifyInstance) {
-    const requireTunnelOwner = (
-      request: FastifyRequest,
-      reply: FastifyReply,
-    ) => {
+    app.get(TUNNEL_ROUTE, async (_request, reply) => {
       reply.header("cache-control", "no-store");
-      if (
-        this.isOwner(request) &&
-        this.state().claimed &&
-        !this.isTunnelHost(request)
-      )
-        return true;
-      reply.code(403).send({
-        error: {
-          code: "INSTALLATION_OWNER_REQUIRED",
-          message:
-            "Manage the tunnel from the local server as the paired household owner.",
-        },
-      });
-      return false;
-    };
-    app.get(TUNNEL_ROUTE, async (request, reply) => {
-      if (!this.enabled) return this.tunnelStatus(request);
-      if (this.isOwner(request))
-        return reply
-          .header("cache-control", "no-store")
-          .send(this.tunnelStatus(request));
-      requireTunnelOwner(request, reply);
+      return this.tunnelStatus();
     });
-    const changeTunnel = async (
-      request: FastifyRequest,
-      reply: FastifyReply,
-    ) => {
-      if (!requireTunnelOwner(request, reply)) return;
-      const config =
-        request.method === "DELETE"
-          ? null
-          : parseCloudflareTunnel(request.body);
-      const localHosts = [
-        this.options.origin,
-        this.options.advertiseUrl,
-      ].flatMap((origin) => (origin ? [new URL(origin).hostname] : []));
-      if (
-        request.method !== "DELETE" &&
-        (!config || localHosts.includes(new URL(config.origin).hostname))
-      )
-        return reply.code(400).send({
-          error: {
-            code: "TUNNEL_CONFIG_INVALID",
-            message:
-              "Enter a separate HTTPS hostname, a Cloudflare Access team domain and the application's AUD tag.",
-          },
-        });
-      this.database.settings.set(TUNNEL_SETTING, config);
-      this.tunnel = config;
-      this.verifyTunnel = config
-        ? cloudflareAccessVerifier(config, this.options.cloudflareFetch)
-        : null;
-      return this.tunnelStatus(request);
-    };
-    app.put(TUNNEL_ROUTE, changeTunnel);
-    app.delete(TUNNEL_ROUTE, changeTunnel);
+    app.put(`${TUNNEL_ROUTE}/warp`, async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (!this.enabled || !this.isOwner(request) || !this.state().claimed)
+        return reply
+          .code(403)
+          .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+      const { requiresWarp } = record(request.body);
+      if (typeof requiresWarp !== "boolean")
+        return reply
+          .code(400)
+          .send({ error: { code: "INVALID_CONNECTION_SETTINGS" } });
+      if (requiresWarp && !this.advertisedHttpsOrigin())
+        return reply
+          .code(409)
+          .send({ error: { code: "CONNECTION_ADDRESS_REQUIRED" } });
+      if (requiresWarp !== this.requiresWarp) {
+        try {
+          await this.connectionInvites?.stopForRouteChange(
+            this.householdAccountId(),
+          );
+        } catch (error) {
+          if (error instanceof ConnectionInviteError)
+            return reply
+              .code(error.status)
+              .send({ error: { code: error.code } });
+          throw error;
+        }
+        this.database.settings.set(WARP_INVITES, requiresWarp);
+      }
+      return this.tunnelStatus();
+    });
     app.get("/api/v1/installation/discovery", async (request, reply) => {
       reply.header("cache-control", "no-store");
       const status = await this.options.householdStatus?.();
-      const origin = new URL(this.publicOrigin(request));
+      const origin = new URL(this.webOrigin);
       const host = request.headers.host;
       return {
         protocol: "streamerai-discovery",
@@ -539,9 +494,7 @@ export class LocalAccessService {
             `household.id.${this.householdAccountId()}`,
           ) ?? null,
         name: status?.householdName ?? "StreamerAI home server",
-        url: this.isTunnelHost(request)
-          ? origin.origin
-          : `${origin.protocol}//${host ?? origin.host}`,
+        url: `${origin.protocol}//${host ?? origin.host}`,
       };
     });
     app.post("/api/v1/installation/authorize", async (request, reply) => {
@@ -611,30 +564,12 @@ export class LocalAccessService {
     app.addHook("onRequest", async (request, reply) => {
       const path = request.url.split("?", 1)[0]!;
       if (!path.startsWith("/api/")) return;
-      const tunnel = this.tunnel;
-      const tunnelHost = this.isTunnelHost(request);
-      if (tunnelHost) {
-        const valid = await this.verifyTunnel?.(
-          request.headers["cf-access-jwt-assertion"],
-        );
-        if (!valid || this.tunnel !== tunnel)
-          return reply
-            .header("cache-control", "no-store")
-            .code(401)
-            .send({
-              error: {
-                code: "CLOUDFLARE_ACCESS_REQUIRED",
-                message:
-                  "Connect to Cloudflare One Client (WARP) with your organization's account and try again.",
-              },
-            });
-        if (path === "/api/v1/installation/setup")
-          return fail(reply, 403, "INSTALLATION_OWNER_REQUIRED");
-      }
+      // Reject traffic from retired Access routes even if a proxy rewrites Host.
+      if (request.headers["cf-access-jwt-assertion"] !== undefined)
+        return fail(reply, 403, "HOST_REJECTED");
       // Same-machine tool bridges authenticate with their own credential,
       // which account authentication verifies for every /api/v1 request.
       if (
-        !tunnelHost &&
         LOOPBACK_ADDRESSES.includes(request.ip) &&
         !request.headers.origin &&
         (typeof request.headers["x-streamer-mcp-token"] === "string" ||
@@ -644,7 +579,6 @@ export class LocalAccessService {
         return;
       // The user-side agent connector proves itself with a one-time ticket.
       if (
-        !tunnelHost &&
         LOOPBACK_ADDRESSES.includes(request.ip) &&
         !request.headers.origin &&
         isConnectorRoute(request.method, path)
@@ -653,7 +587,7 @@ export class LocalAccessService {
       let requestedHost: string;
       try {
         requestedHost = new URL(
-          `${tunnelHost ? "https:" : origin.protocol}//${request.headers.host ?? ""}`,
+          `${origin.protocol}//${request.headers.host ?? ""}`,
         ).host;
       } catch {
         return fail(reply, 403, "HOST_REJECTED");
@@ -662,7 +596,6 @@ export class LocalAccessService {
         request.headers.host === "127.0.0.1:4400" &&
         ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip);
       const allowedHosts = new Set([origin.host]);
-      if (tunnelHost) allowedHosts.add(new URL(tunnel!.origin).host);
       for (const addresses of Object.values(networkInterfaces()))
         for (const address of addresses ?? []) {
           if (address.family === "IPv4" && !address.internal)
@@ -676,8 +609,7 @@ export class LocalAccessService {
         return fail(reply, 403, "HOST_REJECTED");
       if (
         request.headers.origin &&
-        request.headers.origin !==
-          `${tunnelHost ? "https:" : origin.protocol}//${requestedHost}`
+        request.headers.origin !== `${origin.protocol}//${requestedHost}`
       )
         return fail(reply, 403, "ORIGIN_REJECTED");
       if (
@@ -888,7 +820,7 @@ export class LocalAccessService {
       };
       this.pending.set(item.id, item);
       this.cookie(request, reply, PAIR_COOKIE, binding, 300);
-      const base = new URL(this.publicOrigin(request));
+      const base = new URL(this.webOrigin);
       if (request.headers.host) base.host = request.headers.host;
       const verificationUriComplete = new URL(`/admin/pair?code=${code}`, base)
         .href;

@@ -50,10 +50,14 @@ afterEach(async () => {
   cloud?.close();
   cloud = undefined;
 });
-const headers = { host: "localhost:5173", origin: "http://localhost:5173" };
+const headers = { host: "localhost:5173", origin: "https://localhost:5173" };
 const getCookie = (response: { headers: Record<string, unknown> }) =>
   String(response.headers["set-cookie"]).split(";", 1)[0]!;
-function server(f: ReturnType<typeof fixture>, name: string) {
+function server(
+  f: ReturnType<typeof fixture>,
+  name: string,
+  advertiseUrl?: string,
+) {
   const database = openStreamerDatabase({ filename: ":memory:" }),
     secrets = new NonPersistentMemorySecretStore();
   databases.push(database);
@@ -74,7 +78,8 @@ function server(f: ReturnType<typeof fixture>, name: string) {
       runtimeConfig: readRuntimeConfig({
         NODE_ENV: "test",
         STREAMERAI_ACCESS_MODE: "paired",
-        STREAMERAI_WEB_ORIGIN: "http://localhost:5173",
+        STREAMERAI_WEB_ORIGIN: headers.origin,
+        STREAMERAI_ADVERTISE_URL: advertiseUrl,
         STREAMERAI_DATA_DIR: directory,
         STREAMERAI_AGENT_MODE: "disabled",
       }),
@@ -141,21 +146,17 @@ async function connect(
 
 it("resolves an owner's server code in the desktop chooser and revokes it through the real cloud routes", async () => {
   const f = (cloud = fixture());
-  const { app, database } = server(f, "invite");
+  const origin = "https://private.example.test:8445";
+  const { app, database } = server(f, "invite", origin);
   const cookie = await owner(app);
   await setup(app, cookie);
   expect((await connect(f, app, cookie)).json().status).toBe("approved");
   const admin = { ...headers, cookie };
-  const origin = "https://home.example.test";
   const saved = await app.inject({
     method: "PUT",
-    url: "/api/v1/installation/cloudflare-tunnel",
+    url: "/api/v1/installation/cloudflare-tunnel/warp",
     headers: admin,
-    payload: {
-      origin,
-      teamDomain: "home.cloudflareaccess.com",
-      audience: "a".repeat(64),
-    },
+    payload: { requiresWarp: true },
   });
   expect(saved.statusCode).toBe(200);
   const url = "/api/v1/installation/connection/invite";
@@ -175,6 +176,7 @@ it("resolves an owner's server code in the desktop chooser and revokes it throug
     url: origin,
     expectedServerId: database.settings.get("server.instanceId"),
     invitation: "manual",
+    requiresWarp: true,
   });
   const removed = await app.inject({
     method: "DELETE",
@@ -263,7 +265,7 @@ it("pairs clients locally, preserves the household and PIN through cloud attach/
   });
   expect(requested.json().code).toMatch(/^\d{6}$/);
   expect(requested.json().verificationUriComplete).toContain(
-    "http://localhost:5173/admin/pair?code=",
+    "https://localhost:5173/admin/pair?code=",
   );
   expect(requested.json().qrCodeDataUrl).toMatch(/^data:image\/png/);
   expect(

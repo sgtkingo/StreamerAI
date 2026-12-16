@@ -135,7 +135,6 @@ const steps = [
           </li>
           <li>
             Use a private network route. Leave the hostname out of public DNS.
-            You can skip the public Access application and its AUD tag.
           </li>
         </ol>
         <GuideLink href="https://developers.cloudflare.com/cloudflare-one/networks/connectors/cloudflare-tunnel/private-net/cloudflared/connect-cidr/">
@@ -361,12 +360,6 @@ export function CloudflareTunnelGuide({ children }: { children: ReactNode }) {
               <dd>
                 Check enrollment permissions and start a fresh sign-in in
                 Cloudflare One Client.
-              </dd>
-              <dt>Moving from a public address</dt>
-              <dd>
-                Test private playback first. Remove only the published hostname
-                route and its public DNS record. Keep the connector, private
-                route and Gateway policies.
               </dd>
             </dl>
           </details>

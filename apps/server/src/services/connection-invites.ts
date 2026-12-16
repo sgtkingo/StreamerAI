@@ -3,6 +3,7 @@ import { toDataURL } from "qrcode";
 
 type Target = {
   origin: string;
+  requiresWarp: boolean;
   serverId: string;
   accountId: string;
   householdId: string;
@@ -52,6 +53,7 @@ export class ConnectionInvites {
       invite &&
       !invite.cancelled &&
       invite.target.origin === target.origin &&
+      invite.target.requiresWarp === target.requiresWarp &&
       invite.target.serverId === target.serverId &&
       invite.target.accountId === target.accountId &&
       invite.target.householdId === target.householdId &&
@@ -117,6 +119,7 @@ export class ConnectionInvites {
       const { accountId, origin, serverId, householdId } = target;
       const response = await this.request("POST", accountId, {
         origin,
+        ...(target.requiresWarp ? { requiresWarp: true } : {}),
         serverId,
         householdId,
         qrHash,
@@ -145,6 +148,11 @@ export class ConnectionInvites {
     } finally {
       this.busy = false;
     }
+  }
+
+  async stopForRouteChange(accountId: string) {
+    if (this.busy) throw new ConnectionInviteError(409, "CONNECTION_BUSY");
+    if (this.active) await this.stop(accountId, this.active.display.id);
   }
 
   async stop(accountId: string, id: string) {

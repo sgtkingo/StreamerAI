@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ApiError,
   safeErrorMessage,
@@ -7,11 +13,47 @@ import {
   type StreamerApi,
 } from "../api/client";
 import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
+import { AdminIcon } from "./AdminUI";
+
+function ServerCode({ code }: { code: string }) {
+  const [feedback, setFeedback] = useState("");
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = setTimeout(() => setFeedback(""), 3000);
+    return () => clearTimeout(timer);
+  }, [feedback]);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setFeedback("Code copied");
+    } catch {
+      setFeedback("Select the digits to copy the code manually.");
+    }
+  }
+  return (
+    <div className="connection-code">
+      <strong>{code}</strong>
+      <button
+        type="button"
+        aria-label="Copy server code"
+        title="Copy server code"
+        onClick={() => void copy()}
+      >
+        <AdminIcon name={feedback === "Code copied" ? "check" : "copy"} />
+      </button>
+      {feedback && <span role="status">{feedback}</span>}
+    </div>
+  );
+}
 
 export function ConnectionSettings({
   api,
   pairedAccess,
+  onOpenCloud,
+  children,
 }: {
+  onOpenCloud?(): void;
+  children?: ReactNode;
   api: StreamerApi;
   pairedAccess: boolean;
 }) {
@@ -26,19 +68,21 @@ export function ConnectionSettings({
   const [notice, setNotice] = useState("");
   const [pendingStop, setPendingStop] = useState<string>();
   const [retryAt, setRetryAt] = useState<number>();
+  const [settingsError, setSettingsError] = useState("");
   const [lanError, setLanError] = useState("");
   const inviteAction = useRef(false);
   const [revision, setRevision] = useState(0);
 
   useEffect(() => {
     if (!pairedAccess) return;
+    setSettingsError("");
     let active = true;
     void api.getServerConnectionSettings?.().then(
       (value) => {
         if (active) setSettings(value);
       },
       (reason: unknown) => {
-        if (active) setLanError(safeErrorMessage(reason));
+        if (active) setSettingsError(safeErrorMessage(reason));
       },
     );
     return () => {
@@ -96,7 +140,9 @@ export function ConnectionSettings({
         if (active && !inviteAction.current && current.inviteId !== invite.id) {
           setSettings(current);
           setInvite(undefined);
-          setNotice("This invitation has been used, cancelled or replaced.");
+          setError("");
+          setRetryAt(undefined);
+          setNotice("Sharing ended. Check Devices to see who connected.");
         }
       } catch {
         // A temporary connection failure does not invalidate the local timer.
@@ -163,9 +209,11 @@ export function ConnectionSettings({
     (!settings.cloudAvailable
       ? "Configure StreamerAI Cloud to create pairing invitations."
       : !settings.cloudLinked
-        ? "Link this household in Administration → Cloud."
+        ? "Link your household to StreamerAI Cloud to create an invitation."
         : !settings.invitationOrigin
-          ? "Set a reachable HTTPS address for this server to enable cloud pairing."
+          ? settings.requiresWarp
+            ? "Set the private HTTPS address in the WARP settings or turn off WARP for auto-connect."
+            : "Set a reachable HTTPS address for this server to enable cloud pairing."
           : "");
   const seconds = invite
     ? Math.max(0, Math.ceil((invite.expiresAt - now) / 1000))
@@ -176,103 +224,186 @@ export function ConnectionSettings({
       {pairedAccess && api.getServerConnectionSettings && (
         <>
           <section
-            className="profile-page__section connection-settings"
+            className="connection-panel"
             aria-labelledby="cloud-pairing-title"
           >
-            <h2 id="cloud-pairing-title">Pair a device through the cloud</h2>
-            <p>
-              Scan the QR code with a phone or tablet, or enter the six-digit
-              code on the device. Both devices need internet access and the
-              client needs a route to the server.
-            </p>
-            {blocked && <p>{blocked}</p>}
-            {settings?.invitationOrigin && !blocked && (
-              <p>
-                Server address shared with the device{" "}
-                <strong>{settings.invitationOrigin}</strong>
-              </p>
-            )}
-            {displayed && (
-              <div className="connection-settings__invite">
-                <img
-                  src={invite.qrCodeDataUrl}
-                  width={176}
-                  height={176}
-                  alt="Scan to open the server pairing invitation"
-                />
-                <div>
-                  <p>Server code</p>
-                  <strong className="connection-settings__code">
-                    {invite.code}
-                  </strong>
-                  <p>
-                    New code in {Math.floor(seconds / 60)}:
-                    {String(seconds % 60).padStart(2, "0")}
-                  </p>
-                  <p>
-                    In the client, choose <strong>Use a server code</strong>, or{" "}
-                    <a
-                      href={invite.connectUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      open code entry in a browser
-                    </a>
-                    . Then match the device’s confirmation code in{" "}
-                    <strong>Administration → Devices</strong>.
-                  </p>
-                </div>
+            <header className="connection-row">
+              <span className="connection-icon">
+                <AdminIcon name="pair" />
+              </span>
+              <div>
+                <h2 id="cloud-pairing-title">Pair a device</h2>
+                <p>
+                  Both devices need internet access. The new device must be able
+                  to reach this server.
+                </p>
               </div>
-            )}
-            <div className="connection-settings__actions">
-              <button
-                type="button"
-                className="button button--primary"
-                disabled={!settings || !!blocked || loading}
-                onClick={() => void generate(invite?.id)}
-              >
-                {loading
-                  ? "Updating invitation…"
-                  : displayed
-                    ? "Generate a new code"
-                    : "Show QR and server code"}
-              </button>
-              {(invite || pendingStop) && (
+              {displayed && (
+                <span className="connection-clock" role="timer">
+                  <AdminIcon name="clock" /> Refreshes in{" "}
+                  {Math.floor(seconds / 60)}:
+                  {String(seconds % 60).padStart(2, "0")}
+                </span>
+              )}
+            </header>
+            {settingsError ? (
+              <div className="connection-actions">
+                <p role="alert">{settingsError}</p>
                 <button
                   type="button"
                   className="button button--secondary"
-                  disabled={loading}
-                  onClick={() => void stop()}
+                  onClick={() => setRevision((value) => value + 1)}
                 >
-                  {pendingStop ? "Retry cancellation" : "Stop sharing"}
+                  Try again
                 </button>
-              )}
-            </div>
+              </div>
+            ) : !settings ? (
+              <p role="status">Checking server settings…</p>
+            ) : blocked ? (
+              <div className="connection-actions">
+                <p>{blocked}</p>
+                {settings.cloudAvailable &&
+                  !settings.cloudLinked &&
+                  onOpenCloud && (
+                    <button
+                      type="button"
+                      className="button button--secondary"
+                      onClick={onOpenCloud}
+                    >
+                      Open Cloud <AdminIcon name="cloud" />
+                    </button>
+                  )}
+              </div>
+            ) : (
+              <>
+                {settings.requiresWarp && (
+                  <div className="connection-warp-note">
+                    <AdminIcon name="cloud" />
+                    <span>
+                      <strong>Cloudflare One (WARP) required</strong> · Connect
+                      the new device to WARP before using the private server
+                      address.
+                    </span>
+                  </div>
+                )}
+                {displayed ? (
+                  <div className="connection-methods">
+                    <div>
+                      <h3>Scan with a phone or tablet</h3>
+                      <img
+                        src={invite.qrCodeDataUrl}
+                        width={188}
+                        height={188}
+                        alt="Scan to open the server pairing invitation"
+                      />
+                      <p>
+                        Use your camera for direct access. Only show this QR
+                        code to someone you trust.
+                      </p>
+                    </div>
+                    <span className="connection-or">or</span>
+                    <div>
+                      <h3>Enter the server code</h3>
+                      <ServerCode key={invite.id} code={invite.code} />
+                      <p>
+                        Choose <strong>Use a server code</strong> in the app or{" "}
+                        <a
+                          href={invite.connectUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          open code entry in a browser{" "}
+                          <AdminIcon name="arrow" />
+                        </a>
+                        .
+                      </p>
+                      <p className="connection-next">
+                        <AdminIcon name="security" />
+                        Enter the device’s confirmation code in the request that
+                        appears below.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <p>
+                    {pendingStop
+                      ? "Cancellation pending."
+                      : invite
+                        ? "The code expired. Waiting for a new invitation."
+                        : "Use a QR code for direct access or a six-digit server code with your approval. Codes refresh every five minutes while this page is open."}
+                  </p>
+                )}
+                <div className="connection-actions">
+                  {!pendingStop && (
+                    <button
+                      type="button"
+                      className={
+                        displayed
+                          ? "button button--secondary"
+                          : "button button--primary"
+                      }
+                      disabled={loading}
+                      onClick={() => void generate(invite?.id)}
+                    >
+                      <AdminIcon name={displayed ? "updates" : "pair"} />
+                      {loading
+                        ? "Updating invitation…"
+                        : displayed
+                          ? "Generate a new code"
+                          : "Show QR and server code"}
+                    </button>
+                  )}
+                  {(invite || pendingStop) && (
+                    <button
+                      type="button"
+                      className="button button--ghost"
+                      disabled={loading}
+                      onClick={() => void stop()}
+                    >
+                      {pendingStop ? "Retry cancellation" : "Stop sharing"}
+                    </button>
+                  )}
+                  <span className="connection-host">
+                    <AdminIcon name="lock" /> {settings.invitationOrigin}
+                  </span>
+                </div>
+              </>
+            )}
             {error && <p role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
           </section>
+          {children}
           <section
-            className="profile-page__section connection-settings"
+            className="connection-panel"
             aria-labelledby="lan-discovery-title"
           >
-            <h2 id="lan-discovery-title">Local network</h2>
-            <label className="connection-settings__switch">
+            <label className="connection-row">
+              <span className="connection-icon">
+                <AdminIcon name="wifi" />
+              </span>
+              <span>
+                <span className="connection-title" id="lan-discovery-title">
+                  Local network discovery
+                </span>
+                <span id="lan-hint">
+                  {settings && !settings.lanAvailable
+                    ? "Discovery is disabled in this server’s configuration."
+                    : "Let nearby apps find this server automatically. Connecting by address still works when discovery is off."}
+                </span>
+              </span>
               <input
                 type="checkbox"
+                className="connection-switch"
                 role="switch"
+                aria-label="Discoverable on the local network"
+                aria-describedby="lan-hint"
                 checked={settings?.lanVisible ?? false}
                 disabled={!settings?.lanAvailable || savingLan}
                 onChange={(event) =>
                   void changeLan(event.currentTarget.checked)
                 }
               />
-              Discoverable on the local network
             </label>
-            <p>
-              {settings && !settings.lanAvailable
-                ? "Automatic discovery is disabled in this server’s deployment configuration."
-                : "Lets nearby StreamerAI clients find this server automatically. Devices can still connect by address with discovery off."}
-            </p>
             {lanError && <p role="alert">{lanError}</p>}
           </section>
         </>
@@ -281,6 +412,11 @@ export function ConnectionSettings({
         api={api}
         onChanged={() => {
           setInvite(undefined);
+          setRetryAt(undefined);
+          setPendingStop(undefined);
+          setNotice("");
+          setError("");
+          setSettings(undefined);
           setRevision((value) => value + 1);
         }}
       />

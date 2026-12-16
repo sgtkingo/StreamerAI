@@ -24,7 +24,6 @@
     "@streamer-ai/database": "workspace:*",
     "@streamer-ai/discovery": "workspace:*",
     "fastify": "^5.6.1",
-    "jose": "6.2.14",
     "pino": "^9.9.5",
     "qrcode": "1.5.4"
   },

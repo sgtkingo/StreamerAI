@@ -3,7 +3,10 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ApiError, type StreamerApi } from "../api/client";
 import { ConnectionSettings } from "./ConnectionSettings";
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function showInvitation() {
   vi.useFakeTimers();
@@ -45,6 +48,112 @@ async function showInvitation() {
     stopConnectionInvite,
   };
 }
+
+it("copies only the displayed digits and clears feedback when the code changes", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  vi.stubGlobal("navigator", { clipboard: { writeText } });
+  await showInvitation();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Copy server code" }));
+  });
+  expect(writeText).toHaveBeenCalledExactlyOnceWith("123456");
+  expect(screen.getByText("Code copied")).toBeVisible();
+  await act(async () => {
+    fireEvent.click(
+      screen.getByRole("button", { name: "Generate a new code" }),
+    );
+  });
+  expect(screen.queryByText("Code copied")).toBeNull();
+  expect(screen.getByText("654321")).toBeVisible();
+});
+
+it("retries loading server settings and keeps discovery available without cloud pairing", async () => {
+  const settings = {
+    cloudAvailable: false,
+    lanAvailable: true,
+    lanVisible: true,
+  };
+  const api = {
+    getServerConnectionSettings: vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue(settings),
+    setLanDiscovery: vi
+      .fn()
+      .mockResolvedValue({ ...settings, lanVisible: false }),
+  };
+  render(
+    <ConnectionSettings api={api as unknown as StreamerApi} pairedAccess />,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+  const toggle = await screen.findByRole("switch", { checked: true });
+  expect(
+    screen.queryByRole("button", { name: "Show QR and server code" }),
+  ).toBeNull();
+  fireEvent.click(toggle);
+  expect(await screen.findByRole("switch", { checked: false })).toBeEnabled();
+  expect(api.setLanDiscovery).toHaveBeenCalledExactlyOnceWith(false);
+});
+
+it("enables the WARP prompt and retires the displayed code", async () => {
+  const advertisedOrigin = "https://private.example.test:8445";
+  const status = {
+    available: true,
+    canManage: true,
+    requiresWarp: false,
+    advertisedOrigin,
+  };
+  const settings = {
+    cloudAvailable: true,
+    cloudLinked: true,
+    lanAvailable: true,
+    lanVisible: true,
+  };
+  const api = {
+    getCloudflareTunnel: vi.fn().mockResolvedValue(status),
+    setWarpInvites: vi
+      .fn()
+      .mockResolvedValue({ ...status, requiresWarp: true }),
+    getServerConnectionSettings: vi
+      .fn()
+      .mockResolvedValueOnce({
+        ...settings,
+        invitationOrigin: advertisedOrigin,
+      })
+      .mockResolvedValue({
+        ...settings,
+        requiresWarp: true,
+        invitationOrigin: advertisedOrigin,
+      }),
+    publishConnectionInvite: vi.fn().mockResolvedValue({
+      id: "first",
+      code: "012345",
+      expiresInMs: 300000,
+      connectUrl: "https://cloud.example.test/connect",
+      qrCodeDataUrl: "data:image/png;base64,AAAA",
+    }),
+  };
+  render(
+    <ConnectionSettings api={api as unknown as StreamerApi} pairedAccess />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Show QR and server code" }),
+  );
+  expect(await screen.findByText("012345")).toBeVisible();
+  const toggle = screen.getByRole("switch", {
+    name: "Use WARP for auto-connect",
+  });
+  fireEvent.click(toggle);
+  expect(
+    await screen.findByText("Cloudflare One (WARP) required"),
+  ).toBeVisible();
+  expect(api.setWarpInvites).toHaveBeenCalledWith(true);
+  expect(toggle).toBeChecked();
+  expect(screen.queryByText("012345")).toBeNull();
+  expect(
+    screen.getByRole("region", { name: "Pair a device" }),
+  ).toHaveTextContent(advertisedOrigin);
+});
 
 it("rotates the displayed invitation after five minutes and stops when the owner stops sharing", async () => {
   const { publishConnectionInvite, stopConnectionInvite } =

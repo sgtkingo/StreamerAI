@@ -4,6 +4,9 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Typeface
+import android.view.Gravity
+import android.view.inputmethod.EditorInfo
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
@@ -74,6 +77,8 @@ class MainActivity : Activity() {
     private lateinit var chooser: ScrollView
     private lateinit var serverList: LinearLayout
     private lateinit var status: TextView
+    private lateinit var manualPanel: LinearLayout
+    private lateinit var manualToggle: Button
     private lateinit var address: EditText
     private lateinit var search: Button
     private lateinit var connectionCard: LinearLayout
@@ -96,53 +101,140 @@ class MainActivity : Activity() {
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); if (updates.handleInstallResult(intent)) return; intent.dataString?.takeIf { it.startsWith("streamerai://") }?.let { connect(it) } }
     private fun px(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun text(value: String, size: Float = 15f) = TextView(this).apply { text = value; textSize = size; setTextColor(Color.rgb(225, 220, 216)); setPadding(0, px(6), 0, px(10)) }
-    private fun button(value: String, action: () -> Unit) = Button(this).apply { text = value; isAllCaps = false; isFocusable = true; minHeight = px(48); setOnClickListener { action() }; setOnFocusChangeListener { view, focused -> view.alpha = if (focused) 1f else 0.85f } }
+    private fun surface(fill: String, edge: String) = GradientDrawable().apply {
+        cornerRadius = px(12).toFloat()
+        setColor(Color.parseColor(fill))
+        setStroke(px(1), Color.parseColor(edge))
+    }
+    private fun text(value: String, size: Float = 15f) = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(Color.parseColor(if (size >= 17f) "#FAFAFA" else "#B9B9C4"))
+        if (size >= 17f) setTypeface(typeface, Typeface.BOLD)
+        setPadding(0, px(6), 0, px(10))
+    }
+    private fun button(value: String, action: () -> Unit) = Button(this).apply {
+        text = value
+        isAllCaps = false
+        isFocusable = true
+        minHeight = px(48)
+        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) }
+        val highlighted = intArrayOf(android.R.attr.state_focused)
+        val pressed = intArrayOf(android.R.attr.state_pressed)
+        background = android.graphics.drawable.StateListDrawable().apply {
+            addState(highlighted, surface("#FFFFFF", "#FFFFFF"))
+            addState(pressed, surface("#EEEEEE", "#EEEEEE"))
+            addState(intArrayOf(), surface("#28282E", "#45454C"))
+        }
+        setTextColor(android.content.res.ColorStateList(
+            arrayOf(highlighted, pressed, intArrayOf()),
+            intArrayOf(Color.BLACK, Color.BLACK, Color.WHITE)
+        ))
+        setPadding(px(12), px(10), px(12), px(10))
+        setOnClickListener { action() }
+    }
     private fun buildChooser() {
-        chooser = ScrollView(this).apply { isFillViewport = true }
-        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(px(28), px(28), px(28), px(28)) }
-        body.addView(text("STREAMER AI", 18f).apply { setTextColor(Color.rgb(255, 41, 52)) })
-        body.addView(text("Connect to your home server", 28f))
-        body.addView(text("Choose your server. Your profiles and playback stay on that server."))
-        connectionCard = LinearLayout(this).apply {
+        chooser = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.parseColor("#0C0C0E"))
+        }
+        val body = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            setPadding(px(16), px(12), px(16), px(12))
-            background = GradientDrawable().apply {
-                cornerRadius = px(12).toFloat()
-                setColor(Color.rgb(35, 30, 26))
-                setStroke(px(1), Color.rgb(156, 118, 88))
+            val side = px(maxOf(18, (resources.configuration.screenWidthDp - 600) / 2))
+            setPadding(side, px(28), side, px(28))
+        }
+        fun panel(title: String): LinearLayout {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(px(18), px(12), px(18), px(18))
+                background = surface("#17171A", "#323238")
+                if (title.isNotEmpty()) addView(text(title, 18f))
             }
+            body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(14) })
+            return card
         }
-        body.addView(connectionCard)
-        status = text("Search for nearby servers or enter a server address.")
-        body.addView(status)
-        search = button("Search again") { discover() }; body.addView(search)
-        serverList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }; body.addView(serverList)
-        body.addView(text("Use a server code", 17f))
-        pairingCode = EditText(this).apply {
-            setSingleLine(true); hint = "Six-digit code from the server"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
-            setTextColor(Color.WHITE); setHintTextColor(Color.GRAY)
-            contentDescription = "Six-digit code from the server"
+        body.addView(text("STREAMER AI", 17f).apply { letterSpacing = 0.12f; setTextColor(Color.rgb(255, 70, 85)) })
+        body.addView(text("Connect to your home server", 26f))
+        connectionCard = panel("").apply { visibility = View.GONE }
+        selected?.let { saved ->
+            val savedPanel = panel("Saved server")
+            savedPanel.addView(text("${saved.name}\n${saved.url}"))
+            savedPanel.addView(button("Open saved server") { connect(saved.url, saved.serverId) })
+            savedPanel.addView(button("Forget server and pairing") { forget() })
         }
-        body.addView(pairingCode)
-        body.addView(button("Find server") {
+        val codePanel = panel("Use a server code")
+        codePanel.addView(text("Get the six-digit code from Administration → Connection on your server. You can also scan its QR code with your phone camera."))
+        fun findServer() {
             val code = pairingCode.text.toString()
             if (CloudConnection.codePattern.matches(code)) connect(code)
-            else connectionNotice("Check the server code", "Enter the six-digit code shown in Administration → Connection.")
-        })
-        body.addView(text("Server address or QR connection link", 17f))
-        address = EditText(this).apply { setSingleLine(true); hint = "https://streamerai.local:8443"; inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); contentDescription = "Server URL or QR connection link" }
-        body.addView(address)
-        body.addView(button("Connect") { connect(address.text.toString().trim()) })
-        body.addView(text("If network discovery is blocked by a router, VPN or Docker, enter the address shown by the server owner. A QR connection link can also open this app from your camera."))
-        selected?.let { saved -> body.addView(text("Saved server: ${saved.name}\n${saved.url}")); body.addView(button("Open saved server") { connect(saved.url, saved.serverId) }); body.addView(button("Forget server and pairing") { forget() }) }
+            else {
+                pairingCode.requestFocus()
+                pairingCode.error = "Enter all six digits."
+            }
+        }
+        pairingCode = EditText(this).apply {
+            setSingleLine(true)
+            hint = "000000"
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
+            gravity = Gravity.CENTER
+            textSize = 28f
+            typeface = Typeface.MONOSPACE
+            letterSpacing = 0.21f
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            contentDescription = "Six-digit code from the server"
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_GO) { findServer(); true } else false
+            }
+        }
+        codePanel.addView(pairingCode)
+        codePanel.addView(button("Find server") { findServer() })
+        val nearby = panel("Nearby servers")
+        status = text("Find servers on this network.")
+        nearby.addView(status)
+        serverList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        nearby.addView(serverList)
+        search = button("Search again") { discover() }
+        nearby.addView(search)
+        address = EditText(this).apply {
+            setSingleLine(true)
+            hint = "https://streamerai.local:8443"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            setTextColor(Color.WHITE)
+            setHintTextColor(Color.GRAY)
+            contentDescription = "Server URL or QR connection link"
+            imeOptions = EditorInfo.IME_ACTION_GO
+            setOnEditorActionListener { _, action, _ ->
+                if (action == EditorInfo.IME_ACTION_GO) { connect(text.toString().trim()); true } else false
+            }
+        }
+        manualPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+            addView(text("Server address or QR connection link"))
+            addView(address)
+            addView(button("Connect") { connect(address.text.toString().trim()) })
+        }
+        manualToggle = button("Enter a server address") {
+            showAddress(manualPanel.visibility != View.VISIBLE)
+        }
+        body.addView(manualToggle)
+        body.addView(manualPanel)
         body.addView(button("Check for app updates") { updates.checkDaily(force = true) })
         body.addView(text("App version ${BuildConfig.VERSION_NAME} · Client ID: $clientId", 12f))
-        chooser.addView(body); root.addView(chooser, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        search.requestFocus()
+        chooser.addView(body)
+        root.addView(chooser, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        if (chooser.isInTouchMode) {
+            body.isFocusableInTouchMode = true
+            body.requestFocus()
+        } else body.requestFocus(View.FOCUS_DOWN)
+    }
+    private fun showAddress(visible: Boolean) {
+        manualPanel.visibility = if (visible) View.VISIBLE else View.GONE
+        manualToggle.text = if (visible) "Hide server address" else "Enter a server address"
+        if (visible) address.requestFocus()
     }
     private var alternatives = emptyMap<String, List<String>>()
     private fun discover() {
@@ -152,7 +244,7 @@ class MainActivity : Activity() {
                 val found = Discovery.find(this).groupBy { it.serverId }
                 runOnUiThread {
                     if (isDestroyed) return@runOnUiThread
-                    status.text = if (found.isEmpty()) "No server found. Enter its address below." else "Choose your home server."
+                    status.text = if (found.isEmpty()) "No servers found. Check your network or use a server code." else "Choose your home server."
                     alternatives = found.mapValues { (id, items) ->
                         val first = selected?.takeIf { it.serverId == id }?.url ?: items.first().url
                         ServerPolicy.choices(first, items.map { it.url })
@@ -169,6 +261,7 @@ class MainActivity : Activity() {
     }
     private fun connectionNotice(title: String, detail: String, checking: Boolean = false, retry: (() -> Unit)? = null) {
         connectionCard.removeAllViews()
+        chooser.post { chooser.smoothScrollTo(0, 0) }
         connectionCard.visibility = View.VISIBLE
         connectionCard.addView(text(title, 20f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
         connectionCard.addView(text(detail))
@@ -220,7 +313,10 @@ class MainActivity : Activity() {
             val isCode = CloudConnection.codePattern.matches(value)
             val field = if (isCode) pairingCode else address
             field.setText(value)
-            connectionCard.addView(button(if (isCode) "Edit code" else "Edit address") { field.requestFocus(); field.selectAll() })
+            connectionCard.addView(button(if (isCode) "Edit code" else "Edit address") {
+                if (isCode) pairingCode.requestFocus() else showAddress(true)
+                field.selectAll()
+            })
             if (!isCode) connectionCard.addView(text("Use the address you paired with. A different IP or hostname may need approval again.", 14f))
         }
         if (willRetry) {
@@ -246,16 +342,34 @@ class MainActivity : Activity() {
                 return
             }
         connectionNotice(if (automatic) "Reconnecting to your home server" else "Connecting to your home server", "Checking the server address and identity…", checking = true)
-        worker.execute {
+        fun failed(error: Exception) {
+            runOnUiThread { if (!isDestroyed && version == connectionVersion) connectionFailed(value, expected, automatic, error) }
+        }
+        fun verify(target: ConnectionInput) {
             try {
-                val target = input ?: CloudConnection.resolve(checkNotNull(lookup))
                 val server = Discovery.resolve(
                     target.copy(serverId = expected ?: target.serverId), saved,
-                    if (target.invitation == null) choices else emptyList(),
+                    if (target.invitation == null && !target.requiresWarp) choices else emptyList(),
                 )
                 runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic, target.invitation, value) }
-            } catch (error: Exception) {
-                runOnUiThread { if (!isDestroyed && version == connectionVersion) connectionFailed(value, expected, automatic, error) }
+            } catch (error: Exception) { failed(error) }
+        }
+        worker.execute {
+            val target = try { input ?: CloudConnection.resolve(checkNotNull(lookup)) }
+                catch (error: Exception) { failed(error); return@execute }
+            if (!target.requiresWarp) verify(target)
+            else runOnUiThread {
+                if (isDestroyed || version != connectionVersion) return@runOnUiThread
+                connectionNotice("Cloudflare One (WARP) required",
+                    "Before opening ${target.url}, sign in to your organization in the Cloudflare One Client app and connect WARP.")
+                val proceed = button("Continue") {
+                    if (version == connectionVersion) {
+                        connectionNotice("Connecting to your home server", "Checking the server address and identity…", checking = true)
+                        worker.execute { verify(target) }
+                    }
+                }
+                connectionCard.addView(proceed)
+                proceed.requestFocus()
             }
         }
     }
@@ -299,10 +413,7 @@ class MainActivity : Activity() {
                 if (ServerPolicy.sameOrigin(request.url.toString(), server.url)) return false
                 if (request.isForMainFrame && request.hasGesture()) openExternal(request.url.toString())
                 else if (request.isForMainFrame && request.isRedirect) {
-                    val target = request.url.host.orEmpty()
-                    val error = if (request.url.scheme == "https" && target.endsWith(".cloudflareaccess.com", ignoreCase = true)) RemoteAccessRequired()
-                        else InvalidServerIdentity("The server redirected to a different address. Verify its URL before reconnecting.")
-                    view.post { fail(error) }
+                    view.post { fail(InvalidServerIdentity("The server redirected to a different address. Verify its URL before reconnecting.")) }
                 }
                 return request.isForMainFrame
             }
@@ -377,7 +488,7 @@ class MainActivity : Activity() {
             clearRetry()
             clearLoadTimeout()
         }
-        cancelVoiceSearch(); cancelMicrophoneRequest(); hideFullscreen(); web?.visibility = View.GONE; root.removeView(chooser); buildChooser(); remoteVisible = false; search.requestFocus()
+        cancelVoiceSearch(); cancelMicrophoneRequest(); hideFullscreen(); web?.visibility = View.GONE; root.removeView(chooser); buildChooser(); remoteVisible = false
     }
     private fun hideFullscreen() { fullscreen?.let { root.removeView(it) }; fullscreen = null; fullscreenCallback?.onCustomViewHidden(); fullscreenCallback = null; web?.visibility = if (remoteVisible) View.VISIBLE else View.GONE; window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); window.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_VISIBLE }
     private fun forget() { connectionVersion++; clearRetry(); clearLoadTimeout(); preferences.edit().remove("selected").apply(); selected = null; CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }; web?.destroy(); web = null; root.removeAllViews(); buildChooser(); discover() }

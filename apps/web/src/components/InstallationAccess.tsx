@@ -187,9 +187,11 @@ function AdministrationAccess({
 }
 
 export function InstallationDevices({
+  requestsOnly = false,
   initialCode = "",
   onPairingResolved,
 }: {
+  requestsOnly?: boolean;
   initialCode?: string;
   onPairingResolved?(code: string): void;
 }) {
@@ -260,6 +262,7 @@ export function InstallationDevices({
     if (pending) return;
     setPending(true);
     setError("");
+    setNotice("");
     try {
       await call(path, input);
       onSuccess?.();
@@ -273,6 +276,116 @@ export function InstallationDevices({
       setPending(false);
     }
   };
+  const requests = data && (
+    <section
+      className={requestsOnly ? "" : "admin-subsection"}
+      aria-labelledby="pairing-requests-title"
+    >
+      <div className="admin-card-heading">
+        <h3 id="pairing-requests-title">Pairing requests</h3>
+        <AdminStatus tone={data.pending.length ? "warning" : "neutral"}>
+          {data.pending.length
+            ? `${data.pending.length} awaiting approval`
+            : "None pending"}
+        </AdminStatus>
+      </div>
+      {data.pending.length === 0 && (
+        <p className="settings-note">
+          When a device requests access, enter its confirmation code here.
+        </p>
+      )}
+      {data.pending.map((item) => {
+        const linked = !!item.code && item.code === initialCode;
+        const code = codes[item.id] ?? (linked ? initialCode : "");
+        function decide(approve: boolean) {
+          if (approve && code.length !== 6) return;
+          void action(
+            "decision",
+            {
+              requestId: item.id,
+              ...(approve ? { code } : {}),
+              approve,
+            },
+            () => {
+              setNotice(
+                item.name +
+                  (approve ? " was approved." : " was denied access."),
+              );
+              if (linked) onPairingResolved?.(initialCode);
+            },
+          );
+        }
+        return (
+          <form
+            className="deployment-card admin-pairing-request"
+            key={item.id}
+            onSubmit={(event) => {
+              event.preventDefault();
+              decide(true);
+            }}
+          >
+            <div className="admin-device__identity">
+              <AdminIcon name="devices" />
+              <strong>{item.name}</strong>
+            </div>
+            <p className="settings-note">
+              {linked
+                ? "Check that the code matches the device before approving."
+                : "Enter the device confirmation code. Approve only devices you recognize."}
+            </p>
+            <label className="field">
+              <span>Code shown on the requesting device</span>
+              <input
+                value={code}
+                placeholder="000 000"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                disabled={pending}
+                onChange={(event) =>
+                  setCodes({
+                    ...codes,
+                    [item.id]: event.target.value
+                      .replace(/\D/g, "")
+                      .slice(0, 6),
+                  })
+                }
+              />
+            </label>
+            <div className="deployment-actions">
+              <button
+                className="button button--primary"
+                type="submit"
+                disabled={pending || code.length !== 6}
+              >
+                Approve
+              </button>
+              <button
+                className="button button--secondary"
+                type="button"
+                disabled={pending}
+                onClick={() => decide(false)}
+              >
+                Deny
+              </button>
+            </div>
+          </form>
+        );
+      })}
+    </section>
+  );
+  if (requestsOnly) {
+    if (!data?.pending.length && !notice && !error) return null;
+    return (
+      <section
+        className="profile-page__section connection-requests"
+        aria-live="polite"
+      >
+        {notice && <p role="status">{notice}</p>}
+        {error && <p role="alert">{error}</p>}
+        {data?.pending.length ? requests : null}
+      </section>
+    );
+  }
   return (
     <section className="profile-page__section">
       <div className="admin-card-heading">
@@ -294,113 +407,7 @@ export function InstallationDevices({
       </p>
       {!data && !error && <p role="status">Loading device access…</p>}
       {notice && <p role="status">{notice}</p>}
-      {data && (
-        <section
-          className="admin-subsection"
-          aria-labelledby="pairing-requests-title"
-        >
-          <div className="admin-card-heading">
-            <h3 id="pairing-requests-title">Pairing requests</h3>
-            <AdminStatus tone={data.pending.length ? "warning" : "neutral"}>
-              {data.pending.length
-                ? `${data.pending.length} awaiting approval`
-                : "None pending"}
-            </AdminStatus>
-          </div>
-          {data.pending.length === 0 && (
-            <p className="settings-note">
-              New device requests appear here. Approve only a code you
-              recognize.
-            </p>
-          )}
-          {data.pending.map((item) => (
-            <div
-              className="deployment-card admin-pairing-request"
-              key={item.id}
-            >
-              <div className="admin-device__identity">
-                <AdminIcon name="devices" />
-                <strong>{item.name}</strong>
-              </div>
-              <p className="settings-note">
-                Compare the code with the requesting device before approving.
-              </p>
-              <label className="field">
-                <span>Code shown on the requesting device</span>
-                <input
-                  value={
-                    codes[item.id] ??
-                    (item.code === initialCode ? initialCode : "")
-                  }
-                  maxLength={6}
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  disabled={pending}
-                  onChange={(event) =>
-                    setCodes({
-                      ...codes,
-                      [item.id]: event.target.value
-                        .replace(/\D/g, "")
-                        .slice(0, 6),
-                    })
-                  }
-                />
-              </label>
-              <div className="deployment-actions">
-                <button
-                  className="button button--secondary"
-                  type="button"
-                  disabled={
-                    pending ||
-                    (
-                      codes[item.id] ??
-                      (item.code === initialCode ? initialCode : "")
-                    ).length !== 6
-                  }
-                  onClick={() =>
-                    void action(
-                      "decision",
-                      {
-                        requestId: item.id,
-                        code:
-                          codes[item.id] ??
-                          (item.code === initialCode ? initialCode : ""),
-                        approve: true,
-                      },
-                      () => {
-                        if (item.code && item.code === initialCode)
-                          onPairingResolved?.(item.code);
-                      },
-                    )
-                  }
-                >
-                  Approve
-                </button>
-                <button
-                  className="button button--secondary"
-                  type="button"
-                  disabled={pending}
-                  onClick={() =>
-                    void action(
-                      "decision",
-                      {
-                        requestId: item.id,
-                        approve: false,
-                      },
-                      () => {
-                        if (item.code && item.code === initialCode)
-                          onPairingResolved?.(item.code);
-                      },
-                    )
-                  }
-                >
-                  Deny
-                </button>
-              </div>
-            </div>
-          ))}
-        </section>
-      )}
+      {requests}
       <div className="admin-device-list">
         {data?.devices.map((device) => (
           <article className="admin-device" key={device.id}>

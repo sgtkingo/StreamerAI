@@ -87,9 +87,8 @@ object Discovery {
         connection.setRequestProperty("Accept", "application/json")
         try {
             val status = connection.responseCode
-            val redirect = connection.getHeaderField("Location").orEmpty()
-            if (input.url.startsWith("https://") && (status == 401 || status == 403 ||
-                status in 300..399 && Regex("^https://[a-z0-9-]+\\.cloudflareaccess\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(redirect))) {
+            if (status in 300..399) throw InvalidServerIdentity("The server redirected discovery. Verify the server address.")
+            if (input.url.startsWith("https://") && (status == 401 || status == 403)) {
                 throw RemoteAccessRequired()
             }
             if (status >= 500) throw java.net.ConnectException()

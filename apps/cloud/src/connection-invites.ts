@@ -62,6 +62,11 @@ export async function publishConnectionInvite(
     return json({ stopped: true });
   }
   const origin = httpsOrigin(input.origin);
+  if (
+    input.requiresWarp !== undefined &&
+    typeof input.requiresWarp !== "boolean"
+  )
+    throw new HttpError(400, "invalid_invite");
   const serverId = input.serverId;
   if (!uuid(serverId)) throw new HttpError(400, "invalid_invite");
   if (input.householdId !== householdId)
@@ -86,8 +91,8 @@ export async function publishConnectionInvite(
     const code = sixDigits();
     const invite = await env.DB.prepare(
       `INSERT INTO cloud_connection_invite
-       (household_id, device_id, server_id, origin, code, qr_hash, expires_at)
-       SELECT h.id, d.id, h.server_id, ?, ?, ?, ?
+       (household_id, device_id, server_id, origin, code, qr_hash, expires_at, requires_warp)
+       SELECT h.id, d.id, h.server_id, ?, ?, ?, ?, ?
        FROM cloud_household h JOIN cloud_device d ON d.household_id=h.id
        WHERE h.id=? AND h.account_id=? AND h.server_id=? AND h.merged_into IS NULL
          AND d.id=? AND d.account_id=h.account_id AND d.revoked_at IS NULL
@@ -95,6 +100,7 @@ export async function publishConnectionInvite(
          AND NOT EXISTS (SELECT 1 FROM cloud_connection_invite WHERE code=?)
        ON CONFLICT(household_id) DO UPDATE SET
          device_id=excluded.device_id, server_id=excluded.server_id, origin=excluded.origin,
+         requires_warp=excluded.requires_warp,
          code=excluded.code, qr_hash=excluded.qr_hash, expires_at=excluded.expires_at
        RETURNING code, expires_at AS expiresAt`,
     )
@@ -103,6 +109,7 @@ export async function publishConnectionInvite(
         code,
         qrHash,
         expiresAt,
+        input.requiresWarp ? 1 : 0,
         householdId,
         principal.account.id,
         serverId,
@@ -141,14 +148,18 @@ export async function resolveConnectionInvite(
     throw new HttpError(400, "invalid_invite");
   }
   const invite = await env.DB.prepare(
-    `SELECT i.origin, i.server_id AS serverId FROM cloud_connection_invite i
+    `SELECT i.origin, i.server_id AS serverId, i.requires_warp AS requiresWarp FROM cloud_connection_invite i
      JOIN cloud_household h ON h.id=i.household_id AND h.server_id=i.server_id
      JOIN cloud_device d ON d.id=i.device_id AND d.household_id=h.id AND d.account_id=h.account_id
      WHERE i.${lookup}=? AND i.expires_at>? AND h.merged_into IS NULL
        AND d.revoked_at IS NULL AND d.expires_at>? AND d.merge_ack_required=0`,
   )
     .bind(value, now, now)
-    .first<{ origin: string; serverId: string }>();
+    .first<{ origin: string; serverId: string; requiresWarp: number }>();
   if (!invite) throw new HttpError(404, "invite_expired");
-  return json(invite);
+  return json({
+    origin: invite.origin,
+    serverId: invite.serverId,
+    ...(invite.requiresWarp ? { requiresWarp: true } : {}),
+  });
 }

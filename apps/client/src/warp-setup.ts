@@ -56,14 +56,51 @@ export async function downloadWarp(directory: string, fetcher: typeof fetch) {
     throw error;
   }
 }
+const cli = join(
+  process.env.ProgramFiles ?? "C:\\Program Files",
+  "Cloudflare",
+  "Cloudflare WARP",
+  "warp-cli.exe",
+);
+
+export function parseWarpStatus(stdout: string) {
+  // Only expose the connection state to the renderer, never registration details.
+  try {
+    const { status } = JSON.parse(stdout);
+    switch (status) {
+      case "Connected":
+        return "connected";
+      case "Disconnected":
+        return "disconnected";
+      case "Connecting":
+        return "connecting";
+      case "Disconnecting":
+        return "disconnecting";
+      default:
+        return "unknown";
+    }
+  } catch {
+    return "unknown";
+  }
+}
+
+export async function readWarpStatus() {
+  try {
+    const { stdout } = await promisify(execFile)(cli, ["--json", "status"], {
+      windowsHide: true,
+      timeout: 5000,
+      maxBuffer: 64 * 1024,
+    });
+    return parseWarpStatus(stdout);
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT"
+      ? "missing"
+      : "unknown";
+  }
+}
+
 export async function enrollWarp(team: string) {
   if (!validTeam(team)) throw Error("Invalid team");
-  const cli = join(
-    process.env.ProgramFiles ?? "C:\\Program Files",
-    "Cloudflare",
-    "Cloudflare WARP",
-    "warp-cli.exe",
-  );
   await promisify(execFile)(cli, ["registration", "new", team], {
     windowsHide: true,
     timeout: 120000,

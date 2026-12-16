@@ -99,6 +99,27 @@ it("accepts manual/QR server addresses while blocking native URL handlers and ac
     ),
   ).toBe(false);
 });
+it("preserves WARP requirements on both native cloud entry points", async () => {
+  const origin = "https://private.example.test:8445";
+  const lookup = async () =>
+    Response.json({ origin, serverId: "server-1", requiresWarp: true });
+  const key = "a".repeat(64);
+  for (const input of [
+    "012345",
+    "https://cloud.streamer-ai.workers.dev/connect#" + key,
+  ]) {
+    const result = parseConnectionInput(
+      await resolveCloudConnection(input, lookup),
+    );
+    expect(result).toEqual({
+      url: origin,
+      expectedServerId: "server-1",
+      invitation: input === "012345" ? "manual" : key,
+      requiresWarp: true,
+    });
+  }
+});
+
 it("resolves server codes and scanned invitations through the fixed cloud origin", async () => {
   const fetcher = vi.fn(async () =>
     Response.json({

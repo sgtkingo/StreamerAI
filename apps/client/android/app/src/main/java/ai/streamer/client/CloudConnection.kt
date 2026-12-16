@@ -53,7 +53,7 @@ object CloudConnection {
                 data.getString("origin"),
                 data.getString("serverId"),
                 lookup.optString("key", "manual"),
-            )
+            ).copy(requiresWarp = data.opt("requiresWarp") == true)
         } catch (error: CloudConnectionError) {
             throw error
         } catch (_: IOException) {

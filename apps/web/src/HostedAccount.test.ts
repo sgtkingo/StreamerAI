@@ -2,6 +2,70 @@ import { afterEach, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
 import { waitFor } from "@testing-library/react";
 import { browserScript, page } from "../../cloud/src/pages";
+import {
+  connectionPage,
+  connectionScript,
+} from "../../cloud/src/connection-page";
+
+it.each([
+  ["manual", false],
+  ["qr", false],
+  ["manual", true],
+  ["qr", true],
+] as const)(
+  "confirms the server before opening a %s invitation (WARP %s)",
+  async (mode, requiresWarp) => {
+    const key = "a".repeat(64);
+    const origin = "https://home.example.test";
+    const serverId = "1678ab34-478d-442d-ad10-b5c0d8c49375";
+    const fetcher = vi
+      .fn()
+      .mockResolvedValue(Response.json({ origin, serverId, requiresWarp }));
+    vi.stubGlobal("fetch", fetcher);
+    window.history.replaceState(
+      {},
+      "",
+      "/connect" + (mode === "qr" ? "#" + key : ""),
+    );
+    document.body.innerHTML = new DOMParser().parseFromString(
+      connectionPage,
+      "text/html",
+    ).body.innerHTML;
+    new Function(connectionScript)();
+    const code = document.querySelector<HTMLInputElement>("#code")!;
+    if (mode === "manual") {
+      code.value = "012345";
+      document.querySelector("form")!.requestSubmit();
+    }
+    await waitFor(() =>
+      expect(document.querySelector("#destination")).toHaveTextContent(origin),
+    );
+    expect(window.location.hash).toBe("");
+    expect(JSON.parse(fetcher.mock.calls[0]![1].body)).toEqual(
+      mode === "qr" ? { key } : { code: "012345" },
+    );
+    const app = document.querySelector<HTMLAnchorElement>("#open-app")!;
+    const warning = document.querySelector("#warp-required");
+    if (requiresWarp) expect(warning).toBeVisible();
+    else expect(warning).not.toBeVisible();
+    expect(new URL(app.href).searchParams.get("warp")).toBe(
+      requiresWarp ? "1" : null,
+    );
+    const browser = document.querySelector<HTMLAnchorElement>("#open-browser")!;
+    expect(new URL(app.href).searchParams.get("invitation")).toBe(
+      mode === "qr" ? key : "manual",
+    );
+    expect(new URL(browser.href).origin).toBe(origin);
+    expect(new URLSearchParams(browser.hash.slice(1)).get("connect")).toBe(
+      mode === "qr" ? key : "manual",
+    );
+    document.querySelector<HTMLButtonElement>("#back")!.click();
+    expect(code).toHaveFocus();
+    expect(code).toHaveValue("");
+    expect(app).not.toHaveAttribute("href");
+    expect(browser).not.toHaveAttribute("href");
+  },
+);
 
 afterEach(() => {
   if (vi.isFakeTimers()) vi.clearAllTimers();

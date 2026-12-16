@@ -120,6 +120,31 @@ it("restricts publication to the registered device and stops serving cancelled o
   expect((await lookup({ key })).status).toBe(404);
 });
 
+it("returns WARP requirements by code and QR and clears them on rotation", async () => {
+  const home = await homeServer();
+  const { key, ...data } = invite(home);
+  const publish = (requiresWarp: unknown) =>
+    f.request(route, {
+      method: "POST",
+      token: home.token,
+      data: { ...data, requiresWarp },
+    });
+  expect((await publish("false")).status).toBe(400);
+  const { code } = (await (await publish(true)).json()) as { code: string };
+  for (const query of [{ key }, { code }]) {
+    expect(await (await lookup(query)).json()).toEqual({
+      origin: homeOrigin,
+      serverId: home.serverId,
+      requiresWarp: true,
+    });
+  }
+  expect((await publish(false)).status).toBe(200);
+  expect(await (await lookup({ key })).json()).toEqual({
+    origin: homeOrigin,
+    serverId: home.serverId,
+  });
+});
+
 it("limits unsuccessful six-digit lookups", async () => {
   for (let attempt = 0; attempt < 10; attempt++)
     expect((await lookup({ code: "123456" })).status).toBe(404);

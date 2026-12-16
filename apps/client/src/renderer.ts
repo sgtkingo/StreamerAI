@@ -44,6 +44,7 @@ async function connect(address: string, expectedServerId?: string) {
     "Checking the server address and identity.";
   element<HTMLButtonElement>("connect").disabled = true;
   element<HTMLButtonElement>("connect-code").disabled = true;
+  element("connection-notice").scrollIntoView({ block: "nearest" });
   try {
     await window.streamerClient.connect(lastChoice);
     element("connection-notice").hidden = true;
@@ -98,7 +99,7 @@ chooseServer.addEventListener("click", () => {
     .recovery("choose")
     .then(() => {
       if (!discoveryStarted) void discover();
-      element("address").focus();
+      element("server-code").focus();
     })
     .catch(error);
 });
@@ -106,6 +107,8 @@ element("edit-choice").addEventListener("click", () => {
   const input = element<HTMLInputElement>(
     /^\d{6}$/.test(lastChoice?.address ?? "") ? "server-code" : "address",
   );
+  element("connection-notice").hidden = true;
+  if (input.id === "address") element<HTMLDetailsElement>("manual").open = true;
   input.value = lastChoice?.address ?? "";
   input.focus();
   input.select();
@@ -122,7 +125,7 @@ async function discover() {
     const servers = await window.streamerClient.discover();
     element("discovery-status").textContent = servers.length
       ? "Choose your home server to connect."
-      : "No server found. You can enter its address below.";
+      : "No servers found. Check that you’re on the same network and discovery is on.";
     for (const server of servers) {
       const button = document.createElement("button");
       button.type = "button";
@@ -140,7 +143,7 @@ async function discover() {
     }
   } catch {
     element("discovery-status").textContent =
-      "Automatic discovery is unavailable. Enter the server address below.";
+      "Discovery is unavailable. Use a server code or enter an address.";
   } finally {
     element<HTMLButtonElement>("refresh").disabled = false;
   }
@@ -150,9 +153,20 @@ element("manual-form").addEventListener("submit", (event) => {
   event.preventDefault();
   void connect(element<HTMLInputElement>("address").value.trim());
 });
+const code = element<HTMLInputElement>("server-code");
+code.addEventListener("input", () => {
+  code.value = code.value.replace(/\D/g, "");
+});
+code.addEventListener("paste", (event) => {
+  const digits = event.clipboardData?.getData("text").replace(/[ -]/g, "");
+  if (digits && /^\d{6}$/.test(digits)) {
+    event.preventDefault();
+    code.value = digits;
+  }
+});
 element("code-form").addEventListener("submit", (event) => {
   event.preventDefault();
-  void connect(element<HTMLInputElement>("server-code").value.trim());
+  void connect(code.value);
 });
 element("reconnect").addEventListener("click", () => {
   if (selected) void connect(selected.url, selected.serverId);

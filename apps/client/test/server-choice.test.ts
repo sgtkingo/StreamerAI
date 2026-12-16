@@ -4,7 +4,7 @@ import {
   type ServerAnnouncement,
 } from "@streamer-ai/discovery";
 import { serverChoices, resolveChoice } from "../src/server-choice.js";
-import { validTeam, downloadWarp } from "../src/warp-setup.js";
+import { validTeam, downloadWarp, parseWarpStatus } from "../src/warp-setup.js";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -47,6 +47,19 @@ it.each(["access", "identity"] as const)(
     expect(verify).toHaveBeenCalledOnce();
   },
 );
+it("reports only known WARP client states, ignoring reasons and malformed output", () => {
+  expect(
+    parseWarpStatus(
+      '{"status":"Disconnected","reason":"Manual Disconnection"}',
+    ),
+  ).toBe("disconnected");
+  expect(parseWarpStatus('{"status":"Connected"}')).toBe("connected");
+  expect(parseWarpStatus('{"status":"Connecting"}')).toBe("connecting");
+  expect(parseWarpStatus('{"status":"Unknown","previous":"Connected"}')).toBe(
+    "unknown",
+  );
+  expect(parseWarpStatus("error")).toBe("unknown");
+});
 it("validates organization names and rejects an unverified MSI", async () => {
   expect(validTeam("home-123")).toBe(true);
   for (const name of ["--help", "team.example.com", "foo; cmd", ""])

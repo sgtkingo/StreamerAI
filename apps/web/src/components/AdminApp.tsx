@@ -57,8 +57,7 @@ const sectionCopy: Record<AdminSection, string> = {
     "Connect your household, check synchronization and manage your online account.",
   profiles: "Manage personal spaces, profile access and viewing data.",
   devices: "Approve new connections and manage who can use this home server.",
-  connection:
-    "Pair devices, manage local discovery and configure remote access.",
+  connection: "Connect a new device or change how devices find this server.",
   storage:
     "Choose where this server saves downloads for all profiles. Manage folders to scan separately in Services.",
   services:
@@ -75,21 +74,23 @@ const sectionCopy: Record<AdminSection, string> = {
 const navGroups: { label: string; items: AdminSection[] }[] = [
   {
     label: "Your household",
-    items: ["household", "cloud", "profiles", "devices"],
+    items: ["household", "cloud", "profiles"],
   },
+  { label: "Device access", items: ["connection", "devices"] },
   {
     label: "Configuration",
-    items: [
-      "services",
-      "storage",
-      "connection",
-      "backups",
-      "updates",
-      "security",
-    ],
+    items: ["services", "storage", "backups", "updates", "security"],
   },
   { label: "Help", items: ["support", "reports"] },
 ];
+
+function sectionLabel(item: AdminSection) {
+  return item === "storage"
+    ? "Storage & Downloads"
+    : item === "reports"
+      ? "Reports and bugs"
+      : item[0]!.toUpperCase() + item.slice(1);
+}
 
 export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   const setupSession = useRef<Promise<unknown> | null>(null);
@@ -430,6 +431,26 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
       </header>
       <div className="admin-layout">
         <nav className="admin-nav" aria-label="Household administration">
+          <label className="admin-nav__mobile">
+            <AdminIcon name={section} />
+            <select
+              aria-label="Administration section"
+              value={section}
+              onChange={(event) =>
+                selectSection(event.currentTarget.value as AdminSection)
+              }
+            >
+              {navGroups.map((group) => (
+                <optgroup key={group.label} label={group.label}>
+                  {group.items.map((item) => (
+                    <option key={item} value={item}>
+                      {sectionLabel(item)}
+                    </option>
+                  ))}
+                </optgroup>
+              ))}
+            </select>
+          </label>
           {navGroups.map((group) => (
             <div className="admin-nav__group" key={group.label}>
               <p>{group.label}</p>
@@ -441,13 +462,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                   onClick={() => selectSection(item)}
                 >
                   <AdminIcon name={item} />
-                  <span>
-                    {item === "storage"
-                      ? "Storage & Downloads"
-                      : item === "reports"
-                        ? "Reports and bugs"
-                        : item[0]!.toUpperCase() + item.slice(1)}
-                  </span>
+                  <span>{sectionLabel(item)}</span>
                 </button>
               ))}
             </div>
@@ -465,16 +480,30 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
         </nav>
         <main className="admin-content" data-admin-section={section}>
           <div className="admin-page-heading">
+            {installation.enabled &&
+              (section === "connection" || section === "devices") && (
+                <button
+                  type="button"
+                  className="button button--secondary admin-access-link"
+                  onClick={() =>
+                    selectSection(
+                      section === "connection" ? "devices" : "connection",
+                    )
+                  }
+                >
+                  <AdminIcon
+                    name={section === "connection" ? "devices" : "pair"}
+                  />
+                  {section === "connection"
+                    ? "Manage devices"
+                    : "Pair a device"}
+                </button>
+              )}
             <p className="eyebrow">
               Administration <span aria-hidden="true">/</span> {section}
             </p>
             <h1>
-              <AdminIcon name={section} />{" "}
-              {section === "storage"
-                ? "Storage & Downloads"
-                : section === "reports"
-                  ? "Reports and bugs"
-                  : section[0]!.toUpperCase() + section.slice(1)}
+              <AdminIcon name={section} /> {sectionLabel(section)}
             </h1>
             {sectionCopy[section] && <p>{sectionCopy[section]}</p>}
           </div>
@@ -577,7 +606,13 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             />
           )}
           {section === "connection" && (
-            <ConnectionSettings api={api} pairedAccess={installation.enabled} />
+            <ConnectionSettings
+              api={api}
+              pairedAccess={installation.enabled}
+              onOpenCloud={() => selectSection("cloud")}
+            >
+              <InstallationDevices requestsOnly />
+            </ConnectionSettings>
           )}
           {section === "services" &&
             (first ? (

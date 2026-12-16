@@ -35,42 +35,67 @@
         </div>
       </section>
       <div id="server-chooser">
-        <p class="eyebrow">YOUR CINEMA, AT HOME</p>
-        <h1>Connect to your<br />home server.</h1>
+        <h1>Connect to your home server</h1>
         <p class="intro">
-          Choose the server on your network. Your profiles, services and watch
-          progress stay together on that server.
+          Enter a code from the server owner or choose a nearby server.
         </p>
-        <section aria-labelledby="servers-title">
-          <div class="section-heading">
-            <h2 id="servers-title">Nearby servers</h2>
-            <button id="refresh" type="button">Search again</button>
-          </div>
-          <p id="discovery-status" role="status">Looking for your server…</p>
-          <div id="servers" class="servers"></div>
+        <section id="selected" hidden>
+          <h2>Saved server</h2>
+          <p id="selected-name"></p>
+          <button id="reconnect" class="primary" type="button">
+            Open server</button
+          ><button id="forget" type="button">
+            Forget this server and pairing
+          </button>
         </section>
-        <section aria-labelledby="code-title">
-          <h2 id="code-title">Use a server code</h2>
-          <form id="code-form">
-            <label for="server-code">Six-digit code from the server</label>
-            <div class="manual-row">
-              <input
-                id="server-code"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]{6}"
-                maxlength="6"
-                autocomplete="off"
-                required
+
+        <div class="methods">
+          <section aria-labelledby="code-title">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h3v3h4v4h-7z"
               />
-              <button id="connect-code" class="primary" type="submit">
-                Find server
-              </button>
+            </svg>
+            <h2 id="code-title">Use a server code</h2>
+            <form id="code-form">
+              <label for="server-code"
+                >Get the six-digit code from
+                <strong>Administration → Connection</strong> on your
+                server.</label
+              >
+              <div class="manual-row">
+                <input
+                  id="server-code"
+                  placeholder="000000"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]{6}"
+                  maxlength="6"
+                  autocomplete="off"
+                  required
+                />
+                <button id="connect-code" class="primary" type="submit">
+                  Find server
+                </button>
+              </div>
+            </form>
+          </section>
+          <section aria-labelledby="servers-title">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01"
+              />
+            </svg>
+            <div class="section-heading">
+              <h2 id="servers-title">Nearby servers</h2>
             </div>
-          </form>
-        </section>
-        <section aria-labelledby="manual-title">
-          <h2 id="manual-title">Enter a server address</h2>
+            <p id="discovery-status" role="status">Looking for your server…</p>
+            <div id="servers" class="servers"></div>
+            <button id="refresh" type="button">Search again</button>
+          </section>
+        </div>
+        <details id="manual">
+          <summary>Enter a server address</summary>
           <form id="manual-form">
             <label for="address">Server URL or QR connection link</label>
             <div class="manual-row">
@@ -89,20 +114,9 @@
             </div>
           </form>
           <p class="hint">
-            Use the address or connection QR link shown by the server owner.
-            Network isolation, VPNs and Docker may hide servers from automatic
-            discovery.
+            Use the same address each time to keep this device paired.
           </p>
-        </section>
-        <section id="selected" hidden>
-          <h2>Saved server</h2>
-          <p id="selected-name"></p>
-          <button id="reconnect" class="primary" type="button">
-            Open server</button
-          ><button id="forget" type="button">
-            Forget this server and pairing
-          </button>
-        </section>
+        </details>
         <section id="connection-notice" class="connection-card" hidden>
           <div role="status">
             <h2 id="notice-title"></h2>
@@ -112,16 +126,12 @@
             Try again
           </button>
           <button type="button" id="edit-choice" hidden>Edit address</button>
-          <p class="hint">
-            Use the same address you paired with. A different hostname or IP may
-            need approval again.
-          </p>
         </section>
         <footer>
           <span id="client-id"></span>
           <p>
-            After connecting, the home server will ask its owner to approve this
-            device. Server settings are also available from the StreamerAI menu.
+            For QR pairing, scan the server’s invitation with your phone or
+            tablet camera.
           </p>
         </footer>
       </div>

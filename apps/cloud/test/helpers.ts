@@ -39,11 +39,14 @@ export function fixture(options: { households?: boolean } = {}) {
     "0011_households.sql",
     "0012_report_issues.sql",
     "0013_connection_invites.sql",
+    "0014_connection_warp.sql",
   ]) {
     if (
-      ["0011_households.sql", "0013_connection_invites.sql"].includes(
-        migration,
-      ) &&
+      [
+        "0011_households.sql",
+        "0013_connection_invites.sql",
+        "0014_connection_warp.sql",
+      ].includes(migration) &&
       options.households === false
     )
       continue;

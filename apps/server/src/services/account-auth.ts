@@ -329,7 +329,7 @@ export class AccountAuthService {
         1,
         Math.floor((Date.parse(expiresAt) - this.now().getTime()) / 1000),
       ),
-      this.options.localAccess?.publicOrigin(request) ?? this.options.webOrigin,
+      this.options.localAccess?.webOrigin ?? this.options.webOrigin,
     );
     const context = {
       account,
@@ -1583,8 +1583,7 @@ export class AccountAuthService {
           PAIR_COOKIE,
           binding,
           lifetime,
-          this.options.localAccess?.publicOrigin(request) ??
-            this.options.webOrigin,
+          this.options.localAccess?.webOrigin ?? this.options.webOrigin,
         );
         reply.header("cache-control", "no-store");
         return {
@@ -1805,8 +1804,7 @@ export class AccountAuthService {
         COOKIE,
         "",
         0,
-        this.options.localAccess?.publicOrigin(request) ??
-          this.options.webOrigin,
+        this.options.localAccess?.webOrigin ?? this.options.webOrigin,
       );
       return reply.code(204).send();
     });
@@ -1838,8 +1836,7 @@ export class AccountAuthService {
         COOKIE,
         "",
         0,
-        this.options.localAccess?.publicOrigin(request) ??
-          this.options.webOrigin,
+        this.options.localAccess?.webOrigin ?? this.options.webOrigin,
       );
       return reply.code(204).send();
     });
@@ -2096,7 +2093,7 @@ export class AccountAuthService {
             expiresAt,
           });
           const origin = new URL(
-            this.options.localAccess?.publicOrigin(request) ??
+            this.options.localAccess?.webOrigin ??
               this.options.webOrigin ??
               "http://localhost:5173",
           );

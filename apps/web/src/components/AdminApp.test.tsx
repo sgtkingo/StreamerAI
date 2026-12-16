@@ -73,8 +73,6 @@ function apiWith(status = ready) {
 const privateStatus = {
   available: true,
   canManage: true,
-  config: null,
-  connectionLink: null,
   advertisedOrigin: "https://cinema.example.com:8445",
   advertisedConnectionLink:
     "streamerai://connect?url=https%3A%2F%2Fcinema.example.com%3A8445&serverId=home",
@@ -177,45 +175,21 @@ it("shows only an example setting until the server advertises an HTTPS address",
   ).toBeNull();
 });
 
-it("keeps legacy public settings separate from the private connection when editing and removing them", async () => {
-  const user = userEvent.setup();
+it("does not render a public route even if an older server returns it", async () => {
   const api = apiWith();
-  const config = {
-    origin: "https://old.example.com",
-    teamDomain: "team.cloudflareaccess.com",
-    audience: "a".repeat(64),
-  };
-  const status = {
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue({
     ...privateStatus,
-    config,
-    connectionLink: "streamerai://connect?url=https%3A%2F%2Fold.example.com",
-  };
-  api.getCloudflareTunnel = vi.fn().mockResolvedValue(status);
-  api.saveCloudflareTunnel = vi.fn().mockResolvedValue(status);
-  api.removeCloudflareTunnel = vi.fn().mockResolvedValue(privateStatus);
-  const service = await openCloudflareGuide(api);
-  await user.click(
-    await service.findByText("Previous public Cloudflare Access settings"),
-  );
-  expect(service.getByLabelText("Public HTTPS address")).toHaveValue(
-    config.origin,
-  );
-  fireEvent.change(service.getByLabelText("Access team domain"), {
-    target: { value: config.teamDomain.toUpperCase() },
+    config: { origin: "https://retired.example.com" },
+    connectionLink: "streamerai://connect?url=retired",
   });
-  await user.click(
-    service.getByRole("button", { name: "Save public settings" }),
+  const service = await openCloudflareGuide(api);
+  expect(await service.findByLabelText("Advertised HTTPS address")).toHaveValue(
+    privateStatus.advertisedOrigin,
   );
-  expect(api.saveCloudflareTunnel).toHaveBeenCalledWith(config);
-  expect(await service.findByText("Public settings saved.")).toBeVisible();
-  await user.click(service.getByText("Remove public address"));
-  expect(api.removeCloudflareTunnel).not.toHaveBeenCalled();
-  await user.click(service.getByRole("button", { name: "Confirm removal" }));
-  expect(await service.findByText("Public address removed.")).toBeVisible();
+  expect(
+    service.queryByText("Previous public Cloudflare Access settings"),
+  ).toBeNull();
   expect(service.queryByLabelText("Public HTTPS address")).toBeNull();
-  expect(service.getByLabelText("StreamerAI connection link")).toHaveValue(
-    privateStatus.advertisedConnectionLink,
-  );
 });
 
 it("opens the household setup for a new household and administration after it", async () => {
@@ -260,6 +234,51 @@ it("autosaves the household name without reopening administration before an upda
   expect(
     screen.getByRole("button", { name: "Save household name" }),
   ).toBeDisabled();
+});
+
+it("approves a device on Connection and links both device access pages", async () => {
+  window.history.replaceState({}, "", "/admin?tab=connection");
+  let approved = false;
+  const api = apiWith();
+  api.getServerConnectionSettings = vi.fn().mockResolvedValue({
+    cloudAvailable: true,
+    cloudLinked: true,
+    lanAvailable: true,
+    lanVisible: true,
+    invitationOrigin: "https://home.example.test",
+  });
+  const fetcher = vi.fn(async (path: string, options?: RequestInit) => {
+    if (path.endsWith("/installation/status")) return Response.json(owner);
+    if (path.endsWith("/installation/devices"))
+      return Response.json({
+        devices: [],
+        pending: approved ? [] : [{ id: "p1", name: "Living room TV" }],
+      });
+    if (path.endsWith("/installation/decision")) {
+      expect(JSON.parse(String(options?.body))).toEqual({
+        requestId: "p1",
+        code: "012345",
+        approve: true,
+      });
+      approved = true;
+      return Response.json({ status: "approved" });
+    }
+    throw new Error("Unexpected request");
+  });
+  vi.stubGlobal("fetch", fetcher);
+  render(<AdminApp api={api} />);
+  const input = await screen.findByLabelText(
+    "Code shown on the requesting device",
+  );
+  expect(screen.getByRole("button", { name: "Approve" })).toBeDisabled();
+  fireEvent.change(input, { target: { value: "012345" } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  expect(await screen.findByText("Living room TV was approved.")).toBeVisible();
+  expect(window.location.search).toBe("?tab=connection");
+  fireEvent.click(screen.getByRole("button", { name: "Manage devices" }));
+  expect(window.location.search).toBe("?tab=devices");
+  fireEvent.click(screen.getByRole("button", { name: "Pair a device" }));
+  expect(window.location.search).toBe("?tab=connection");
 });
 
 it("removes the one-time pairing URL after approval even if the device list cannot refresh", async () => {

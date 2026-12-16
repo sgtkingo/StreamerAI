@@ -62,16 +62,11 @@ describe("server connection recovery", () => {
     expect(screen.queryByLabelText("Server connection")).toBeNull();
   });
 
-  it("explains Cloudflare Access and retries on demand without leaving a timer after recovery", async () => {
+  it("explains a denied gateway request and retries on demand without leaving a timer after recovery", async () => {
     vi.useFakeTimers();
     const fetch = vi
       .fn()
-      .mockResolvedValueOnce(
-        Response.json(
-          { error: { code: "CLOUDFLARE_ACCESS_REQUIRED" } },
-          { status: 401 },
-        ),
-      )
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
       .mockResolvedValueOnce(new Response(null, { status: 403 }))
       .mockResolvedValueOnce(identity());
     vi.stubGlobal("fetch", fetch);

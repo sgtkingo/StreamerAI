@@ -9,6 +9,8 @@ import {
 import { createPortal } from "react-dom";
 
 const paths = {
+  copy: "M9 9h12v12H9zM15 5V3H3v12h2",
+  wifi: "M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0M8.5 16a5.5 5.5 0 0 1 7 0M12 20h.01",
   pair: "M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h3v3h3v3h-6zM12 3v3m0 6h3m6 0v3M3 12h3m6 3v6",
   disconnect: "M10 4H4v16h6M9 12h12m-5-5 5 5-5 5",
   household: "m3 10 9-7 9 7M5 9v12h14V9M9 21v-8h6v8",

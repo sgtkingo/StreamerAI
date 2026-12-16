@@ -3,7 +3,6 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { randomUUID } from "node:crypto";
 import {
   openStreamerDatabase,
@@ -44,21 +43,26 @@ afterEach(async () => {
 const cookie = (response: { headers: Record<string, unknown> }) =>
   String(response.headers["set-cookie"]).split(";", 1)[0]!;
 function fixture(
-  cloudflareFetch?: typeof fetch,
   advertiseUrl?: string,
   origin = "http://localhost",
   cloud?: ConstructorParameters<typeof LocalAccessService>[1]["cloud"],
+  legacyOrigin?: string,
 ) {
   let time = Date.now();
   const directory = mkdtempSync(join(tmpdir(), "streamerai-access-test-"));
   const db = openStreamerDatabase({ filename: ":memory:" });
   const app = Fastify();
+  if (legacyOrigin)
+    db.settings.set("server.cloudflareTunnel", {
+      origin: legacyOrigin,
+      teamDomain: "old.cloudflareaccess.com",
+      audience: "a".repeat(64),
+    });
   const access = new LocalAccessService(db, {
     enabled: true,
     dataDirectory: directory,
     origin,
     advertiseUrl,
-    cloudflareFetch,
     cloud,
     verifyMasterPin: async (pin) => pin === "01234567",
     householdStatus: async () => ({
@@ -146,16 +150,11 @@ describe("installation access", () => {
         expiresAt: Date.now() + 300_000,
       }),
     );
-    const { app, db, advance } = fixture(
-      undefined,
-      privateAddress,
-      "https://localhost",
-      {
-        url: "https://cloud.example.test",
-        getCredential: async () => ({ token: "secret" }),
-        fetch: transport,
-      },
-    );
+    const { app, db, advance } = fixture(privateAddress, "https://localhost", {
+      url: "https://cloud.example.test",
+      getCredential: async () => ({ token: "secret" }),
+      fetch: transport,
+    });
     const account = db.accounts.getLocal();
     db.accounts.linkCloudUser(account.id, { cloudUserId: "cloud-account" });
     const householdId = randomUUID();
@@ -222,8 +221,81 @@ describe("installation access", () => {
     advance(300_000);
     expect((await redeem(host, lastKey)).statusCode).toBe(403);
   });
-  it("shares the advertised HTTPS origin and server identity with the owner before any public setup", async () => {
-    const { app } = fixture(undefined, privateAddress, "https://localhost");
+  it("cancels the existing invitation when switching the WARP requirement", async () => {
+    const transport = vi.fn(async (_url: unknown, _init?: RequestInit) =>
+      Response.json({ code: "012345", expiresAt: Date.now() + 300000 }),
+    );
+    const { app, db } = fixture(privateAddress, "https://localhost", {
+      url: "https://cloud.example.test",
+      getCredential: async () => ({ token: "secret" }),
+      fetch: transport,
+    });
+    const account = db.accounts.getLocal();
+    db.accounts.linkCloudUser(account.id, { cloudUserId: "cloud-account" });
+    db.settings.set(householdIdKey(account.id), randomUUID());
+    const headers = await ownerHeaders(app);
+    const route = "/api/v1/installation/connection";
+    const publish = () =>
+      app.inject({
+        method: "POST",
+        url: route + "/invite",
+        headers,
+        payload: {},
+      });
+    const toggle = (requiresWarp: boolean) =>
+      app.inject({
+        method: "PUT",
+        url: tunnelRoute + "/warp",
+        headers,
+        payload: { requiresWarp },
+      });
+    expect((await publish()).statusCode).toBe(200);
+    expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).origin).toBe(
+      privateAddress,
+    );
+    const enabled = await toggle(true);
+    expect(enabled.statusCode).toBe(200);
+    expect(
+      new URL(enabled.json().advertisedConnectionLink).searchParams.get("warp"),
+    ).toBe("1");
+    expect(transport.mock.calls[1]![1]?.method).toBe("DELETE");
+    expect((await app.inject({ url: route, headers })).json()).toMatchObject({
+      requiresWarp: true,
+      invitationOrigin: privateAddress,
+      inviteId: null,
+    });
+    expect((await publish()).statusCode).toBe(200);
+    expect(JSON.parse(String(transport.mock.calls[2]![1]?.body))).toMatchObject(
+      { origin: privateAddress, requiresWarp: true },
+    );
+    expect((await toggle(false)).statusCode).toBe(200);
+    expect((await app.inject({ url: route, headers })).json()).toMatchObject({
+      requiresWarp: false,
+      invitationOrigin: privateAddress,
+      inviteId: null,
+    });
+  });
+  it("requires a local owner and an advertised private HTTPS address for WARP", async () => {
+    const { app } = fixture(undefined, "https://localhost");
+    const url = tunnelRoute + "/warp";
+    const payload = { requiresWarp: true };
+    expect(
+      (
+        await app.inject({
+          method: "PUT",
+          url,
+          headers: { host: "localhost" },
+          payload,
+        })
+      ).statusCode,
+    ).toBe(401);
+    const headers = await ownerHeaders(app);
+    expect(
+      (await app.inject({ method: "PUT", url, headers, payload })).statusCode,
+    ).toBe(409);
+  });
+  it("shares the advertised HTTPS origin and server identity with the owner", async () => {
+    const { app } = fixture(privateAddress, "https://localhost");
     expect(
       (await app.inject({ url: tunnelRoute, headers: { host: "localhost" } }))
         .statusCode,
@@ -236,8 +308,7 @@ describe("installation access", () => {
     expect(result.headers["cache-control"]).toBe("no-store");
     expect(result.json()).toMatchObject({
       advertisedOrigin: privateAddress,
-      config: null,
-      connectionLink: null,
+      requiresWarp: false,
     });
     const link = new URL(result.json().advertisedConnectionLink);
     const discovery = await app.inject({
@@ -259,7 +330,7 @@ describe("installation access", () => {
   ])(
     "omits private invitations for %s with web origin %s",
     async (address, origin) => {
-      const { app } = fixture(undefined, address, origin);
+      const { app } = fixture(address, origin);
       const result = await app.inject({
         url: tunnelRoute,
         headers: await ownerHeaders(app),
@@ -270,139 +341,63 @@ describe("installation access", () => {
       });
     },
   );
-  it("requires a signed Cloudflare assertion and separate device pairing on the registered hostname", async () => {
-    const { publicKey, privateKey } = await generateKeyPair("RS256");
-    const key = {
-      ...(await exportJWK(publicKey)),
-      kid: "access-key",
-      alg: "RS256",
-    };
-    const fetcher = vi
-      .fn<typeof fetch>()
-      .mockImplementation(async () => Response.json({ keys: [key] }));
-    const { app } = fixture(fetcher, privateAddress, "https://localhost");
-    const route = tunnelRoute;
-    const discovery = "/api/v1/installation/discovery";
-    const origin = "https://cinema.example.com";
-    const host = new URL(origin).host;
-    const teamDomain = "home.cloudflareaccess.com";
-    const audience = "a".repeat(64);
-    const config = { origin, teamDomain, audience };
-    expect(
-      (
-        await app.inject({
-          method: "PUT",
-          url: route,
-          headers: { host: "localhost" },
-          payload: config,
-        })
-      ).statusCode,
-    ).toBe(401);
-    const local = await ownerHeaders(app);
-    const owner = local.cookie;
-    expect(
-      (
-        await app.inject({
-          method: "PUT",
-          url: route,
-          headers: local,
-          payload: {
-            ...config,
-            teamDomain: "home.cloudflareaccess.com.evil.example",
-          },
-        })
-      ).statusCode,
-    ).toBe(400);
-    const saved = await app.inject({
-      method: "PUT",
-      url: route,
-      headers: local,
-      payload: config,
-    });
-    expect(saved.statusCode).toBe(200);
-    expect(new URL(saved.json().connectionLink).searchParams.get("url")).toBe(
-      origin,
+  it("ignores an old Access registration and rejects the retired hostname and management routes", async () => {
+    const retired = "https://old.example.com";
+    const { app } = fixture(
+      privateAddress,
+      "https://localhost",
+      undefined,
+      retired,
     );
-
-    const token = (aud: string, expiration = "5m") =>
-      new SignJWT({})
-        .setProtectedHeader({ alg: "RS256", kid: "access-key" })
-        .setIssuer(`https://${teamDomain}`)
-        .setAudience(aud)
-        .setSubject("cloudflare-user")
-        .setExpirationTime(expiration)
-        .sign(privateKey);
-    const identity = (assertion?: string) =>
-      app.inject({
-        url: discovery,
-        headers: {
-          host,
-          ...(assertion ? { "cf-access-jwt-assertion": assertion } : {}),
-        },
+    const headers = await ownerHeaders(app);
+    const status = await app.inject({ url: tunnelRoute, headers });
+    expect(status.json()).toMatchObject({ advertisedOrigin: privateAddress });
+    expect(status.json()).not.toHaveProperty("config");
+    expect(status.json()).not.toHaveProperty("connectionLink");
+    const settings = await app.inject({
+      url: "/api/v1/installation/connection",
+      headers,
+    });
+    expect(settings.json().invitationOrigin).toBe(privateAddress);
+    for (const method of ["PUT", "DELETE"] as const) {
+      const response = await app.inject({
+        method,
+        url: tunnelRoute,
+        headers,
+        payload: { origin: retired },
       });
-    expect((await identity()).statusCode).toBe(401);
-    expect((await identity(await token("different-app"))).statusCode).toBe(401);
-    expect((await identity(await token(audience, "-1m"))).statusCode).toBe(401);
-    const remote = { host, "cf-access-jwt-assertion": await token(audience) };
-    const publicStatus = await app.inject({
-      url: route,
-      headers: { ...remote, cookie: owner },
-    });
-    expect(publicStatus.json()).toMatchObject({
-      canManage: false,
-      advertisedOrigin: null,
-      advertisedConnectionLink: null,
-    });
-    expect((await identity(remote["cf-access-jwt-assertion"])).json().url).toBe(
-      origin,
-    );
-    expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0]?.[0]).toBe(
-      `https://${teamDomain}/cdn-cgi/access/certs`,
-    );
-    expect(
-      (await app.inject({ url: "/api/v1/private", headers: remote }))
-        .statusCode,
-    ).toBe(401);
-    const connect = (requestOrigin: string) =>
-      app.inject({
-        method: "POST",
-        url: "/api/v1/installation/authorize",
-        headers: { ...remote, origin: requestOrigin },
-        payload: { masterPin: "01234567" },
+      expect(response.statusCode).toBe(404);
+    }
+    for (const host of ["old.example.com", "old.example.com:443"]) {
+      const result = await app.inject({
+        url: "/api/v1/installation/discovery",
+        headers: { host },
       });
-    expect((await connect("https://other.example.com")).statusCode).toBe(403);
-    const paired = await connect(origin);
-    expect(paired.statusCode).toBe(200);
-    expect(paired.headers["set-cookie"]).toContain("Secure");
+      expect(result.statusCode).toBe(403);
+      expect(result.json().error.code).toBe("HOST_REJECTED");
+    }
     expect(
       (
         await app.inject({
-          url: "/api/v1/private",
-          headers: { ...remote, cookie: cookie(paired) },
-        })
-      ).statusCode,
-    ).toBe(200);
-    expect(
-      (
-        await app.inject({
-          method: "DELETE",
-          url: route,
-          headers: { ...remote, cookie: owner },
+          url: "/api/v1/installation/discovery",
+          headers: { host: "localhost", "cf-access-jwt-assertion": "retired" },
         })
       ).statusCode,
     ).toBe(403);
-    expect(
-      (await app.inject({ method: "DELETE", url: route, headers: local }))
-        .statusCode,
-    ).toBe(200);
-    expect((await identity(remote["cf-access-jwt-assertion"])).statusCode).toBe(
-      403,
+  });
+  it("does not fall back to a legacy hostname for invitations", async () => {
+    const { app } = fixture(
+      undefined,
+      "https://localhost",
+      undefined,
+      "https://old.example.com",
     );
-    expect(
-      (await app.inject({ url: discovery, headers: { host: "localhost" } }))
-        .statusCode,
-    ).toBe(200);
+    const headers = await ownerHeaders(app);
+    const result = await app.inject({
+      url: "/api/v1/installation/connection",
+      headers,
+    });
+    expect(result.json().invitationOrigin).toBeNull();
   });
   it("lets the updater read the server version without a session while other server routes stay owner-only", async () => {
     const { app } = fixture();

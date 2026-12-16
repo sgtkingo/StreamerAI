@@ -48,7 +48,11 @@ import type { Clock, Env, SessionReader } from "./types.js";
 import { emailLogin, manageEmailLogin } from "./email-login.js";
 import { mailConfigured } from "./mail.js";
 import { listConnections, removeLoginMethod } from "./connections.js";
-import { connectionPage, connectionScript } from "./connection-page.js";
+import {
+  connectionPage,
+  connectionScript,
+  connectionStyles,
+} from "./connection-page.js";
 import {
   publishConnectionInvite,
   resolveConnectionInvite,
@@ -188,6 +192,10 @@ async function route(
     if (path === "/connect")
       return new Response(connectionPage, {
         headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    if (path === "/assets/connect.css")
+      return new Response(connectionStyles, {
+        headers: { "content-type": "text/css; charset=utf-8" },
       });
     if (path === "/assets/connect.js")
       return new Response(connectionScript, {

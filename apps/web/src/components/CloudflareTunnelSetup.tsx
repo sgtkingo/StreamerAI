@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   safeErrorMessage,
-  type CloudflareTunnelConfig,
   type CloudflareTunnelStatus,
   type StreamerApi,
 } from "../api/client";
-import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
+import { AdminNote } from "./AdminUI";
+import { WarpConnectionStatus } from "./WarpConnectionStatus";
 import { CloudflareTunnelGuide } from "./CloudflareTunnelGuide";
-
-const empty = { origin: "", teamDomain: "", audience: "" };
 
 function ConnectionValue({
   label,
@@ -66,11 +64,11 @@ export function CloudflareTunnelSetup({
   onChanged?(): void;
 }) {
   const [status, setStatus] = useState<CloudflareTunnelStatus | null>(null);
-  const [draft, setDraft] = useState<CloudflareTunnelConfig>(empty);
   const [error, setError] = useState("");
-  const [feedback, setFeedback] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
+  const [routeMessage, setRouteMessage] = useState("");
+  const [routeError, setRouteError] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -79,7 +77,6 @@ export function CloudflareTunnelSetup({
       .then((value) => {
         if (!active) return;
         setStatus(value);
-        setDraft(value.config ?? empty);
       })
       .catch((cause: unknown) => {
         if (active) setError(safeErrorMessage(cause));
@@ -91,7 +88,6 @@ export function CloudflareTunnelSetup({
 
   if (!api.getCloudflareTunnel) return null;
 
-  const config = status?.config;
   const address = status?.advertisedOrigin;
   const statusLabel = !status
     ? error
@@ -103,60 +99,69 @@ export function CloudflareTunnelSetup({
         ? "Local setup required"
         : address
           ? "HTTPS address set"
-          : "Set an HTTPS address";
+          : "HTTPS address not set";
 
-  const changeDraft = (field: keyof CloudflareTunnelConfig, value: string) => {
-    setDraft((current) => ({ ...current, [field]: value }));
-    setFeedback("");
-    setError("");
-  };
-
-  const update = async (remove: boolean) => {
-    if (busy || !api.saveCloudflareTunnel || !api.removeCloudflareTunnel)
-      return;
+  async function changeWarp(requiresWarp: boolean) {
+    if (busy || !api.setWarpInvites) return;
     setBusy(true);
-    setError("");
-    setFeedback("");
+    setRouteMessage("");
+    setRouteError("");
     try {
-      const value = remove
-        ? await api.removeCloudflareTunnel()
-        : await api.saveCloudflareTunnel({
-            origin: draft.origin.trim(),
-            teamDomain: draft.teamDomain.trim().toLowerCase(),
-            audience: draft.audience.trim().toLowerCase(),
-          });
-      setStatus(value);
-      setDraft(value.config ?? empty);
+      const next = await api.setWarpInvites(requiresWarp);
+      setStatus(next);
       onChanged?.();
-      setFeedback(
-        remove ? "Public address removed." : "Public settings saved.",
+      setRouteMessage(
+        "Saved. Show a new QR and server code to share this route.",
       );
-    } catch (cause) {
-      setError(safeErrorMessage(cause));
+    } catch (reason) {
+      setRouteError(safeErrorMessage(reason));
     } finally {
       setBusy(false);
     }
-  };
+  }
 
   return (
     <section
       className="profile-page__section cloudflare-tunnel"
       aria-labelledby="cloudflare-tunnel-title"
     >
-      <header className="cloudflare-tunnel__header">
-        <span className="cloudflare-tunnel__icon">
-          <AdminIcon name="cloud" />
-        </span>
-        <div>
-          <h2 id="cloudflare-tunnel-title">Cloudflare One (WARP)</h2>
-          <p>
-            Connect to your home server privately through Cloudflare Tunnel.
-          </p>
-        </div>
-        <AdminStatus tone={address ? "success" : "neutral"}>
-          {statusLabel}
-        </AdminStatus>
-      </header>
+      <WarpConnectionStatus addressStatus={statusLabel} />
+      {status?.canManage &&
+        api.setWarpInvites &&
+        typeof status.requiresWarp === "boolean" && (
+          <div className="warp-invites">
+            <label className="connection-row">
+              <span>
+                <strong>Use WARP for auto-connect</strong>
+                <span id="warp-invites-hint">
+                  {address ? (
+                    <>
+                      Share <b>{address}</b> via QR and server code. Clients
+                      will be prompted to connect Cloudflare One. Changing this
+                      stops the current invitation.
+                    </>
+                  ) : (
+                    "Configure the private HTTPS address below to use WARP for pairing."
+                  )}
+                </span>
+              </span>
+              <input
+                className="connection-switch"
+                type="checkbox"
+                role="switch"
+                aria-label="Use WARP for auto-connect"
+                aria-describedby="warp-invites-hint"
+                checked={status.requiresWarp}
+                disabled={busy || (!address && !status.requiresWarp)}
+                onChange={(event) =>
+                  void changeWarp(event.currentTarget.checked)
+                }
+              />
+            </label>
+            {routeError && <p role="alert">{routeError}</p>}
+            {routeMessage && <p role="status">{routeMessage}</p>}
+          </div>
+        )}
 
       <CloudflareTunnelGuide>
         <section
@@ -238,124 +243,16 @@ export function CloudflareTunnelSetup({
               </>
             ))}
           <p className="cloudflare-tunnel__muted">
-            Configure routing and access in Cloudflare. StreamerAI does not
-            check your WARP connection or change your DNS records.
+            Manage routes and DNS in Cloudflare. A connected WARP client alone
+            does not confirm that this private address is reachable.
           </p>
           {error && (
             <p className="cloudflare-tunnel__error" role="alert">
               {error}
             </p>
           )}
-          <span className="cloudflare-tunnel__feedback" role="status">
-            {feedback}
-          </span>
         </section>
       </CloudflareTunnelGuide>
-
-      {config &&
-        status?.canManage &&
-        api.saveCloudflareTunnel &&
-        api.removeCloudflareTunnel && (
-          <details className="cloudflare-tunnel__panel cloudflare-guide__help">
-            <summary>Previous public Cloudflare Access settings</summary>
-            <p>
-              These settings apply only to the old public hostname. Removing
-              them from StreamerAI leaves the private address and device pairing
-              intact. Manage public routes and DNS separately in Cloudflare.
-            </p>
-            <div className="cloudflare-tunnel__settings">
-              <form
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void update(false);
-                }}
-              >
-                <fieldset disabled={busy}>
-                  <div className="cloudflare-tunnel__field">
-                    <label className="field">
-                      <span>Public HTTPS address</span>
-                      <input
-                        type="url"
-                        required
-                        spellCheck={false}
-                        placeholder="https://cinema.example.com"
-                        value={draft.origin}
-                        aria-describedby="cloudflare-origin-help"
-                        onChange={(event) =>
-                          changeDraft("origin", event.target.value)
-                        }
-                      />
-                    </label>
-                    <small id="cloudflare-origin-help">
-                      The published hostname, with HTTPS and no path.
-                    </small>
-                  </div>
-                  <div className="cloudflare-tunnel__field">
-                    <label className="field">
-                      <span>Access team domain</span>
-                      <input
-                        required
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        placeholder="team.cloudflareaccess.com"
-                        value={draft.teamDomain}
-                        aria-describedby="cloudflare-team-help"
-                        onChange={(event) =>
-                          changeDraft("teamDomain", event.target.value)
-                        }
-                      />
-                    </label>
-                    <small id="cloudflare-team-help">
-                      The full cloudflareaccess.com domain for your team.
-                    </small>
-                  </div>
-                  <div className="cloudflare-tunnel__field">
-                    <label className="field">
-                      <span>Application audience (AUD)</span>
-                      <input
-                        required
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        value={draft.audience}
-                        aria-describedby="cloudflare-aud-help"
-                        onChange={(event) =>
-                          changeDraft("audience", event.target.value)
-                        }
-                      />
-                    </label>
-                    <small id="cloudflare-aud-help">
-                      The 64-character tag in the Access application's
-                      Additional settings.
-                    </small>
-                  </div>
-                  <button type="submit" className="button button--primary">
-                    Save public settings
-                  </button>
-                </fieldset>
-              </form>
-              {busy && (
-                <p className="cloudflare-tunnel__feedback" role="status">
-                  Updating tunnel settings…
-                </p>
-              )}
-              <details className="cloudflare-guide__help" key={config.origin}>
-                <summary>Remove public address</summary>
-                <p>
-                  This disables StreamerAI access through the saved public
-                  hostname.
-                </p>
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  disabled={busy}
-                  onClick={() => void update(true)}
-                >
-                  Confirm removal
-                </button>
-              </details>
-            </div>
-          </details>
-        )}
     </section>
   );
 }

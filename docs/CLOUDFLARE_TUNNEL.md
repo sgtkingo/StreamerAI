@@ -1,9 +1,19 @@
 # Private remote access with Cloudflare One (WARP)
 
-Open **Administration → Configuration → Connection → Cloudflare One (WARP)** from a paired
+Open **Administration → Device access → Connection → Cloudflare One (WARP)** from a paired
 owner device. The guide shows the advertised HTTPS address and a connection
 link containing the server ID. It cannot verify the Cloudflare configuration.
 Complete the checks below before sharing the link.
+
+When the private address is ready, enable **Use WARP for auto-connect**.
+The server shares its private HTTPS address. The hosted page and native
+clients prompt the recipient to connect Cloudflare One before opening the
+server. Changing this setting cancels the current invitation. Generate a
+fresh QR and code after the change.
+
+The switch is off by default. It controls invitations independently of
+the WARP connection on the device used to administer the server. Keep
+network access restrictions in Cloudflare and on the server.
 
 ## 1. Prepare private HTTPS
 
@@ -59,8 +69,7 @@ that direct access to the unencrypted port is restricted.
 
 Reuse an existing healthy `cloudflared` tunnel or install a connector from
 **Networking → Tunnels**. Keep the token on the server. Confirm the
-connector can reach the private listener. Skip the published application
-route and the public Access application.
+connector can reach the private listener. Use a private network route.
 
 ## 3. Restrict access before routing traffic
 
@@ -123,10 +132,9 @@ for the old hostname and its public DNS record. Keep the connector, private
 route, Gateway policies and any other applications using the tunnel.
 Check public DNS after cache expiry and test WARP again.
 
-If the previous address is registered in StreamerAI, the owner can expand
-**Previous public Cloudflare Access settings** and choose **Remove public
-address → Confirm removal**. This only clears the old registration in
-StreamerAI. It does not change Cloudflare DNS or routing.
+StreamerAI ignores old public registrations. Updating the server leaves
+Cloudflare DNS and routing unchanged. On devices that saved the old hostname,
+choose the private server address and pair again if prompted.
 
 ## Troubleshooting
 

@@ -69,7 +69,7 @@ or tablet can scan the QR with its camera and choose the StreamerAI app or the
 browser. The QR grants viewer access once and ends sharing for that invitation.
 The native chooser and the hosted
 `/connect` page also accept the six-digit code. This opens a local pairing
-request, whose confirmation code the owner matches in **Administration → Devices**.
+request, whose confirmation code the owner enters under **Administration → Connection** or **Devices**.
 
 The server and client need internet access to exchange the server origin and
 identity through StreamerAI Cloud. The client connects directly to the configured
@@ -80,11 +80,16 @@ the Cloudflare connection in the same section or set a reachable
 page also works with self-hosted copies of the Cloud Worker. Native six-digit
 lookup uses the official StreamerAI Cloud.
 
+For private WARP routes, enable **Use WARP for auto-connect** in the
+[Cloudflare One settings](CLOUDFLARE_TUNNEL.md). New invitations use
+the advertised private HTTPS origin and tell recipients to connect WARP.
+
 The **Discoverable on the local network** switch controls UDP discovery
 responses immediately. Manual addresses and existing connections remain
 available. Deployments with `STREAMERAI_DISCOVERY_ENABLED=false` keep discovery
-disabled. Apply Cloud D1 migration `0013_connection_invites.sql` before
-deploying the Worker with invitation support.
+disabled. Apply Cloud D1 migrations `0013_connection_invites.sql` and
+`0014_connection_warp.sql` in order, then deploy the Worker before enabling
+WARP invitations on the server.
 
 ## Cloud and backups
 

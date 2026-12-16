@@ -239,37 +239,43 @@ it("links initial administration to household setup without asking for an instal
   expect(screen.queryByLabelText("One-time setup key")).not.toBeInTheDocument();
 });
 
-it("shows a local QR address and a six-digit pairing code without cloud sign-in", async () => {
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (path: string) => {
-      if (path.endsWith("/pair"))
-        return Response.json({
-          requestId: "pending",
-          code: "123456",
-          expiresAt: new Date(Date.now() + 300_000).toISOString(),
-          qrCodeDataUrl: "data:image/png;base64,AA==",
-          verificationUriComplete:
-            "http://localhost:3000/admin/pair?code=123456",
-        });
-      return Response.json({ status: "pending" });
-    }),
-  );
-  render(
-    <InstallationAccess
-      status={{ enabled: true, claimed: true, paired: false, role: null }}
-      onConnected={vi.fn()}
-    />,
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Show pairing code" }));
-  expect(await screen.findByLabelText("Pairing code 123456")).toHaveTextContent(
-    "123 456",
-  );
-  expect(screen.getByRole("img", { name: /Scan to approve/ })).toBeVisible();
-  expect(
-    screen.getByRole("link", { name: "Open approval page" }),
-  ).toHaveAttribute("href", "http://localhost:3000/admin/pair?code=123456");
-});
+it.each(["localhost", "home.local"])(
+  "offers a scannable approval QR only for a network address (%s)",
+  async (host) => {
+    const approvalUrl = `http://${host}:3000/admin/pair?code=123456`;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (path: string) => {
+        if (path.endsWith("/pair"))
+          return Response.json({
+            requestId: "pending",
+            code: "123456",
+            expiresAt: new Date(Date.now() + 300_000).toISOString(),
+            qrCodeDataUrl: "data:image/png;base64,AA==",
+            verificationUriComplete: approvalUrl,
+          });
+        return Response.json({ status: "pending" });
+      }),
+    );
+    render(
+      <InstallationAccess
+        status={{ enabled: true, claimed: true, paired: false, role: null }}
+        onConnected={vi.fn()}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show pairing code" }));
+    expect(
+      await screen.findByLabelText("Pairing code 123456"),
+    ).toHaveTextContent("123 456");
+    const qr = screen.queryByRole("img", { name: /Scan to approve/ });
+    if (host === "localhost") expect(qr).toBeNull();
+    else expect(qr).toBeVisible();
+    expect(screen.getByText("Device confirmation code")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open approval page" }),
+    ).toHaveAttribute("href", approvalUrl);
+  },
+);
 
 it("shows the named pairing form immediately without creating a request on page load", () => {
   const fetcher = vi.fn();

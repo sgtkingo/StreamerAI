@@ -6,6 +6,7 @@ if (process.isMainFrame)
     Object.freeze({
       ...(process.platform === "win32"
         ? {
+            warpStatus: () => ipcRenderer.invoke("desktop:warp-status"),
             warp: (action: string, team?: string) =>
               ipcRenderer.invoke("desktop:warp", action, team),
           }

@@ -6,7 +6,25 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Turn on **Use WARP for auto-connect** to share the server's private address.
+  Devices that scan the QR code or enter the six-digit code see when they need
+  to connect through the Cloudflare One app (WARP).
+
+### Improved
+
+- Open **Administration → Device access → Connection** to share a code, approve
+  a device and control whether nearby clients can discover the server.
+- Check the WARP connection on the current device separately from the server's
+  auto-connect setting.
+- Server updates show activity while the download size is unknown.
+
+### Removed
+
+- Public Cloudflare Access connections are no longer supported. Before upgrading,
+  [set up private WARP access](https://github.com/sgtkingo/StreamerAI/blob/v0.22.0/docs/CLOUDFLARE_TUNNEL.md) or plan to connect
+  over the local network.
 
 ## v0.21.0 (2026-12-16)
 

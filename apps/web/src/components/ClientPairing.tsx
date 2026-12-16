@@ -33,6 +33,9 @@ export function ClientPairing({
     restored?.request ?? null,
   );
   const [phase, setPhase] = useState<Phase>(restored ? "pending" : "name");
+  const [opening, setOpening] = useState(() =>
+    new URLSearchParams(location.hash.slice(1)).has("connect"),
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [pollError, setPollError] = useState("");
@@ -167,6 +170,7 @@ export function ClientPairing({
   useEffect(() => {
     const invitation = takeServerInvitation();
     if (!invitation) return;
+    setOpening(false);
     if (!status.serverId || invitation.serverId !== status.serverId) {
       setError("This invitation is for a different home server.");
       return;
@@ -179,6 +183,7 @@ export function ClientPairing({
     if (!/^[0-9a-f]{64}$/.test(invitation.key)) return;
     clearPairingSession();
     setRequest(null);
+    setOpening(true);
     setPhase("name");
     running.current = true;
     setBusy(true);
@@ -199,6 +204,7 @@ export function ClientPairing({
         },
       )
       .finally(() => {
+        setOpening(false);
         running.current = false;
         setBusy(false);
       });
@@ -250,6 +256,26 @@ export function ClientPairing({
   const minutes = String(Math.floor(remaining / 60)).padStart(2, "0");
   const seconds = String(remaining % 60).padStart(2, "0");
 
+  if (opening || (busy && phase === "name"))
+    return (
+      <main className="client-pairing">
+        <header className="client-pairing__brand">
+          <Brand />
+        </header>
+        <div
+          className="client-pairing__panel client-pairing__outcome"
+          role="status"
+        >
+          <AdminIcon name="connection" />
+          <h1>
+            {opening
+              ? "Connecting to your server…"
+              : "Preparing your confirmation code…"}
+          </h1>
+        </div>
+      </main>
+    );
+
   return (
     <main className="client-pairing">
       <header className="client-pairing__brand">
@@ -268,7 +294,7 @@ export function ClientPairing({
             <span className="client-pairing__icon">
               <AdminIcon name="devices" />
             </span>
-            {ready && (
+            {ready && (phase === "name" || phase === "pending") && (
               <ol
                 className="client-pairing__progress"
                 aria-label="Pairing progress"
@@ -292,13 +318,17 @@ export function ClientPairing({
                 : "Set up your household first"
               : "Connect this device"}
           </h1>
-          <p>
-            {!ready
-              ? "The server owner can create a household or import a backup in household administration."
-              : phase === "name"
-                ? "Name this device, then approve it from another device in your household."
-                : "One quick approval, and this device is ready for your household."}
-          </p>
+          {!ready ? (
+            <p>
+              The server owner can create a household or import a backup in
+              household administration.
+            </p>
+          ) : phase === "name" ? (
+            <p>
+              Request approval from the server owner or sign in with your Master
+              PIN.
+            </p>
+          ) : null}
           {status.householdName && (
             <div className="client-pairing__household">
               <AdminIcon name="household" />
@@ -329,13 +359,8 @@ export function ClientPairing({
                 >
                   <div className="client-pairing__form-heading">
                     <h2 id="client-device-title">Name this device</h2>
-                    <AdminHelp label="How to pair this device">
-                      Show a pairing code, then use an already approved device
-                      to open Administration → Devices. Compare the code and
-                      approve this connection.
-                    </AdminHelp>
                   </div>
-                  <p>Choose a name the household owner will recognize.</p>
+
                   <label className="field" htmlFor="client-device-name">
                     <span>Device name</span>
                     <input
@@ -351,7 +376,7 @@ export function ClientPairing({
                     />
                   </label>
                   <p className="client-pairing__hint" id="client-device-hint">
-                    This name appears with your access request.
+                    Choose a name the server owner will recognize.
                   </p>
                   <button
                     className="button button--primary"
@@ -366,32 +391,24 @@ export function ClientPairing({
                   className="client-pairing__guide"
                   aria-labelledby="client-pairing-guide-title"
                 >
-                  <h2 id="client-pairing-guide-title">How pairing works</h2>
+                  <h2 id="client-pairing-guide-title">What happens next?</h2>
                   <ol>
                     <li>
                       <span>1</span>
                       <div>
-                        <strong>Get your pairing code</strong>
-                        <p>Create a code for this device using the form.</p>
+                        <strong>Share the confirmation code</strong>
+                        <p>
+                          Give the code on the next screen to the server owner.
+                        </p>
                       </div>
                     </li>
                     <li>
                       <span>2</span>
                       <div>
-                        <strong>Open an approved device</strong>
+                        <strong>Wait for approval</strong>
                         <p>
-                          Use a phone or computer already connected to this
-                          household.
-                        </p>
-                      </div>
-                    </li>
-                    <li>
-                      <span>3</span>
-                      <div>
-                        <strong>Approve the matching code</strong>
-                        <p>
-                          Open Administration → Devices and confirm this
-                          request.
+                          The owner enters the code in Administration → Devices.
+                          This screen updates automatically.
                         </p>
                       </div>
                     </li>
@@ -401,7 +418,7 @@ export function ClientPairing({
             ) : phase === "pending" && request ? (
               <div className="client-pairing__approval">
                 <div className="client-pairing__scan">
-                  {request.qrCodeDataUrl ? (
+                  {request.qrCodeDataUrl && !loopback ? (
                     <div className="client-pairing__qr">
                       <img
                         src={request.qrCodeDataUrl}
@@ -410,14 +427,11 @@ export function ClientPairing({
                         alt="Scan to approve this device on your home server"
                       />
                     </div>
-                  ) : (
-                    <div className="client-pairing__qr-placeholder">
-                      <AdminIcon name="pair" />
-                      <p>Use the pairing code to approve this device.</p>
-                    </div>
-                  )}
+                  ) : null}
                   <strong>
-                    {loopback ? "Approval link" : "Scan with your phone"}
+                    {!loopback && request.qrCodeDataUrl
+                      ? "Or scan with the owner’s phone"
+                      : "For the server owner"}
                   </strong>
                   <a
                     href={approvalUrl}
@@ -439,12 +453,13 @@ export function ClientPairing({
                     Approve this device
                   </h2>
                   <p>
-                    On an approved device, open{" "}
-                    <strong>Administration → Devices</strong>. Match this code
-                    and choose <strong>Approve</strong>.
+                    Ask the owner to enter this confirmation code in{" "}
+                    <strong>Administration → Connection</strong> or{" "}
+                    <strong>Devices</strong>, then select{" "}
+                    <strong>Approve</strong>.
                   </p>
                   <div className="client-pairing__code-box">
-                    <span>Pairing code</span>
+                    <span>Device confirmation code</span>
                     <div
                       className="client-pairing__code"
                       aria-label={`Pairing code ${request.code}`}
@@ -477,9 +492,8 @@ export function ClientPairing({
                       {minutes}:{seconds}
                     </strong>
                     <AdminHelp label="About the pairing code">
-                      This code is valid for five minutes and can only connect
-                      the browser or client that requested it. Compare the code
-                      before approving.
+                      Use this code to approve only this device. The server code
+                      used to find the server is different.
                     </AdminHelp>
                   </p>
                   <button
@@ -573,7 +587,7 @@ export function ClientPairing({
         <footer className="client-pairing__footer">
           <span>
             <AdminIcon name="security" />
-            Your device stays connected when the cloud is unavailable.
+            After approval, this device connects directly to your server.
           </span>
           <a href="/admin">
             Open household administration

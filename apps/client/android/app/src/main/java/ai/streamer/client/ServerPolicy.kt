@@ -3,7 +3,7 @@ package ai.streamer.client
 import java.net.URI
 import java.net.URLDecoder
 
-data class ConnectionInput(val url: String, val serverId: String? = null, val invitation: String? = null)
+data class ConnectionInput(val url: String, val serverId: String? = null, val invitation: String? = null, val requiresWarp: Boolean = false)
 
 object ServerPolicy {
     fun choices(first: String, others: List<String>): List<String> =
@@ -40,8 +40,9 @@ object ServerPolicy {
         require(id == null || Regex("[a-zA-Z0-9:_-]{1,160}").matches(id)) { "Invalid server identity." }
         val url = query["url"] ?: ""
         val invitation = query["invitation"]
-        return if (invitation == null) ConnectionInput(origin(url), id)
+        val target = if (invitation == null) ConnectionInput(origin(url), id)
         else invitedConnection(url, id, invitation)
+        return target.copy(requiresWarp = query["warp"] == "1")
     }
     fun invitedConnection(url: String, id: String?, invitation: String): ConnectionInput {
         val destination = origin(url)

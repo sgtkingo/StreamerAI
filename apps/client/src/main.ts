@@ -29,7 +29,12 @@ import { loadClientState, saveClientState } from "./settings.js";
 import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
-import { downloadWarp, enrollWarp, validTeam } from "./warp-setup.js";
+import {
+  downloadWarp,
+  enrollWarp,
+  readWarpStatus,
+  validTeam,
+} from "./warp-setup.js";
 import { windowsLocation } from "./location.js";
 import { resolveChoice, serverChoices } from "./server-choice.js";
 import { connectionError } from "./connection-error.js";
@@ -256,6 +261,21 @@ async function openServer(
   const parsed = parseConnectionInput(
     await resolveCloudConnection(input, net.fetch as typeof fetch, signal),
   );
+  if (parsed.requiresWarp) {
+    const result = await dialog.showMessageBox({
+      type: "info",
+      title: "StreamerAI connection",
+      message: "This server requires Cloudflare One (WARP)",
+      detail: `Before opening ${parsed.url}, sign in to your organization in the Cloudflare One Client app and connect WARP.`,
+      buttons: ["Continue", "Cancel"],
+      defaultId: 0,
+      cancelId: 1,
+    });
+    if (result.response !== 0) {
+      showChooser();
+      return;
+    }
+  }
   const id =
     expected ??
     parsed.expectedServerId ??
@@ -269,7 +289,7 @@ async function openServer(
   let announcement = await resolveChoice(
     parsed.url,
     id,
-    !signal && expected && !parsed.invitation
+    !signal && expected && !parsed.invitation && !parsed.requiresWarp
       ? (discovered.get(expected) ?? [])
       : [],
     verify,
@@ -319,16 +339,10 @@ async function openServer(
       if (isServerNavigation(target, announcement.url)) return;
       event.preventDefault();
       if (mainFrame) {
-        blockedRedirect =
-          /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\//i.test(target)
-            ? new ServerConnectionError(
-                "Remote access authentication is required. Check Cloudflare One Client.",
-                "access",
-              )
-            : new ServerConnectionError(
-                "The server redirected to a different address. Verify its URL before reconnecting.",
-                "identity",
-              );
+        blockedRedirect = new ServerConnectionError(
+          "The server redirected to a different address. Verify its URL before reconnecting.",
+          "identity",
+        );
         recoverFromNavigation(blockedRedirect);
       }
     },
@@ -434,6 +448,18 @@ app
     });
     ipcMain.handle("desktop:choose-server", (event) => {
       if (trustedRemote(event)) showChooser();
+    });
+    let warpCheck: ReturnType<typeof readWarpStatus> | undefined;
+    ipcMain.handle("desktop:warp-status", (event) => {
+      if (process.platform !== "win32" || !trustedRemote(event))
+        return "unknown";
+      // Share a single short-lived check across repeated requests from the page.
+      warpCheck ??= readWarpStatus().finally(() => {
+        setTimeout(() => {
+          warpCheck = undefined;
+        }, 1500);
+      });
+      return warpCheck;
     });
     let settingUpWarp = false;
     ipcMain.handle(

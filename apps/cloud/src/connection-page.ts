@@ -1,25 +1,76 @@
 export const connectionPage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Connect to StreamerAI</title><link rel="stylesheet" href="/assets/auth.css"><script src="/assets/connect.js" defer></script></head>
-<body><main><div class="brand">STREAMER AI</div><h1>Connect to your home server</h1>
-<form id="connection-code"><label for="code">Six-digit server code</label>
-<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" required>
-<button type="submit">Find server</button></form>
-<p id="message" role="status"></p><div id="actions" hidden>
-<p><a id="open-app">Open StreamerAI app</a></p><p><a id="open-browser">Continue in this browser</a></p>
-</div></main></body></html>`;
+<title>Connect to StreamerAI</title><link rel="stylesheet" href="/assets/connect.css"><script src="/assets/connect.js" defer></script></head>
+<body><main>
+<div class="brand">STREAMER<span>AI</span></div>
+<section>
+<svg width="40" height="40" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+<rect x="3" y="6" width="30" height="21" rx="3"/><path d="M17 27v6m-7 0h11"/>
+<rect x="24" y="15" width="13" height="21" rx="3" fill="#17171a"/><path d="M30 32h1"/></svg>
+<h1 id="heading" tabindex="-1">Connect to your home server</h1>
+<form id="connection-code">
+<p>On the server, open <strong>Administration → Connection</strong> and choose <strong>Show QR and server code</strong>.</p>
+<label for="code">Six-digit server code</label>
+<input id="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code" placeholder="000000" aria-describedby="message" required>
+<button class="primary" type="submit">Find server</button>
+</form>
+<p id="message" role="status"></p>
+<div id="actions" hidden>
+<strong id="destination"></strong>
+<p id="warp-required" hidden><strong>Cloudflare One (WARP) required</strong><br>Open the Cloudflare One Client app on this device. Sign in to your organization and connect before continuing.</p>
+<p id="next"></p>
+<a class="primary" id="open-app">Open StreamerAI app</a>
+<a id="open-browser">Continue in this browser</a>
+<button id="back" type="button">Use another code</button>
+</div>
+<noscript>Enable JavaScript to look up a server code.</noscript>
+</section>
+</main></body></html>`;
+
+export const connectionStyles = `
+:root{color-scheme:dark;font:15px/1.55 system-ui,sans-serif;background:#0b0b0d;color:#fafafa}
+*{box-sizing:border-box}
+body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#40191f66,transparent 58%)}
+main{width:min(100%,476px);min-width:0;padding:24px 16px}
+.brand{color:#ff2934;text-align:center;font-size:16px;letter-spacing:.13em;font-weight:850;margin:0 0 26px}
+.brand span{color:white}svg{color:#ff4655}
+section{padding:clamp(22px,6vw,36px);background:#17171a;border:1px solid #343438;border-radius:20px;box-shadow:0 20px 60px #0004}
+h1{font-size:clamp(26px,6vw,32px);line-height:1.14;letter-spacing:-.035em;margin:16px 0;outline:none}
+p{margin:12px 0 24px;color:#b5b5c1}
+strong{color:#f1f1f4;font-weight:600}
+label{display:block;font-weight:600;font-size:14px}
+input,button,a{display:block;width:100%;border-radius:10px;font:inherit;text-align:center;border:1px solid #3b3b40}
+input{margin:9px 0 20px;background:#0c0c0e;font:600 clamp(26px,8vw,40px) monospace;letter-spacing:.25em;padding:14px 0 14px .25em}
+input::placeholder{color:#65656f}
+button,a{padding:13px 10px;margin-top:12px;background:#27272c;color:white;text-decoration:none;cursor:pointer;font-weight:600}
+.primary{color:#111114;background:#fafafa}
+#back{background:none;border-color:transparent;color:#cacacf;font-size:14px}
+button:hover,a:hover{border-color:#ff727c}
+:focus-visible{outline:2px solid #ff727c;outline-offset:3px}
+#destination{display:block;overflow-wrap:anywhere;color:#97e7c2}
+#warp-required{padding:14px;border:1px solid #735336;border-radius:10px;background:#312419;color:#f6cb97;margin-bottom:12px}
+#message{margin:18px 0 0;color:#ffb5b9}
+#message:empty{display:none}
+`;
 
 export const connectionScript = `
 const form = document.getElementById("connection-code");
 const message = document.getElementById("message");
 const actions = document.getElementById("actions");
+const code = document.getElementById("code");
+const heading = document.getElementById("heading");
+const title = heading.textContent;
+const openApp = document.getElementById("open-app");
+const openBrowser = document.getElementById("open-browser");
 const key = location.hash.slice(1);
 if (key) history.replaceState(null, "", location.pathname);
 
 async function findServer(input) {
   form.hidden = true;
   actions.hidden = true;
-  message.textContent = "Finding your home server…";
+  heading.textContent = "Finding your home server…";
+  heading.focus();
+  message.textContent = "";
   try {
     const response = await fetch("/v1/connection-invites/resolve", {
       method: "POST",
@@ -30,7 +81,7 @@ async function findServer(input) {
     if (response.status === 404) throw new Error("This invitation has expired or is no longer available. Ask the server owner for a new code.");
     if (response.status === 429) throw new Error("Too many attempts. Wait a few minutes and try again.");
     if (!response.ok) throw new Error("Cloud pairing is unavailable. Try again when you are online.");
-    const { origin, serverId } = await response.json();
+    const { origin, serverId, requiresWarp } = await response.json();
     const destination = new URL(origin);
     if (destination.protocol !== "https:" || destination.origin !== origin || !/^[0-9a-f-]{36}$/.test(serverId))
       throw new Error("Invalid server information.");
@@ -38,20 +89,51 @@ async function findServer(input) {
     destination.hash = new URLSearchParams({ connect: invitation, serverId }).toString();
     const app = new URL("streamerai://connect");
     app.search = new URLSearchParams({ url: origin, serverId, invitation }).toString();
-    document.getElementById("open-app").href = app.href;
-    document.getElementById("open-browser").href = destination.href;
+    document.getElementById("warp-required").hidden = requiresWarp !== true;
+    if (requiresWarp === true) app.searchParams.set("warp","1");
+    openApp.href = app.href;
+    openBrowser.href = destination.href;
     actions.hidden = false;
-    message.textContent = "Choose where to open your home server.";
+    heading.textContent = "Is this your server?";
+    document.getElementById("destination").textContent = origin;
+    document.getElementById("next").textContent = input.key
+      ? "Only continue if you recognize this address. The QR invitation gives this device access."
+      : "Open the server, then give the confirmation code on this device to the server owner.";
+    code.value = "";
+    heading.focus();
   } catch (error) {
     message.textContent = error instanceof TypeError || error.name === "TimeoutError"
       ? "Cloud pairing is unavailable. Try again when you are online."
       : error.message;
+    heading.textContent = title;
     form.hidden = false;
+    code.focus();
+    code.select();
   }
 }
+document.getElementById("back").addEventListener("click", () => {
+  actions.hidden = true;
+  openApp.removeAttribute("href");
+  openBrowser.removeAttribute("href");
+  heading.textContent = title;
+  form.hidden = false;
+  code.focus();
+});
+code.addEventListener("input", () => {
+  code.value = code.value.replace(/[^0-9]/g, "");
+  message.textContent = "";
+});
+code.addEventListener("paste", (event) => {
+  const digits = event.clipboardData.getData("text").replace(/[ -]/g, "");
+  if (/^[0-9]{6}$/.test(digits)) {
+    event.preventDefault();
+    code.value = digits;
+    message.textContent = "";
+  }
+});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
-  void findServer({ code: document.getElementById("code").value });
+  if (!form.hidden && form.reportValidity()) void findServer({ code: code.value });
 });
 if (/^[0-9a-f]{64}$/.test(key)) void findServer({ key });
 `;

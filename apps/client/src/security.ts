@@ -45,6 +45,7 @@ export async function resolveCloudConnection(
   const data = (await response.json()) as {
     origin?: unknown;
     serverId?: unknown;
+    requiresWarp?: unknown;
   };
   if (
     typeof data.origin !== "string" ||
@@ -57,6 +58,7 @@ export async function resolveCloudConnection(
     url: data.origin,
     serverId: data.serverId,
     invitation: key || "manual",
+    ...(data.requiresWarp === true ? { warp: "1" } : {}),
   }).toString();
   return link.href;
 }
@@ -107,6 +109,7 @@ export function parseConnectionInput(value: unknown): {
   url: string;
   expectedServerId?: string;
   invitation?: string;
+  requiresWarp?: boolean;
 } {
   if (typeof value !== "string" || value.length > 4096)
     throw new Error("Enter a server address or scan its connection QR code.");
@@ -130,6 +133,7 @@ export function parseConnectionInput(value: unknown): {
       url,
       ...(serverId ? { expectedServerId: serverId } : {}),
       ...(invitation ? { invitation } : {}),
+      ...(link.searchParams.get("warp") === "1" ? { requiresWarp: true } : {}),
     };
   }
   return { url: normalizeServerUrl(value) };

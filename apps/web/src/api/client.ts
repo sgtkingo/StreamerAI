@@ -179,21 +179,15 @@ export interface LocalAgentCapability {
   recommendedModel: string | null;
 }
 
-export interface CloudflareTunnelConfig {
-  origin: string;
-  teamDomain: string;
-  audience: string;
-}
-
 export interface CloudflareTunnelStatus {
+  requiresWarp?: boolean;
   available: boolean;
   canManage: boolean;
-  config: CloudflareTunnelConfig | null;
-  connectionLink: string | null;
   advertisedOrigin?: string | null;
   advertisedConnectionLink?: string | null;
 }
 export interface ServerConnectionSettings {
+  requiresWarp?: boolean;
   lanAvailable: boolean;
   lanVisible: boolean;
   cloudAvailable: boolean;
@@ -460,10 +454,7 @@ export interface StreamerApi {
     signal: AbortSignal,
   ): Promise<{ text: string }>;
   getCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
-  saveCloudflareTunnel?(
-    config: CloudflareTunnelConfig,
-  ): Promise<CloudflareTunnelStatus>;
-  removeCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
+  setWarpInvites?(requiresWarp: boolean): Promise<CloudflareTunnelStatus>;
   getServerConnectionSettings?(): Promise<ServerConnectionSettings>;
   setLanDiscovery?(lanVisible: boolean): Promise<ServerConnectionSettings>;
   publishConnectionInvite?(inviteId?: string): Promise<ServerConnectionInvite>;
@@ -1075,18 +1066,12 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
     // Read only the stable domain code. Never surface upstream messages or bodies:
     // they can contain provider details or credentials.
     const code = await readPublicErrorCode(response);
-    if (
-      code === "CLOUDFLARE_ACCESS_REQUIRED" ||
-      (!code && isGatewayFailure(response))
-    ) {
+    if (!code && isGatewayFailure(response)) {
       if (typeof window !== "undefined")
         window.dispatchEvent(new Event(connectionInterrupted));
       throw new ApiConnectionError(
-        code
-          ? "Remote access requires Cloudflare One Client."
-          : "The home server is currently unreachable.",
+        "The home server is currently unreachable.",
         response.status,
-        code,
       );
     }
     if (
@@ -1367,13 +1352,11 @@ export const apiClient: StreamerApi = {
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   getInstallationStatus: () => request("/installation/status"),
   getCloudflareTunnel: () => request("/installation/cloudflare-tunnel"),
-  saveCloudflareTunnel: (config) =>
-    request("/installation/cloudflare-tunnel", {
+  setWarpInvites: (requiresWarp) =>
+    request("/installation/cloudflare-tunnel/warp", {
       method: "PUT",
-      body: JSON.stringify(config),
+      body: JSON.stringify({ requiresWarp }),
     }),
-  removeCloudflareTunnel: () =>
-    request("/installation/cloudflare-tunnel", { method: "DELETE" }),
   getServerConnectionSettings: () => request("/installation/connection"),
   setLanDiscovery: (lanVisible) =>
     request("/installation/connection", {

@@ -317,17 +317,16 @@ export async function verifyDiscoveredServer(
   );
   if (!response.ok) {
     if (
-      url.startsWith("https:") &&
-      ([401, 403].includes(response.status) ||
-        response.type === "opaqueredirect" ||
-        (response.status >= 300 &&
-          response.status < 400 &&
-          /^https:\/\/[a-z0-9-]+\.cloudflareaccess\.com\//i.test(
-            response.headers.get("location") ?? "",
-          )))
+      response.type === "opaqueredirect" ||
+      (response.status >= 300 && response.status < 400)
     )
       throw new ServerConnectionError(
-        "The server requires remote access authentication. For Cloudflare Access, sign in to your organization's Cloudflare One Client (WARP) and connect again.",
+        "The server redirected discovery. Verify the server address.",
+        "identity",
+      );
+    if (url.startsWith("https:") && [401, 403].includes(response.status))
+      throw new ServerConnectionError(
+        "Remote access was denied. If this server uses WARP, check the Cloudflare One Client connection.",
         "access",
       );
     throw new ServerConnectionError(
