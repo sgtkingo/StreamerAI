@@ -1508,15 +1508,40 @@ export function TitleDetail({
               : { backgroundColor: current.accentColor }
           }
         >
-          <button
-            ref={closeRef}
-            className="title-detail__close close-icon-button"
-            type="button"
-            onClick={onClose}
-            aria-label="Close details"
-          >
-            ×
-          </button>
+          <div className="title-detail__tools">
+            <button
+              ref={closeRef}
+              className="title-detail__close close-icon-button"
+              type="button"
+              onClick={onClose}
+              aria-label="Close details"
+            >
+              ×
+            </button>
+            {detail && playbackEnabled && (
+              <TitleLanguageSettings
+                key={sourceScope}
+                series={current.kind === "series"}
+                saved={detail.titleLanguages}
+                save={async (languages) => {
+                  const saved = await api.setTitleLanguages(
+                    profileId,
+                    title.id,
+                    languages,
+                  );
+                  if (sourceScopeRef.current === sourceScope) {
+                    setPreferredSourceId(null);
+                    setSourceSelections({});
+                    setPlaybackOutcomes({});
+                    setDetail(
+                      (value) => value && { ...value, titleLanguages: saved },
+                    );
+                  }
+                  return saved;
+                }}
+              />
+            )}
+          </div>
           {selectedEpisode && (
             <button
               ref={backRef}
@@ -1809,29 +1834,6 @@ export function TitleDetail({
             </div>
           ) : null}
         </div>
-        {detail && playbackEnabled && (
-          <TitleLanguageSettings
-            key={sourceScope}
-            series={current.kind === "series"}
-            saved={detail.titleLanguages}
-            save={async (languages) => {
-              const saved = await api.setTitleLanguages(
-                profileId,
-                title.id,
-                languages,
-              );
-              if (sourceScopeRef.current === sourceScope) {
-                setPreferredSourceId(null);
-                setSourceSelections({});
-                setPlaybackOutcomes({});
-                setDetail(
-                  (value) => value && { ...value, titleLanguages: saved },
-                );
-              }
-              return saved;
-            }}
-          />
-        )}
         {current.kind === "series" && selectedEpisode && (
           <div className="title-detail__body title-detail__episode-details">
             <h3>Episode details</h3>

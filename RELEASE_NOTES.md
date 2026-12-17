@@ -8,11 +8,13 @@ section moves under the new version and is copied into the GitHub release.
 
 ### Added
 
-- Choose audio and subtitles for a movie or an entire series in **Audio & subtitles**
-  on its details page. Each profile can keep its own choices or use profile defaults.
+- Choose **Audio & subtitles** next to the close button in movie or series details.
+  Each profile can keep its own choices or use profile defaults.
 
 ### Improved
 
+- Episode selection favors a matching series name over higher resolution from
+  a similarly named series.
 - Find **Report a bug** next to the theme selector on the profile chooser.
 
 ## v0.22.0 (2026-12-16)

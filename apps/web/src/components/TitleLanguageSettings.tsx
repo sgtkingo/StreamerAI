@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type { TitleLanguages } from "@streamer-ai/contracts";
 import { safeErrorMessage } from "../api/client";
 import { MEDIA_LANGUAGES } from "./PlaybackLanguageFields";
@@ -19,11 +19,33 @@ export function TitleLanguageSettings({
   save: (value: TitleLanguages) => Promise<TitleLanguages>;
 }) {
   const panel = useId();
+  const container = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
   const [draft, setDraft] = useState<TitleLanguages | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const custom = saved.audio || saved.subtitles;
+  const summary = custom
+    ? `${languageName(saved.audio)} audio · Subtitles ${languageName(saved.subtitles)}`
+    : "Profile defaults";
+  const open = !!draft;
+  useEffect(() => {
+    if (!open || pending) return;
+    function dismiss(event: Event) {
+      if (
+        event.target instanceof Node &&
+        !container.current?.contains(event.target)
+      )
+        setDraft(null);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("focusin", dismiss);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("focusin", dismiss);
+    };
+  }, [open, pending]);
+
   function close() {
     setDraft(null);
     toggle.current?.focus();
@@ -42,6 +64,7 @@ export function TitleLanguageSettings({
   }
   return (
     <div
+      ref={container}
       className="title-languages"
       onKeyDown={(event) => {
         if (event.key === "Escape" && draft) {
@@ -54,7 +77,8 @@ export function TitleLanguageSettings({
         ref={toggle}
         type="button"
         className="title-languages__toggle"
-        aria-expanded={!!draft}
+        title={`Audio & subtitles · ${summary}`}
+        aria-expanded={open}
         aria-controls={panel}
         aria-disabled={pending}
         onClick={() => {
@@ -63,35 +87,46 @@ export function TitleLanguageSettings({
           setDraft(draft ? null : saved);
         }}
       >
-        <strong>Audio &amp; subtitles</strong>
-        <span>
-          {custom
-            ? `${languageName(saved.audio)} audio · Subtitles ${languageName(saved.subtitles)}`
-            : "Profile defaults"}
-        </span>
         <svg
           aria-hidden="true"
-          width="16"
-          height="16"
-          viewBox="0 0 16 16"
+          width="21"
+          height="21"
+          viewBox="0 0 24 24"
           fill="none"
           stroke="currentColor"
-          strokeWidth="1.6"
+          strokeWidth="1.7"
+          strokeLinejoin="round"
+          strokeLinecap="round"
         >
-          <path d="m3 6 5 5 5-5" />
+          <path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-4 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" />
+          <path d="M6 10h4m4 0h4M6 14h12" />
         </svg>
+        <span className="sr-only">Audio &amp; subtitles · {summary}</span>
+        {custom ? (
+          <span aria-hidden="true">
+            {saved.audio?.toUpperCase() ?? "Default"} ·{" "}
+            {saved.subtitles === "off"
+              ? "Off"
+              : (saved.subtitles?.toUpperCase() ?? "Default")}
+          </span>
+        ) : (
+          <span aria-hidden="true" className="title-languages__label">
+            Audio &amp; subtitles
+          </span>
+        )}
       </button>
-      <div id={panel} hidden={!draft}>
+      <div id={panel} className="title-languages__panel" hidden={!open}>
         {draft && (
           <>
+            <strong>Audio &amp; subtitles</strong>
             <p>
               {series
                 ? "Applies to all episodes of this series"
                 : "Applies to this movie"}{" "}
               for this profile only.
             </p>
-            <div className="settings-field-grid">
-              <label className="field field--compact">
+            <div className="title-languages__fields">
+              <label className="field">
                 <span>Audio language</span>
                 <select
                   disabled={pending}
@@ -112,7 +147,7 @@ export function TitleLanguageSettings({
                   ))}
                 </select>
               </label>
-              <label className="field field--compact">
+              <label className="field">
                 <span>Subtitles</span>
                 <select
                   disabled={pending}
@@ -135,11 +170,6 @@ export function TitleLanguageSettings({
                 </select>
               </label>
             </div>
-            <p>
-              If the audio is unavailable, the player tries your profile
-              languages. The player looks for matching subtitles in the video
-              first, then in available subtitle files.
-            </p>
             {error && <p role="alert">{error}</p>}
             <div className="title-languages__actions">
               <button
@@ -154,16 +184,6 @@ export function TitleLanguageSettings({
               >
                 {pending ? "Saving…" : "Save languages"}
               </button>
-              {custom && (
-                <button
-                  type="button"
-                  className="button button--secondary button--compact"
-                  disabled={pending}
-                  onClick={() => void apply(defaults)}
-                >
-                  Use profile defaults
-                </button>
-              )}
               <button
                 type="button"
                 className="text-button"
@@ -173,6 +193,16 @@ export function TitleLanguageSettings({
                 Cancel
               </button>
             </div>
+            {custom && (
+              <button
+                type="button"
+                className="text-button title-languages__reset"
+                disabled={pending}
+                onClick={() => void apply(defaults)}
+              >
+                Use profile defaults
+              </button>
+            )}
           </>
         )}
       </div>

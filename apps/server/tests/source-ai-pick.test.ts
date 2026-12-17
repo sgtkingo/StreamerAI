@@ -344,6 +344,38 @@ describe("AI source selection", () => {
     });
   });
 
+  it("shortlists and picks the exact series before a higher resolution related series", async () => {
+    const { pick, sources, title, generate } = setup("series");
+    const episode = { seasonNumber: 1, episodeNumber: 3 };
+    const files = sources.map((s, i) => ({
+      ...s,
+      ...episode,
+      releaseName: i
+        ? `${title.title}.S01E03.mkv`
+        : `Young.${title.title}.S01E03.1080p.mkv`,
+      rankingScore: i ? 0 : 100,
+      format: { ...s.format, resolution: i ? null : "1080p" },
+    }));
+    generate.mockResolvedValue({
+      ...result(0),
+      output: {
+        judgments: [0, 1].map((id) => ({
+          ...judgment(id, true),
+          parsedTitle: title.title,
+          season: 1,
+          episode: 3,
+        })),
+      },
+    });
+    expect((await pick({ episode, sources: files })).json().sourceId).toBe(
+      files[1]!.id,
+    );
+    expect(
+      JSON.parse(generate.mock.calls[0]![0].messages[1].content).sources[0]
+        .name,
+    ).toBe(files[1]!.releaseName);
+  });
+
   it("rejects a longer series title even if the model copies the requested title", async () => {
     const { pick, sources, title, generate } = setup("series");
     const episode = { seasonNumber: 1, episodeNumber: 3 };

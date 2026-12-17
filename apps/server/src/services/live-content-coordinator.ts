@@ -11,6 +11,7 @@ import {
   orderMediaSources,
   rankMediaSources,
   rankPlayableSources,
+  episodeTitleTier,
   titleLanguageScore,
   mediaSourceRankingScore,
   resolveMediaSourceOrder,
@@ -418,6 +419,17 @@ function preferNonPlayable(
   )
     return next;
   return current;
+}
+
+function preferEpisodeTitle<T extends { releaseName?: string }>(
+  candidates: T[],
+  title: { title: string; originalTitle?: string | null },
+) {
+  return candidates.sort(
+    (a, b) =>
+      episodeTitleTier(b.releaseName, title) -
+      episodeTitleTier(a.releaseName, title),
+  );
 }
 
 function sourceQuality(
@@ -3344,6 +3356,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 true,
               )
             ).candidates;
+            preferEpisodeTitle(candidates, title);
             searchSucceeded = true;
           } catch (error) {
             lastError = error;
@@ -3807,6 +3820,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             .sort((a, b) => b.score - a.score)
             .map((entry) => entry.item)
         : candidates;
+      if (episode) preferEpisodeTitle(ordered, title);
       for (const item of ordered) {
         if (
           !canTry(item.ref) ||
@@ -3971,7 +3985,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         ),
       ).map((item) => item.source);
     }
-    return rankMediaSources(
+    const ranked = rankMediaSources(
       sources.map((source) => ({
         source,
         providerId: source.providerId,
@@ -3985,6 +3999,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       this.#mediaSourceMode(profileId),
       this.#mediaProviderOrder(profileId),
     ).map((item) => item.source);
+    return title ? preferEpisodeTitle(ranked, title) : ranked;
   }
 
   private providerCacheKey(
@@ -4671,6 +4686,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               searchAllVariants,
             );
             const mediaCandidates = searched.candidates;
+            if (metadata.kind === "series")
+              preferEpisodeTitle(mediaCandidates, metadata);
             if (!searched.allSucceeded) {
               searchExhausted = false;
               availabilityReasons.add(
@@ -4845,17 +4862,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           directPlay: item.variant.directPlay,
           item,
         }));
-        const ranked = (
-          selectionContext
-            ? rankPlayableSources(sortable, selectionContext)
-            : rankMediaSources(
-                sortable,
-                this.#mediaSourceMode(profileId),
-                this.#mediaProviderOrder(profileId),
-              )
-        ).map((entry) => entry.item);
+        const ranked = selectionContext
+          ? rankPlayableSources(sortable, selectionContext)
+          : rankMediaSources(
+              sortable,
+              this.#mediaSourceMode(profileId),
+              this.#mediaProviderOrder(profileId),
+            );
+        if (!selectionContext && metadata.kind === "series")
+          preferEpisodeTitle(ranked, metadata);
         const selected = interleaveProviders(
-          ranked,
+          ranked.map((entry) => entry.item),
           (item) => item.candidate.ref.providerId,
           desiredPlayableSources,
         );

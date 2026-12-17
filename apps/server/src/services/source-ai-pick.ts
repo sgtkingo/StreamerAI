@@ -1,6 +1,7 @@
 import {
   SourceJudgmentsJsonSchema,
   SourceJudgmentsSchema,
+  episodeTitleTier,
   sourceResolutionFraction,
   sourceTitleFit,
   sourceTitleWords,
@@ -113,10 +114,12 @@ function shortlist({ sources, title, episode }: PickInput) {
     })
     .map((source) => ({
       source,
+      tier: episode ? episodeTitleTier(source.releaseName, title) : 0,
       fit: sourceTitleFit(source.releaseName, title.title, title.originalTitle),
     }))
     .sort(
       (a, b) =>
+        b.tier - a.tier ||
         b.fit - a.fit ||
         (b.source.rankingScore ?? 0) - (a.source.rankingScore ?? 0),
     )
@@ -173,6 +176,7 @@ async function judgeBatch(
     (name): name is string => !!name,
   );
   let best: TitleSource | null = null;
+  let bestTier = -Infinity;
   let bestQuality = -1;
   for (const [id, source] of batch.entries()) {
     const item = byId.get(id)!;
@@ -200,7 +204,9 @@ async function judgeBatch(
         formatFromReleaseName(source.releaseName).resolution,
       4320,
     );
-    if (quality > bestQuality) {
+    const tier = episode ? episodeTitleTier(source.releaseName, title) : 0;
+    if (tier > bestTier || (tier === bestTier && quality > bestQuality)) {
+      bestTier = tier;
       bestQuality = quality;
       best = source;
     }

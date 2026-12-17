@@ -76,6 +76,40 @@ export function sourceTitleWords(value: string): string[] {
   );
 }
 
+// A title contained in a longer series name is not an exact match. Compare
+// only the part before the episode marker, ignoring release groups and tags.
+export function episodeTitleTier(
+  releaseName: string | undefined,
+  {
+    title,
+    originalTitle,
+  }: Pick<SourceSelectionContext, "title" | "originalTitle">,
+): number {
+  if (!releaseName) return 0;
+  const name = sourceTitleWords(
+    releaseName.replace(/^(?:\s*\[[^\]]+\]\s*)+/, ""),
+  ).join(" ");
+  const marker =
+    / (?:s\d{1,2} ?e\d{1,3}|\d{1,2}x\d{1,3}|(?:season|series|serie|rada) \d{1,2} (?:episode|ep|dil|part|cast) \d{1,3})(?: |$)/.exec(
+      name,
+    );
+  if (!marker) return 0;
+  const prefix = name.slice(0, marker.index);
+  for (const alternative of [title, originalTitle]) {
+    if (!alternative) continue;
+    const target = sourceTitleWords(alternative).join(" ");
+    if (
+      target &&
+      prefix.startsWith(target) &&
+      /^(?: (?:19\d\d|20\d\d|us|uk|cz|cs|de|en|ja|jpn|\d{3,4}p|4k))*$/.test(
+        prefix.slice(target.length),
+      )
+    )
+      return 1;
+  }
+  return -1;
+}
+
 export function sourceTitleFit(
   releaseName: string | undefined,
   title: string,
@@ -187,6 +221,8 @@ export function rankPlayableSources<T extends SourceSelectionEvidence>(
         (context.correctness
           ? context.correctness(b) - context.correctness(a)
           : 0) ||
+        episodeTitleTier(b.releaseName, context) -
+          episodeTitleTier(a.releaseName, context) ||
         titleLanguageScore(b, context.titleLanguages) -
           titleLanguageScore(a, context.titleLanguages) ||
         Number(b.providerId === "downloaded") -

@@ -24,6 +24,44 @@ const context: SourceSelectionContext = {
 };
 
 describe("source selection", () => {
+  it.each([
+    "Naruto S01E01",
+    "[Group] Naruto (2002) 1x01",
+    "Naruto.S01.E01.Shippuden",
+  ])(
+    "prefers the requested series %s over a highly rated 1080p spin-off",
+    (releaseName) => {
+      const exact = { providerId: "webshare", releaseName };
+      const other = {
+        providerId: "webshare",
+        releaseName: "Naruto Shippuden S01E01 1080p",
+        format: { resolution: "1080p", audioLanguages: ["cs"] },
+        qualityVotes: { positive: 100, negative: 0 },
+      };
+      expect(
+        rankPlayableSources([other, exact], { ...context, title: "Naruto" }),
+      ).toEqual([exact, other]);
+    },
+  );
+  it("uses the original series title and breaks equal matches by resolution", () => {
+    const sources = [
+      "Naruto.S01E01",
+      "Naruto.Shippūden.S01E01",
+      "Naruto.Shippuden.1x01",
+    ].map((releaseName, index) => ({
+      providerId: "webshare",
+      releaseName,
+      format: { resolution: ["1080p", "720p"][index] ?? null },
+    }));
+    expect(
+      rankPlayableSources(sources, {
+        ...context,
+        title: "ナルト 疾風伝",
+        originalTitle: context.title,
+      }),
+    ).toEqual([sources[1], sources[2], sources[0]]);
+  });
+
   it("uses explicit title languages before the profile's usual source ranking", () => {
     const sources = [
       { providerId: "downloaded", format: { audioLanguages: ["cs"] } },

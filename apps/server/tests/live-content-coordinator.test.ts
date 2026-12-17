@@ -252,16 +252,19 @@ function numberedSeriesStructure() {
 }
 
 describe("LiveContentCoordinator", () => {
-  it("tries the requested series audio first on a fresh episode search", async () => {
+  it("tries the requested series before a spin-off, then prefers its requested audio on a fresh search", async () => {
     const dependencies = coordinatorDependencies();
     const title = new PreviewContentProvider()
       .bootstrapTitles()
       .find((item) => item.kind === "series")!;
     const episode = { seasonNumber: 1, episodeNumber: 2 };
     vi.mocked(dependencies.media.search).mockResolvedValue(
-      ["CZ", "JPN"].map((code) => ({
+      ["spin-off", "CZ", "JPN"].map((code) => ({
         ref: { providerId: "webshare", candidateId: code },
-        releaseName: `${title.title}.S01E02.${code}.mkv`,
+        releaseName:
+          code === "spin-off"
+            ? `${title.title}.Origins.S01E02.JPN.1080p.mkv`
+            : `${title.title}.S01E02.${code}.mkv`,
         sizeBytes: 100,
         ...episode,
         confidence: 0.9,

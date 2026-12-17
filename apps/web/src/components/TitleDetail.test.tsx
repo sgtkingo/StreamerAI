@@ -146,6 +146,18 @@ it("saves languages for the entire series and returns to profile defaults", asyn
   const toggle = await screen.findByRole("button", {
     name: /Audio & subtitles.*Profile defaults/,
   });
+  const close = screen.getByRole("button", { name: "Close details" });
+  expect(close.parentElement).toContainElement(toggle);
+  await user.click(toggle);
+  await user.selectOptions(screen.getByLabelText("Audio language"), "en");
+  await user.keyboard("{Escape}");
+  expect(toggle).toHaveFocus();
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  await user.click(toggle);
+  expect(screen.getByLabelText("Audio language")).toHaveValue("");
+  await user.click(screen.getByRole("heading", { name: title.title }));
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(save).not.toHaveBeenCalled();
   await user.click(toggle);
   expect(screen.getByText(/all episodes of this series/)).toBeVisible();
   await user.selectOptions(screen.getByLabelText("Audio language"), "ja");
@@ -156,6 +168,8 @@ it("saves languages for the entire series and returns to profile defaults", asyn
     subtitles: "cs",
   });
   expect(toggle).toHaveTextContent(/日本語.*Čeština/);
+  expect(toggle).toHaveTextContent("JA · CS");
+  expect(toggle).toHaveFocus();
   await user.click(toggle);
   await user.click(
     screen.getByRole("button", { name: "Use profile defaults" }),

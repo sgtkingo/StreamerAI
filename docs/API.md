@@ -374,8 +374,10 @@ choice becomes the remembered source unless a manual choice changed while
 inference was pending. The server discards conflicting explicit episodes,
 orders up to 1,000 supplied files by title similarity and ranking score, and
 checks up to three batches of eight within one 60-second deadline. It stops
-at the first batch with validated matches, preferring higher resolution and
-then shortlist order within that batch. A null result covers only the checked
+at the first batch with validated matches. For episodes, an exact series
+name before the episode marker takes priority both when building the shortlist
+and when choosing a validated match. Higher resolution and then shortlist
+order break ties within the batch. A null result covers only the checked
 files. The server writes the explanation in the profile language.
 
 Concurrent requests for one profile return 409. A 413 means an individual
