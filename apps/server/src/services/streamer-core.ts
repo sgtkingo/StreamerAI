@@ -130,6 +130,11 @@ export class StreamerCore {
       originalTitle?: string | null,
       titleId?: string,
     ) => SourceSelectionContext,
+    private readonly downloadLinks?: (
+      profileId: string,
+      titleId: string,
+      sources: readonly TitleSource[],
+    ) => TitleDetail["downloadLinks"],
   ) {
     this.preferredSources = new PreferredSourceStore(database);
     this.directPositions = new DirectPositionStore(database);
@@ -924,12 +929,21 @@ export class StreamerCore {
       ...title,
       seriesSearchActive: series?.status === "searching",
     });
+    const connected = this.connectedSources(profileId, title);
     return TitleDetailSchema.parse({
+      sourceProviderOrder: this.mediaProviderOrder?.(profileId).filter(
+        (id) => id !== "downloaded",
+      ),
+      downloadLinks: this.downloadLinks?.(
+        profileId,
+        titleId,
+        connected.sources ?? [],
+      ),
       titleLanguages: titleLanguages(
         this.database.profiles.get(profileId),
         titleId,
       ),
-      title: this.connectedSources(profileId, title),
+      title: connected,
       series,
       related: related.map((item) => this.connectedSources(profileId, item)),
     });

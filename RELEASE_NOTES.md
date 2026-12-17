@@ -13,6 +13,8 @@ section moves under the new version and is copied into the GitHub release.
 
 ### Improved
 
+- Source lists follow your service order in both Auto and By Order. A saved
+  copy and its original appear together, with deletion on the local copy.
 - Episode selection favors a matching series name over higher resolution from
   a similarly named series.
 - Find **Report a bug** next to the theme selector on the profile chooser.

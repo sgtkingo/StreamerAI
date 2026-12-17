@@ -987,6 +987,16 @@ describe("local folder connector", () => {
         expect.objectContaining({ redirect: "error" }),
       );
       const localSource = db.titles.get("movie-1")?.sources?.[0];
+      const link = { localSourceId: localSource!.id, originSourceId: sourceId };
+      expect(
+        downloads.sourceLinks("default", "movie-1", [localSource!]),
+      ).toEqual([{ ...link, downloadId: job.id }]);
+      expect(downloads.sourceLinks("other", "movie-1", [localSource!])).toEqual(
+        [link],
+      );
+      expect(
+        downloads.sourceLinks("default", "other-movie", [localSource!]),
+      ).toEqual([]);
       expect(new PreferredSourceStore(db).get("default", "movie-1")).toBe(
         localSource?.id,
       );
@@ -1001,6 +1011,9 @@ describe("local folder connector", () => {
       expect(restarted.list("default")).toMatchObject([
         { state: "complete", sourceId },
       ]);
+      expect(
+        restarted.sourceLinks("default", "movie-1", [localSource!]),
+      ).toEqual([{ ...link, downloadId: job.id }]);
       expect(() =>
         restarted.start({
           profileId: "default",
@@ -1058,6 +1071,9 @@ describe("local folder connector", () => {
         .list("default")
         .find((item) => item.state === "complete")!;
       expect(await restarted.removeSaved(saved.id, "default")).toBe(true);
+      expect(
+        restarted.sourceLinks("default", "movie-1", [localSource!]),
+      ).toEqual([]);
       expect(db.titles.get("movie-1")?.sources?.[0]?.providerId).toBe(
         "webshare",
       );

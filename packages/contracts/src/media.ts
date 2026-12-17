@@ -367,6 +367,16 @@ export type SeriesDetail = z.infer<typeof SeriesDetailSchema>;
 
 export const TitleDetailSchema = z.object({
   titleLanguages: TitleLanguagesSchema.optional(),
+  sourceProviderOrder: z.array(z.string()).optional(),
+  downloadLinks: z
+    .array(
+      z.object({
+        localSourceId: z.string().regex(/^[a-f0-9]{32}$/),
+        originSourceId: z.string().regex(/^[a-f0-9]{32}$/),
+        downloadId: z.string().optional(),
+      }),
+    )
+    .optional(),
   title: CatalogTitleSchema,
   series: SeriesDetailSchema.nullable(),
   related: z.array(CatalogTitleSchema).max(12),

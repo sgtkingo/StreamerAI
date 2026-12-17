@@ -263,6 +263,11 @@ reclassify a tile in the visible search result; durable availability and source
 metadata are still updated through validated discovery/upsert. `prepare`
 performs a fresh source check even when the earlier tile check succeeded.
 
+Title details include `sourceProviderOrder` for display, independent of the
+playback ranking. Downloaded files share the local service's position.
+`downloadLinks` pairs each managed `localSourceId` with its `originSourceId`.
+Only the profile that saved the file receives its `downloadId` for deletion.
+
 Live title objects may include `sources`: inspected provider files with stable
 32-character IDs, provider candidate references, quality/language hints and
 episode coordinates. Direct playback URLs are never included. Without

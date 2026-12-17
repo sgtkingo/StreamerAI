@@ -686,6 +686,8 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     mediaProviderOrder,
     mediaSourceMode,
     sourceSelectionContext,
+    (profileId, titleId, sources) =>
+      offlineDownloads.sourceLinks(profileId, titleId, sources),
   );
   const diagnosticLogs = createDiagnosticLogBuffer();
   const capturesLogs = options.logger === undefined;

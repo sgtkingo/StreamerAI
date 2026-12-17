@@ -840,7 +840,7 @@ export function IntegrationManager({
                   <h3>{group.title}</h3>
                   <p>
                     {group.id === "media" && context === "settings"
-                      ? "All connected sources search in parallel. Auto favors your preferred audio language, then title match, file rating and device resolution. By Order prioritizes providers first, then uses the same language and score rules. Local storage starts first in the order."
+                      ? "Drag services to change the order in source lists. Downloads appear with local files. Choose how to recommend a source for playback below."
                       : group.description}
                   </p>
                   {group.id === "media" && context === "settings" && (
@@ -855,8 +855,8 @@ export function IntegrationManager({
                           preferred audio language, title match, file rating and
                           device resolution. <strong>By Order</strong>{" "}
                           prioritizes sources by the order below, then compares
-                          their matches. This changes which stream is
-                          recommended first; it does not disconnect any source.
+                          their matches. Both modes show sources in the service
+                          order below.
                         </InfoTip>
                       </legend>
                       <label>

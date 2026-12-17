@@ -8,6 +8,7 @@ import type {
 } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { TitleDetail } from "./TitleDetail";
+import { sourceMenuChoices } from "./source-menu";
 import { ToastProvider } from "./ToastProvider";
 
 const offlineApi = {
@@ -179,6 +180,38 @@ it("saves languages for the entire series and returns to profile defaults", asyn
     subtitles: null,
   });
   expect(toggle).toHaveTextContent("Profile defaults");
+});
+
+it("uses the service order in either direction and merges only linked files, regardless of provider", () => {
+  const file = (providerId: string, i: number) => ({
+    providerId,
+    candidateId: String(i),
+    id: String(i).repeat(32),
+    releaseName: "Same.Name.mkv",
+    format: title.formats[0]!,
+    sizeBytes: 120,
+    seasonNumber: null,
+    episodeNumber: null,
+    checkedAt: title.metadataValidatedAt,
+  });
+  const local = file("downloaded", 0);
+  const ftp = file("ftp", 1);
+  const webshare = file("webshare", 2);
+  const other = file("ftp", 3);
+  const downloadLinks = [{ localSourceId: local.id, originSourceId: ftp.id }];
+  const choices = (sourceProviderOrder: string[]) =>
+    sourceMenuChoices([local, ftp, webshare, other], {
+      sourceProviderOrder,
+      downloadLinks,
+    });
+  const ordered = choices(["ftp", "webshare", "local-files"]);
+  expect(ordered.map((row) => row.source)).toEqual([other, webshare, local]);
+  expect(ordered[2]?.origin).toBe(ftp);
+  expect(ordered[2]?.downloadId).toBeUndefined();
+  expect(
+    choices(["local-files", "webshare", "ftp"]).map((row) => row.source),
+  ).toEqual([local, webshare, other]);
+  expect(sourceMenuChoices([ftp], { downloadLinks })[0]?.source).toBe(ftp);
 });
 
 describe("AI source pick", () => {
@@ -401,7 +434,7 @@ describe("TitleDetail", () => {
     expect(screen.getByText(/Pilot/)).toBeInTheDocument();
   });
 
-  it("shows the plain download icon in the episode list after deleting its offline copy", async () => {
+  it("plays the linked local episode and restores its external row after deleting the saved copy", async () => {
     const user = userEvent.setup();
     let deleted = false;
     const remote = {
@@ -418,9 +451,21 @@ describe("TitleDetail", () => {
     const local = {
       ...remote,
       id: "b".repeat(32),
-      providerId: "local-files" as const,
+      providerId: "downloaded",
+      candidateId: "local-file",
+      format: { ...remote.format, resolution: null, audioLanguages: [] },
     };
     const makeDetail = (): Detail => ({
+      sourceProviderOrder: ["local-files", "webshare"],
+      downloadLinks: deleted
+        ? []
+        : [
+            {
+              localSourceId: local.id,
+              originSourceId: remote.id,
+              downloadId: "job-1",
+            },
+          ],
       title: { ...title, sources: deleted ? [remote] : [remote, local] },
       related: [],
       series: {
@@ -456,6 +501,10 @@ describe("TitleDetail", () => {
     const api = {
       ...offlineApi,
       getTitleDetail: vi.fn().mockImplementation(async () => makeDetail()),
+      forceEpisodeSearch: vi.fn().mockImplementation(async () => ({
+        detail: makeDetail(),
+        sources: [remote, local],
+      })),
       getOfflineDownloads: vi
         .fn()
         .mockImplementation(async () => ({ items: deleted ? [] : [job] })),
@@ -463,6 +512,7 @@ describe("TitleDetail", () => {
         deleted = true;
       }),
     } as unknown as StreamerApi;
+    const onPlay = vi.fn().mockResolvedValue(undefined);
     render(
       <TitleDetail
         api={api}
@@ -471,17 +521,49 @@ describe("TitleDetail", () => {
         playbackEnabled
         onClose={vi.fn()}
         onOpenRelated={vi.fn()}
-        onPlay={vi.fn()}
+        onPlay={onPlay}
         onAdded={vi.fn()}
       />,
     );
 
-    await user.click(
+    expect(
       await screen.findByRole("button", {
         name: "Delete saved offline copy of Sample Show S01E01",
       }),
+    ).toBeVisible();
+    const open = async () => {
+      await user.click(
+        screen.getByRole("button", { name: "Search sources for episode 1" }),
+      );
+      return screen.findByRole("group", {
+        name: "Search results for episode 1",
+      });
+    };
+    const menu = await open();
+    const row = await within(menu).findByRole("button", {
+      name: /Downloaded · Webshare/,
+    });
+    expect(row).toHaveTextContent(/1080p · EN/);
+    expect(menu.querySelectorAll(".title-detail__source-row")).toHaveLength(1);
+    await user.click(row);
+    expect(onPlay.mock.calls[0]?.[3]).toBe(local.id);
+    const reopened = await open();
+    await user.click(
+      await within(reopened).findByRole("button", {
+        name: "Delete saved offline copy of Sample.Show.S01E01.mkv",
+      }),
     );
     await user.click(screen.getByRole("button", { name: "Delete file" }));
+    expect(api.deleteOfflineDownload).toHaveBeenCalledWith("default", "job-1");
+    expect(
+      await within(reopened).findByRole("button", {
+        name: "Download Sample.Show.S01E01.mkv",
+      }),
+    ).toBeVisible();
+    expect(reopened).not.toHaveTextContent("Downloaded");
+    expect(reopened.querySelectorAll(".title-detail__source-row")).toHaveLength(
+      1,
+    );
     const button = await screen.findByRole("button", {
       name: "Download Sample Show S01E01",
     });
@@ -819,6 +901,7 @@ describe("TitleDetail", () => {
     const seriesTitle: CatalogTitle = { ...title, sources };
     const detail: Detail = {
       title: seriesTitle,
+      sourceProviderOrder: ["local-files", "webshare"],
       related: [],
       series: {
         status: "complete",
@@ -890,8 +973,14 @@ describe("TitleDetail", () => {
       }),
     ).toHaveTextContent("↑ 9 ↓ 0");
     const localSource = await within(menu).findByRole("button", {
-      name: /Source 2/,
+      name: /Source 1/,
     });
+    expect(menu.querySelector(".title-detail__source-row")).toContainElement(
+      localSource,
+    );
+    expect(
+      within(menu).getByRole("button", { name: /Recommended/ }),
+    ).toHaveTextContent("Webshare");
     expect(within(localSource).getByText("Local files")).toBeInTheDocument();
     expect(within(localSource).queryByRole("img")).not.toBeInTheDocument();
     expect(localSource.querySelector("img")).toHaveAttribute(
@@ -901,7 +990,7 @@ describe("TitleDetail", () => {
     const thumbs = within(menu).getAllByRole("button", {
       name: "Correct title or episode",
     });
-    await user.click(thumbs[1]!);
+    await user.click(thumbs[0]!);
     expect(api.saveSourceFeedback).toHaveBeenCalledWith(
       "default",
       title.id,

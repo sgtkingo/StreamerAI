@@ -11,6 +11,7 @@ import {
 } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { StreamerDatabase } from "@streamer-ai/database";
+import type { TitleSource } from "@streamer-ai/contracts";
 import { WebshareClient } from "../integrations/webshare-client.js";
 import { validatePlaybackSourceUrl } from "./playback-ticket-store.js";
 import {
@@ -228,6 +229,37 @@ export class OfflineDownloadManager {
     });
     this.running.set(job.id, task);
     return { ...job };
+  }
+
+  // The saved record links a provider source to one specific indexed file.
+  // Other profiles can play that file, but only its owner can remove it.
+  sourceLinks(
+    profileId: string,
+    titleId: string,
+    sources: readonly TitleSource[],
+  ) {
+    const localIds = new Map(
+      sources
+        .filter(
+          (source) =>
+            source.providerId === "downloaded" ||
+            source.providerId === "local-files",
+        )
+        .map((source) => [source.candidateId, source.id]),
+    );
+    if (!localIds.size) return [];
+    const links = [];
+    for (const { job, candidateId } of this.saved.values()) {
+      if (job.direct || job.titleId !== titleId) continue;
+      const localSourceId = localIds.get(candidateId);
+      if (localSourceId)
+        links.push({
+          localSourceId,
+          originSourceId: job.sourceId,
+          ...(job.profileId === profileId ? { downloadId: job.id } : {}),
+        });
+    }
+    return links;
   }
 
   list(profileId: string): OfflineDownload[] {

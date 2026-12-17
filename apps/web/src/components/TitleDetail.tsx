@@ -18,6 +18,11 @@ import { safeErrorMessage } from "../api/client";
 import { lockBodyScroll } from "../body-scroll-lock";
 import { sourceLabel } from "../source-label";
 import { SourceIcon, sourceName } from "./SourceIcon";
+import {
+  isLocalSource,
+  sourceMenuChoices,
+  sourceDisplayFormat,
+} from "./source-menu";
 import { useToasts } from "./ToastProvider";
 import { playCardHoverTick } from "./TitleCard";
 import { ComposingDots } from "./ComposingLabel";
@@ -119,15 +124,20 @@ function PlayActionContent({ label }: { label: string }) {
 
 function SourceOptionContent({
   source,
+  origin,
   label,
   aiReason,
 }: {
   source: TitleSource;
+  origin?: TitleSource;
   label: string;
   aiReason?: string;
 }) {
   const provider = sourceName(source.providerId);
-  const votes = source.qualityVotes;
+  const votes = origin?.qualityVotes ?? source.qualityVotes;
+  const voteProvider = origin?.qualityVotes
+    ? sourceName(origin.providerId)
+    : provider;
   return (
     <>
       <span className="title-detail__source-option-main">
@@ -148,14 +158,15 @@ function SourceOptionContent({
           </span>
           <small>
             {provider}
+            {origin && <> · {sourceName(origin.providerId)}</>}
             {votes && (
               <>
                 {" · "}
                 <span
                   className="title-detail__source-option-votes"
                   role="img"
-                  aria-label={`${provider} votes: likes ${votes.positive}, dislikes ${votes.negative}`}
-                  title={`Votes on ${provider}`}
+                  aria-label={`${voteProvider} votes: likes ${votes.positive}, dislikes ${votes.negative}`}
+                  title={`Votes on ${voteProvider}`}
                 >
                   <span className="title-detail__provider-votes-up">
                     ↑ {votes.positive}
@@ -173,7 +184,7 @@ function SourceOptionContent({
         </span>
       </span>
       <small className="title-detail__source-option-quality">
-        {sourceLabel(source)}
+        {sourceLabel(sourceDisplayFormat(source, origin))}
       </small>
     </>
   );
@@ -663,27 +674,6 @@ export function TitleDetail({
         )
       : sources;
   };
-  const aiReasonFor = (source: TitleSource, episode?: EpisodeSelection) => {
-    const selection = sourceSelections[sourceSelectionKey(episode)];
-    return selection?.aiPick?.sourceId === source.id &&
-      selection.sourceId === source.id
-      ? selection.aiPick.reason
-      : undefined;
-  };
-  const sourceOptionLabel = (
-    source: TitleSource,
-    index: number,
-    episode?: EpisodeSelection,
-  ) =>
-    aiReasonFor(source, episode)
-      ? "AI pick"
-      : source.id ===
-          (sourceSelections[sourceSelectionKey(episode)]?.sourceId ??
-            preferredSourceId)
-        ? "Preferred"
-        : index === 0
-          ? "Recommended"
-          : `Source ${index + 1}`;
   const sourcesFor = (episode?: EpisodeSelection) =>
     orderSources(
       [
@@ -791,11 +781,17 @@ export function TitleDetail({
     episode?: EpisodeSelection,
     explicitSource?: TitleSource,
   ) => {
-    const sourceIds = explicitSource
-      ? [explicitSource.id]
-      : downloadableSourcesFor(episode).map((source) => source.id);
+    const sources = explicitSource ? [explicitSource] : sourcesFor(episode);
+    const sourceIds = new Set(sources.map((source) => source.id));
+    const localJobs = new Set(
+      detail?.downloadLinks
+        ?.filter((link) => sourceIds.has(link.localSourceId))
+        .map((link) => link.downloadId),
+    );
     return offlineJobs.filter(
-      (job) => job.titleId === current.id && sourceIds.includes(job.sourceId),
+      (job) =>
+        job.titleId === current.id &&
+        (sourceIds.has(job.sourceId) || localJobs.has(job.id)),
     );
   };
   const downloadStateFor = (
@@ -805,9 +801,7 @@ export function TitleDetail({
     const jobs = downloadJobsFor(episode, source);
     const active = jobs.find((job) => job.state === "downloading");
     const saved = jobs.findLast((job) => job.state === "complete");
-    const availableOffline = sourcesFor(episode).some((candidate) =>
-      ["local-files", "downloaded"].includes(candidate.providerId),
-    );
+    const availableOffline = !source && sourcesFor(episode).some(isLocalSource);
     return {
       active,
       saved,
@@ -1265,6 +1259,36 @@ export function TitleDetail({
     try {
       const remove = api.deleteOfflineDownload ?? api.cancelOfflineDownload;
       await remove(profileId, downloadId);
+      const deleted = detail?.downloadLinks?.find(
+        (link) => link.downloadId === downloadId,
+      );
+      if (deleted) {
+        const keep = (source: TitleSource) =>
+          source.id !== deleted.localSourceId;
+        setDetail(
+          (previous) =>
+            previous && {
+              ...previous,
+              title: {
+                ...previous.title,
+                sources: previous.title.sources?.filter(keep),
+              },
+              downloadLinks: previous.downloadLinks?.filter(
+                (link) => link.downloadId !== downloadId,
+              ),
+            },
+        );
+        setEpisodeSearches((previous) =>
+          Object.fromEntries(
+            Object.entries(previous).map(([key, result]) => [
+              key,
+              result.status === "done"
+                ? { ...result, sources: result.sources.filter(keep) }
+                : result,
+            ]),
+          ),
+        );
+      }
       setOfflineJobs((jobs) => jobs.filter((job) => job.id !== downloadId));
       if (downloadManager) setOfflineJobs(await downloadManager.refresh());
       onAdded();
@@ -1461,6 +1485,106 @@ export function TitleDetail({
       }));
       setError(message);
     }
+  };
+
+  const sourceMenu = (episode?: EpisodeSelection, episodeTitle?: string) => {
+    const key = sourceSelectionKey(episode);
+    const search = episode ? episodeSearches[key] : forceSearch;
+    const ranked =
+      search?.status !== "done"
+        ? []
+        : episode && "sources" in search
+          ? sourceChoicesFor(episode, search.sources)
+          : sourcesFor();
+    const rows = sourceMenuChoices(ranked, detail);
+    const selection = sourceSelections[key];
+    const preferred = selection?.sourceId ?? preferredSourceId;
+    const rowFor = (id: string | null | undefined) =>
+      id
+        ? rows.find((row) => row.source.id === id || row.origin?.id === id)
+        : undefined;
+    const preferredRow = rowFor(preferred);
+    const recommendedRow = rowFor(ranked[0]?.id);
+    const status =
+      search?.status === "searching"
+        ? episode
+          ? "Checking this episode…"
+          : "Checking this title again…"
+        : search && "message" in search
+          ? search.message
+          : rows.length
+            ? "Choose a playable source."
+            : "No playable sources found for this episode.";
+    return (
+      <>
+        {aiSourceButton(
+          rows.map((row) => row.source),
+          episode,
+        )}
+        <small role="status">{status}</small>
+        {rows.map((row, index) => {
+          const { source, origin, downloadId } = row;
+          const aiReason =
+            row === preferredRow && selection?.aiPick?.sourceId === preferred
+              ? selection?.aiPick?.reason
+              : undefined;
+          const label = aiReason
+            ? "AI pick"
+            : row === preferredRow
+              ? "Preferred"
+              : row === recommendedRow
+                ? "Recommended"
+                : `Source ${index + 1}`;
+          const state = isDownloadableSource(source)
+            ? downloadStateFor(episode, source)
+            : null;
+          return (
+            <div className="title-detail__source-row" key={source.id}>
+              <button
+                type="button"
+                className={aiReason ? "title-detail__ai-pick" : undefined}
+                title={source.releaseName}
+                onClick={() => {
+                  setOpenSourceFor(null);
+                  void play(episode, episodeTitle, source.id);
+                }}
+              >
+                <SourceOptionContent
+                  source={source}
+                  origin={origin}
+                  label={label}
+                  aiReason={aiReason}
+                />
+              </button>
+              {sourceFeedback(source)}
+              {downloadId ? (
+                <DownloadButton
+                  compact
+                  state="complete"
+                  deletable
+                  progress={null}
+                  label={source.releaseName}
+                  disabled={downloadBusy}
+                  onClick={() =>
+                    setConfirmDelete({ downloadId, label: source.releaseName })
+                  }
+                />
+              ) : state && (!state.saved || state.active) ? (
+                <DownloadButton
+                  compact
+                  showCompleteCheck={false}
+                  state={state.state}
+                  progress={state.progress}
+                  label={source.releaseName}
+                  disabled={downloadBusy}
+                  onClick={() => void download(episode, source)}
+                />
+              ) : null}
+            </div>
+          );
+        })}
+      </>
+    );
   };
 
   if (suspended) return null;
@@ -1727,58 +1851,7 @@ export function TitleDetail({
                   ×
                 </button>
                 <strong>Search for playable sources</strong>
-                {current.kind === "movie" &&
-                  aiSourceButton(
-                    forceSearch?.status === "done" ? sourcesFor() : [],
-                  )}
-                <small role="status">
-                  {forceSearch?.status === "searching"
-                    ? "Checking this title again…"
-                    : forceSearch?.message}
-                </small>
-                {current.kind === "movie" &&
-                  forceSearch?.status === "done" &&
-                  sourcesFor().length > 0 &&
-                  sourcesFor().map((source, index) => (
-                    <div className="title-detail__source-row" key={source.id}>
-                      <button
-                        type="button"
-                        className={
-                          aiReasonFor(source)
-                            ? "title-detail__ai-pick"
-                            : undefined
-                        }
-                        title={source.releaseName}
-                        onClick={() => {
-                          setOpenSourceFor(null);
-                          void play(undefined, undefined, source.id);
-                        }}
-                      >
-                        <SourceOptionContent
-                          source={source}
-                          label={sourceOptionLabel(source, index)}
-                          aiReason={aiReasonFor(source)}
-                        />
-                      </button>
-                      {sourceFeedback(source)}
-                      {isDownloadableSource(source) && (
-                        <DownloadButton
-                          compact
-                          showCompleteCheck={false}
-                          state={downloadStateFor(undefined, source).state}
-                          deletable={Boolean(
-                            downloadStateFor(undefined, source).saved,
-                          )}
-                          progress={
-                            downloadStateFor(undefined, source).progress
-                          }
-                          label={source.releaseName}
-                          disabled={downloadBusy}
-                          onClick={() => void download(undefined, source)}
-                        />
-                      )}
-                    </div>
-                  ))}
+                {sourceMenu()}
               </div>
             )}
             {!current.inLibrary && (
@@ -1857,80 +1930,7 @@ export function TitleDetail({
                   ×
                 </button>
                 <strong>{episodeCode} sources</strong>
-                {aiSourceButton(
-                  selectedEpisodeSearch?.status === "done"
-                    ? sourceChoicesFor(
-                        selectedEpisode,
-                        selectedEpisodeSearch.sources,
-                      )
-                    : [],
-                  selectedEpisode,
-                )}
-                <small role="status">
-                  {selectedEpisodeSearch?.status === "searching"
-                    ? "Checking this episode…"
-                    : selectedEpisodeSearch?.status === "error"
-                      ? selectedEpisodeSearch.message
-                      : selectedEpisodeSearch?.status === "done"
-                        ? selectedEpisodeSearch.sources.length > 0
-                          ? "Choose a playable source."
-                          : "No playable sources found for this episode."
-                        : null}
-                </small>
-                {selectedEpisodeSearch?.status === "done" &&
-                  sourceChoicesFor(
-                    selectedEpisode,
-                    selectedEpisodeSearch.sources,
-                  ).map((source, index) => (
-                    <div className="title-detail__source-row" key={source.id}>
-                      <button
-                        type="button"
-                        className={
-                          aiReasonFor(source, selectedEpisode)
-                            ? "title-detail__ai-pick"
-                            : undefined
-                        }
-                        title={source.releaseName}
-                        onClick={() => {
-                          setOpenSourceFor(null);
-                          void play(
-                            selectedEpisode,
-                            episodeDetail?.title,
-                            source.id,
-                          );
-                        }}
-                      >
-                        <SourceOptionContent
-                          source={source}
-                          label={sourceOptionLabel(
-                            source,
-                            index,
-                            selectedEpisode,
-                          )}
-                          aiReason={aiReasonFor(source, selectedEpisode)}
-                        />
-                      </button>
-                      {sourceFeedback(source)}
-                      {isDownloadableSource(source) && (
-                        <DownloadButton
-                          compact
-                          showCompleteCheck={false}
-                          state={
-                            downloadStateFor(selectedEpisode, source).state
-                          }
-                          deletable={Boolean(
-                            downloadStateFor(selectedEpisode, source).saved,
-                          )}
-                          progress={
-                            downloadStateFor(selectedEpisode, source).progress
-                          }
-                          label={source.releaseName}
-                          disabled={downloadBusy}
-                          onClick={() => void download(selectedEpisode, source)}
-                        />
-                      )}
-                    </div>
-                  ))}
+                {sourceMenu(selectedEpisode, episodeDetail?.title)}
               </div>
             )}
           </div>
@@ -2147,87 +2147,7 @@ export function TitleDetail({
                             <strong>
                               Episode {episode.episodeNumber} sources
                             </strong>
-                            {aiSourceButton(
-                              search?.status === "done"
-                                ? sourceChoicesFor(selection, search.sources)
-                                : [],
-                              selection,
-                            )}
-                            <small role="status">
-                              {search?.status === "searching"
-                                ? "Checking this episode…"
-                                : search?.status === "error"
-                                  ? search.message
-                                  : search?.status === "done"
-                                    ? search.sources.length > 0
-                                      ? "Choose a playable source."
-                                      : "No playable sources found for this episode."
-                                    : null}
-                            </small>
-                            {search?.status === "done" &&
-                              sourceChoicesFor(selection, search.sources).map(
-                                (source, index) => (
-                                  <div
-                                    className="title-detail__source-row"
-                                    key={source.id}
-                                  >
-                                    <button
-                                      type="button"
-                                      className={
-                                        aiReasonFor(source, selection)
-                                          ? "title-detail__ai-pick"
-                                          : undefined
-                                      }
-                                      title={source.releaseName}
-                                      onClick={() => {
-                                        setOpenSourceFor(null);
-                                        void play(
-                                          selection,
-                                          episode.title,
-                                          source.id,
-                                        );
-                                      }}
-                                    >
-                                      <SourceOptionContent
-                                        source={source}
-                                        label={sourceOptionLabel(
-                                          source,
-                                          index,
-                                          selection,
-                                        )}
-                                        aiReason={aiReasonFor(
-                                          source,
-                                          selection,
-                                        )}
-                                      />
-                                    </button>
-                                    {sourceFeedback(source)}
-                                    {isDownloadableSource(source) && (
-                                      <DownloadButton
-                                        compact
-                                        showCompleteCheck={false}
-                                        state={
-                                          downloadStateFor(selection, source)
-                                            .state
-                                        }
-                                        deletable={Boolean(
-                                          downloadStateFor(selection, source)
-                                            .saved,
-                                        )}
-                                        progress={
-                                          downloadStateFor(selection, source)
-                                            .progress
-                                        }
-                                        label={source.releaseName}
-                                        disabled={downloadBusy}
-                                        onClick={() =>
-                                          void download(selection, source)
-                                        }
-                                      />
-                                    )}
-                                  </div>
-                                ),
-                              )}
+                            {sourceMenu(selection, episode.title)}
                           </div>
                         )}
                       </li>

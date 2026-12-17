@@ -134,6 +134,14 @@ describe("profile media source preferences", () => {
     });
     expect(reset.statusCode).toBe(200);
     expect((await providerIds(app, movie))[0]).toBe("webshare");
+    const detail = await app.inject(
+      `/api/v1/profiles/default/titles/${encodeURIComponent(movie.id)}`,
+    );
+    expect(detail.json().sourceProviderOrder).toEqual([
+      "hellspy",
+      "local-files",
+      "webshare",
+    ]);
   });
   it("persists across app recreation and keeps other profiles at their own defaults", async () => {
     const { app, options } = await setup();
