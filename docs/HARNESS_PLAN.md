@@ -1,8 +1,8 @@
 # Plán vylepšení harnessu pro lokální model
 
 Stav k 17. 12. 2026. **Kroky 1–3 jsou implementované a lokálně otestované.**
-Výchozí model zůstává `qwen3.5:4b` Q4_K_M. Wikipedie vyžaduje souhlas pro
-každé hledání. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md)
+Výchozí model zůstává `qwen3.5:4b` Q4_K_M. Správce nastavuje Wikipedii
+pro celou domácnost. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md)
 řeší hlavně rychlost na CPU. Dosud jsme netrénovali.
 
 ## Co existuje dnes
@@ -208,8 +208,12 @@ Hranice 90 % na odložených dotazech je splněna těsně. Na rozbor je nejvýš
 
 Pravidla:
 
-- Funkce je ve výchozím stavu vypnutá. Při zapnutí uživatel vidí, že se dotaz
-  odvozený z jeho zadání posílá na Wikipedii.
+- V **Administration → Services → AI agent → Harness** správce ovládá
+  Wikipedii, rozbor filtrů, druhý pokus o návrhy a výběr náhradního zdroje
+  pomocí AI. **Restore defaults** všechny čtyři funkce zapne pro celou domácnost.
+- V prvním dotazu se na anglickou Wikipedii mohou poslat odvozená anglická
+  klíčová slova včetně jmen a roků. Rychlé hledání a další zprávy v konverzaci
+  Wikipedii nepoužívají.
 - Hledá se jen u popisů a novinek, ne u přesného názvu nebo běžného žánru.
 - Obsah z webu je nedůvěryhodný vstup. Model neotvírá adresy a nevybírá server.
 - Server používá nejvýše dva dotazy po pěti výsledcích. Mezi požadavky je

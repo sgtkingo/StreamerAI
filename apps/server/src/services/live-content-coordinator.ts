@@ -2,6 +2,8 @@ import {
   assertConnectorAttribution,
   CanonicalTitlePayloadSchema,
   CatalogTitleSchema,
+  DEFAULT_HARNESS_SETTINGS,
+  type HarnessSettings,
   DiscoveryResponseSchema,
   HomeFeedSchema,
   MediaCandidateSchema,
@@ -60,7 +62,6 @@ import {
   releaseEpisode,
 } from "./episode-release.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
-import { WikipediaSearchProvider } from "../integrations/wikipedia-search-provider.js";
 import { isDescription, wikipediaHints } from "./wikipedia-discovery.js";
 import {
   parseDiscoveryFilters,
@@ -231,6 +232,7 @@ function interleaveProviders<T>(
 export interface LiveContentCoordinatorOptions {
   agent: AgentProvider;
   wikipedia?: SearchProvider;
+  harnessForProfile?: (profileId: string) => HarnessSettings;
   agentReady?: (profileId: string) => Promise<boolean>;
   metadata: MetadataProvider | ProviderRegistry<MetadataProvider>;
   media: MediaProvider | ProviderRegistry<MediaProvider>;
@@ -992,7 +994,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   readonly id = "live";
   readonly mode = "live" as const;
   readonly #agent: AgentProvider;
-  readonly #wikipedia: SearchProvider;
+  readonly #wikipedia: SearchProvider | undefined;
+  readonly #harnessForProfile: (profileId: string) => HarnessSettings;
   readonly #agentReady: ((profileId: string) => Promise<boolean>) | undefined;
   readonly #metadataProviders: ReadonlyMap<string, MetadataProvider>;
   readonly #mediaProviders: ReadonlyMap<string, MediaProvider>;
@@ -1049,7 +1052,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
   constructor(options: LiveContentCoordinatorOptions) {
     this.#agent = options.agent;
-    this.#wikipedia = options.wikipedia ?? new WikipediaSearchProvider();
+    this.#wikipedia = options.wikipedia;
+    this.#harnessForProfile =
+      options.harnessForProfile ?? (() => DEFAULT_HARNESS_SETTINGS);
     this.#agentReady = options.agentReady;
     this.#metadataProviders = providerMap(options.metadata, "tmdb");
     this.#mediaProviders = providerMap(options.media, "webshare");
@@ -1283,14 +1288,21 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
     const locale = context.locale;
     const regex = parseThematicDiscoveryIntent(request.message);
+    const harness = this.#harnessForProfile(request.profileId);
     const web =
-      request.useWikipedia === true &&
+      harness.wikipedia &&
+      request.useWikipedia !== false &&
+      titleSearch.year === null &&
       isDescription(request.message) &&
-      titleSearch.year === null;
+      (conversation?.messages.filter((item) => item.role === "user").length ??
+        0) <= 1
+        ? this.#wikipedia
+        : undefined;
     let filters: DiscoveryFilters | undefined;
     let thematicIntent = web ? null : regex;
     if (
       !web &&
+      harness.parseFilters &&
       titleSearch.year === null &&
       needsFilterModel(request.message, regex) &&
       [...this.#metadataProviders.values()].some(
@@ -1376,6 +1388,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         initial ? discoveryItems(initial) : [],
         filters,
         web,
+        harness.retrySuggestions,
       );
       const response =
         initial && thematicIntent
@@ -1415,7 +1428,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     rejectedThematicIds: Set<string>,
     alreadyChecked: RankedTitle[],
     filters: DiscoveryFilters | undefined,
-    web: boolean,
+    web: SearchProvider | undefined,
+    retrySuggestions: boolean,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
     const history = (conversation?.messages ?? []).flatMap((message) => {
@@ -1604,7 +1618,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         try {
           const hints = await wikipediaHints(
             this.#agent,
-            this.#wikipedia,
+            web,
             inference.model,
             request.message,
             plan.candidates,
@@ -1712,6 +1726,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     };
     await validatePlan(plan);
     if (
+      retrySuggestions &&
       validated.length === 0 &&
       alreadyChecked.length === 0 &&
       unresolvedHints > 0 &&
@@ -2703,7 +2718,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     episode: EpisodeSelection | undefined,
     sources: TitleSource[],
   ): Promise<string | null> {
-    if (sources.length === 0) return null;
+    if (
+      sources.length === 0 ||
+      !this.#harnessForProfile(profileId).playbackFallback
+    )
+      return null;
     try {
       const { model, contextTokens } = this.#inferenceForProfile(profileId);
       const { sourceId } = await suggestSource(

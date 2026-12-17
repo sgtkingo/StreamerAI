@@ -91,7 +91,9 @@ function discoveryRequestHash(request: DiscoveryRequest): string {
         profileId: request.profileId,
         sessionId: request.sessionId ?? null,
         message: request.message,
-        ...(request.useWikipedia ? { useWikipedia: true } : {}),
+        ...(request.useWikipedia === undefined
+          ? {}
+          : { useWikipedia: request.useWikipedia }),
       }),
     )
     .digest("hex");

@@ -1,5 +1,20 @@
 import { z } from "zod";
 
+export const HarnessSettingsSchema = z.strictObject({
+  wikipedia: z.boolean(),
+  parseFilters: z.boolean(),
+  retrySuggestions: z.boolean(),
+  playbackFallback: z.boolean(),
+});
+export type HarnessSettings = z.infer<typeof HarnessSettingsSchema>;
+export const DEFAULT_HARNESS_SETTINGS: Readonly<HarnessSettings> =
+  Object.freeze({
+    wikipedia: true,
+    parseFilters: true,
+    retrySuggestions: true,
+    playbackFallback: true,
+  });
+
 const genre = z.enum([
   "Action",
   "Adventure",

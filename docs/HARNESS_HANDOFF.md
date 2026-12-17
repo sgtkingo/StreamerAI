@@ -1,7 +1,9 @@
 # Handoff: local-model harness
 
-Updated 2026-12-17 for 0.22.0. **Tasks A, B and C are implemented locally.**
-Keep `qwen3.5:4b` as the default. Wikipedia is opt-in per request.
+Updated 2026-12-17. **Tasks A, B and C are implemented.**
+Keep `qwen3.5:4b` as the default. The household owner can configure all four
+switches under **Administration → Services → AI agent → Harness**.
+**Restore defaults** enables all four without changing the agent selection.
 
 See [the measurements](HARNESS_PLAN.md) and [the Leonardo pilot](HARNESS_TRAINING.md)
 for the model comparison and training proposal. No cluster job was submitted.
@@ -111,7 +113,9 @@ out. Test this again on fresh cases before further tuning.
 
 ## Task C: look titles up on Wikipedia
 
-Home sends `useWikipedia: true` only for an explicitly checked live search.
+Wikipedia is on by default for eligible initial searches. A household setting
+can block external lookup for every profile. Clients can skip it for a single
+request with `useWikipedia: false`. See [the API](API.md#home-and-discovery).
 [Wikipedia discovery](../apps/server/src/services/wikipedia-discovery.ts)
 uses up to two keyword queries on English Wikipedia and selects up to three
 IDs from the combined suggestions. Every title still needs catalog validation.

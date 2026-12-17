@@ -86,6 +86,47 @@ async function openCloudflareGuide(api: StreamerApi) {
   );
 }
 
+it("saves household harness switches and restores only their defaults", async () => {
+  const user = userEvent.setup();
+  const api = apiWith();
+  const defaults = {
+    wikipedia: true,
+    parseFilters: true,
+    retrySuggestions: true,
+    playbackFallback: true,
+  };
+  api.getHarnessSettings = vi
+    .fn()
+    .mockResolvedValue({ ...defaults, parseFilters: false });
+  api.saveHarnessSettings = vi.fn(async (value) => value);
+  window.history.replaceState({}, "", "/admin?tab=services");
+  render(<AdminApp api={api} />);
+  const panel = within(await screen.findByRole("region", { name: "Harness" }));
+  const wiki = await panel.findByRole("checkbox", { name: /Search Wikipedia/ });
+  expect(wiki).toBeChecked();
+  expect(
+    panel.getByRole("checkbox", { name: /Interpret search filters/ }),
+  ).not.toBeChecked();
+  await user.click(wiki);
+  expect(api.saveHarnessSettings).toHaveBeenCalledWith({
+    ...defaults,
+    parseFilters: false,
+    wikipedia: false,
+  });
+  expect(wiki).not.toBeChecked();
+  const reset = panel.getByRole("button", { name: "Restore defaults" });
+  vi.mocked(api.saveHarnessSettings).mockRejectedValueOnce(
+    new Error("offline"),
+  );
+  await user.click(reset);
+  expect(await panel.findByRole("alert")).toBeVisible();
+  expect(wiki).not.toBeChecked();
+  await user.click(reset);
+  expect(api.saveHarnessSettings).toHaveBeenLastCalledWith(defaults);
+  expect(await panel.findByText("Harness defaults restored.")).toBeVisible();
+  expect(panel.getAllByRole("checkbox", { checked: true })).toHaveLength(4);
+});
+
 it("moves WARP setup to Connection and waits for an explicit install or sign-in action", async () => {
   const user = userEvent.setup();
   const api = apiWith();

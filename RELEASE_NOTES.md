@@ -8,11 +8,22 @@ section moves under the new version and is copied into the GitHub release.
 
 ### Added
 
+- Open **Administration → Services → AI agent → Harness** to control search
+  filters, Wikipedia, a second attempt at title suggestions and AI selection
+  of a replacement source. **Restore defaults** turns all four options on.
+- **Wikipedia search is on by default for all profiles.** For plot descriptions
+  and new releases, the server may send English keywords, including names and
+  years, to English Wikipedia. Turn off **Search Wikipedia** to keep this step
+  disabled for the household.
 - Choose **Audio & subtitles** next to the close button in movie or series details.
   Each profile can keep its own choices or use profile defaults.
 
 ### Improved
 
+- Deep search understands date ranges, excluded genres, people and requests
+  for titles similar to a favorite. Quick search still works without AI.
+- AI source selection checks individual file names, episode numbers and film
+  years before choosing a match.
 - Source lists follow your service order in both Auto and By Order. A saved
   copy and its original appear together, with deletion on the local copy.
 - Episode selection favors a matching series name over higher resolution from

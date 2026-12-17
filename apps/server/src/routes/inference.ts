@@ -1,4 +1,8 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  HarnessSettingsSchema,
+  type HarnessSettings,
+} from "@streamer-ai/contracts";
 import {
   preflightOllama,
   type InferenceFetch,
@@ -28,6 +32,8 @@ import {
 } from "../integrations/agent-model-catalog.js";
 
 export interface InferenceRouteDependencies {
+  readHarness: (request: FastifyRequest) => HarnessSettings;
+  saveHarness: (request: FastifyRequest, settings: HarnessSettings) => void;
   agentRouter?: AgentRouter;
   secretStore?: SecretStore;
   fetch: InferenceFetch;
@@ -50,6 +56,23 @@ export function registerInferenceRoutes(
   app: FastifyInstance,
   dependencies: InferenceRouteDependencies,
 ): void {
+  app.get("/api/v1/admin/harness", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return dependencies.readHarness(request);
+  });
+  app.put("/api/v1/admin/harness", async (request, reply) => {
+    const parsed = HarnessSettingsSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_HARNESS_SETTINGS",
+          message: "Provide all harness options as booleans.",
+        },
+      });
+    dependencies.saveHarness(request, parsed.data);
+    return parsed.data;
+  });
+
   app.get("/api/v1/inference/models", async (request, reply) => {
     const query = request.query as {
       profileId?: unknown;

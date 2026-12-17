@@ -1215,6 +1215,24 @@ header .connection-icon {
 .admin-content .admin-connection-detail {
   font-size: 12px;
 }
+.harness-settings {
+  display: grid;
+  gap: 18px;
+  margin-top: 28px;
+  padding-top: 24px;
+  border-top: 1px solid var(--border);
+}
+.harness-settings__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-content .harness-settings h3,
+.harness-settings .settings-note {
+  margin: 0;
+}
 .admin-content .admin-toggle {
   display: flex;
   align-items: flex-start;

@@ -210,15 +210,34 @@ credits when available. Comparisons use title suggestions. Unsupported TV
 genres such as Thriller remain hints. Fast results stay provisional and do
 not apply the model's filters.
 
-`POST /discovery/sessions` accepts the optional boolean `useWikipedia`
-(default false). Home asks separately for each live search. For eligible
-plot descriptions or recent releases, this permits up to two searches on
+`GET /admin/harness` and `PUT /admin/harness` read and replace the household's
+AI harness settings under **Administration → Services → AI agent → Harness**.
+PUT requires all four booleans. Sending the following defaults restores just
+the harness without changing the model.
+
+```json
+{
+  "wikipedia": true,
+  "parseFilters": true,
+  "retrySuggestions": true,
+  "playbackFallback": true
+}
+```
+
+`parseFilters` controls the optional model call for complex filters.
+`retrySuggestions` allows one more set of suggestions when no initial titles
+resolve. With `playbackFallback` disabled, the server tries replacement sources
+in ranked order. Manual AI pick remains available.
+
+`POST /discovery/sessions` accepts an optional `useWikipedia: false` to skip
+Wikipedia for one request. A client cannot override a household restriction.
+Eligible initial plot descriptions or recent releases allow up to two searches on
 English Wikipedia using derived keywords, potentially including names and
 years. No credentials, session history or profile ID go to Wikipedia.
 Selection uses only candidate IDs. The server validates suggestions against
 metadata and media services. Timeouts or unavailable search leave the local
-suggestions in place. Fast and automatic follow-ups never inherit this flag.
-Use a new idempotency key if changing consent.
+suggestions in place. Fast and follow-up requests skip Wikipedia.
+Use a new idempotency key when changing request options.
 
 ## Library, History and playback
 

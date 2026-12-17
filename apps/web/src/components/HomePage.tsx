@@ -70,7 +70,6 @@ export function HomePage({
 }: HomePageProps) {
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [query, setQuery] = useState("");
-  const [wikiProfile, setWikiProfile] = useState<string | null>(null);
   const [chatDraft, setChatDraft] = useState("");
   const [chatPendingMessage, setChatPendingMessage] = useState("");
   const [chatOpen, setChatOpen] = useState(false);
@@ -524,11 +523,6 @@ export function HomePage({
     setNotice("");
     setAnnouncement("StreamerAI is finding and validating titles.");
     const discoverFast = api.discoverFast;
-    const web =
-      wikiProfile === profileId && feed?.mode === "live"
-        ? { useWikipedia: true }
-        : {};
-    setWikiProfile(null);
     if (feed?.mode === "live" && discoverFast) {
       dualSearchingRef.current = true;
       const fastController = new AbortController();
@@ -596,10 +590,7 @@ export function HomePage({
           activeFast.current = null;
         });
       void api
-        .discover(
-          { ...request, ...web, createSession: true },
-          controller.signal,
-        )
+        .discover({ ...request, createSession: true }, controller.signal)
         .then((response) => {
           if (serial !== searchSerial.current || controller.signal.aborted)
             return;
@@ -662,7 +653,6 @@ export function HomePage({
         {
           profileId,
           message,
-          ...web,
           idempotencyKey,
         },
         controller.signal,
@@ -931,23 +921,6 @@ export function HomePage({
             </button>
           </div>
         </form>
-        {feed?.mode === "live" && (
-          <label className="wikipedia-consent">
-            <input
-              type="checkbox"
-              checked={wikiProfile === profileId}
-              disabled={isSearching}
-              onChange={(event) =>
-                setWikiProfile(event.target.checked ? profileId : null)
-              }
-            />
-            {locale === "cs"
-              ? "Pro toto hledání povolit odeslání anglických klíčových slov z dotazu na Wikipedii."
-              : locale === "de"
-                ? "Für diese Suche englische Stichwörter aus meiner Anfrage an Wikipedia senden."
-                : "Allow sending English keywords from this request to Wikipedia for this search."}
-          </label>
-        )}
         <div className="prompt-examples" aria-label="Example searches">
           {[
             "A clever mystery for tonight",

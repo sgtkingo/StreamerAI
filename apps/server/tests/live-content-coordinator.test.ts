@@ -1,3 +1,4 @@
+import { DEFAULT_HARNESS_SETTINGS } from "@streamer-ai/contracts";
 import type {
   AgentProvider,
   CanonicalTitlePayload,
@@ -2538,7 +2539,7 @@ describe("LiveContentCoordinator", () => {
     expect(deps.media.search).not.toHaveBeenCalled();
   });
 
-  it("only sends opted-in descriptions to Wikipedia and validates all proposed names in the catalog", async () => {
+  it("respects the household Wikipedia setting and validates all proposed names in the catalog", async () => {
     const deps = coordinatorDependencies();
     const search = vi.fn().mockResolvedValue({
       results: [
@@ -2548,8 +2549,12 @@ describe("LiveContentCoordinator", () => {
         },
       ],
     });
+    let settings = { ...DEFAULT_HARNESS_SETTINGS, wikipedia: false };
     const coordinator = await seriesCoordinator(
-      Object.assign(deps, { wikipedia: { search } }),
+      Object.assign(deps, {
+        wikipedia: { search },
+        harnessForProfile: () => settings,
+      }),
     );
     const input = {
       profileId: "default",
@@ -2557,7 +2562,17 @@ describe("LiveContentCoordinator", () => {
       idempotencyKey: "wiki-request",
       message: "movie where a lonely astronaut grows potatoes on Mars",
     };
-    await coordinator.discover(input, NOW);
+    await coordinator.discover({ ...input, useWikipedia: true }, NOW);
+    settings = { ...DEFAULT_HARNESS_SETTINGS };
+    await coordinator.discover({ ...input, useWikipedia: false }, NOW);
+    await coordinator.discover(input, NOW, {
+      sessionId: input.sessionId,
+      messages: ["Earlier query", input.message].map((message) => ({
+        role: "user" as const,
+        content: { message },
+        createdAt: NOW,
+      })),
+    });
     await coordinator.discoverFast({ ...input, useWikipedia: true }, NOW);
     await coordinator.discover(
       { ...input, message: "The Martian", useWikipedia: true },
@@ -2581,10 +2596,7 @@ describe("LiveContentCoordinator", () => {
     const metadataSearch = vi.mocked(deps.metadata.search);
     metadataSearch.mockClear();
     metadataSearch.mockResolvedValueOnce([]).mockResolvedValueOnce([]);
-    const result = await coordinator.discover(
-      { ...input, useWikipedia: true },
-      NOW,
-    );
+    const result = await coordinator.discover(input, NOW);
     expect(search).toHaveBeenCalledTimes(1);
     expect(metadataSearch.mock.calls[0]![0]).toMatchObject({
       query: "Unverified",
@@ -3180,6 +3192,34 @@ describe("LiveContentCoordinator", () => {
     expect(dependencies.generateStructured).toHaveBeenCalledTimes(1);
   });
 
+  it("skips model filters and the second suggestion attempt when disabled", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(
+      Object.assign(deps, {
+        metadata: { ...deps.metadata, discover: vi.fn().mockResolvedValue([]) },
+        harnessForProfile: () => ({
+          ...DEFAULT_HARNESS_SETTINGS,
+          parseFilters: false,
+          retrySuggestions: false,
+        }),
+      }),
+    );
+    vi.mocked(deps.metadata.search).mockResolvedValue([]);
+    await coordinator.discover(
+      {
+        profileId: "default",
+        sessionId: "disabled",
+        message: "movies from 1997 with Tom Hanks, no horror",
+        idempotencyKey: "disabled-request",
+      },
+      NOW,
+    );
+    expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+    expect(deps.generateStructured.mock.calls[0]![0].outputSchemaName).toBe(
+      "streamer_ai_discovery_candidates",
+    );
+  });
+
   it("automatically requests different candidates when the first proposals cannot be resolved", async () => {
     const dependencies = coordinatorDependencies();
     dependencies.generateStructured.mockResolvedValueOnce({
@@ -3487,6 +3527,10 @@ describe("LiveContentCoordinator", () => {
     ).not.toContain("Canonical.One.2001.1080p.mkv");
     const restarted = new LiveContentCoordinator({
       ...dependencies,
+      harnessForProfile: () => ({
+        ...DEFAULT_HARNESS_SETTINGS,
+        playbackFallback: false,
+      }),
       integrationStateStore: await connectedStateStore(),
       inference: {
         provider: "ollama",
@@ -3513,6 +3557,20 @@ describe("LiveContentCoordinator", () => {
     expect(createPlayback.mock.calls[5]?.[0].variant.candidateId).toBe(
       "file-working",
     );
+    dependencies.generateStructured.mockClear();
+    createPlayback.mockRejectedValueOnce(new Error("broken again"));
+    await expect(
+      restarted.preparePlayback(
+        "default",
+        title,
+        undefined,
+        title.sources![0]!.id,
+      ),
+    ).resolves.toMatchObject({
+      sourceFallback: "ranked",
+      sourceId: title.sources![1]!.id,
+    });
+    expect(dependencies.generateStructured).not.toHaveBeenCalled();
   });
 });
 

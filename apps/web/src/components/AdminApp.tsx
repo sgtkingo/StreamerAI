@@ -23,6 +23,7 @@ import {
 } from "./InstallationAccess";
 import { IntegrationManager } from "./IntegrationManager";
 import { AgentBackendSettings } from "./AgentBackendSettings";
+import { HarnessSettingsPanel } from "./HarnessSettingsPanel";
 import { SpeechSetup } from "./SpeechSetup";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SupportPanel } from "./SupportPanel";
@@ -628,6 +629,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
                   <AgentBackendSettings api={api} profileId={first.id} />
+                  <HarnessSettingsPanel api={api} />
                 </section>
                 <SpeechSetup api={api} />
               </>

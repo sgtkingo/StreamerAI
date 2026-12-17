@@ -5,6 +5,7 @@ import {
 } from "../connection-recovery";
 import type {
   DiscoveryRequest,
+  HarnessSettings,
   DiscoveryResponse,
   HistoryResponse,
   HomeFeed,
@@ -433,6 +434,8 @@ export interface AccountConnections {
 }
 
 export interface StreamerApi {
+  getHarnessSettings?(): Promise<HarnessSettings>;
+  saveHarnessSettings?(settings: HarnessSettings): Promise<HarnessSettings>;
   getSpeechSetup?(): Promise<{
     download?: {
       state:
@@ -1307,6 +1310,12 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 }
 
 export const apiClient: StreamerApi = {
+  getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
+  saveHarnessSettings: (settings) =>
+    request<HarnessSettings>("/admin/harness", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
   getSpeechSetup: () => request("/admin/speech"),
   prepareSpeech: () =>
     request("/admin/speech/prepare", { method: "POST", body: "{}" }),

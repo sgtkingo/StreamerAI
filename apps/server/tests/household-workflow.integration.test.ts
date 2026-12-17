@@ -827,6 +827,57 @@ it("imports a cloud household with its existing PIN and keeps multiple household
   expect(households.households).toHaveLength(2);
 }, 20_000);
 
+it("allows only the household owner to read and update harness settings", async () => {
+  const f = (cloud = fixture()),
+    home = server(f, "harness");
+  const admin = await owner(home.app);
+  await setup(home.app, admin);
+  const ownerHeaders = { ...headers, cookie: admin };
+  const viewer = await home.app.inject({
+    method: "POST",
+    url: "/api/v1/installation/authorize",
+    headers,
+    payload: { masterPin: "01234567", deviceName: "Tablet", admin: false },
+  });
+  const clientHeaders = { ...headers, cookie: getCookie(viewer) };
+  const url = "/api/v1/admin/harness";
+  const read = async () =>
+    (await home.app.inject({ url, headers: ownerHeaders })).json();
+  const defaults = {
+    wikipedia: true,
+    parseFilters: true,
+    retrySuggestions: true,
+    playbackFallback: true,
+  };
+  const changed = { ...defaults, wikipedia: false };
+  expect(await read()).toEqual(defaults);
+  expect(
+    (await home.app.inject({ url, headers: clientHeaders })).statusCode,
+  ).toBe(403);
+  expect(
+    (
+      await home.app.inject({
+        method: "PUT",
+        url,
+        headers: clientHeaders,
+        payload: changed,
+      })
+    ).statusCode,
+  ).toBe(403);
+  const write = (payload: object) =>
+    home.app.inject({ method: "PUT", url, headers: ownerHeaders, payload });
+  expect((await write(changed)).json()).toEqual(changed);
+  for (const bad of [
+    { wikipedia: true },
+    { ...defaults, wikipedia: "true" },
+    { ...defaults, other: true },
+  ])
+    expect((await write(bad)).statusCode).toBe(400);
+  expect(await read()).toEqual(changed);
+  expect((await write(defaults)).statusCode).toBe(200);
+  expect(await read()).toEqual(defaults);
+});
+
 it("authorizes a client by Master PIN and keeps profile recovery and backup settings local", async () => {
   const f = (cloud = fixture()),
     home = server(f, "local-management"),

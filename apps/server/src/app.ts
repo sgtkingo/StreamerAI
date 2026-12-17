@@ -1,5 +1,7 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import {
+  DEFAULT_HARNESS_SETTINGS,
+  HarnessSettingsSchema,
   PlaybackPreferencesSchema,
   type SourceSelectionContext,
 } from "@streamer-ai/contracts";
@@ -25,6 +27,7 @@ import { type FetchLike } from "./integrations/tmdb-client.js";
 import type { ProviderFetch } from "./integrations/tmdb-api-client.js";
 import { TmdbApiClient } from "./integrations/tmdb-api-client.js";
 import { TmdbMetadataProvider } from "./integrations/tmdb-metadata-provider.js";
+import { WikipediaSearchProvider } from "./integrations/wikipedia-search-provider.js";
 import { WebshareClient } from "./integrations/webshare-client.js";
 import { WebshareMediaProvider } from "./integrations/webshare-media-provider.js";
 import { HellspyClient } from "./integrations/hellspy-client.js";
@@ -635,11 +638,24 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ),
       );
   };
+  const harnessKey = (accountId: string) => `agent.harness.${accountId}`;
+  const readHarness = (accountId: string) => {
+    const stored = database.settings.get(harnessKey(accountId));
+    if (stored === null) return DEFAULT_HARNESS_SETTINGS;
+    const settings = HarnessSettingsSchema.partial().safeParse(stored);
+    // A damaged record must not silently re-enable external searches.
+    return settings.success
+      ? { ...DEFAULT_HARNESS_SETTINGS, ...settings.data }
+      : { ...DEFAULT_HARNESS_SETTINGS, wikipedia: false };
+  };
   const contentProvider =
     options.contentProvider ??
     (environment === "production"
       ? new LiveContentCoordinator({
           agent,
+          wikipedia: new WikipediaSearchProvider(),
+          harnessForProfile: (profileId) =>
+            readHarness(database.profiles.getRequired(profileId).accountId),
           agentReady: async (profileId) => {
             const selection = agent.selection(profileId);
             if (selection.mode === "disabled" || selection.mode === "mcp")
@@ -1273,6 +1289,12 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     }),
   );
   registerInferenceRoutes(app, {
+    readHarness: (request) => readHarness(accountAuth.account(request).id),
+    saveHarness: (request, settings) =>
+      database.settings.set(
+        harnessKey(accountAuth.account(request).id),
+        settings,
+      ),
     agentRouter: agent,
     secretStore: stores.secretStore,
     fetch: inferenceFetcher,
