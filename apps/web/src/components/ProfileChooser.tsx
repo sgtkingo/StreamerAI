@@ -108,14 +108,28 @@ export function ProfileChooser({
             Sign out
           </button>
         )}
-        <ThemeSelect
-          compact
-          selection="primary"
-          value={theme.appearance.mode}
-          onChange={(mode) =>
-            theme.setThemeFamily(mode === "cinematic" ? "cinematic" : "auto")
-          }
-        />
+        <div className="profile-chooser__header-actions">
+          <button
+            className="topbar__report"
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => {
+              reportDialog.current?.showModal();
+              reportDialog.current?.querySelector("textarea")?.focus();
+            }}
+          >
+            <AdminIcon name="reports" />
+            Report a bug
+          </button>
+          <ThemeSelect
+            compact
+            selection="primary"
+            value={theme.appearance.mode}
+            onChange={(mode) =>
+              theme.setThemeFamily(mode === "cinematic" ? "cinematic" : "auto")
+            }
+          />
+        </div>
       </div>
       {theme.storageError && (
         <p className="settings-note" role="alert">
@@ -209,16 +223,6 @@ export function ProfileChooser({
                 Choose home server
               </a>
             )}
-          <button
-            type="button"
-            onClick={() => {
-              reportDialog.current?.showModal();
-              reportDialog.current?.querySelector("textarea")?.focus();
-            }}
-          >
-            <AdminIcon name="reports" />
-            Report a bug
-          </button>
           {onDisconnect && (
             <button
               type="button"

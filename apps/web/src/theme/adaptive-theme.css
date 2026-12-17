@@ -1021,6 +1021,19 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
   justify-content: flex-end;
 }
 
+.profile-chooser__header {
+  flex-wrap: wrap;
+}
+
+.profile-chooser__header-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-left: auto;
+}
+
 @media (max-width: 480px) {
   .theme-ambient__firework {
     transform: scale(0.68);
@@ -1045,6 +1058,10 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
   }
 
   .topbar__profile-actions {
+    gap: 8px;
+  }
+
+  .profile-chooser__header-actions {
     gap: 8px;
   }
 }

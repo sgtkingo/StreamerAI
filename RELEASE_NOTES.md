@@ -6,7 +6,9 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Improved
+
+- Find **Report a bug** next to the theme selector on the profile chooser.
 
 ## v0.22.0 (2026-12-16)
 
