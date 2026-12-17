@@ -18,9 +18,13 @@ it.each([
     const key = "a".repeat(64);
     const origin = "https://home.example.test";
     const serverId = "1678ab34-478d-442d-ad10-b5c0d8c49375";
+    const expiresAt = Date.now() + 300000;
+    const warpTeam = mode === "qr" ? "family-1" : undefined;
     const fetcher = vi
       .fn()
-      .mockResolvedValue(Response.json({ origin, serverId, requiresWarp }));
+      .mockResolvedValue(
+        Response.json({ origin, serverId, requiresWarp, warpTeam, expiresAt }),
+      );
     vi.stubGlobal("fetch", fetcher);
     window.history.replaceState(
       {},
@@ -51,6 +55,14 @@ it.each([
     expect(new URL(app.href).searchParams.get("warp")).toBe(
       requiresWarp ? "1" : null,
     );
+    const params = new URL(app.href).searchParams;
+    const withTeam = requiresWarp && mode === "qr";
+    expect(params.get("warpTeam")).toBe(withTeam ? "family-1" : null);
+    expect(params.get("expiresAt")).toBe(withTeam ? String(expiresAt) : null);
+    if (withTeam)
+      expect(document.querySelector("#warp-team")).toHaveTextContent(
+        "family-1",
+      );
     const browser = document.querySelector<HTMLAnchorElement>("#open-browser")!;
     expect(new URL(app.href).searchParams.get("invitation")).toBe(
       mode === "qr" ? key : "manual",

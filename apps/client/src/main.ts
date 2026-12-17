@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   ipcMain,
   Menu,
@@ -30,11 +31,14 @@ import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
 import {
+  connectWarp,
   downloadWarp,
   enrollWarp,
+  inspectWarp,
   readWarpStatus,
   validTeam,
 } from "./warp-setup.js";
+import { pairWithWarp } from "./warp-pairing.js";
 import { windowsLocation } from "./location.js";
 import { resolveChoice, serverChoices } from "./server-choice.js";
 import { connectionError } from "./connection-error.js";
@@ -61,6 +65,7 @@ let updater: ClientUpdater | null = null;
 let starting = true;
 let pendingServer: { id: number; url: string } | null = null;
 let locationPending = false;
+let settingUpWarp = false;
 let recovery: {
   server: ServerAnnouncement;
   controller: AbortController;
@@ -261,21 +266,6 @@ async function openServer(
   const parsed = parseConnectionInput(
     await resolveCloudConnection(input, net.fetch as typeof fetch, signal),
   );
-  if (parsed.requiresWarp) {
-    const result = await dialog.showMessageBox({
-      type: "info",
-      title: "StreamerAI connection",
-      message: "This server requires Cloudflare One (WARP)",
-      detail: `Before opening ${parsed.url}, sign in to your organization in the Cloudflare One Client app and connect WARP.`,
-      buttons: ["Continue", "Cancel"],
-      defaultId: 0,
-      cancelId: 1,
-    });
-    if (result.response !== 0) {
-      showChooser();
-      return;
-    }
-  }
   const id =
     expected ??
     parsed.expectedServerId ??
@@ -286,16 +276,65 @@ async function openServer(
       fetch: net.fetch as typeof fetch,
       signal,
     });
-  let announcement = await resolveChoice(
-    parsed.url,
-    id,
-    !signal && expected && !parsed.invitation && !parsed.requiresWarp
-      ? (discovered.get(expected) ?? [])
-      : [],
-    verify,
-  );
+  let announcement: ServerAnnouncement;
+  if (parsed.requiresWarp) {
+    if (settingUpWarp)
+      throw Error("Cloudflare One setup is already in progress.");
+    settingUpWarp = true;
+    try {
+      const result = await pairWithWarp(parsed, {
+        inspect: inspectWarp,
+        ask: async (message, detail, buttons) => {
+          const options = {
+            type: "question" as const,
+            title: "StreamerAI · Cloudflare One",
+            message,
+            detail,
+            buttons,
+            defaultId: 0,
+            cancelId: 0,
+          };
+          const parent = chooser?.isVisible() ? chooser : remote;
+          const answer = parent
+            ? await dialog.showMessageBox(parent, options)
+            : await dialog.showMessageBox(options);
+          return answer.response;
+        },
+        install: async () => {
+          const file = await downloadWarp(
+            app.getPath("temp"),
+            net.fetch as typeof fetch,
+          );
+          if (await shell.openPath(file)) throw Error("Installer unavailable.");
+        },
+        open: (url) => shell.openExternal(url),
+        copy: (command) => clipboard.writeText(command),
+        enroll: enrollWarp,
+        connect: connectWarp,
+        verify: () => verify(parsed.url, id),
+      });
+      if (!result) {
+        showChooser();
+        return;
+      }
+      announcement = result.server;
+      parsed.invitation = result.invitation;
+    } finally {
+      settingUpWarp = false;
+    }
+  } else {
+    announcement = await resolveChoice(
+      parsed.url,
+      id,
+      !signal && expected && !parsed.invitation
+        ? (discovered.get(expected) ?? [])
+        : [],
+      verify,
+    );
+  }
   const saved = state.selected;
   if (
+    !parsed.requiresWarp &&
     !id &&
     saved?.serverId === announcement.serverId &&
     saved.url !== announcement.url &&
@@ -461,7 +500,6 @@ app
       });
       return warpCheck;
     });
-    let settingUpWarp = false;
     ipcMain.handle(
       "desktop:warp",
       async (event, action: unknown, team: unknown) => {

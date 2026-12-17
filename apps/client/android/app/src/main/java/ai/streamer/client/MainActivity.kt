@@ -1,19 +1,14 @@
 package ai.streamer.client
 
 import android.annotation.SuppressLint
-import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
-import android.graphics.Color
-import android.graphics.Typeface
-import android.view.Gravity
-import android.view.inputmethod.EditorInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.graphics.drawable.GradientDrawable
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
@@ -27,21 +22,25 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import android.widget.Button
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.ScrollView
-import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.activity.addCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.net.toUri
+import androidx.core.view.isEmpty
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import java.util.UUID
 import java.util.concurrent.Executors
 
 @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
-class MainActivity : Activity() {
+class MainActivity : ComponentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val preferences by lazy { getSharedPreferences("streamerai-client", MODE_PRIVATE) }
     private val updates by lazy { Updates(this, worker) }
+    private val warpAgent by lazy { WarpAgent(this) }
+    private var onWarpReturn: (() -> Unit)? = null
+    private val canScan by lazy { packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY) }
     private lateinit var clientId: String
     private var selected: HomeServer? = null
     private var web: WebView? = null
@@ -61,7 +60,7 @@ class MainActivity : Activity() {
     private fun cancelVoiceSearch() {
         web?.evaluateJavascript("window.dispatchEvent(new Event('streamer:voice-cancel'))", null)
     }
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != 61) return
         val request = microphoneRequest ?: return
@@ -74,24 +73,16 @@ class MainActivity : Activity() {
     private var fullscreen: View? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
     private lateinit var root: FrameLayout
-    private lateinit var chooser: ScrollView
-    private lateinit var serverList: LinearLayout
-    private lateinit var status: TextView
-    private lateinit var manualPanel: LinearLayout
-    private lateinit var manualToggle: Button
-    private lateinit var address: EditText
-    private lateinit var search: Button
-    private lateinit var connectionCard: LinearLayout
-    private lateinit var pairingCode: EditText
+    private lateinit var chooser: ServerChooser
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         clientId = preferences.getString("clientId", null) ?: UUID.randomUUID().toString().also { preferences.edit().putString("clientId", it).apply() }
         selected = preferences.getString("selected", null)?.let { try { HomeServer.saved(it) } catch (_: Exception) { null } }
-        root = FrameLayout(this).apply { setBackgroundColor(Color.rgb(16, 16, 17)) }
+        root = FrameLayout(this).apply { setBackgroundColor(getColor(R.color.streamer_background)) }
         root.setOnApplyWindowInsetsListener { view, insets -> view.setPadding(insets.systemWindowInsetLeft, insets.systemWindowInsetTop, insets.systemWindowInsetRight, insets.systemWindowInsetBottom); insets }
         setContentView(root)
-        if (Build.VERSION.SDK_INT >= 33) onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { navigateBack() }
+        onBackPressedDispatcher.addCallback(this) { navigateBack() }
         buildChooser()
         val link = intent?.dataString
         if (link?.startsWith("streamerai://") == true) connect(link)
@@ -100,179 +91,124 @@ class MainActivity : Activity() {
         updates.checkDaily()
     }
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); setIntent(intent); if (updates.handleInstallResult(intent)) return; intent.dataString?.takeIf { it.startsWith("streamerai://") }?.let { connect(it) } }
-    private fun px(value: Int) = (value * resources.displayMetrics.density).toInt()
-    private fun surface(fill: String, edge: String) = GradientDrawable().apply {
-        cornerRadius = px(12).toFloat()
-        setColor(Color.parseColor(fill))
-        setStroke(px(1), Color.parseColor(edge))
-    }
-    private fun text(value: String, size: Float = 15f) = TextView(this).apply {
-        text = value
-        textSize = size
-        setTextColor(Color.parseColor(if (size >= 17f) "#FAFAFA" else "#B9B9C4"))
-        if (size >= 17f) setTypeface(typeface, Typeface.BOLD)
-        setPadding(0, px(6), 0, px(10))
-    }
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
-        text = value
-        isAllCaps = false
-        isFocusable = true
-        minHeight = px(48)
-        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(8) }
-        val highlighted = intArrayOf(android.R.attr.state_focused)
-        val pressed = intArrayOf(android.R.attr.state_pressed)
-        background = android.graphics.drawable.StateListDrawable().apply {
-            addState(highlighted, surface("#FFFFFF", "#FFFFFF"))
-            addState(pressed, surface("#EEEEEE", "#EEEEEE"))
-            addState(intArrayOf(), surface("#28282E", "#45454C"))
-        }
-        setTextColor(android.content.res.ColorStateList(
-            arrayOf(highlighted, pressed, intArrayOf()),
-            intArrayOf(Color.BLACK, Color.BLACK, Color.WHITE)
-        ))
-        setPadding(px(12), px(10), px(12), px(10))
-        setOnClickListener { action() }
-    }
     private fun buildChooser() {
-        chooser = ScrollView(this).apply {
-            isFillViewport = true
-            setBackgroundColor(Color.parseColor("#0C0C0E"))
-        }
-        val body = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = px(maxOf(18, (resources.configuration.screenWidthDp - 600) / 2))
-            setPadding(side, px(28), side, px(28))
-        }
-        fun panel(title: String): LinearLayout {
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(px(18), px(12), px(18), px(18))
-                background = surface("#17171A", "#323238")
-                if (title.isNotEmpty()) addView(text(title, 18f))
-            }
-            body.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = px(14) })
-            return card
-        }
-        body.addView(text("STREAMER AI", 17f).apply { letterSpacing = 0.12f; setTextColor(Color.rgb(255, 70, 85)) })
-        body.addView(text("Connect to your home server", 26f))
-        connectionCard = panel("").apply { visibility = View.GONE }
-        selected?.let { saved ->
-            val savedPanel = panel("Saved server")
-            savedPanel.addView(text("${saved.name}\n${saved.url}"))
-            savedPanel.addView(button("Open saved server") { connect(saved.url, saved.serverId) })
-            savedPanel.addView(button("Forget server and pairing") { forget() })
-        }
-        val codePanel = panel("Use a server code")
-        codePanel.addView(text("Get the six-digit code from Administration → Connection on your server. You can also scan its QR code with your phone camera."))
-        fun findServer() {
-            val code = pairingCode.text.toString()
-            if (CloudConnection.codePattern.matches(code)) connect(code)
-            else {
-                pairingCode.requestFocus()
-                pairingCode.error = "Enter all six digits."
-            }
-        }
-        pairingCode = EditText(this).apply {
-            setSingleLine(true)
-            hint = "000000"
-            inputType = android.text.InputType.TYPE_CLASS_NUMBER
-            filters = arrayOf(android.text.InputFilter.LengthFilter(6))
-            gravity = Gravity.CENTER
-            textSize = 28f
-            typeface = Typeface.MONOSPACE
-            letterSpacing = 0.21f
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            contentDescription = "Six-digit code from the server"
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_GO) { findServer(); true } else false
-            }
-        }
-        codePanel.addView(pairingCode)
-        codePanel.addView(button("Find server") { findServer() })
-        val nearby = panel("Nearby servers")
-        status = text("Find servers on this network.")
-        nearby.addView(status)
-        serverList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        nearby.addView(serverList)
-        search = button("Search again") { discover() }
-        nearby.addView(search)
-        address = EditText(this).apply {
-            setSingleLine(true)
-            hint = "https://streamerai.local:8443"
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            setTextColor(Color.WHITE)
-            setHintTextColor(Color.GRAY)
-            contentDescription = "Server URL or QR connection link"
-            imeOptions = EditorInfo.IME_ACTION_GO
-            setOnEditorActionListener { _, action, _ ->
-                if (action == EditorInfo.IME_ACTION_GO) { connect(text.toString().trim()); true } else false
-            }
-        }
-        manualPanel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            visibility = View.GONE
-            addView(text("Server address or QR connection link"))
-            addView(address)
-            addView(button("Connect") { connect(address.text.toString().trim()) })
-        }
-        manualToggle = button("Enter a server address") {
-            showAddress(manualPanel.visibility != View.VISIBLE)
-        }
-        body.addView(manualToggle)
-        body.addView(manualPanel)
-        body.addView(button("Check for app updates") { updates.checkDaily(force = true) })
-        body.addView(text("App version ${BuildConfig.VERSION_NAME} · Client ID: $clientId", 12f))
-        chooser.addView(body)
+        chooser = ServerChooser(
+            this, selected, if (canScan) ::scanQr else null,
+            connect = { value, id -> connect(value, id) },
+            discover = ::discover,
+            forget = ::forget,
+            about = {
+                AlertDialog.Builder(this)
+                    .setTitle("StreamerAI ${BuildConfig.VERSION_NAME}")
+                    .setIcon(R.drawable.streamer_mark)
+                    .setMessage("Client ID\n$clientId")
+                    .setNegativeButton("Close", null)
+                    .setPositiveButton("Check for updates") { _, _ -> updates.checkDaily(force = true) }
+                    .show()
+            },
+            cancel = ::cancelPairing,
+        )
         root.addView(chooser, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        if (chooser.isInTouchMode) {
-            body.isFocusableInTouchMode = true
-            body.requestFocus()
-        } else body.requestFocus(View.FOCUS_DOWN)
     }
-    private fun showAddress(visible: Boolean) {
-        manualPanel.visibility = if (visible) View.VISIBLE else View.GONE
-        manualToggle.text = if (visible) "Hide server address" else "Enter a server address"
-        if (visible) address.requestFocus()
+
+    private fun cancelPairing() {
+        connectionVersion++
+        clearRetry()
+        clearLoadTimeout()
+        chooser.clearNotice()
+        if (chooser.servers.isEmpty() && chooser.search.isEnabled) discover()
     }
+
+    private fun scanQr() {
+        clearRetry()
+        clearLoadTimeout()
+        connectionVersion++
+        chooser.clearNotice()
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED)
+            launchScanner()
+        else cameraAccess.launch(android.Manifest.permission.CAMERA)
+    }
+
+    private val cameraAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        if (remoteVisible || chooser.hasNotice()) return@registerForActivityResult
+        if (allowed) launchScanner()
+        else {
+            connectionNotice("Camera access needed", "Allow camera access to scan a QR code or use the six-digit server code without a camera.")
+            chooser.actions.addView(chooser.button("Enter server code", primary = true) { chooser.edit(chooser.code) })
+            chooser.actions.addView(chooser.button("App settings") {
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+            })
+        }
+    }
+
+    private fun launchScanner() {
+        val options = ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setOrientationLocked(false)
+            .setPrompt("Scan the QR code in StreamerAI → Connection")
+            .setBeepEnabled(false)
+            .setBarcodeImageEnabled(false)
+        scanner.launch(options)
+    }
+
+    private val scanner = registerForActivityResult(ScanContract()) { result ->
+        if (remoteVisible || chooser.hasNotice()) return@registerForActivityResult
+        val value = result.contents ?: return@registerForActivityResult
+        if (CloudConnection.isPairingQr(value)) connect(value)
+        else requestNewInvite("This is not a StreamerAI pairing QR code.")
+    }
+
+    private fun requestNewInvite(reason: String) {
+        connectionNotice("Get a new invitation", "$reason Open Connection on the server for a fresh QR or six-digit code.")
+        if (canScan) chooser.actions.addView(chooser.button("Scan again", R.drawable.ic_scan, action = ::scanQr))
+        chooser.actions.addView(chooser.button("Enter a new code") {
+            chooser.code.text.clear()
+            chooser.edit(chooser.code)
+        })
+    }
+
     private var alternatives = emptyMap<String, List<String>>()
     private fun discover() {
-        search.isEnabled = false; status.text = "Looking for your server…"; serverList.removeAllViews()
+        chooser.status.visibility = View.VISIBLE
+        chooser.search.isEnabled = false
+        chooser.status.text = getString(R.string.searching)
+        chooser.servers.removeAllViews()
+        val current = chooser
         worker.execute {
             try {
                 val found = Discovery.find(this).groupBy { it.serverId }
                 runOnUiThread {
-                    if (isDestroyed) return@runOnUiThread
-                    status.text = if (found.isEmpty()) "No servers found. Check your network or use a server code." else "Choose your home server."
+                    if (isDestroyed || current !== chooser) return@runOnUiThread
+                    chooser.status.text = if (found.isEmpty()) "No servers found. Check your network or use a server code." else ""
+                    chooser.status.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
                     alternatives = found.mapValues { (id, items) ->
                         val first = selected?.takeIf { it.serverId == id }?.url ?: items.first().url
                         ServerPolicy.choices(first, items.map { it.url })
                     }
                     for ((id, items) in found) {
                         val url = alternatives.getValue(id).first()
-                        serverList.addView(button("${items.first().name}\n$url") { connect(url, id) })
+                        chooser.servers.addView(chooser.serverRow(items.first().name, url) { connect(url, id) })
                     }
                 }
             }
-            catch (_: Exception) { runOnUiThread { status.text = "Discovery is unavailable. Enter the server address below." } }
-            finally { runOnUiThread { if (!isDestroyed) search.isEnabled = true } }
+            catch (_: Exception) {
+                runOnUiThread { if (!isDestroyed && current === chooser) chooser.status.text = getString(R.string.discovery_failed) }
+            } finally {
+                runOnUiThread { if (!isDestroyed && current === chooser) chooser.search.isEnabled = true }
+            }
         }
     }
     private fun connectionNotice(title: String, detail: String, checking: Boolean = false, retry: (() -> Unit)? = null) {
-        connectionCard.removeAllViews()
-        chooser.post { chooser.smoothScrollTo(0, 0) }
-        connectionCard.visibility = View.VISIBLE
-        connectionCard.addView(text(title, 20f).apply { accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE })
-        connectionCard.addView(text(detail))
-        if (checking) connectionCard.addView(ProgressBar(this), LinearLayout.LayoutParams(px(28), px(28)))
+        chooser.showNotice(title, detail, checking)
         retry?.let {
-            val retryButton = button("Retry now", it)
-            connectionCard.addView(retryButton)
+            val retryButton = chooser.button("Retry now", primary = true, action = it)
+            chooser.actions.addView(retryButton)
             retryButton.requestFocus()
         }
     }
+
     private fun clearRetry() {
+        onWarpReturn = null
         retryTask?.let(handler::removeCallbacks)
         retryTask = null
         retryAction = null
@@ -288,6 +224,10 @@ class MainActivity : Activity() {
         showChooser(cancelConnection = false)
         web?.let { root.removeView(it); it.destroy() }
         web = null
+        if (error is CloudConnectionError && error.expired) {
+            requestNewInvite(error.message.orEmpty())
+            return
+        }
         val trustError = error is InvalidServerIdentity || error is javax.net.ssl.SSLPeerUnverifiedException || error is javax.net.ssl.SSLHandshakeException
         val retry = { connect(value, expected, automatic, continuing = true) }
         val access = error is RemoteAccessRequired
@@ -309,15 +249,18 @@ class MainActivity : Activity() {
             if (willRetry) "$detail StreamerAI will try again automatically." else detail,
             retry = retry,
         )
-        if (!automatic) {
+        if (!automatic && (CloudConnection.isPairingQr(value) || value.startsWith("streamerai://"))) {
+            // Do not display a QR secret in the plain text address field.
+            if (canScan) chooser.actions.addView(chooser.button("Scan again", R.drawable.ic_scan, action = ::scanQr))
+        } else if (!automatic) {
             val isCode = CloudConnection.codePattern.matches(value)
-            val field = if (isCode) pairingCode else address
+            val field = if (isCode) chooser.code else chooser.address
             field.setText(value)
-            connectionCard.addView(button(if (isCode) "Edit code" else "Edit address") {
-                if (isCode) pairingCode.requestFocus() else showAddress(true)
+            chooser.actions.addView(chooser.button(if (isCode) "Edit code" else "Edit address") {
+                if (isCode) chooser.edit(chooser.code) else chooser.showAddress(true)
                 field.selectAll()
             })
-            if (!isCode) connectionCard.addView(text("Use the address you paired with. A different IP or hostname may need approval again.", 14f))
+            if (!isCode) chooser.actions.addView(chooser.label("Use the address you paired with. A different IP or hostname may need approval again.", 14))
         }
         if (willRetry) {
             retryAction = retry
@@ -325,6 +268,54 @@ class MainActivity : Activity() {
             retryAttempt++
         }
     }
+    private fun showWarpGuide(target: ConnectionInput, version: Int, hint: String? = null, verify: () -> Unit) {
+        if (isDestroyed || version != connectionVersion) return
+        if (target.qrExpired()) {
+            requestNewInvite("The QR invitation expired.")
+            return
+        }
+        val installed = warpAgent.installed()
+        val team = target.warpTeam
+        val step = if (installed) "Open Cloudflare One Agent" else "Get Cloudflare One Agent"
+        chooser.showWarp(target, installed, hint)
+
+        fun check() {
+            if (version != connectionVersion) return
+            if (target.qrExpired()) {
+                requestNewInvite("The QR invitation expired.")
+                return
+            }
+            connectionNotice("3 of 3  ·  Verify server", "Checking the server identity at ${target.url}…", checking = true)
+            worker.execute { verify() }
+        }
+
+        fun launch() {
+            if (version != connectionVersion) return
+            if (target.qrExpired()) {
+                requestNewInvite("The QR invitation expired.")
+                return
+            }
+            if (installed && warpAgent.open(target)) onWarpReturn = ::check
+            else if (!installed && warpAgent.install()) onWarpReturn = { showWarpGuide(target, version, verify = verify) }
+            else showWarpGuide(target, version, "Could not open the app or store. Set up Cloudflare One manually, then check the connection.", verify)
+        }
+
+        val action = chooser.button(step, R.drawable.ic_shield, primary = true) {
+            if (installed && team != null) {
+                AlertDialog.Builder(this)
+                    .setTitle("Sign in to $team?")
+                    .setMessage("Only continue if you recognize this organization. It can manage network traffic on your device. Keep any existing registration you need.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Continue") { _, _ -> launch() }
+                    .show()
+            } else launch()
+        }
+        chooser.actions.addView(action)
+        val checkButton = chooser.button("Check server connection", action = ::check)
+        chooser.actions.addView(checkButton)
+        (if (installed) checkButton else action).requestFocus()
+    }
+
     private fun connect(value: String, expected: String? = null, automatic: Boolean = false, continuing: Boolean = false) {
         clearRetry()
         clearLoadTimeout()
@@ -352,24 +343,30 @@ class MainActivity : Activity() {
                     if (target.invitation == null && !target.requiresWarp) choices else emptyList(),
                 )
                 runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic, target.invitation, value) }
-            } catch (error: Exception) { failed(error) }
+            } catch (error: Exception) {
+                if (target.requiresWarp && (error is RemoteAccessRequired ||
+                        (error is java.io.IOException && error !is javax.net.ssl.SSLException))) {
+                    runOnUiThread {
+                        showWarpGuide(target, version, "Server unavailable. Check the organization and WARP connection.") { verify(target) }
+                    }
+                } else failed(error)
+            }
         }
         worker.execute {
             val target = try { input ?: CloudConnection.resolve(checkNotNull(lookup)) }
                 catch (error: Exception) { failed(error); return@execute }
-            if (!target.requiresWarp) verify(target)
-            else runOnUiThread {
-                if (isDestroyed || version != connectionVersion) return@runOnUiThread
-                connectionNotice("Cloudflare One (WARP) required",
-                    "Before opening ${target.url}, sign in to your organization in the Cloudflare One Client app and connect WARP.")
-                val proceed = button("Continue") {
-                    if (version == connectionVersion) {
+            when {
+                target.qrExpired() -> failed(CloudConnectionError("The QR invitation expired.", expired = true))
+                target.requiresWarp -> runOnUiThread { showWarpGuide(target, version) { verify(target) } }
+                CloudConnection.isPairingQr(value) -> runOnUiThread {
+                    if (isDestroyed || version != connectionVersion) return@runOnUiThread
+                    connectionNotice("Is this your server?", "Only continue if you recognize ${target.url}. The QR invitation gives this device access.")
+                    chooser.actions.addView(chooser.button("Connect to server", R.drawable.ic_arrow, primary = true) {
                         connectionNotice("Connecting to your home server", "Checking the server address and identity…", checking = true)
                         worker.execute { verify(target) }
-                    }
+                    })
                 }
-                connectionCard.addView(proceed)
-                proceed.requestFocus()
+                else -> verify(target)
             }
         }
     }
@@ -481,7 +478,7 @@ class MainActivity : Activity() {
             else "${server.url}/#connect=$invitation&serverId=${Uri.encode(server.serverId)}"
         browser.loadUrl(destination, mapOf("X-Streamer-Client-Id" to clientId))
     }
-    private fun openExternal(value: String) { if (ServerPolicy.safeExternal(value)) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: Exception) { status.text = "No browser is available to open this link." } }
+    private fun openExternal(value: String) { if (ServerPolicy.safeExternal(value)) try { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(value)).addCategory(Intent.CATEGORY_BROWSABLE)) } catch (_: Exception) { android.widget.Toast.makeText(this, R.string.no_browser, android.widget.Toast.LENGTH_LONG).show() } }
     private fun showChooser(cancelConnection: Boolean = true) {
         if (cancelConnection) {
             connectionVersion++
@@ -494,13 +491,25 @@ class MainActivity : Activity() {
     private fun forget() { connectionVersion++; clearRetry(); clearLoadTimeout(); preferences.edit().remove("selected").apply(); selected = null; CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush() }; web?.destroy(); web = null; root.removeAllViews(); buildChooser(); discover() }
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU) { showChooser(); return true }
-        if (keyCode == KeyEvent.KEYCODE_BACK) { navigateBack(); return true }
         return super.onKeyDown(keyCode, event)
     }
-    private fun navigateBack() { if (fullscreen != null) hideFullscreen() else if (remoteVisible && web?.canGoBack() == true) web?.goBack() else if (remoteVisible) showChooser() else finish() }
-    override fun onBackPressed() { navigateBack() }
+    private fun navigateBack() {
+        when {
+            fullscreen != null -> hideFullscreen()
+            remoteVisible && web?.canGoBack() == true -> web?.goBack()
+            remoteVisible -> showChooser()
+            chooser.hasNotice() -> cancelPairing()
+            !chooser.back() -> finish()
+        }
+    }
     override fun onPause() { if (microphoneRequest == null) cancelVoiceSearch(); super.onPause(); CookieManager.getInstance().flush() }
     override fun onStart() { super.onStart(); foreground = true; scheduleRetry(0) }
+    override fun onResume() {
+        super.onResume()
+        val resume = onWarpReturn
+        onWarpReturn = null
+        resume?.invoke()
+    }
     override fun onStop() { foreground = false; retryTask?.let(handler::removeCallbacks); cancelVoiceSearch(); cancelMicrophoneRequest(); super.onStop() }
     override fun onDestroy() { connectionVersion++; clearRetry(); clearLoadTimeout(); cancelMicrophoneRequest(); worker.shutdownNow(); web?.destroy(); super.onDestroy() }
 }

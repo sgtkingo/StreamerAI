@@ -183,6 +183,7 @@ export interface LocalAgentCapability {
 
 export interface CloudflareTunnelStatus {
   requiresWarp?: boolean;
+  warpTeam?: string;
   available: boolean;
   canManage: boolean;
   advertisedOrigin?: string | null;
@@ -190,6 +191,7 @@ export interface CloudflareTunnelStatus {
 }
 export interface ServerConnectionSettings {
   requiresWarp?: boolean;
+  warpTeam?: string;
   lanAvailable: boolean;
   lanVisible: boolean;
   cloudAvailable: boolean;
@@ -459,7 +461,10 @@ export interface StreamerApi {
     signal: AbortSignal,
   ): Promise<{ text: string }>;
   getCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
-  setWarpInvites?(requiresWarp: boolean): Promise<CloudflareTunnelStatus>;
+  setWarpInvites?(
+    requiresWarp: boolean,
+    warpTeam?: string | null,
+  ): Promise<CloudflareTunnelStatus>;
   getServerConnectionSettings?(): Promise<ServerConnectionSettings>;
   setLanDiscovery?(lanVisible: boolean): Promise<ServerConnectionSettings>;
   publishConnectionInvite?(inviteId?: string): Promise<ServerConnectionInvite>;
@@ -1368,10 +1373,10 @@ export const apiClient: StreamerApi = {
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   getInstallationStatus: () => request("/installation/status"),
   getCloudflareTunnel: () => request("/installation/cloudflare-tunnel"),
-  setWarpInvites: (requiresWarp) =>
+  setWarpInvites: (requiresWarp, warpTeam) =>
     request("/installation/cloudflare-tunnel/warp", {
       method: "PUT",
-      body: JSON.stringify({ requiresWarp }),
+      body: JSON.stringify({ requiresWarp, warpTeam }),
     }),
   getServerConnectionSettings: () => request("/installation/connection"),
   setLanDiscovery: (lanVisible) =>

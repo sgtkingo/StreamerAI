@@ -441,7 +441,7 @@ header .connection-icon {
   border-radius: 12px;
   background: #19191d;
 }
-.warp-invites label {
+.warp-invites .connection-row {
   justify-content: space-between;
   cursor: pointer;
 }
@@ -452,7 +452,11 @@ header .connection-icon {
   font-weight: 600;
   font-size: 15px;
 }
-#warp-invites-hint {
+#warp-team-hint {
+  grid-column: 1 / -1;
+}
+#warp-invites-hint,
+#warp-team-hint {
   display: block;
   margin-top: 5px;
   color: var(--slate);
@@ -669,6 +673,10 @@ header .connection-icon {
   }
 }
 @container (max-width: 420px) {
+  .warp-invites .cloudflare-tunnel__connection-value {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
   .cloudflare-guide__navigation button {
     gap: 5px;
     padding-inline: 5px;

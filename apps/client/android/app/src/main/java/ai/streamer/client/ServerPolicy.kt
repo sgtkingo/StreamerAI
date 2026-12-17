@@ -3,7 +3,25 @@ package ai.streamer.client
 import java.net.URI
 import java.net.URLDecoder
 
-data class ConnectionInput(val url: String, val serverId: String? = null, val invitation: String? = null, val requiresWarp: Boolean = false)
+data class ConnectionInput(
+    val url: String,
+    val serverId: String? = null,
+    val invitation: String? = null,
+    val requiresWarp: Boolean = false,
+    val warpTeam: String? = null,
+    val expiresAt: Long? = null,
+) {
+    fun withWarp(required: Boolean, team: String?, expiry: Long?): ConnectionInput {
+        if (!required) return this
+        require(url.startsWith("https://")) { "A WARP connection needs a secure server address." }
+        require(team == null || team.matches(Regex("[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"))) {
+            "Invalid Cloudflare organization. Request a new invitation."
+        }
+        return copy(requiresWarp = true, warpTeam = team, expiresAt = expiry?.takeIf { invitation != null && invitation != "manual" })
+    }
+
+    fun qrExpired(now: Long = System.currentTimeMillis()) = expiresAt != null && expiresAt <= now
+}
 
 object ServerPolicy {
     fun choices(first: String, others: List<String>): List<String> =
@@ -35,14 +53,19 @@ object ServerPolicy {
         if (!input.startsWith("streamerai://")) return ConnectionInput(origin(input))
         val uri = URI(input)
         require(uri.host == "connect" && uri.userInfo == null) { "Invalid server QR link." }
-        val query = (uri.rawQuery ?: "").split("&").associate { part -> val pieces = part.split("=", limit = 2); URLDecoder.decode(pieces[0], "UTF-8") to URLDecoder.decode(pieces.getOrElse(1) { "" }, "UTF-8") }
+        val query = mutableMapOf<String, String>()
+        for (part in uri.rawQuery.orEmpty().split("&")) {
+            val name = URLDecoder.decode(part.substringBefore('='), "UTF-8")
+            require(name !in query) { "Ambiguous connection link. Request a new invitation." }
+            query[name] = URLDecoder.decode(part.substringAfter('=', ""), "UTF-8")
+        }
         val id = query["serverId"]
         require(id == null || Regex("[a-zA-Z0-9:_-]{1,160}").matches(id)) { "Invalid server identity." }
         val url = query["url"] ?: ""
         val invitation = query["invitation"]
         val target = if (invitation == null) ConnectionInput(origin(url), id)
         else invitedConnection(url, id, invitation)
-        return target.copy(requiresWarp = query["warp"] == "1")
+        return target.withWarp(query["warp"] == "1", query["warpTeam"], query["expiresAt"]?.toLongOrNull())
     }
     fun invitedConnection(url: String, id: String?, invitation: String): ConnectionInput {
         val destination = origin(url)

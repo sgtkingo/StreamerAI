@@ -1,0 +1,5 @@
+<resources>
+    <string name="searching">Looking for your server…</string>
+    <string name="discovery_failed">Discovery is unavailable. Enter the server address below.</string>
+    <string name="no_browser">No browser is available to open this link.</string>
+</resources>

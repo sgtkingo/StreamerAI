@@ -123,19 +123,41 @@ it("restricts publication to the registered device and stops serving cancelled o
 it("returns WARP requirements by code and QR and clears them on rotation", async () => {
   const home = await homeServer();
   const { key, ...data } = invite(home);
-  const publish = (requiresWarp: unknown) =>
+  const publish = (requiresWarp: unknown, warpTeam?: unknown) =>
     f.request(route, {
       method: "POST",
       token: home.token,
-      data: { ...data, requiresWarp },
+      data: { ...data, requiresWarp, warpTeam },
     });
   expect((await publish("false")).status).toBe(400);
-  const { code } = (await (await publish(true)).json()) as { code: string };
+  expect((await publish(false, "home")).status).toBe(400);
+  for (const team of [
+    "",
+    "Home",
+    "home.example",
+    "-home",
+    "home-",
+    "a".repeat(64),
+    1,
+  ])
+    expect((await publish(true, team)).status).toBe(400);
+  expect((await publish(true)).status).toBe(200);
+  expect(await (await lookup({ key })).json()).toEqual({
+    origin: homeOrigin,
+    serverId: home.serverId,
+    requiresWarp: true,
+    expiresAt: f.now() + 300_000,
+  });
+  const { code } = (await (await publish(true, "home-42")).json()) as {
+    code: string;
+  };
   for (const query of [{ key }, { code }]) {
     expect(await (await lookup(query)).json()).toEqual({
       origin: homeOrigin,
       serverId: home.serverId,
       requiresWarp: true,
+      warpTeam: "home-42",
+      ...("key" in query ? { expiresAt: f.now() + 300_000 } : {}),
     });
   }
   expect((await publish(false)).status).toBe(200);

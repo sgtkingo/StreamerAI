@@ -4,6 +4,7 @@ import { toDataURL } from "qrcode";
 type Target = {
   origin: string;
   requiresWarp: boolean;
+  warpTeam?: string;
   serverId: string;
   accountId: string;
   householdId: string;
@@ -54,6 +55,7 @@ export class ConnectionInvites {
       !invite.cancelled &&
       invite.target.origin === target.origin &&
       invite.target.requiresWarp === target.requiresWarp &&
+      invite.target.warpTeam === target.warpTeam &&
       invite.target.serverId === target.serverId &&
       invite.target.accountId === target.accountId &&
       invite.target.householdId === target.householdId &&
@@ -119,7 +121,9 @@ export class ConnectionInvites {
       const { accountId, origin, serverId, householdId } = target;
       const response = await this.request("POST", accountId, {
         origin,
-        ...(target.requiresWarp ? { requiresWarp: true } : {}),
+        ...(target.requiresWarp
+          ? { requiresWarp: true, warpTeam: target.warpTeam }
+          : {}),
         serverId,
         householdId,
         qrHash,

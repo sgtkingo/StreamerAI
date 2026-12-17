@@ -221,7 +221,7 @@ describe("installation access", () => {
     advance(300_000);
     expect((await redeem(host, lastKey)).statusCode).toBe(403);
   });
-  it("cancels the existing invitation when switching the WARP requirement", async () => {
+  async function warpFixture() {
     const transport = vi.fn(async (_url: unknown, _init?: RequestInit) =>
       Response.json({ code: "012345", expiresAt: Date.now() + 300000 }),
     );
@@ -242,13 +242,18 @@ describe("installation access", () => {
         headers,
         payload: {},
       });
-    const toggle = (requiresWarp: boolean) =>
+    const toggle = (requiresWarp: boolean, warpTeam?: unknown) =>
       app.inject({
         method: "PUT",
         url: tunnelRoute + "/warp",
         headers,
-        payload: { requiresWarp },
+        payload: { requiresWarp, warpTeam },
       });
+    return { app, db, route, headers, publish, toggle, transport };
+  }
+  it("cancels the existing invitation when switching the WARP requirement", async () => {
+    const { app, route, headers, publish, toggle, transport } =
+      await warpFixture();
     expect((await publish()).statusCode).toBe(200);
     expect(JSON.parse(String(transport.mock.calls[0]![1]?.body)).origin).toBe(
       privateAddress,
@@ -274,6 +279,59 @@ describe("installation access", () => {
       invitationOrigin: privateAddress,
       inviteId: null,
     });
+  });
+  it("only replaces invitations for valid WARP team changes", async () => {
+    const { app, db, route, headers, publish, toggle, transport } =
+      await warpFixture();
+    expect((await toggle(true, "first")).statusCode).toBe(200);
+    expect((await publish()).statusCode).toBe(200);
+    const oldKey = new URL(qrUrls.at(-1)!).hash.slice(1);
+    transport.mockClear();
+    for (const team of [
+      "",
+      "Bad",
+      "home.example",
+      "-home",
+      "home-",
+      "a".repeat(64),
+      ["home"],
+    ])
+      expect((await toggle(true, team)).statusCode).toBe(400);
+    expect((await toggle(false, "home")).statusCode).toBe(400);
+    expect(transport).not.toHaveBeenCalled();
+    const updated = (await toggle(true, "home-42")).json();
+    expect(updated.warpTeam).toBe("home-42");
+    expect(
+      new URL(updated.advertisedConnectionLink).searchParams.get("warpTeam"),
+    ).toBe("home-42");
+    expect(transport.mock.lastCall?.[1]?.method).toBe("DELETE");
+    expect((await app.inject({ url: route, headers })).json()).toMatchObject({
+      warpTeam: "home-42",
+      inviteId: null,
+    });
+    const rejected = await app.inject({
+      method: "POST",
+      url: route + "/redeem",
+      headers: { host: new URL(privateAddress).host },
+      payload: { key: oldKey, serverId: db.settings.get("server.instanceId") },
+    });
+    expect(rejected.statusCode).toBe(403);
+    expect((await publish()).statusCode).toBe(200);
+    expect(
+      JSON.parse(String(transport.mock.lastCall?.[1]?.body)),
+    ).toMatchObject({ requiresWarp: true, warpTeam: "home-42" });
+    transport.mockClear();
+    expect((await toggle(true)).json().warpTeam).toBe("home-42");
+    expect(transport).not.toHaveBeenCalled();
+    expect((await toggle(true, null)).json()).not.toHaveProperty("warpTeam");
+    expect(transport.mock.lastCall?.[1]?.method).toBe("DELETE");
+    expect((await toggle(true, "home")).statusCode).toBe(200);
+    const disabled = (await toggle(false)).json();
+    expect(disabled).not.toHaveProperty("warpTeam");
+    expect(
+      new URL(disabled.advertisedConnectionLink).searchParams.has("warpTeam"),
+    ).toBe(false);
+    expect((await toggle(true)).json()).not.toHaveProperty("warpTeam");
   });
   it("requires a local owner and an advertised private HTTPS address for WARP", async () => {
     const { app } = fixture(undefined, "https://localhost");

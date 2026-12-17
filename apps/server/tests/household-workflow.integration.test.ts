@@ -156,7 +156,7 @@ it("resolves an owner's server code in the desktop chooser and revokes it throug
     method: "PUT",
     url: "/api/v1/installation/cloudflare-tunnel/warp",
     headers: admin,
-    payload: { requiresWarp: true },
+    payload: { requiresWarp: true, warpTeam: "cinema-home" },
   });
   expect(saved.statusCode).toBe(200);
   const url = "/api/v1/installation/connection/invite";
@@ -177,6 +177,7 @@ it("resolves an owner's server code in the desktop chooser and revokes it throug
     expectedServerId: database.settings.get("server.instanceId"),
     invitation: "manual",
     requiresWarp: true,
+    warpTeam: "cinema-home",
   });
   const removed = await app.inject({
     method: "DELETE",

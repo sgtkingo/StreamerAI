@@ -6,10 +6,16 @@ link containing the server ID. It cannot verify the Cloudflare configuration.
 Complete the checks below before sharing the link.
 
 When the private address is ready, enable **Use WARP for auto-connect**.
-The server shares its private HTTPS address. The hosted page and native
-clients prompt the recipient to connect Cloudflare One before opening the
-server. Changing this setting cancels the current invitation. Generate a
-fresh QR and code after the change.
+The server shares its private HTTPS address. To prefill sign-in, enter the
+short Zero Trust team name (for example, `home-cinema`) and choose **Save
+team**. Anyone who can resolve the QR or code can see this name. Leave it
+blank for manual entry. Never enter a token or password. Changing the team
+or the switch ends the current invitation. Disabling WARP clears the name.
+Generate a fresh QR and code after the change.
+
+For self-hosted StreamerAI Cloud deployments, apply the D1 migrations through
+`0015_connection_warp_team.sql` before updating the Worker. Older clients
+can continue using the WARP prompt without the team name.
 
 The switch is off by default. It controls invitations independently of
 the WARP connection on the device used to administer the server. Keep
@@ -102,6 +108,30 @@ return `10.20.30.40`. Omit the scheme and port in this rule.
 
 ## 6. Connect and test a device
 
+On a new device, open the invitation or enter the server code. Check the
+address and team with the owner before continuing. This organization can
+manage traffic on your device. Keep existing work registrations unless
+your administrator approves a change.
+
+- **Android** offers Google Play when Cloudflare One Agent is missing.
+  Return to StreamerAI after installing it. Open the agent, confirm the
+  team, sign in, approve the VPN profile and enable WARP. Return to the app
+  to check the server. If the agent cannot open the enrollment link, enter
+  the team manually.
+- **Windows** offers to download and verify the Cloudflare installer.
+  Complete setup and accept Cloudflare's terms in the official client.
+- **Linux** offers the [official repository instructions](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/linux-package-repository/).
+  Configure Cloudflare's signed repository before using the package command.
+- **Windows and Linux** use `warp-cli` when available. Confirm each sign-in
+  and connection prompt, complete authentication in the browser, then check
+  the server. When registration cannot be determined, use the official
+  client to sign in manually.
+- **iPhone and iPad** can use the hosted page in Safari. Connect Cloudflare
+  One Agent first, then choose **Continue in this browser**.
+
+Invitations rotate after five minutes. If a QR expires during setup, use a
+fresh one or request manual approval. Keep the existing Cloudflare setup.
+
 On a Windows PC running the StreamerAI desktop client, open **Devices**
 in the guide and choose **Install Cloudflare One on this PC**. Confirm in
 the native dialog and complete Windows setup. The client checks the pinned
@@ -109,7 +139,7 @@ installer size and SHA-256 before opening it. Enter the short team name,
 choose **Start Cloudflare sign-in** and complete authentication in the
 browser. An existing registration is never deleted by StreamerAI.
 
-For other platforms or a browser, use the official download link.
+To set up and check access manually, follow these steps.
 
 1. [Install Cloudflare One Client](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/).
    Sign in with the organization’s short team name and wait for **Connected**.

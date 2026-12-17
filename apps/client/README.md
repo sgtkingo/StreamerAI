@@ -57,6 +57,8 @@ profile routes both DNS and the server IP. Choose **Retry now** after connecting
 When moving to a new hostname, approve the device again in StreamerAI.
 The client saves the new server after checking its identity and loading the page.
 
-Connection links have the form `streamerai://connect?url=<encoded-server-origin>&serverId=<server-id>`. Android camera apps can open these links; a URL or link can also be pasted into the chooser. No QR-scanning permission is required by this app.
+Connection links have the form `streamerai://connect?url=<encoded-server-origin>&serverId=<server-id>`. You can paste a server address or connection link into the chooser. On Android, **Scan QR code** requests camera access only when you scan. The scanner accepts StreamerAI Cloud pairing invitations only. Camera access is optional. A phone camera can also open the hosted page, where **Open StreamerAI app** hands off to the client and **Continue in this browser** works without a native client, including on iPhone and iPad.
+
+The server owner can show a QR and six-digit server code in **Administration → Device access → Connection**. Treat the QR as a one-time viewer credential. Entering the digits instead starts a separate request for owner approval. If installation takes longer than the five-minute invitation, use a fresh QR or request approval. Cloudflare enrollment is separate and need not be repeated.
 
 Local HTTP is supported for loopback, private LAN addresses and local hostnames; use HTTPS outside the LAN. For a locally issued HTTPS certificate, install its CA certificate in the operating system's trust store. The app keeps certificate verification enabled. Remote pages have no Node.js access or native JavaScript bridge, cannot navigate the native chooser, and open external HTTPS links in the system browser.

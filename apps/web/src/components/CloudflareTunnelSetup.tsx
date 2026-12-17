@@ -69,6 +69,9 @@ export function CloudflareTunnelSetup({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [routeMessage, setRouteMessage] = useState("");
   const [routeError, setRouteError] = useState("");
+  const [team, setTeam] = useState("");
+  const validTeam =
+    !team || /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
 
   useEffect(() => {
     let active = true;
@@ -77,6 +80,7 @@ export function CloudflareTunnelSetup({
       .then((value) => {
         if (!active) return;
         setStatus(value);
+        setTeam(value.warpTeam ?? "");
       })
       .catch((cause: unknown) => {
         if (active) setError(safeErrorMessage(cause));
@@ -101,14 +105,18 @@ export function CloudflareTunnelSetup({
           ? "HTTPS address set"
           : "HTTPS address not set";
 
-  async function changeWarp(requiresWarp: boolean) {
+  async function changeWarp(requiresWarp: boolean, warpTeam?: string | null) {
     if (busy || !api.setWarpInvites) return;
     setBusy(true);
     setRouteMessage("");
     setRouteError("");
     try {
-      const next = await api.setWarpInvites(requiresWarp);
+      const next =
+        warpTeam === undefined
+          ? await api.setWarpInvites(requiresWarp)
+          : await api.setWarpInvites(requiresWarp, warpTeam);
       setStatus(next);
+      setTeam(next.warpTeam ?? "");
       onChanged?.();
       setRouteMessage(
         "Saved. Show a new QR and server code to share this route.",
@@ -158,6 +166,52 @@ export function CloudflareTunnelSetup({
                 }
               />
             </label>
+            {status.requiresWarp && (
+              <form
+                className="cloudflare-tunnel__connection-value"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (validTeam && team !== (status.warpTeam ?? ""))
+                    void changeWarp(true, team || null);
+                }}
+              >
+                <label className="field">
+                  <span>Team name for invitations (optional)</span>
+                  <input
+                    value={team}
+                    disabled={busy}
+                    placeholder="your-team"
+                    autoCapitalize="none"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-invalid={!validTeam}
+                    aria-describedby="warp-team-hint"
+                    onChange={(event) => {
+                      setTeam(event.currentTarget.value.trim().toLowerCase());
+                      setRouteError("");
+                      setRouteMessage("");
+                    }}
+                  />
+                </label>
+                <button
+                  className="button button--secondary"
+                  type="submit"
+                  disabled={
+                    busy || !validTeam || team === (status.warpTeam ?? "")
+                  }
+                >
+                  Save team
+                </button>
+                <span
+                  id="warp-team-hint"
+                  role={validTeam ? undefined : "alert"}
+                >
+                  {validTeam
+                    ? "Include your Cloudflare Zero Trust team name to prefill sign-in. Anyone with the QR or code can see it. Leave blank for manual setup. Saving ends the current invitation."
+                    : "Enter only the short team name (1–63 letters, digits or internal hyphens)."}
+                </span>
+              </form>
+            )}
             {routeError && <p role="alert">{routeError}</p>}
             {routeMessage && <p role="status">{routeMessage}</p>}
           </div>

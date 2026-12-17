@@ -1,4 +1,5 @@
 import { normalizeServerUrl } from "@streamer-ai/discovery";
+import { validTeam } from "./warp-setup.js";
 
 const cloudOrigin = "https://cloud.streamer-ai.workers.dev";
 const qrKey = /^[0-9a-f]{64}$/;
@@ -46,6 +47,8 @@ export async function resolveCloudConnection(
     origin?: unknown;
     serverId?: unknown;
     requiresWarp?: unknown;
+    warpTeam?: unknown;
+    expiresAt?: unknown;
   };
   if (
     typeof data.origin !== "string" ||
@@ -58,8 +61,19 @@ export async function resolveCloudConnection(
     url: data.origin,
     serverId: data.serverId,
     invitation: key || "manual",
-    ...(data.requiresWarp === true ? { warp: "1" } : {}),
   }).toString();
+  if (data.requiresWarp === true) {
+    link.searchParams.set("warp", "1");
+    if (data.warpTeam != null) {
+      if (!validTeam(data.warpTeam))
+        throw new Error(
+          "Invalid Cloudflare organization. Request a new invitation.",
+        );
+      link.searchParams.set("warpTeam", data.warpTeam);
+    }
+    if (key && Number.isSafeInteger(data.expiresAt))
+      link.searchParams.set("expiresAt", String(data.expiresAt));
+  }
   return link.href;
 }
 
@@ -110,6 +124,8 @@ export function parseConnectionInput(value: unknown): {
   expectedServerId?: string;
   invitation?: string;
   requiresWarp?: boolean;
+  warpTeam?: string;
+  expiresAt?: number;
 } {
   if (typeof value !== "string" || value.length > 4096)
     throw new Error("Enter a server address or scan its connection QR code.");
@@ -122,6 +138,18 @@ export function parseConnectionInput(value: unknown): {
       throw new Error("Invalid server identity.");
     const url = normalizeServerUrl(link.searchParams.get("url") ?? "");
     const invitation = link.searchParams.get("invitation");
+    const warp = link.searchParams.get("warp") === "1";
+    const team = link.searchParams.get("warpTeam");
+    if (warp && !url.startsWith("https://"))
+      throw new Error("A WARP connection needs a secure server address.");
+    if (
+      warp &&
+      team !== null &&
+      (!validTeam(team) || link.searchParams.getAll("warpTeam").length !== 1)
+    )
+      throw new Error(
+        "Invalid Cloudflare organization. Request a new invitation.",
+      );
     if (
       invitation !== null &&
       (!serverId ||
@@ -129,11 +157,20 @@ export function parseConnectionInput(value: unknown): {
         (invitation !== "manual" && !qrKey.test(invitation)))
     )
       throw new Error("Invalid server invitation.");
+    const expiresAt = Number(link.searchParams.get("expiresAt"));
+    const expiringQR =
+      warp &&
+      invitation &&
+      invitation !== "manual" &&
+      Number.isSafeInteger(expiresAt) &&
+      expiresAt > 0;
     return {
       url,
       ...(serverId ? { expectedServerId: serverId } : {}),
       ...(invitation ? { invitation } : {}),
-      ...(link.searchParams.get("warp") === "1" ? { requiresWarp: true } : {}),
+      ...(warp ? { requiresWarp: true } : {}),
+      ...(warp && team ? { warpTeam: team } : {}),
+      ...(expiringQR ? { expiresAt } : {}),
     };
   }
   return { url: normalizeServerUrl(value) };

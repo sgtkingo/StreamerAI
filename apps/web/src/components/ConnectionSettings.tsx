@@ -281,8 +281,13 @@ export function ConnectionSettings({
                     <AdminIcon name="cloud" />
                     <span>
                       <strong>Cloudflare One (WARP) required</strong> · Connect
-                      the new device to WARP before using the private server
-                      address.
+                      the new device to{" "}
+                      {settings.warpTeam ? (
+                        <b>{settings.warpTeam}</b>
+                      ) : (
+                        "your team"
+                      )}{" "}
+                      in Cloudflare One before opening the private address.
                     </span>
                   </div>
                 )}

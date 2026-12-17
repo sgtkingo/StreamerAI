@@ -17,7 +17,8 @@ export const connectionPage = `<!doctype html>
 <p id="message" role="status"></p>
 <div id="actions" hidden>
 <strong id="destination"></strong>
-<p id="warp-required" hidden><strong>Cloudflare One (WARP) required</strong><br>Open the Cloudflare One Client app on this device. Sign in to your organization and connect before continuing.</p>
+<p id="warp-required" hidden><strong>Cloudflare One (WARP) required</strong><br>In Cloudflare One, sign in to <strong id="warp-team">your organization</strong> and connect. Continue only if you recognize the organization. It can manage network traffic on this device.
+<a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/" target="_blank" rel="noopener noreferrer">Cloudflare One setup guide ↗</a></p>
 <p id="next"></p>
 <a class="primary" id="open-app">Open StreamerAI app</a>
 <a id="open-browser">Continue in this browser</a>
@@ -49,6 +50,7 @@ button:hover,a:hover{border-color:#ff727c}
 :focus-visible{outline:2px solid #ff727c;outline-offset:3px}
 #destination{display:block;overflow-wrap:anywhere;color:#97e7c2}
 #warp-required{padding:14px;border:1px solid #735336;border-radius:10px;background:#312419;color:#f6cb97;margin-bottom:12px}
+#warp-team{overflow-wrap:anywhere}
 #message{margin:18px 0 0;color:#ffb5b9}
 #message:empty{display:none}
 `;
@@ -81,7 +83,7 @@ async function findServer(input) {
     if (response.status === 404) throw new Error("This invitation has expired or is no longer available. Ask the server owner for a new code.");
     if (response.status === 429) throw new Error("Too many attempts. Wait a few minutes and try again.");
     if (!response.ok) throw new Error("Cloud pairing is unavailable. Try again when you are online.");
-    const { origin, serverId, requiresWarp } = await response.json();
+    const { origin, serverId, requiresWarp, warpTeam, expiresAt } = await response.json();
     const destination = new URL(origin);
     if (destination.protocol !== "https:" || destination.origin !== origin || !/^[0-9a-f-]{36}$/.test(serverId))
       throw new Error("Invalid server information.");
@@ -90,7 +92,17 @@ async function findServer(input) {
     const app = new URL("streamerai://connect");
     app.search = new URLSearchParams({ url: origin, serverId, invitation }).toString();
     document.getElementById("warp-required").hidden = requiresWarp !== true;
-    if (requiresWarp === true) app.searchParams.set("warp","1");
+    if (requiresWarp === true) {
+      app.searchParams.set("warp","1");
+      if (warpTeam != null) {
+        if (typeof warpTeam !== "string" || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(warpTeam))
+          throw new Error("Invalid Cloudflare organization.");
+        app.searchParams.set("warpTeam", warpTeam);
+      }
+      document.getElementById("warp-team").textContent = warpTeam || "your organization";
+      if (input.key && Number.isSafeInteger(expiresAt) && expiresAt > 0)
+        app.searchParams.set("expiresAt", String(expiresAt));
+    }
     openApp.href = app.href;
     openBrowser.href = destination.href;
     actions.hidden = false;

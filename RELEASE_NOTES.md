@@ -6,7 +6,15 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Share an optional Cloudflare Zero Trust team name with WARP invitations.
+  Android, Windows and Linux guide new devices through installation, sign-in
+  and a check of the private server.
+- Scan a pairing QR directly in the Android app or enter the six-digit
+  server code without camera access.
+- The Android client has a new launcher icon, a two-column layout for wider
+  screens and a separate pairing guide. Open the info button for updates.
 
 ## v0.23.0 (2026-12-17)
 

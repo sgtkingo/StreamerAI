@@ -155,6 +155,57 @@ it("enables the WARP prompt and retires the displayed code", async () => {
   ).toHaveTextContent(advertisedOrigin);
 });
 
+it("loads, validates, saves and clears the optional team for WARP invitations", async () => {
+  const status = {
+    available: true,
+    canManage: true,
+    requiresWarp: true,
+    advertisedOrigin: "https://private.example.test:8445",
+  };
+  const api = {
+    getCloudflareTunnel: vi
+      .fn()
+      .mockResolvedValue({ ...status, warpTeam: "old-team" }),
+    setWarpInvites: vi
+      .fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce({ ...status, warpTeam: "home-1" })
+      .mockResolvedValueOnce(status),
+    getServerConnectionSettings: vi.fn().mockResolvedValue({
+      cloudAvailable: true,
+      cloudLinked: true,
+      requiresWarp: true,
+      warpTeam: "old-team",
+      invitationOrigin: status.advertisedOrigin,
+    }),
+  };
+  render(
+    <ConnectionSettings api={api as unknown as StreamerApi} pairedAccess />,
+  );
+  const field = await screen.findByLabelText(/Team name for invitations/);
+  const save = screen.getByRole("button", { name: "Save team" });
+  expect(field).toHaveValue("old-team");
+  expect(screen.getByText("old-team")).toBeVisible();
+  expect(save).toBeDisabled();
+  for (const invalid of ["-bad", "team.", "bad-", "a".repeat(64), "bad name"]) {
+    fireEvent.change(field, { target: { value: invalid } });
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(save).toBeDisabled();
+  }
+  fireEvent.change(field, { target: { value: " HOME-1 " } });
+  await act(async () => fireEvent.click(save));
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(field).toHaveValue("home-1");
+  expect(api.getServerConnectionSettings).toHaveBeenCalledOnce();
+  await act(async () => fireEvent.click(save));
+  expect(api.setWarpInvites).toHaveBeenLastCalledWith(true, "home-1");
+  expect(save).toBeDisabled();
+  fireEvent.change(field, { target: { value: "" } });
+  await act(async () => fireEvent.click(save));
+  expect(api.setWarpInvites).toHaveBeenLastCalledWith(true, null);
+  expect(save).toBeDisabled();
+});
+
 it("rotates the displayed invitation after five minutes and stops when the owner stops sharing", async () => {
   const { publishConnectionInvite, stopConnectionInvite } =
     await showInvitation();

@@ -39,6 +39,10 @@ const COOKIE = "streamer_installation";
 const PAIR_COOKIE = "streamer_local_pair";
 const STATE = "server.localAccess";
 const WARP_INVITES = "server.warpInvites";
+const WARP_TEAM = "server.warpTeam";
+const validWarpTeam = (team: unknown): team is string =>
+  typeof team === "string" &&
+  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
 const TUNNEL_ROUTE = "/api/v1/installation/cloudflare-tunnel";
 const CONNECTION_ROUTE = "/api/v1/installation/connection";
 const REDEEM_INVITE_ROUTE = `${CONNECTION_ROUTE}/redeem`;
@@ -233,10 +237,15 @@ export class LocalAccessService {
   get webOrigin() {
     return this.options.origin;
   }
-  private connectionLink(origin: string, requiresWarp = false) {
+  private connectionLink(
+    origin: string,
+    requiresWarp: boolean,
+    warpTeam?: string,
+  ) {
     const link = new URL("streamerai://connect");
     link.searchParams.set("url", origin);
     if (requiresWarp) link.searchParams.set("warp", "1");
+    if (requiresWarp && warpTeam) link.searchParams.set("warpTeam", warpTeam);
     link.searchParams.set(
       "serverId",
       this.database.settings.get<string>("server.instanceId")!,
@@ -246,20 +255,26 @@ export class LocalAccessService {
   private get requiresWarp() {
     return this.database.settings.get<boolean>(WARP_INVITES) === true;
   }
+  private warpPolicy() {
+    const requiresWarp = this.requiresWarp;
+    const team = requiresWarp && this.database.settings.get(WARP_TEAM);
+    return { requiresWarp, warpTeam: validWarpTeam(team) ? team : undefined };
+  }
   private advertisedHttpsOrigin() {
     if (!this.options.advertiseUrl) return null;
     return this.httpsOrigin(this.options.advertiseUrl);
   }
   private tunnelStatus() {
     const advertisedOrigin = this.enabled ? this.advertisedHttpsOrigin() : null;
-    const requiresWarp = this.requiresWarp;
+    const { requiresWarp, warpTeam } = this.warpPolicy();
     return {
       available: this.enabled,
       canManage: this.enabled,
       requiresWarp,
+      warpTeam,
       advertisedOrigin,
       advertisedConnectionLink: advertisedOrigin
-        ? this.connectionLink(advertisedOrigin, requiresWarp)
+        ? this.connectionLink(advertisedOrigin, requiresWarp, warpTeam)
         : null,
     };
   }
@@ -289,7 +304,7 @@ export class LocalAccessService {
         this.householdAccountId(),
       ).cloudUserId,
       invitationOrigin: this.invitationOrigin(),
-      requiresWarp: this.requiresWarp,
+      ...this.warpPolicy(),
       inviteId:
         this.connectionInvites?.currentId(this.invitationTarget()) ?? null,
     };
@@ -310,7 +325,7 @@ export class LocalAccessService {
       householdId,
       origin,
       serverId,
-      requiresWarp: this.requiresWarp,
+      ...this.warpPolicy(),
     };
   }
   isSetupSession(request: FastifyRequest): boolean {
@@ -455,8 +470,11 @@ export class LocalAccessService {
         return reply
           .code(403)
           .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
-      const { requiresWarp } = record(request.body);
-      if (typeof requiresWarp !== "boolean")
+      const { requiresWarp, warpTeam } = record(request.body);
+      if (
+        typeof requiresWarp !== "boolean" ||
+        (warpTeam != null && (!requiresWarp || !validWarpTeam(warpTeam)))
+      )
         return reply
           .code(400)
           .send({ error: { code: "INVALID_CONNECTION_SETTINGS" } });
@@ -464,7 +482,16 @@ export class LocalAccessService {
         return reply
           .code(409)
           .send({ error: { code: "CONNECTION_ADDRESS_REQUIRED" } });
-      if (requiresWarp !== this.requiresWarp) {
+      const current = this.warpPolicy();
+      // Older clients only send the switch. An explicit null clears the team.
+      const nextTeam =
+        !requiresWarp || warpTeam === null
+          ? undefined
+          : (warpTeam ?? current.warpTeam);
+      if (
+        requiresWarp !== current.requiresWarp ||
+        nextTeam !== current.warpTeam
+      ) {
         try {
           await this.connectionInvites?.stopForRouteChange(
             this.householdAccountId(),
@@ -476,7 +503,11 @@ export class LocalAccessService {
               .send({ error: { code: error.code } });
           throw error;
         }
-        this.database.settings.set(WARP_INVITES, requiresWarp);
+        this.database.transaction(() => {
+          this.database.settings.set(WARP_INVITES, requiresWarp);
+          if (nextTeam) this.database.settings.set(WARP_TEAM, nextTeam);
+          else this.database.settings.delete(WARP_TEAM);
+        });
       }
       return this.tunnelStatus();
     });
