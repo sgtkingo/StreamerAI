@@ -1,6 +1,7 @@
 import type { ProfileDraft } from "../../api/client";
 import { PlaybackLanguageFields } from "../PlaybackLanguageFields";
 import { ThemeSelect } from "../../theme/ThemeSelect";
+import { ThemePerformanceToggle } from "../../theme/ThemePerformanceToggle";
 import { mergeAppearancePreferences } from "@streamer-ai/contracts";
 import { AppearanceInfluenceFields } from "../../theme/AppearanceInfluenceFields";
 
@@ -18,9 +19,14 @@ const preferences = [
 interface ProfileStepProps {
   profile: ProfileDraft;
   onChange: (profile: ProfileDraft) => void;
+  onMotionOverride: (allow: boolean) => void;
 }
 
-export function ProfileStep({ profile, onChange }: ProfileStepProps) {
+export function ProfileStep({
+  profile,
+  onChange,
+  onMotionOverride,
+}: ProfileStepProps) {
   const togglePreference = (preference: string) => {
     const next = profile.preferences.includes(preference)
       ? profile.preferences.filter((item) => item !== preference)
@@ -111,22 +117,16 @@ export function ProfileStep({ profile, onChange }: ProfileStepProps) {
               }
             />
           </div>
-          <label className="theme-checkbox">
-            <input
-              type="checkbox"
-              checked={profile.appearance.ambientMotion}
-              onChange={(event) =>
-                onChange({
-                  ...profile,
-                  appearance: {
-                    ...profile.appearance,
-                    ambientMotion: event.target.checked,
-                  },
-                })
-              }
-            />
-            <span>Ambient motion</span>
-          </label>
+          <ThemePerformanceToggle
+            locale={profile.locale}
+            onChange={(patch, allowMotion) => {
+              if (allowMotion !== undefined) onMotionOverride(allowMotion);
+              onChange({
+                ...profile,
+                appearance: { ...profile.appearance, ...patch },
+              });
+            }}
+          />
         </fieldset>
         <fieldset className="preference-fieldset">
           <legend>What do you enjoy?</legend>

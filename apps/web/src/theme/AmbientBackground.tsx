@@ -135,19 +135,16 @@ function createSprite(
 export function AmbientBackground({
   theme,
   enabled = true,
-  animateDespiteReducedMotion = false,
   paused = false,
 }: {
   theme: ResolvedTheme;
   enabled?: boolean;
-  animateDespiteReducedMotion?: boolean;
   paused?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layerRef = useRef<HTMLDivElement>(null);
   const springAgeRef = useRef(0);
   const winterIceRef = useRef(createWinterIce());
-  const motionPreferenceRef = useRef<MediaQueryList>();
   const pausedRef = useRef(paused);
   const synchronizeRef = useRef<() => void>(() => undefined);
   const christmas = theme.id === "christmas";
@@ -220,13 +217,6 @@ export function AmbientBackground({
       typeof CanvasRenderingContext2D === "undefined"
     )
       return clearWinter;
-    // Retain the media query across weather changes so preference events keep
-    // reaching the active scene after the previous scene removes its listener.
-    const reducedMotion = animateDespiteReducedMotion
-      ? undefined
-      : (motionPreferenceRef.current ??= window.matchMedia?.(
-          "(prefers-reduced-motion: reduce)",
-        ));
     const context = canvas.getContext("2d", { alpha: true });
     if (!context) return clearWinter;
 
@@ -370,7 +360,7 @@ export function AmbientBackground({
           winterIceRef.current.age - lastWinterPaint >= 0.125
         ) {
           lastWinterPaint = winterIceRef.current.age;
-          paintWinter(Boolean(reducedMotion?.matches));
+          paintWinter(false);
           layerRef.current?.style.setProperty(
             "--winter-cloud-drift",
             `${(Math.sin(winterIceRef.current.age / 30) * 14).toFixed(2)}px`,
@@ -663,16 +653,10 @@ export function AmbientBackground({
     };
 
     const canAnimate = () =>
-      !disposed &&
-      !pausedRef.current &&
-      !document.hidden &&
-      !reducedMotion?.matches;
+      !disposed && !pausedRef.current && !document.hidden;
     const animate = (time: number) => {
       frame = 0;
-      if (!canAnimate()) {
-        if (!disposed && reducedMotion?.matches) synchronize();
-        return;
-      }
+      if (!canAnimate()) return;
       if (time - lastFrame >= frameInterval) {
         const started = performance.now();
         draw(time, Math.min((time - (lastFrame || time)) / 1000, 0.08));
@@ -692,13 +676,8 @@ export function AmbientBackground({
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       lastFrame = 0;
-      // Reduced motion renders the atmosphere through static CSS only.
-      const still = Boolean(reducedMotion?.matches);
-      canvas.style.visibility = still ? "hidden" : "visible";
-      if (still) searchSplash?.hide();
-      paintWinter(still);
       if (layerRef.current) {
-        layerRef.current.dataset.static = String(still);
+        layerRef.current.dataset.static = "false";
         layerRef.current.dataset.paused = String(!canAnimate());
       }
       if (canAnimate()) frame = requestAnimationFrame(animate);
@@ -721,7 +700,6 @@ export function AmbientBackground({
     window.addEventListener("focus", synchronize);
     window.addEventListener("resize", handleResize);
     document.addEventListener("visibilitychange", synchronize);
-    reducedMotion?.addEventListener("change", synchronize);
     return () => {
       disposed = true;
       searchSplash?.hide();
@@ -733,9 +711,8 @@ export function AmbientBackground({
       window.removeEventListener("focus", synchronize);
       window.removeEventListener("resize", handleResize);
       document.removeEventListener("visibilitychange", synchronize);
-      reducedMotion?.removeEventListener("change", synchronize);
     };
-  }, [sceneTheme, enabled, animateDespiteReducedMotion]);
+  }, [sceneTheme, enabled]);
 
   useEffect(() => {
     // Only a committed playback change may stop the running frame loop.

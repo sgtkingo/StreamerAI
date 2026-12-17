@@ -13,6 +13,7 @@ import {
   toDateTimeLocal,
 } from "./clock";
 import { ThemeSelect } from "./ThemeSelect";
+import { ThemePerformanceToggle } from "./ThemePerformanceToggle";
 import { AppearanceInfluenceFields } from "./AppearanceInfluenceFields";
 import { useTheme } from "./ThemeProvider";
 import { useLocalClock } from "./useLocalClock";
@@ -305,144 +306,82 @@ export function AppearanceSettings({
                 )
               }
             />
-            <div className="theme-motion-options">
-              <label className="theme-checkbox theme-motion-toggle">
-                <input
-                  type="checkbox"
-                  checked={theme.appearance.ambientMotion}
-                  onChange={(event) =>
-                    theme.setAppearance({ ambientMotion: event.target.checked })
-                  }
-                />
-                <span>Ambient motion</span>
-              </label>
-              <label className="theme-checkbox theme-fix-toggle">
-                <input
-                  type="checkbox"
-                  checked={fixed}
-                  disabled={cinematic}
-                  title={
-                    fixed
-                      ? "Uncheck to return to automatic theme settings"
-                      : "Check to fix the current season, weather and lighting"
-                  }
-                  onChange={(event) => {
-                    if (theme.resolvedTheme.id === "cinematic") return;
-                    if (!event.target.checked) {
-                      theme.setAppearance({
-                        mode: "auto",
-                        weatherOverride: "auto",
-                        daylightOverride: "auto",
-                      });
-                      return;
-                    }
-                    theme.setAppearance({
-                      mode: theme.resolvedTheme.id,
-                      weatherOverride:
-                        theme.resolvedTheme.weatherEffect === "none"
-                          ? "clear"
-                          : theme.resolvedTheme.weatherEffect,
-                      daylightOverride: theme.resolvedTheme.period,
-                    });
-                  }}
-                />
-                <svg
-                  className="theme-lock-icon"
-                  data-lock-state={fixed ? "locked" : "unlocked"}
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  aria-hidden="true"
-                >
-                  <rect x="5" y="10" width="14" height="11" rx="2" />
-                  <path
-                    d={
-                      fixed
-                        ? "M8 10V6a4 4 0 0 1 8 0v4"
-                        : "M8 10V6a4 4 0 0 1 7.5-2"
-                    }
-                  />
-                  <path d="M12 14v3" />
-                </svg>
-                <span>
-                  Use current theme as fixed{" "}
-                  <InfoTip label="About fixing the current theme">
-                    Keeps the current season, weather and lighting in place
-                    instead of changing them automatically. Turn it off to
-                    resume automatic appearance settings.
-                  </InfoTip>
-                </span>
-              </label>
-            </div>
-          </div>
-          <div className="theme-motion-options theme-performance-option">
-            <label className="theme-checkbox">
+            <label className="theme-checkbox theme-fix-toggle">
               <input
                 type="checkbox"
-                checked={theme.appearance.optimizePerformance}
-                onChange={(event) =>
-                  theme.setAppearance({
-                    optimizePerformance: event.target.checked,
-                  })
+                checked={fixed}
+                disabled={cinematic}
+                title={
+                  fixed
+                    ? "Uncheck to return to automatic theme settings"
+                    : "Check to fix the current season, weather and lighting"
                 }
+                onChange={(event) => {
+                  if (theme.resolvedTheme.id === "cinematic") return;
+                  if (!event.target.checked) {
+                    theme.setAppearance({
+                      mode: "auto",
+                      weatherOverride: "auto",
+                      daylightOverride: "auto",
+                    });
+                    return;
+                  }
+                  theme.setAppearance({
+                    mode: theme.resolvedTheme.id,
+                    weatherOverride:
+                      theme.resolvedTheme.weatherEffect === "none"
+                        ? "clear"
+                        : theme.resolvedTheme.weatherEffect,
+                    daylightOverride: theme.resolvedTheme.period,
+                  });
+                }}
               />
+              <svg
+                className="theme-lock-icon"
+                data-lock-state={fixed ? "locked" : "unlocked"}
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.6"
+                aria-hidden="true"
+              >
+                <rect x="5" y="10" width="14" height="11" rx="2" />
+                <path
+                  d={
+                    fixed
+                      ? "M8 10V6a4 4 0 0 1 8 0v4"
+                      : "M8 10V6a4 4 0 0 1 7.5-2"
+                  }
+                />
+                <path d="M12 14v3" />
+              </svg>
               <span>
-                {locale === "cs"
-                  ? "Optimalizace pro rychlost a plynulost"
-                  : locale === "de"
-                    ? "Für eine schnelle und flüssige Darstellung optimieren"
-                    : "Optimize for speed and smoothness"}
+                Use current theme as fixed{" "}
+                <InfoTip label="About fixing the current theme">
+                  Keeps the current season, weather and lighting in place
+                  instead of changing them automatically. Turn it off to resume
+                  automatic appearance settings.
+                </InfoTip>
               </span>
             </label>
-            <InfoTip
-              label={
-                locale === "cs"
-                  ? "O optimalizaci motivu"
-                  : locale === "de"
-                    ? "Über die Designoptimierung"
-                    : "About theme performance"
-              }
-            >
-              {locale === "cs"
-                ? "Zastaví animace deště a dalších efektů. Zachová sezónu, počasí a osvětlení."
-                : locale === "de"
-                  ? "Stoppt Regenanimationen und andere Effekte. Jahreszeit, Wetter und Beleuchtung bleiben erhalten."
-                  : "Stops rain animations and other effects while keeping the selected season, weather and lighting."}
-            </InfoTip>
           </div>
-          {!cinematic &&
-            theme.appearance.ambientMotion &&
-            !theme.appearance.optimizePerformance && (
-              <div className="theme-reduced-motion">
-                <p className="settings-note">
-                  {locale === "cs"
-                    ? "Toto zařízení má zapnuté omezení pohybu. Animace počasí a sezónních motivů jsou ve výchozím nastavení pozastavené."
-                    : locale === "de"
-                      ? "Auf diesem Gerät ist die Bewegung reduziert. Wetter- und Jahreszeitenanimationen sind standardmäßig pausiert."
-                      : "This device requests reduced motion. Weather and seasonal animations are paused by default."}
-                </p>
-                <label className="theme-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={environment.animateDespiteReducedMotion === true}
-                    onChange={(event) =>
-                      updateEnvironment({
-                        ...environment,
-                        animateDespiteReducedMotion: event.target.checked,
-                      })
-                    }
-                  />
-                  <span>
-                    {locale === "cs"
-                      ? "Povolit animace motivu na tomto zařízení"
-                      : locale === "de"
-                        ? "Designanimationen auf diesem Gerät zulassen"
-                        : "Allow theme animations on this device"}
-                  </span>
-                </label>
-              </div>
-            )}
+          <ThemePerformanceToggle
+            locale={locale}
+            onChange={(patch, allowMotion) => {
+              if (allowMotion !== undefined) {
+                updateEnvironment({
+                  ...environment,
+                  animateDespiteReducedMotion: allowMotion,
+                });
+              }
+              if (
+                patch.optimizePerformance !==
+                  theme.appearance.optimizePerformance ||
+                patch.ambientMotion !== undefined
+              )
+                theme.setAppearance(patch);
+            }}
+          />
           <p className="settings-note">
             Seasonal blends the season, local time and optional weather.
             Cinematic keeps the original black, white and red.

@@ -16,7 +16,10 @@ import {
 } from "@streamer-ai/contracts";
 import type { ProfileDraft, StreamerApi } from "../../api/client";
 import { ThemeProvider, useTheme } from "../../theme/ThemeProvider";
-import { CHOOSER_APPEARANCE_STORAGE_KEY } from "../../theme/storage";
+import {
+  CHOOSER_APPEARANCE_STORAGE_KEY,
+  readDeviceEnvironment,
+} from "../../theme/storage";
 import { Onboarding } from "./Onboarding";
 
 vi.mock("../../theme/AmbientBackground", () => ({
@@ -96,7 +99,10 @@ function createApi(completeSetup = vi.fn().mockResolvedValue(undefined)) {
   } as unknown as StreamerApi;
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 describe("onboarding appearance", () => {
   it("accepts and confirms a PIN using the on-screen keypad", async () => {
@@ -230,6 +236,20 @@ describe("onboarding appearance", () => {
     expect(api.setProfilePin).not.toHaveBeenCalled();
   });
 
+  it("keeps the reduced motion exception in the preview when setup is cancelled", () => {
+    vi.stubGlobal("matchMedia", () =>
+      Object.assign(new EventTarget(), { matches: true }),
+    );
+    render(<Flow api={createApi()} onComplete={vi.fn()} onCancel={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
+    const optimize = screen.getByLabelText("Optimize for speed and smoothness");
+    expect(optimize).toBeChecked();
+    fireEvent.click(optimize);
+    expect(optimize).not.toBeChecked();
+    fireEvent.click(screen.getByRole("button", { name: "Exit setup" }));
+    expect(readDeviceEnvironment().animateDespiteReducedMotion).toBeUndefined();
+  });
+
   it("previews the choice immediately and saves it only with successful setup completion", async () => {
     const previous = AppearancePreferencesSchema.parse({
       mode: "cinematic",
@@ -237,7 +257,7 @@ describe("onboarding appearance", () => {
     });
     const selected = AppearancePreferencesSchema.parse({
       mode: "autumn",
-      ambientMotion: false,
+      optimizePerformance: true,
       weatherOverride: "rain",
       daylightOverride: "night",
     });
@@ -269,7 +289,7 @@ describe("onboarding appearance", () => {
     fireEvent.change(screen.getByLabelText("Lighting"), {
       target: { value: "night" },
     });
-    fireEvent.click(screen.getByLabelText("Ambient motion"));
+    fireEvent.click(screen.getByLabelText("Optimize for speed and smoothness"));
     expect(appearance()).toEqual(selected);
     expect(document.documentElement).toHaveAttribute("data-theme", "autumn");
     expect(chooserAppearance()).toEqual(previous);
@@ -328,7 +348,9 @@ describe("onboarding appearance", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
     expect(screen.getByLabelText("Theme")).toHaveValue("cinematic");
-    expect(screen.getByLabelText("Ambient motion")).not.toBeChecked();
+    expect(
+      screen.getByLabelText("Optimize for speed and smoothness"),
+    ).toBeChecked();
     fireEvent.change(screen.getByLabelText("Theme"), {
       target: { value: "christmas" },
     });

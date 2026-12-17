@@ -1073,12 +1073,6 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  /* Only an explicit device opt-in can make the layer non-static here. */
-  .theme-ambient[data-static="false"] .theme-ambient__haze {
-    animation-duration: var(--drift-duration, 19s) !important;
-    animation-iteration-count: infinite !important;
-  }
-
   html[data-theme],
   html[data-theme] body,
   html[data-theme] *,

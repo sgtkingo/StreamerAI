@@ -31,31 +31,18 @@ function weatherTheme(
   });
 }
 
-let reducedMotion = false;
 let hidden = false;
-let motionChange: (() => void) | undefined;
 const requestFrame = vi.fn((_callback: FrameRequestCallback) => 1);
 const cancelFrame = vi.fn();
 const originalHidden = Object.getOwnPropertyDescriptor(document, "hidden");
 
 beforeEach(() => {
-  reducedMotion = false;
   hidden = false;
-  motionChange = undefined;
   requestFrame.mockClear();
   cancelFrame.mockClear();
   vi.stubGlobal("CanvasRenderingContext2D", function () {});
   vi.stubGlobal("requestAnimationFrame", requestFrame);
   vi.stubGlobal("cancelAnimationFrame", cancelFrame);
-  vi.stubGlobal("matchMedia", () => ({
-    get matches() {
-      return reducedMotion;
-    },
-    addEventListener: (_type: string, callback: () => void) => {
-      motionChange = callback;
-    },
-    removeEventListener: vi.fn(),
-  }));
   Object.defineProperty(document, "hidden", {
     configurable: true,
     get: () => hidden,
@@ -245,8 +232,12 @@ describe("glass weather accessibility and pause", () => {
     act(() => window.dispatchEvent(new Event("resize")));
     rerender(<AmbientBackground theme={{ ...theme, weatherEffect: "none" }} />);
     expect(snow()).toBeGreaterThanOrEqual(accumulated);
-    reducedMotion = true;
-    act(() => motionChange?.());
+    rerender(
+      <AmbientBackground
+        theme={{ ...theme, weatherEffect: "none" }}
+        enabled={false}
+      />,
+    );
     expect(
       Number(
         document.documentElement.style.getPropertyValue("--winter-icicles"),
@@ -315,25 +306,21 @@ describe("glass weather accessibility and pause", () => {
     ).toHaveLength(contexts);
   });
 
-  it.each([false, true])(
-    "retains spring twigs without animation (reduced motion: %s)",
-    (reduce) => {
-      reducedMotion = reduce;
-      const theme = { ...weatherTheme("rain"), id: "spring" as const };
-      const { container } = render(
-        <AmbientBackground theme={theme} enabled={reduce} />,
-      );
-      expect(container.querySelectorAll(".spring-branch")).toHaveLength(4);
-      expect(container.querySelectorAll(".spring-branch__catkin")).toHaveLength(
-        36,
-      );
-      expect(container.querySelector(".theme-ambient")).toHaveAttribute(
-        "data-static",
-        "true",
-      );
-      expect(requestFrame).not.toHaveBeenCalled();
-    },
-  );
+  it("retains spring twigs without animation", () => {
+    const theme = { ...weatherTheme("rain"), id: "spring" as const };
+    const { container } = render(
+      <AmbientBackground theme={theme} enabled={false} />,
+    );
+    expect(container.querySelectorAll(".spring-branch")).toHaveLength(4);
+    expect(container.querySelectorAll(".spring-branch__catkin")).toHaveLength(
+      36,
+    );
+    expect(container.querySelector(".theme-ambient")).toHaveAttribute(
+      "data-static",
+      "true",
+    );
+    expect(requestFrame).not.toHaveBeenCalled();
+  });
 
   it("advances spring growth only with ambient motion and preserves it on resize and weather changes", () => {
     const theme = { ...weatherTheme("rain"), id: "spring" as const };
@@ -392,11 +379,12 @@ describe("glass weather accessibility and pause", () => {
     } as DOMRect);
     act(() => window.dispatchEvent(new Event("resize")));
     expect(surface.style.width).toBe("440px");
-    reducedMotion = true;
-    act(() => motionChange?.());
+    rerender(
+      <AmbientBackground theme={weatherTheme("storm")} enabled={false} />,
+    );
     expect(surface.style.visibility).toBe("hidden");
-    reducedMotion = false;
-    act(() => motionChange?.());
+    rerender(<AmbientBackground theme={weatherTheme("storm")} />);
+    expect(surface.style.visibility).toBe("visible");
     // Weather cleanup hides the local canvas even though it belongs to Home.
     rerender(<AmbientBackground theme={weatherTheme("rain")} />);
     expect(surface.style.visibility).toBe("hidden");
@@ -449,9 +437,8 @@ describe("glass weather accessibility and pause", () => {
   );
 
   it("keeps snow frost static under reduced motion", () => {
-    reducedMotion = true;
     const { container } = render(
-      <AmbientBackground theme={weatherTheme("snow")} />,
+      <AmbientBackground theme={weatherTheme("snow")} enabled={false} />,
     );
     expect(
       container.querySelector(".theme-ambient__frost-rim"),
@@ -477,55 +464,26 @@ describe("glass weather accessibility and pause", () => {
     expect(requestFrame).toHaveBeenCalledTimes(1);
   });
 
-  it("allows explicit theme motion on reduced-motion devices while respecting optimization", () => {
-    reducedMotion = true;
-    const theme = weatherTheme("storm");
-    const { container, rerender } = render(<AmbientBackground theme={theme} />);
-    const canvas = container.querySelector("canvas")!;
-    expect(canvas.style.visibility).toBe("hidden");
-    expect(requestFrame).not.toHaveBeenCalled();
-    rerender(<AmbientBackground theme={theme} animateDespiteReducedMotion />);
-    expect(canvas.style.visibility).toBe("visible");
-    expect(requestFrame).toHaveBeenCalledOnce();
-    rerender(
-      <AmbientBackground
-        theme={theme}
-        animateDespiteReducedMotion
-        enabled={false}
-      />,
-    );
-    expect(cancelFrame).toHaveBeenCalled();
-    expect(canvas.hidden).toBe(true);
-    rerender(<AmbientBackground theme={theme} />);
-    expect(canvas.style.visibility).toBe("hidden");
-    expect(requestFrame).toHaveBeenCalledOnce();
-  });
-
-  it("honors reduced-motion changes after switching from rain to storm", () => {
+  it("stops and restarts the canvas after switching from rain to storm", () => {
     const { container, rerender } = render(
       <AmbientBackground theme={weatherTheme("rain")} />,
     );
-    rerender(<AmbientBackground theme={weatherTheme("storm")} />);
+    const theme = weatherTheme("storm");
+    rerender(<AmbientBackground theme={theme} />);
     const frames = requestFrame.mock.calls.length;
-    reducedMotion = true;
-    act(() => motionChange?.());
+    rerender(<AmbientBackground theme={theme} enabled={false} />);
     expect(container.querySelector(".theme-ambient")).toHaveAttribute(
       "data-static",
       "true",
     );
-    expect(container.querySelector("canvas")).toHaveStyle({
-      visibility: "hidden",
-    });
+    expect(container.querySelector("canvas")!.hidden).toBe(true);
     expect(requestFrame).toHaveBeenCalledTimes(frames);
-    reducedMotion = false;
-    act(() => motionChange?.());
+    rerender(<AmbientBackground theme={theme} />);
     expect(container.querySelector(".theme-ambient")).toHaveAttribute(
       "data-static",
       "false",
     );
-    expect(container.querySelector("canvas")).toHaveStyle({
-      visibility: "visible",
-    });
+    expect(container.querySelector("canvas")!.hidden).toBe(false);
     expect(requestFrame).toHaveBeenCalledTimes(frames + 1);
   });
 
@@ -603,22 +561,16 @@ describe("festive ambient rendering", () => {
   });
 
   it("switches running festive effects to static treatment when reduced motion is enabled", () => {
-    const { container } = render(
-      <AmbientBackground theme={festiveTheme("new-year")} />,
-    );
+    const theme = festiveTheme("new-year");
+    const { container, rerender } = render(<AmbientBackground theme={theme} />);
     expect(requestFrame).toHaveBeenCalledTimes(1);
-    reducedMotion = true;
-    act(() => {
-      motionChange?.();
-    });
+    rerender(<AmbientBackground theme={theme} enabled={false} />);
     expect(cancelFrame).toHaveBeenCalled();
     expect(requestFrame).toHaveBeenCalledTimes(1);
     expect(container.querySelector(".theme-ambient")).toHaveAttribute(
       "data-static",
       "true",
     );
-    expect(container.querySelector("canvas")).toHaveStyle({
-      visibility: "hidden",
-    });
+    expect(container.querySelector("canvas")!.hidden).toBe(true);
   });
 });

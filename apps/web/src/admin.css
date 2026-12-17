@@ -2186,12 +2186,6 @@ header .connection-icon {
     transform: translateX(400%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .server-updates__progress--installing span {
-    animation: none;
-    transform: translateX(200%);
-  }
-}
 .server-update-reminder {
   position: relative;
   z-index: 30;

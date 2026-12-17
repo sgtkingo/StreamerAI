@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Changed
+
+- One performance setting now controls seasonal and weather animations in setup
+  and profile settings. Search, agent activity, downloads and update progress
+  stay animated even when the device requests reduced motion.
 
 ## v0.25.0 (2026-12-17)
 

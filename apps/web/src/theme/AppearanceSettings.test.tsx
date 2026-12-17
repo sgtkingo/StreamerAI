@@ -17,6 +17,7 @@ import type { StreamerApi } from "../api/client";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { ThemeProvider, useTheme } from "./ThemeProvider";
 import {
+  CHOOSER_APPEARANCE_STORAGE_KEY,
   DEVICE_ENVIRONMENT_STORAGE_KEY,
   defaultDeviceEnvironment,
   type DeviceEnvironment,
@@ -103,6 +104,7 @@ function renderSettings(
 afterEach(() => {
   Reflect.deleteProperty(window, "streamerDeviceLocation");
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   if (geolocationDescriptor) {
     Object.defineProperty(navigator, "geolocation", geolocationDescriptor);
@@ -268,31 +270,65 @@ describe("appearance settings", () => {
     expect(api.getEnvironmentWeather).not.toHaveBeenCalled();
   });
 
-  it("keeps the reduced-motion exception on the device and lets optimization take priority", () => {
+  it("uses one toggle for system motion changes and the device exception", () => {
+    const query = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal("matchMedia", () => query);
     renderSettings();
-    const label = "Allow theme animations on this device";
-    const allow = screen.getByLabelText(label);
-    const before = appearance();
-    expect(allow).not.toBeChecked();
-    fireEvent.click(allow);
-    expect(appearance()).toEqual(before);
+    const optimize = screen.getByLabelText("Optimize for speed and smoothness");
+    const enabled = () => ambientBackground.mock.calls.at(-1)?.[0];
+    expect(
+      screen.queryByLabelText("Allow theme animations on this device"),
+    ).toBeNull();
+    expect(screen.queryByLabelText("Ambient motion")).toBeNull();
+    expect(optimize).toBeChecked();
+    expect(enabled()).toMatchObject({ enabled: false });
+    expect(appearance().optimizePerformance).toBe(false);
+
+    query.matches = false;
+    act(() => {
+      query.dispatchEvent(new Event("change"));
+    });
+    expect(optimize).not.toBeChecked();
+    expect(enabled()).toMatchObject({ enabled: true });
+    fireEvent.change(screen.getByLabelText("Weather influence"), {
+      target: { value: "storm" },
+    });
+    query.matches = true;
+    act(() => {
+      query.dispatchEvent(new Event("change"));
+    });
+    expect(optimize).toBeChecked();
+    expect(enabled()).toMatchObject({ enabled: false });
+
+    fireEvent.click(optimize);
+    expect(optimize).not.toBeChecked();
+    expect(enabled()).toMatchObject({ enabled: true });
     expect(
       JSON.parse(localStorage.getItem(DEVICE_ENVIRONMENT_STORAGE_KEY)!),
     ).toMatchObject({ animateDespiteReducedMotion: true });
-    const optimize = screen.getByRole("checkbox", {
-      name: "Optimize for speed and smoothness",
-    });
     fireEvent.click(optimize);
-    expect(screen.queryByLabelText(label)).toBeNull();
-    expect(ambientBackground.mock.calls.at(-1)?.[0]).toMatchObject({
-      enabled: false,
-    });
+    expect(appearance().optimizePerformance).toBe(true);
+    expect(enabled()).toMatchObject({ enabled: false });
+    expect(environment().animateDespiteReducedMotion).toBeFalsy();
+  });
+
+  it("restores motion with one click for a profile with the old ambient switch off", () => {
+    localStorage.setItem(
+      CHOOSER_APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ambientMotion: false }),
+    );
+    renderSettings();
+    const optimize = screen.getByLabelText("Optimize for speed and smoothness");
+    expect(optimize).toBeChecked();
     fireEvent.click(optimize);
-    expect(screen.getByLabelText(label)).toBeChecked();
+    expect(appearance()).toMatchObject({
+      ambientMotion: true,
+      optimizePerformance: false,
+    });
     expect(ambientBackground.mock.calls.at(-1)?.[0]).toMatchObject({
       enabled: true,
-      animateDespiteReducedMotion: true,
     });
+    expect(localStorage.getItem(DEVICE_ENVIRONMENT_STORAGE_KEY)).toBeNull();
   });
 
   it("previews a chosen season, weather and lighting without sharing a location", () => {
@@ -406,14 +442,14 @@ describe("appearance settings", () => {
     const { api } = renderSettings();
     expect(document.documentElement).toHaveAttribute("data-theme", "autumn");
     expect(document.documentElement).toHaveAttribute("data-period", "day");
-    fireEvent.click(screen.getByLabelText("Ambient motion"));
+    fireEvent.click(screen.getByLabelText("Optimize for speed and smoothness"));
     const fixTheme = screen.getByRole("checkbox", {
       name: /^Use current theme as fixed\b/,
     });
     fireEvent.click(fixTheme);
     const pinned = AppearancePreferencesSchema.parse({
       mode: "autumn",
-      ambientMotion: false,
+      optimizePerformance: true,
       weatherOverride: "clear",
       daylightOverride: "day",
     });
@@ -462,7 +498,7 @@ describe("appearance settings", () => {
       screen.getByRole("checkbox", { name: /^Use current theme as fixed\b/ }),
     );
     expect(appearance()).toEqual(
-      AppearancePreferencesSchema.parse({ ambientMotion: false }),
+      AppearancePreferencesSchema.parse({ optimizePerformance: true }),
     );
     expect(document.documentElement).toHaveAttribute("data-theme", "spring");
     expect(document.documentElement).toHaveAttribute("data-period", "night");

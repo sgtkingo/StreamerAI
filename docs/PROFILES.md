@@ -100,15 +100,14 @@ colorful lights and decorative snow; New Year's Eve includes bounded fireworks
 and decorative snow. Festive snow is decoration and does not imply measured
 snowfall.
 
-Seasonal weather moves when **Ambient motion** is on and **Optimize for speed
-and smoothness** is off. Optimization pauses theme effects only. Playback and
-hidden tabs also pause the background until the viewer returns.
+**Optimize for speed and smoothness** pauses weather and seasonal effects.
+Profiles that previously disabled **Ambient motion** start with this option
+checked. Playback and hidden tabs also pause the background until you return.
 
-When the system requests reduced motion, the background stays still by default.
-To animate the theme, select **Allow theme animations on this device** in
-Appearance. This option only appears when system motion reduction is active
-and the profile allows animation. The exception stays on the device and applies
-to all profiles there. Other interface animations keep following system settings.
+On devices that request reduced motion, optimization is checked by default.
+Uncheck it to allow theme animations on that device. The device exception
+applies to profiles that allow motion. Search, agent activity, downloads and
+other progress indicators stay animated in both modes.
 
 Cinematic retains the previous appearance and stops ambient
 animation and recurring weather requests. See

@@ -59,7 +59,13 @@ export function Onboarding({
   onMasterPinCreated,
   profileOnly = false,
 }: OnboardingProps) {
-  const { previewAppearance, rememberAppearance } = useTheme();
+  const {
+    previewAppearance,
+    rememberAppearance,
+    environment,
+    updateEnvironment,
+  } = useTheme();
+  const [motionOverride, setMotionOverride] = useState<boolean>();
   const profileId = existingProfile?.id ?? "default";
   const [step, setStep] = useState(0);
   const [masterPinReady, setMasterPinReady] = useState(false);
@@ -89,7 +95,7 @@ export function Onboarding({
   const draftScope = `onboarding:${profileId}`;
   useUpdateDraft(
     draftScope,
-    { step, profile, localAiEnabled },
+    { step, profile, localAiEnabled, motionOverride },
     Boolean(profile.name || step),
     (value) => {
       if (!value || typeof value !== "object") return;
@@ -104,6 +110,8 @@ export function Onboarding({
       });
       if (!parsed.success) return;
       setProfile({ ...parsed.data, name });
+      if (typeof draft.motionOverride === "boolean")
+        setMotionOverride(draft.motionOverride);
       if (typeof draft.step === "number" && draft.step >= 0 && draft.step <= 4)
         setStep(draft.step);
       if (typeof draft.localAiEnabled === "boolean")
@@ -112,9 +120,12 @@ export function Onboarding({
   );
 
   useEffect(() => {
-    previewAppearance(profile.appearance);
+    previewAppearance({
+      appearance: profile.appearance,
+      animateDespiteReducedMotion: motionOverride,
+    });
     return () => previewAppearance(null);
-  }, [profile.appearance, previewAppearance]);
+  }, [profile.appearance, motionOverride, previewAppearance]);
 
   useEffect(() => {
     let active = true;
@@ -220,6 +231,12 @@ export function Onboarding({
         profileId,
       });
       rememberAppearance(profile.appearance);
+      if (motionOverride !== undefined) {
+        updateEnvironment({
+          ...environment,
+          animateDespiteReducedMotion: motionOverride,
+        });
+      }
       await discardUpdateDraft(draftScope);
       onComplete(profile);
       return true;
@@ -358,7 +375,11 @@ export function Onboarding({
             )
           )}
           {step === 1 && (
-            <ProfileStep profile={profile} onChange={setProfile} />
+            <ProfileStep
+              profile={profile}
+              onChange={setProfile}
+              onMotionOverride={setMotionOverride}
+            />
           )}
           {step === 2 && !profileOnly && (
             <ConnectionsStep

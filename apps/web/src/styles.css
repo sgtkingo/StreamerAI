@@ -788,13 +788,6 @@ textarea:not(:disabled):hover {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .button--checking::after {
-    animation: none;
-    background: rgba(255, 255, 255, 0.08);
-  }
-}
-
 .title-card__title-button {
   border: 0;
   padding: 0;
@@ -971,14 +964,6 @@ textarea:not(:disabled):hover {
 @keyframes download-ring-spin {
   to {
     transform: rotate(1turn);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .download-button--indeterminate .download-button__ring {
-    animation: none;
-  }
-  .download-button--pending .download-button__ring {
-    animation: none;
   }
 }
 .download-button--compact {
@@ -1291,11 +1276,6 @@ textarea:not(:disabled):hover {
     box-shadow: 0 0 16px rgb(255 255 255 / 28%);
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .title-detail__force-search.is-searching {
-    animation: none;
-  }
-}
 .title-detail__source-menu {
   position: relative;
   display: grid;
@@ -1404,11 +1384,6 @@ textarea:not(:disabled):hover {
 @keyframes ai-source-pulse {
   to {
     opacity: 0.35;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .title-detail__ai-source[aria-busy="true"] svg {
-    animation: none;
   }
 }
 .title-detail__source-menu > small {
@@ -2944,9 +2919,6 @@ textarea:not(:disabled):hover {
   .integration-block__sync-toggle .sync-icon {
     transition: none;
   }
-  .integration-block__sync-toggle.is-busy {
-    animation: none;
-  }
 }
 .integration-block > p {
   margin: 12px 0 0;
@@ -4107,9 +4079,7 @@ textarea:not(:disabled):hover {
 @media (prefers-reduced-motion: reduce) {
   .agent-backend__guide-backdrop,
   .agent-backend__guide,
-  .agent-backend__guide-header-icon,
-  .agent-backend__guide-target.is-scanning,
-  .agent-backend__guide-target.is-scanning::after {
+  .agent-backend__guide-header-icon {
     animation: none;
   }
   .agent-backend__guide-options button {
@@ -5614,9 +5584,6 @@ textarea:not(:disabled):hover {
   .composer-microphone__meter > span {
     transition: none;
   }
-  .composer-microphone__spinner {
-    animation: none;
-  }
   .is-listening .composer-microphone__halo {
     transform: none;
   }
@@ -5931,13 +5898,7 @@ textarea:not(:disabled):hover {
     transition-duration: 0.01ms;
   }
   .composer-submit:not(.is-searching):not(:disabled):hover,
-  .composer-submit.is-searching:not(:disabled),
-  .composer-submit:not(.is-searching):active .composer-submit__gleam,
-  .composer-submit.is-stopping .composer-submit__stop,
-  .pipeline__dots > span {
-    animation: none;
-  }
-  .agent-wake-notice__spark {
+  .composer-submit:not(.is-searching):active .composer-submit__gleam {
     animation: none;
   }
 }
@@ -6672,10 +6633,6 @@ textarea:not(:disabled):hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .discovery-chat__mark.is-thinking,
-  .discovery-chat__mark.is-searching::before,
-  .discovery-chat__mark.is-searching .discovery-chat__mark-star,
-  .discovery-chat__mark.is-searching .discovery-chat__orbit,
   .discovery-chat__quick-field {
     animation: none;
   }
@@ -6685,11 +6642,6 @@ textarea:not(:disabled):hover {
   .discovery-chat__bubble-arrow,
   .discovery-chat__quick-reply {
     transition: none;
-  }
-
-  .composing-dots::before {
-    animation: none;
-    content: ".";
   }
 }
 
@@ -7714,12 +7666,6 @@ textarea:not(:disabled):hover {
   font-weight: 800;
   line-height: 1;
 }
-@media (prefers-reduced-motion: reduce) {
-  .video-player__subtitle-toggle.is-loading::before {
-    animation: none;
-    transform: none;
-  }
-}
 .video-player__icon-button:hover,
 .video-player__text-button:hover {
   background: rgb(255 255 255 / 17%);
@@ -8368,8 +8314,9 @@ textarea:not(:disabled):hover {
     transition: none;
   }
 
-  .video-player__loading-dots > span {
+  .video-player__paused-indicator.is-resuming {
     animation: none;
+    opacity: 0;
   }
 
   html {
@@ -8378,10 +8325,6 @@ textarea:not(:disabled):hover {
 
   .title-card {
     transition: none;
-  }
-
-  .shortlist-placeholder::after {
-    animation: none;
   }
 
   .title-card:hover,
@@ -8873,13 +8816,12 @@ textarea:not(:disabled):hover {
   }
 }
 
+/* Limit transitions without stopping activity and progress indicators. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     scroll-behavior: auto !important;
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

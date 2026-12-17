@@ -114,6 +114,9 @@ describe("application appearance synchronization", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
     const label = "Optimalizace pro rychlost a plynulost";
     const toggle = screen.getByRole("checkbox", { name: label });
+    expect(toggle).toHaveAccessibleDescription(
+      /Vyhledávání, agent i ukazatele průběhu/,
+    );
     const particles = () =>
       container.querySelector(".theme-ambient__particles");
     expect(toggle).not.toBeChecked();

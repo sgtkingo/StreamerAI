@@ -348,7 +348,7 @@ export function AppShell({
           profileId={profileId}
           locale={profile.locale}
           playbackPreferences={profile.playback}
-          optimizeThemePerformance={theme.appearance.optimizePerformance}
+          optimizeThemePerformance={theme.optimizeThemePerformance}
           version={libraryVersion}
           onLibraryChanged={() => setLibraryVersion((value) => value + 1)}
           onOpenTitle={openDetail}

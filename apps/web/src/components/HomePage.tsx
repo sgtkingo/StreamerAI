@@ -352,12 +352,7 @@ export function HomePage({
 
   useEffect(() => {
     if (!showSearchOrb || isSearching || isStopping) return;
-    const reducedMotion = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
-    const remaining = reducedMotion
-      ? 0
-      : Math.max(0, 560 - (Date.now() - orbStartedAt.current));
+    const remaining = Math.max(0, 560 - (Date.now() - orbStartedAt.current));
     const timeout = window.setTimeout(() => setShowSearchOrb(false), remaining);
     return () => window.clearTimeout(timeout);
   }, [showSearchOrb, isSearching, isStopping]);

@@ -13,41 +13,16 @@
   flex: 0 1 300px;
 }
 
-.theme-motion-options {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: center;
-  min-width: 0;
-  gap: 8px 16px;
-  margin-bottom: 4px;
+.theme-performance-option {
+  margin: 1rem 0 4px;
 }
 
-.theme-motion-options > .theme-checkbox {
-  min-width: 0;
+.theme-performance-option > .theme-checkbox {
   margin: 0;
 }
 
-.theme-reduced-motion {
-  display: none;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .theme-reduced-motion {
-    display: block;
-    margin-top: 12px;
-    padding: 12px 16px;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-
-  .theme-reduced-motion :is(p, label) {
-    margin: 0;
-  }
-}
-
-.theme-performance-option {
-  margin-top: 1rem;
+.theme-performance-option > .settings-note {
+  margin: 0 0 0 28px;
 }
 
 .theme-settings__subsection + .theme-settings__subsection {
@@ -92,7 +67,7 @@
   color: var(--accent);
 }
 
-.theme-fix-toggle {
+.theme-family-controls .theme-fix-toggle {
   display: inline-flex;
   width: fit-content;
   min-height: 44px;

@@ -43,7 +43,9 @@ interface ThemeContextValue {
   appearance: AppearancePreferences;
   setAppearance: (patch: Partial<AppearancePreferences>) => void;
   setThemeFamily: (mode: "auto" | "cinematic") => void;
-  previewAppearance: (appearance: AppearancePreferences | null) => void;
+  previewAppearance: (preview: AppearancePreview | null) => void;
+  reducedMotion: boolean;
+  optimizeThemePerformance: boolean;
   rememberAppearance: (appearance: AppearancePreferences) => void;
   saving: boolean;
   appearanceError: string;
@@ -59,6 +61,11 @@ interface ThemeContextValue {
   weatherError: string;
   refreshWeather: () => void;
   setPlaybackActive: (active: boolean) => void;
+}
+
+interface AppearancePreview {
+  appearance: AppearancePreferences;
+  animateDespiteReducedMotion?: boolean;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -85,7 +92,7 @@ export function ThemeProvider({
       profile?.appearance ?? readChooserAppearance(),
     ),
   );
-  const [preview, setPreview] = useState<AppearancePreferences | null>(null);
+  const [preview, setPreview] = useState<AppearancePreview | null>(null);
   const [environment, setEnvironment] = useState(readDeviceEnvironment);
   const [storageError, setStorageError] = useState("");
   const [appearanceError, setAppearanceError] = useState("");
@@ -346,7 +353,25 @@ export function ThemeProvider({
   const instant = clock.now();
   const timeZone = effectiveClock(environment, realNow).timeZone;
 
-  const effectiveAppearance = preview ?? appearance;
+  const effectiveAppearance = preview?.appearance ?? appearance;
+  const [motionQuery] = useState(() =>
+    window.matchMedia?.("(prefers-reduced-motion: reduce)"),
+  );
+  const [reducedMotion, setReducedMotion] = useState(!!motionQuery?.matches);
+  useEffect(() => {
+    if (!motionQuery) return;
+    const sync = () => setReducedMotion(motionQuery.matches);
+    sync();
+    motionQuery.addEventListener("change", sync);
+    return () => motionQuery.removeEventListener("change", sync);
+  }, [motionQuery]);
+  const allowMotion =
+    preview?.animateDespiteReducedMotion ??
+    environment.animateDespiteReducedMotion;
+  const optimizeThemePerformance =
+    effectiveAppearance.optimizePerformance ||
+    !effectiveAppearance.ambientMotion ||
+    (reducedMotion && !allowMotion);
   const [weatherRecord, setWeatherRecord] = useState<{
     key: string;
     value: WeatherSnapshot | null;
@@ -491,6 +516,8 @@ export function ThemeProvider({
 
   const value: ThemeContextValue = {
     appearance: effectiveAppearance,
+    reducedMotion,
+    optimizeThemePerformance,
     setAppearance,
     setThemeFamily,
     previewAppearance: setPreview,
@@ -516,11 +543,7 @@ export function ThemeProvider({
     <ThemeContext.Provider value={value}>
       <AmbientBackground
         theme={resolvedTheme}
-        enabled={
-          effectiveAppearance.ambientMotion &&
-          !effectiveAppearance.optimizePerformance
-        }
-        animateDespiteReducedMotion={environment.animateDespiteReducedMotion}
+        enabled={!optimizeThemePerformance}
         paused={playbackActive}
       />
       <div className="theme-content">{children}</div>
