@@ -246,6 +246,8 @@ export class TmdbApiClient {
     kind: "movie" | "series",
     input: {
       genreIds: number[];
+      excludedGenreIds?: number[];
+      releasedAfter?: string;
       completeOnly: boolean;
       language?: string;
       page?: number;
@@ -254,8 +256,9 @@ export class TmdbApiClient {
     signal?: AbortSignal,
   ): Promise<unknown> {
     if (
-      input.genreIds.length === 0 ||
-      input.genreIds.some((id) => !Number.isInteger(id) || id <= 0)
+      [...input.genreIds, ...(input.excludedGenreIds ?? [])].some(
+        (id) => !Number.isInteger(id) || id <= 0,
+      )
     ) {
       throw new TypeError("TMDB genre ids must be positive integers.");
     }
@@ -267,8 +270,9 @@ export class TmdbApiClient {
       throw new TypeError("TMDB discovery page must be between 1 and 500.");
     }
     if (
-      input.releasedBefore !== undefined &&
-      !/^\d{4}-\d{2}-\d{2}$/.test(input.releasedBefore)
+      [input.releasedAfter, input.releasedBefore].some(
+        (date) => date !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(date),
+      )
     ) {
       throw new TypeError("TMDB release cutoff must be an ISO date.");
     }
@@ -280,7 +284,19 @@ export class TmdbApiClient {
         ...(kind === "movie" ? { include_video: "false" } : {}),
         page: String(page),
         sort_by: "popularity.desc",
-        with_genres: input.genreIds.join(","),
+        ...(input.genreIds.length
+          ? { with_genres: input.genreIds.join(",") }
+          : {}),
+        ...(input.excludedGenreIds?.length
+          ? { without_genres: input.excludedGenreIds.join(",") }
+          : {}),
+        ...(input.releasedAfter
+          ? {
+              [kind === "movie"
+                ? "primary_release_date.gte"
+                : "first_air_date.gte"]: input.releasedAfter,
+            }
+          : {}),
         ...(input.releasedBefore
           ? kind === "movie"
             ? { "primary_release_date.lte": input.releasedBefore }

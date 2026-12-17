@@ -5,6 +5,10 @@
 export interface ThematicDiscoveryIntent {
   kind: "movie" | "series" | null;
   genres: string[];
+  excludeGenres?: string[];
+  yearFrom?: number;
+  yearTo?: number;
+  person?: string;
   completeOnly: boolean;
 }
 
@@ -51,6 +55,17 @@ const COMPLETE_WORDS =
 // contain a genre word. Quotes and "called" are strong signals across languages.
 const TITLE_SIGNALS =
   /\b(?:called|titled|named|entitled|s nazvem|jmenem|ktery se jmenuje|namens|heisst|mit dem titel)\b/;
+
+export function requestedKind(message: string) {
+  const text = normalize(message);
+  const movie = MOVIE_WORDS.test(text) || /\b\w+film(?:e|en)?\b/.test(text);
+  const series = SERIES_WORDS.test(text) || /\b\w+serie(?:n)?\b/.test(text);
+  return movie === series ? "any" : movie ? "movie" : "series";
+}
+
+export function requestsCompletedSeries(message: string) {
+  return COMPLETE_WORDS.test(normalize(message));
+}
 
 /** Returns null when the text does not clearly request genre discovery. */
 export function parseThematicDiscoveryIntent(

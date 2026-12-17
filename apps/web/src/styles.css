@@ -5816,6 +5816,16 @@ textarea:not(:disabled):hover {
   opacity: 0.42;
 }
 
+.wikipedia-consent {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  max-width: 100%;
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
 .prompt-examples {
   display: flex;
   flex-wrap: wrap;

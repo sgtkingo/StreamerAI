@@ -486,6 +486,8 @@ export const DiscoveryRequestSchema = z
     sessionId: z.string().trim().min(1).max(120).optional(),
     /** Initial parallel search may create its client-selected shared session. */
     createSession: z.boolean().optional(),
+    /** One deep request may send derived keywords to English Wikipedia. */
+    useWikipedia: z.boolean().optional(),
     idempotencyKey: z.string().trim().min(8).max(120),
   })
   .strict();

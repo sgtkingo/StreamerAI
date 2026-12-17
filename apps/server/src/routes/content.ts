@@ -258,6 +258,7 @@ export function registerContentRoutes(
             message: { type: "string", minLength: 2, maxLength: 2_000 },
             sessionId: { type: "string", minLength: 1, maxLength: 120 },
             createSession: { type: "boolean" },
+            useWikipedia: { type: "boolean" },
             idempotencyKey: { type: "string", minLength: 8, maxLength: 120 },
           },
         },

@@ -204,6 +204,22 @@ ends with a question inviting feedback. A cancellation that arrives before
 the deep request is registered is remembered briefly, so it cannot start
 afterward.
 
+Deep discovery can parse complex requests into genres, exclusions, date
+ranges, a person and a comparison title. It uses TMDB discovery or person
+credits when available. Comparisons use title suggestions. Unsupported TV
+genres such as Thriller remain hints. Fast results stay provisional and do
+not apply the model's filters.
+
+`POST /discovery/sessions` accepts the optional boolean `useWikipedia`
+(default false). Home asks separately for each live search. For eligible
+plot descriptions or recent releases, this permits up to two searches on
+English Wikipedia using derived keywords, potentially including names and
+years. No credentials, session history or profile ID go to Wikipedia.
+Selection uses only candidate IDs. The server validates suggestions against
+metadata and media services. Timeouts or unavailable search leave the local
+suggestions in place. Fast and automatic follow-ups never inherit this flag.
+Use a new idempotency key if changing consent.
+
 ## Library, History and playback
 
 | Method | Path | Purpose |

@@ -1309,6 +1309,11 @@ describe("conversational Home", () => {
     window.history.replaceState({}, "", "/");
     render(<App api={api} />);
     await user.click(await screen.findByRole("button", { name: /alex/i }));
+    const wikipedia = await screen.findByRole("checkbox", {
+      name: /Wikipedia/i,
+    });
+    expect(wikipedia).not.toBeChecked();
+    await user.click(wikipedia);
     await user.type(
       screen.getByLabelText(/ask streamerai/i),
       "a romantic film",
@@ -1332,7 +1337,10 @@ describe("conversational Home", () => {
     ).not.toBeInTheDocument();
     const quickRequest = vi.mocked(api.discoverFast).mock.calls[0]![0];
     const deepRequest = vi.mocked(api.discover).mock.calls[0]![0];
+    expect(wikipedia).not.toBeChecked();
+    expect(quickRequest).not.toHaveProperty("useWikipedia");
     expect(deepRequest).toMatchObject({
+      useWikipedia: true,
       sessionId: quickRequest.sessionId,
       idempotencyKey: quickRequest.idempotencyKey,
       createSession: true,

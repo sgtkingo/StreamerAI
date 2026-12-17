@@ -1,0 +1,224 @@
+import {
+  DiscoveryFiltersSchema,
+  discoveryOutputSchemas,
+  type DiscoveryFilters,
+  type AgentProvider,
+  type ProviderContext,
+} from "@streamer-ai/contracts";
+import {
+  requestedKind,
+  requestsCompletedSeries,
+  type ThematicDiscoveryIntent,
+} from "./thematic-discovery-intent.js";
+
+const instructions = `Convert a Czech, English or German film/series request into filters. Use only what the user states or clearly implies. Use null or [] when not stated. Kind is any unless the user asks for a movie or series.
+includeGenres: wanted genres; a mood may imply one (laugh = Comedy, be scared = Horror, cry = Drama). excludeGenres: only genres the user rejects. Decades become ranges. "not older than 2005" / "ne starší než 2005" = yearFrom 2005. similarTo: reference title. person: actor or director in base form.
+Examples:
+"napínavý seriál ze 60. let, ne válečný" -> {"kind":"series","includeGenres":["Thriller"],"excludeGenres":["War"],"yearFrom":1960,"yearTo":1969,"similarTo":null,"person":null}
+"detektivka s Davidem Suchetem" -> {"kind":"any","includeGenres":["Mystery"],"excludeGenres":[],"yearFrom":null,"yearTo":null,"similarTo":null,"person":"David Suchet"}
+"a movie like Heat" -> {"kind":"movie","includeGenres":[],"excludeGenres":[],"yearFrom":null,"yearTo":null,"similarTo":"Heat","person":null}`;
+
+export async function parseDiscoveryFilters(
+  agent: AgentProvider,
+  model: string,
+  message: string,
+  context: ProviderContext,
+): Promise<DiscoveryFilters> {
+  const result = await agent.generateStructured(
+    {
+      model,
+      messages: [
+        { role: "system", content: instructions },
+        { role: "user", content: message },
+      ],
+      outputSchemaName: "discovery_filters",
+      outputJsonSchema: discoveryOutputSchemas.filters,
+      allowedToolNames: [],
+      temperature: 0,
+      maxOutputTokens: 192,
+    },
+    context,
+  );
+  context.signal?.throwIfAborted();
+  if (result.finishReason !== "completed")
+    throw new Error("INCOMPLETE_DISCOVERY_FILTERS");
+  const filters = DiscoveryFiltersSchema.parse(result.output);
+  const kind = requestedKind(message);
+  if (
+    kind === "any" ||
+    !/\b(?:ne|nikoli|no|not|kein\w*|nicht)\s+(?:(?:a|ein\w*)\s+)?(?:seri\w*|tv show|movie\w*|film\w*)\b/iu.test(
+      message,
+    )
+  )
+    filters.kind = kind;
+  const lower =
+    /\b(?:ne starší než|not older than|nicht älter als)\s+(\d{4})\b/iu.exec(
+      message,
+    );
+  if (lower && Number(lower[1]) >= 1870 && Number(lower[1]) <= 2200) {
+    filters.yearFrom = Number(lower[1]);
+    if (filters.yearTo === filters.yearFrom) filters.yearTo = null;
+  }
+  if (
+    (filters.yearFrom && filters.yearTo && filters.yearFrom > filters.yearTo) ||
+    filters.includeGenres.some((g) => filters.excludeGenres.includes(g))
+  )
+    throw new Error("CONFLICTING_DISCOVERY_FILTERS");
+  return filters;
+}
+
+export function asThematicIntent(
+  filters: DiscoveryFilters,
+  message: string,
+): ThematicDiscoveryIntent | null {
+  const {
+    kind,
+    includeGenres,
+    excludeGenres,
+    yearFrom,
+    yearTo,
+    person,
+    similarTo,
+  } = filters;
+  // Comparisons need title-level suggestions, never a generic genre feed.
+  if (
+    similarTo ||
+    !(
+      includeGenres.length ||
+      excludeGenres.length ||
+      yearFrom ||
+      yearTo ||
+      person
+    )
+  )
+    return null;
+  return {
+    kind: kind === "any" ? null : kind,
+    genres: includeGenres,
+    completeOnly: kind === "series" && requestsCompletedSeries(message),
+    ...(excludeGenres.length ? { excludeGenres } : {}),
+    ...(yearFrom ? { yearFrom } : {}),
+    ...(yearTo ? { yearTo } : {}),
+    ...(person ? { person } : {}),
+  };
+}
+
+/** Keep obvious titles and plain genre requests on the existing paths. */
+export function needsFilterModel(
+  message: string,
+  regex: ThematicDiscoveryIntent | null,
+) {
+  if (
+    /["„“”]|\b(?:called|named|titled|namens|s názvem)\b/iu.test(message) &&
+    !/\b(?:like|similar|jako|wie)\b/i.test(message)
+  )
+    return false;
+  if (
+    /\b(?:\d{2,4}(?:s|ern)?|before|after|since|between|without|excluding|except|not|no|like|similar|starring|directed|bez|ne|nechci|jako|kromě|před|od|po|mezi|ohne|kein\w*|nicht|wie|seit|vor|nach)\b|devadesát|osmdesát|sedmdesát|žádn|podobn/iu.test(
+      message,
+    )
+  )
+    return true;
+  if (/\b(?:with|starring|mit|s|se)\s+\p{Lu}[\p{L}'-]+\s+\p{Lu}/u.test(message))
+    return true;
+  if (regex) return false;
+  return /\b(?:film\w*|movies?|series|serial\w*|seriál|something|make me|chci|něco|etwas|western|war|family|history|music|kriegsfilm|komödie|krimiserie|válečn|rodinn|historick|hudebn|kreslen|strašidel)/iu.test(
+    message,
+  );
+}
+
+export function optionalStep(
+  context: ProviderContext,
+  now: number,
+  cap: number,
+) {
+  const budget = Math.min(cap, Date.parse(context.deadlineAt) - now - 10000);
+  if (budget < 500) return null;
+  const timeout = AbortSignal.timeout(budget);
+  return {
+    ...context,
+    deadlineAt: new Date(now + budget).toISOString(),
+    signal: context.signal
+      ? AbortSignal.any([timeout, context.signal])
+      : timeout,
+  };
+}
+
+const aliases: Record<string, string[]> = {
+  "sci fi": ["Science fiction"],
+  "sci fi fantasy": ["Science fiction", "Fantasy"],
+  "action adventure": ["Action", "Adventure"],
+  "akcni dobrodruzny": ["Action", "Adventure"],
+  "sci fi fantastika": ["Science fiction", "Fantasy"],
+  "war politics": ["War"],
+  "valka politika": ["War"],
+  komedie: ["Comedy"],
+  komodie: ["Comedy"],
+  horor: ["Horror"],
+  akcni: ["Action"],
+  aktion: ["Action"],
+  dobrodruzny: ["Adventure"],
+  abenteuer: ["Adventure"],
+  animovany: ["Animation"],
+  zeichentrick: ["Animation"],
+  krimi: ["Crime"],
+  dokumentarni: ["Documentary"],
+  dokumentarfilm: ["Documentary"],
+  rodinny: ["Family"],
+  familie: ["Family"],
+  historicky: ["History"],
+  historie: ["History"],
+  hudebni: ["Music"],
+  musik: ["Music"],
+  mysteriozni: ["Mystery"],
+  romanticky: ["Romance"],
+  liebesfilm: ["Romance"],
+  valecny: ["War"],
+  kriegsfilm: ["War"],
+  valka: ["War"],
+};
+export function matchesDiscoveryFilters(
+  title: {
+    kind: string;
+    year: number | null;
+    genres: string[];
+    title: string;
+    originalTitle: string | null;
+  },
+  filters: DiscoveryFilters,
+) {
+  if (filters.kind !== "any" && title.kind !== filters.kind) return false;
+  if (filters.yearFrom && (!title.year || title.year < filters.yearFrom))
+    return false;
+  if (filters.yearTo && (!title.year || title.year > filters.yearTo))
+    return false;
+  const normal = (s: string) =>
+    s
+      .normalize("NFKD")
+      .replace(/\p{M}/gu, "")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, " ")
+      .trim();
+  if (
+    filters.similarTo &&
+    [title.title, title.originalTitle].some(
+      (t) => t && normal(t) === normal(filters.similarTo!),
+    )
+  )
+    return false;
+  const genres = title.genres
+    .flatMap((g) =>
+      Object.hasOwn(aliases, normal(g)) ? aliases[normal(g)]! : [g],
+    )
+    .map(normal);
+  if (filters.excludeGenres.length && !genres.length) return false;
+  return (
+    filters.includeGenres.every(
+      (g) =>
+        genres.includes(normal(g)) ||
+        // TMDB has no corresponding TV tags. Keep these as proposal hints.
+        (title.kind === "series" &&
+          ["Horror", "Romance", "Thriller", "History", "Music"].includes(g)),
+    ) && !filters.excludeGenres.some((g) => genres.includes(normal(g)))
+  );
+}

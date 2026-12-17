@@ -49,12 +49,29 @@ export type MetadataSearchQuery = z.infer<typeof MetadataSearchQuerySchema>;
 export const MetadataDiscoveryRequestSchema = z
   .object({
     kind: MediaKindSchema,
-    genres: z.array(z.string().trim().min(1).max(60)).min(1).max(3),
+    genres: z.array(z.string().trim().min(1).max(60)).max(3),
+    excludeGenres: z.array(z.string().trim().min(1).max(60)).max(6).optional(),
+    yearFrom: z.int().min(1870).max(2200).optional(),
+    yearTo: z.int().min(1870).max(2200).optional(),
+    person: z.string().trim().min(1).max(160).optional(),
     completeOnly: z.boolean(),
     locale: z.string().trim().min(2).max(16),
     limit: z.number().int().min(1).max(50),
   })
   .strict()
+  .refine(
+    (r) =>
+      r.genres.length ||
+      r.excludeGenres?.length ||
+      r.person ||
+      r.yearFrom ||
+      r.yearTo,
+    "At least one discovery filter is required.",
+  )
+  .refine(
+    (r) => !r.yearFrom || !r.yearTo || r.yearFrom <= r.yearTo,
+    "Invalid discovery year range.",
+  )
   .refine((request) => !request.completeOnly || request.kind === "series", {
     message: "Complete-only discovery requires a series kind.",
     path: ["kind"],

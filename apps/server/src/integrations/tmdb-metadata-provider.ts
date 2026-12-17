@@ -116,6 +116,7 @@ function genreName(value: string, kind: "movie" | "series"): string {
   if (kind === "series" && ["action", "adventure"].includes(normalized))
     return "action adventure";
   if (kind === "series" && normalized === "fantasy") return "sci fi fantasy";
+  if (kind === "series" && normalized === "war") return "war politics";
   if (
     [
       "sci fi",
@@ -209,6 +210,39 @@ export class TmdbMetadataProvider implements MetadataProvider {
     }
   }
 
+  private async creditsFor(
+    personName: string,
+    locale: string,
+    context: ProviderContext,
+  ) {
+    const people = results(
+      await this.#client
+        .forProfile(context.profileId ?? "default")
+        .searchPerson(personName, tmdbLanguage(locale), context.signal),
+    );
+    const requestedPerson = normalizedIdentity(personName);
+    const person = people.find(
+      (item) =>
+        Number.isInteger(item.id) &&
+        typeof item.name === "string" &&
+        normalizedIdentity(item.name) === requestedPerson,
+    );
+    if (person === undefined) return [];
+    const credits = object(
+      await this.#client
+        .forProfile(context.profileId ?? "default")
+        .getPersonCombinedCredits(
+          positiveInteger(person.id),
+          tmdbLanguage(locale),
+          context.signal,
+        ),
+    );
+    return [
+      ...(Array.isArray(credits.cast) ? credits.cast : []),
+      ...(Array.isArray(credits.crew) ? credits.crew : []),
+    ].map(object);
+  }
+
   async search(
     rawQuery: MetadataSearchQuery,
     context: ProviderContext,
@@ -216,38 +250,12 @@ export class TmdbMetadataProvider implements MetadataProvider {
     const query = MetadataSearchQuerySchema.parse(rawQuery);
     let creditedTitles: Set<string> | null = null;
     if (query.person !== null) {
-      const people = results(
-        await this.#client
-          .forProfile(context.profileId ?? "default")
-          .searchPerson(
-            query.person,
-            tmdbLanguage(query.locale),
-            context.signal,
-          ),
-      );
-      const requestedPerson = normalizedIdentity(query.person);
-      const person = people.find(
-        (item) =>
-          Number.isInteger(item.id) &&
-          typeof item.name === "string" &&
-          normalizedIdentity(item.name) === requestedPerson,
-      );
-      if (person === undefined) return [];
-      const credits = object(
-        await this.#client
-          .forProfile(context.profileId ?? "default")
-          .getPersonCombinedCredits(
-            positiveInteger(person.id),
-            tmdbLanguage(query.locale),
-            context.signal,
-          ),
-      );
       creditedTitles = new Set<string>();
-      for (const rawCredit of [
-        ...(Array.isArray(credits.cast) ? credits.cast : []),
-        ...(Array.isArray(credits.crew) ? credits.crew : []),
-      ]) {
-        const credit = object(rawCredit);
+      for (const credit of await this.creditsFor(
+        query.person,
+        query.locale,
+        context,
+      )) {
         if (!Number.isInteger(credit.id)) continue;
         if (credit.media_type === "movie") {
           creditedTitles.add(`movie:${String(credit.id)}`);
@@ -255,6 +263,7 @@ export class TmdbMetadataProvider implements MetadataProvider {
           creditedTitles.add(`series:${String(credit.id)}`);
         }
       }
+      if (!creditedTitles.size) return [];
     }
     const kinds =
       query.kind === null ? (["movie", "series"] as const) : [query.kind];
@@ -339,29 +348,82 @@ export class TmdbMetadataProvider implements MetadataProvider {
     context: ProviderContext,
   ): Promise<MetadataCandidate[]> {
     const request = MetadataDiscoveryRequestSchema.parse(rawRequest);
-    const genres = await this.genreIds(request.kind, context);
+    const genres =
+      request.genres.length || request.excludeGenres?.length
+        ? await this.genreIds(request.kind, context)
+        : new Map<string, number>();
     const ids = request.genres.map((name) =>
       genres.get(genreName(name, request.kind)),
     );
-    if (ids.some((id) => id === undefined)) return [];
+    const excluded = (request.excludeGenres ?? []).map((name) =>
+      genres.get(genreName(name, request.kind)),
+    );
+    if ([...ids, ...excluded].some((id) => id === undefined)) return [];
+    const today = this.#now().toISOString().slice(0, 10);
+    const releasedBefore =
+      request.yearTo && request.yearTo < Number(today.slice(0, 4))
+        ? `${request.yearTo}-12-31`
+        : today;
+    if (request.yearFrom && request.yearFrom > Number(today.slice(0, 4)))
+      return [];
+    // TV discovery has no with_people parameter. Use actual cast/crew credits
+    // for both kinds rather than intersecting a few pages of popular titles.
+    const credits = request.person
+      ? (await this.creditsFor(request.person, request.locale, context))
+          .filter((item) => {
+            if (
+              item.adult === true ||
+              item.media_type !== (request.kind === "movie" ? "movie" : "tv")
+            )
+              return false;
+            const date = optionalString(
+              item.release_date ?? item.first_air_date,
+            );
+            if (
+              !date ||
+              date > releasedBefore ||
+              (request.yearFrom && date < `${request.yearFrom}-01-01`)
+            )
+              return false;
+            const tags = item.genre_ids;
+            return (
+              !(ids.length || excluded.length) ||
+              (Array.isArray(tags) &&
+                ids.every((id) => tags.includes(id)) &&
+                !excluded.some((id) => tags.includes(id)))
+            );
+          })
+          .sort((a, b) => Number(b.popularity ?? 0) - Number(a.popularity ?? 0))
+      : null;
 
     const candidates: MetadataCandidate[] = [];
     const seen = new Set<string>();
     const retrievedAt = this.#now().toISOString();
     for (let page = 1; page <= 3 && candidates.length < request.limit; page++) {
-      const response = object(
-        await this.#client.forProfile(context.profileId ?? "default").discover(
-          request.kind,
-          {
-            genreIds: ids as number[],
-            completeOnly: request.completeOnly,
-            language: tmdbLanguage(request.locale),
-            page,
-            releasedBefore: this.#now().toISOString().slice(0, 10),
-          },
-          context.signal,
-        ),
-      );
+      const response = credits
+        ? {
+            results: credits.slice((page - 1) * 20, page * 20),
+            total_pages: Math.ceil(credits.length / 20),
+          }
+        : object(
+            await this.#client
+              .forProfile(context.profileId ?? "default")
+              .discover(
+                request.kind,
+                {
+                  genreIds: ids as number[],
+                  excludedGenreIds: excluded as number[],
+                  ...(request.yearFrom
+                    ? { releasedAfter: `${request.yearFrom}-01-01` }
+                    : {}),
+                  completeOnly: request.completeOnly,
+                  language: tmdbLanguage(request.locale),
+                  page,
+                  releasedBefore,
+                },
+                context.signal,
+              ),
+          );
       const items = results(response);
       if (items.length === 0) break;
       const eligible = request.completeOnly

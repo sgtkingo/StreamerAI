@@ -1,21 +1,22 @@
 # Plán vylepšení harnessu pro lokální model
 
-Stav k 17. 12. 2026. **Krok 3 je implementovaný.** Výchozí model zůstává
-`qwen3.5:4b` Q4_K_M. Rozbor dotazu a vyhledávání na webu čekají na rozhodnutí
-vlastníka. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md) řeší hlavně
-rychlost na CPU. Dosud jsme netrénovali.
+Stav k 17. 12. 2026. **Kroky 1–3 jsou implementované a lokálně otestované.**
+Výchozí model zůstává `qwen3.5:4b` Q4_K_M. Wikipedie vyžaduje souhlas pro
+každé hledání. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md)
+řeší hlavně rychlost na CPU. Dosud jsme netrénovali.
 
 ## Co existuje dnes
 
-- Tematický dotaz rozpoznávají regexy se 13 žánry v
-  [thematic-discovery-intent.ts](../apps/server/src/services/thematic-discovery-intent.ts).
-  Dotazy s vyloučeným žánrem, osobou nebo srovnáním („něco jako X“) předávají
-  modelu, který navrhuje tituly z paměti. Dekády a roky nerozpoznají.
+- Jednoduché žánry rozpoznává
+  [původní parser](../apps/server/src/services/thematic-discovery-intent.ts).
+  [Rozbor modelem](../apps/server/src/services/discovery-filters.ts) doplňuje
+  roky, dekády, vyloučení, osoby a srovnání. Rychlá větev dál funguje bez AI.
 - Návrhy modelu se ověřují v katalogu a teprve potom se hledá přehratelný zdroj.
 - Ruční AI výběr zdroje v
   [source-ai-pick.ts](../apps/server/src/services/source-ai-pick.ts) posuzuje
   soubory v dávkách po osmi. Stejnou službu používá náhrada nedostupného zdroje.
-- Kontrakt `SearchProvider` existuje, ale žádný vyhledávač není zapojený.
+- [Adaptér Wikipedie](../apps/server/src/integrations/wikipedia-search-provider.ts)
+  implementuje `SearchProvider` pro anglickou verzi encyklopedie.
 
 ## Výsledky testů
 
@@ -103,18 +104,54 @@ v Ollamě na 27B a 18 GB, [Gemma 4 E2B](https://ollama.com/library/gemma4)
 na 4,6 GB. Tyto modely jsme lokálně neměřili. Velikost balíčku posloužila
 pouze k předvýběru.
 
-### Rozbor dotazu
+### Rozbor a rozpoznání filmu v aplikaci 17. 12. 2026
+
+[Volitelná evaluace](../apps/server/tests/ollama-harness.integration.test.ts)
+používá lokální Ollamu 0.40.17, Qwen3.5 4B `2a654d98e6fb`, kontext 4 096 a
+výstup do 512 tokenů. Teplota je 0, u výchozích návrhů 0,2. Ollama hlásila
+3 138 524 281 B (3,14 GB) VRAM pro načtený model ve všech variantách.
+Špičku celé karty jsme neměřili.
+
+| Úloha | Správně | Odložené případy | p50 / p95 v sekundách |
+| --- | ---: | ---: | ---: |
+| Samotné regexy | 5/50 | — | <0,001 / <0,001 |
+| Vždy rozbor modelem | 47/50 | 19/20 | 0,688 / 0,872 |
+| Volba mezi regexy a modelem | 46/50 | 18/20 | 0,678 / 0,800 |
+| První titul z paměti, běh 1 | 8/30 | 3/10 | 6,199 / 7,856 |
+| První titul s Wikipedií, běh 1 | 21/30 | 7/10 | 10,219 / 12,276 |
+| První titul z paměti, běh 2 | 8/30 | 3/10 | 6,104 / 7,856 |
+| První titul s Wikipedií, běh 2 | 18/30 | 6/10 | 10,287 / 12,171 |
+
+Rozbor vyžaduje shodu všech polí, u let je tolerance jeden rok. Regexům se
+předání dotazu modelu počítá jako nerozpoznaný filtr. Volba cesty používá
+`needsFilterModel` a čas příslušného samostatného rozboru. Předchozí běh
+dal stejnou přesnost a p50/p95 0,639/0,736 s. V obou bězích bylo všech
+50 odpovědí modelu platných. U srovnání si model někdy domyslí žánr.
+
+U každého popisu začínají obě varianty stejným návrhem. Druhá navíc zahrnuje
+vytvoření dotazů, živé hledání a nový výběr. Z 15 novinek trefila paměť 1 film
+a s Wikipedií 11, pak 10. U starších filmů byl poměr 7 proti 10, pak 7 proti 8.
+V každém běhu se hledalo u 29 popisů. Uspělo 57/57 a 56/56 HTTP požadavků,
+bez 429. Nové pořadí vzniklo 29× a 28×. Ve druhém běhu nastala jedna chyba
+v pomocné fázi a započítal se původní návrh. Přesná příčina se nezaznamenala.
+Mezi běhy se zpřesnilo rozpoznání delších názvů.
+
+Časy končí před ověřením katalogu a hledáním zdroje. Pět regresních případů
+s lokálním modelem a simulovanými poskytovateli prošlo. Měření celého hledání
+na CPU a proti živým katalogům zbývá. Postup je v [handoffu](HARNESS_HANDOFF.md).
+
+### Původní experiment s rozborem dotazu
 
 | Řešení | Ladicí sada | Nové dotazy |
 | --- | --- | --- |
-| Dnešní regexy | 4/30, dalších 21 předají modelu | neměřeno |
+| Původní regexy | 4/30, dalších 21 předají modelu | neměřeno |
 | Model, první prompt | 20/30 | 14/20 |
 | Model, prompt s příklady a pravidlem pro druh titulu | 27/30 | 18/20 |
 
 Jeden rozbor trvá na GPU asi 0,7 s. Zbylé chyby: „ne starší než 2000“ model
 otočil, „pobrečet“ zařadil jako komedii a detektivku zaměňuje s krimi.
 
-### Vyhledávání na internetu
+### Původní experiment s vyhledáváním na internetu
 
 Model měl poznat film podle popisu, zdrojem byla anglická Wikipedie. Počítá se
 správný titul na prvním místě:
@@ -138,7 +175,8 @@ rozbor, 30 popisů filmů a 20 původních výběrů zdroje. Přibylo deset sezn
 souborech. Výběr zdroje měří volitelný test
 [ollama-source-pick.integration.test.ts](../apps/server/tests/ollama-source-pick.integration.test.ts),
 který se spouští s `STREAMERAI_RUN_OLLAMA_EVAL=1`. Vyžaduje 90 % v každé sadě samostatně. Rozbor dotazu
-a hledání podle popisu se napojí v krocích 1 a 2.
+a hledání podle popisu mají vlastní test uvedený výše. Živý přístup k Wikipedii
+vyžaduje také `STREAMERAI_RUN_WIKIPEDIA_EVAL=1`.
 
 Před dalším laděním sady rozšířit na 200–300 případů v češtině, angličtině a němčině a
 přidat řazení. Případy označené `holdout` při ladění promptů nepoužívat.
@@ -149,13 +187,14 @@ přidat řazení. Případy označené `holdout` při ladění promptů nepouž�
   let, srovnávaný titul a osoba.
 - Pokud dotaz nezmiňuje film ani seriál, aplikace nastaví druh na `any`. Model
   si jinak film často domyslí.
-- `MetadataDiscoveryRequestSchema` dnes vyžaduje aspoň jeden žánr a nezná
-  vyloučené žánry, roky ani osoby. Kontrakt a adaptér TMDB je nutné rozšířit.
+- Kontrakt a TMDB podporují rozsah let, zahrnutí a vyloučení žánrů a výběr
+  podle účasti osoby v obsazení nebo štábu. Chybějící televizní žánry jako
+  thriller slouží jen jako vodítko. Srovnání využije návrhy konkrétních titulů.
 - Regexy zůstanou jako záloha, když model neodpoví nebo vrátí neplatný výstup.
 - Přesné hledání podle názvu a rychlé výsledky bez AI zůstanou beze změny.
 
-Hotovo, když rozbor projde aspoň na 90 % případů nepoužitých při ladění a celý
-deep request se vejde do současného limitu 55 s i bez GPU.
+Hranice 90 % na odložených dotazech je splněna těsně. Na rozbor je nejvýše
+10 s, na ověření zbývá při plánování alespoň 10 s z celkového limitu 55 s.
 
 ### 2. Vyhledávání přes Wikipedii
 
@@ -173,8 +212,9 @@ Pravidla:
   odvozený z jeho zadání posílá na Wikipedii.
 - Hledá se jen u popisů a novinek, ne u přesného názvu nebo běžného žánru.
 - Obsah z webu je nedůvěryhodný vstup. Model neotvírá adresy a nevybírá server.
-- Výsledky se ukládají do cache a tempo je omezené. Wikipedie při testu vracela
-  chybu 429, dvakrát i při rozestupu 4 s, takže je nutné respektovat `Retry-After`.
+- Server používá nejvýše dva dotazy po pěti výsledcích. Mezi požadavky je
+  alespoň 2,5 s. Respektuje `Retry-After` a ukládá nejvýše 128 odpovědí na
+  15 minut. Celý volitelný krok má nejvýše 14 s a vyžaduje kontext 4 096.
 - Při chybě nebo vypršení času hledání pokračuje bez webu.
 
 ### 3. Výběr zdroje po jednotlivých souborech

@@ -1,7 +1,7 @@
 # Handoff: local-model harness
 
-Updated 2026-12-17 for 0.22.0. **Task A is implemented and ready for review.**
-Keep `qwen3.5:4b` as the default. Tasks B and C remain proposals.
+Updated 2026-12-17 for 0.22.0. **Tasks A, B and C are implemented locally.**
+Keep `qwen3.5:4b` as the default. Wikipedia is opt-in per request.
 
 See [the measurements](HARNESS_PLAN.md) and [the Leonardo pilot](HARNESS_TRAINING.md)
 for the model comparison and training proposal. No cluster job was submitted.
@@ -98,38 +98,35 @@ Measured with two lists of 8 files on an RTX 4070 laptop and an i7-13700H:
 
 ## Task B: parse requests with the model
 
-Replace the regex genre detection with a model call that returns kind, wanted and
-excluded genres, years, a comparison title and a person. On the 50 cases the
-tested prompt scored 45, including 18 of the 20 held-out ones.
+[Discovery filters](../apps/server/src/services/discovery-filters.ts) handle
+complex queries in Deep. Plain genre requests can use the regex parser.
+Fast stays free of model calls. The model returned correct filters on 47/50
+cases. Routing between regex and model scored 46/50, including 18/20 held
+out. Test this again on fresh cases before further tuning.
 
-- `parseThematicDiscoveryIntent` has three call sites in
-  `live-content-coordinator.ts`. One is in `discoverFast`, which must stay free
-  of model calls, so keep the regex there and as the fallback elsewhere.
-- `MetadataDiscoveryRequestSchema` and the TMDB adapter accept only one to three
-  wanted genres. Both need exclusions, years and people first.
-- The whole deep request has 55 s. One parse takes about 0.7 s on the GPU and
-  7.5 s on the CPU.
+- TMDB accepts ranges and exclusions. Person searches use combined credits.
+  A person can match cast or crew. Unsupported TV genres are proposal hints.
+- Parsing has a 10 s cap inside the 55 s deadline. Check the full CPU path
+  with real metadata and source latency before rollout.
 
 ## Task C: look titles up on Wikipedia
 
-Implement the existing `SearchProvider` contract. With web results the 4B model
-named 13 of 15 films from 2025–26, against 3 of 15 from memory.
+Home sends `useWikipedia: true` only for an explicitly checked live search.
+[Wikipedia discovery](../apps/server/src/services/wikipedia-discovery.ts)
+uses up to two keyword queries on English Wikipedia and selects up to three
+IDs from the combined suggestions. Every title still needs catalog validation.
+The 14 s optional step leaves at least 10 s of the original budget at scheduling
+time for validation. A failure keeps the original plan.
 
-- Off by default. The user must be told that a query derived from their request
-  is sent to Wikipedia.
-- Merge web results with the model's own guesses, then validate every title in
-  the catalog as today. Web text never becomes a title record.
-- Cache results, limit the request rate and honor `Retry-After`. Wikipedia
-  returned 429 even with requests 4 s apart.
+On 30 descriptions the first title was correct 8 times from memory and 21
+then 18 times with web assistance. Budget about four additional seconds on
+this GPU. These measurements stop before metadata and media calls.
 
-## Needs the owner's decision
+## Before broader distribution
 
-- **TMDB terms.** The [API terms](https://www.themoviedb.org/api-terms-of-use)
-  restrict using TMDB content "in connection with" ML or AI applications. Read
-  literally, this may cover sending TMDB descriptions to the model, which the app
-  already does. Ask before starting B, and do not send the model more TMDB data
-  in the meantime. Task A needs only titles and years.
-- **Starting B and C**, after A is reviewed.
+Review the [TMDB terms](https://www.themoviedb.org/api-terms-of-use) for the
+existing use of descriptions with AI. The filter parser only sees the user
+message. The new Wikipedia calls send derived keywords without catalog data.
 
 ## Running the evaluations
 
@@ -141,12 +138,19 @@ Run evaluations one at a time to avoid GPU contention.
 $env:STREAMERAI_RUN_OLLAMA_EVAL = '1'
 pnpm.cmd --filter @streamer-ai/server exec vitest run tests/ollama-source-pick.integration.test.ts
 pnpm.cmd --filter @streamer-ai/server exec vitest run tests/ollama-discovery.integration.test.ts
+# Set the second flag only to send keywords from public film fixtures to Wikipedia.
+$env:STREAMERAI_RUN_WIKIPEDIA_EVAL = '1'
+pnpm.cmd --filter @streamer-ai/server exec vitest run tests/ollama-harness.integration.test.ts
+Remove-Item Env:STREAMERAI_RUN_WIKIPEDIA_EVAL -ErrorAction SilentlyContinue
 Remove-Item Env:STREAMERAI_RUN_OLLAMA_EVAL
 Remove-Item Env:STREAMERAI_OLLAMA_EVAL_MODEL -ErrorAction SilentlyContinue
 ```
 
-Without the opt-in flag both files are skipped. Source selection requires
-90% independently on each suite. An exception always counts as a failure.
+The Ollama flag alone runs the filter evaluation without Wikipedia.
+Source selection requires 90% independently on each suite. Both the forced
+and routed filter scores must reach 90% on the held-out subset. The web
+test checks that reranking actually ran and did at least as well overall
+as the original guesses. Inspect coverage, errors and latency as well.
 
 Do not tune prompts on cases marked `holdout`. The sets are small, so treat a
 difference of one or two cases as noise.

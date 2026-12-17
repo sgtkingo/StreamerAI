@@ -22,6 +22,8 @@ import {
   type CatalogTitle,
   type CanonicalTitlePayload,
   type DiscoveryRequest,
+  type DiscoveryFilters,
+  type SearchProvider,
   type DiscoveryResponse,
   type FieldProvenance,
   type MediaCandidate,
@@ -58,6 +60,15 @@ import {
   releaseEpisode,
 } from "./episode-release.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
+import { WikipediaSearchProvider } from "../integrations/wikipedia-search-provider.js";
+import { isDescription, wikipediaHints } from "./wikipedia-discovery.js";
+import {
+  parseDiscoveryFilters,
+  asThematicIntent,
+  needsFilterModel,
+  optionalStep,
+  matchesDiscoveryFilters,
+} from "./discovery-filters.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
 import { formatFromReleaseName } from "../integrations/release-name.js";
 import { suggestSource } from "./source-ai-pick.js";
@@ -82,7 +93,7 @@ function hasMediaDetails(provider: MediaProvider): boolean {
   return provider.descriptor().capabilities?.includes("media-details") ?? false;
 }
 
-const AGENT_SCHEMA = {
+export const AGENT_SCHEMA = {
   type: "object",
   additionalProperties: false,
   required: ["people", "candidates"],
@@ -219,6 +230,7 @@ function interleaveProviders<T>(
 
 export interface LiveContentCoordinatorOptions {
   agent: AgentProvider;
+  wikipedia?: SearchProvider;
   agentReady?: (profileId: string) => Promise<boolean>;
   metadata: MetadataProvider | ProviderRegistry<MetadataProvider>;
   media: MediaProvider | ProviderRegistry<MediaProvider>;
@@ -459,7 +471,7 @@ function record(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
-function parseAgentPlan(value: unknown): AgentPlan {
+export function parseAgentPlan(value: unknown): AgentPlan {
   const body = record(value);
   if (
     body === null ||
@@ -980,6 +992,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   readonly id = "live";
   readonly mode = "live" as const;
   readonly #agent: AgentProvider;
+  readonly #wikipedia: SearchProvider;
   readonly #agentReady: ((profileId: string) => Promise<boolean>) | undefined;
   readonly #metadataProviders: ReadonlyMap<string, MetadataProvider>;
   readonly #mediaProviders: ReadonlyMap<string, MediaProvider>;
@@ -1036,6 +1049,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
   constructor(options: LiveContentCoordinatorOptions) {
     this.#agent = options.agent;
+    this.#wikipedia = options.wikipedia ?? new WikipediaSearchProvider();
     this.#agentReady = options.agentReady;
     this.#metadataProviders = providerMap(options.metadata, "tmdb");
     this.#mediaProviders = providerMap(options.media, "webshare");
@@ -1268,10 +1282,44 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     const locale = context.locale;
-    const thematicIntent = parseThematicDiscoveryIntent(request.message);
+    const regex = parseThematicDiscoveryIntent(request.message);
+    const web =
+      request.useWikipedia === true &&
+      isDescription(request.message) &&
+      titleSearch.year === null;
+    let filters: DiscoveryFilters | undefined;
+    let thematicIntent = web ? null : regex;
+    if (
+      !web &&
+      titleSearch.year === null &&
+      needsFilterModel(request.message, regex) &&
+      [...this.#metadataProviders.values()].some(
+        (provider) => provider.discover,
+      )
+    ) {
+      const step = optionalStep(context, this.#now().getTime(), 10_000);
+      if (step) {
+        try {
+          filters = await parseDiscoveryFilters(
+            this.#agent,
+            this.#inferenceForProfile(request.profileId).model,
+            request.message,
+            step,
+          );
+          thematicIntent = filters.similarTo
+            ? null
+            : (asThematicIntent(filters, request.message) ?? regex);
+        } catch {
+          context.signal?.throwIfAborted();
+          this.trace("DISCOVERY_FILTER_FALLBACK", context);
+        }
+      }
+    }
     this.trace("DISCOVERY_ROUTE_SELECTED", context, {
       route: thematicIntent ? "thematic" : "proposals",
-      intent: thematicIntent,
+      intent: thematicIntent
+        ? { ...thematicIntent, person: !!thematicIntent.person }
+        : null,
     });
     const rejectedThematicTitles: string[] = [];
     const rejectedThematicIds = new Set<string>();
@@ -1285,6 +1333,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         conversation,
         rejectedThematicTitles,
         rejectedThematicIds,
+        filters,
       );
       if (thematic) {
         if (
@@ -1325,6 +1374,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         rejectedThematicTitles,
         rejectedThematicIds,
         initial ? discoveryItems(initial) : [],
+        filters,
+        web,
       );
       const response =
         initial && thematicIntent
@@ -1363,6 +1414,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     rejectedThematicTitles: string[],
     rejectedThematicIds: Set<string>,
     alreadyChecked: RankedTitle[],
+    filters: DiscoveryFilters | undefined,
+    web: boolean,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
     const history = (conversation?.messages ?? []).flatMap((message) => {
@@ -1438,12 +1491,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         400) *
         3,
     );
+    const filterNote = filters ? JSON.stringify({ filters }) : "";
+    const filterMessages = filterNote
+      ? [{ role: "user" as const, content: filterNote }]
+      : [];
     const note = seenNote.slice(0, Math.max(0, Math.floor(inputBudget / 4)));
     let remaining = Math.max(
       200,
       inputBudget -
         instruction.length -
         displayInstruction.length -
+        filterNote.length -
         catalogNote.length -
         expansionNote.length -
         note.length,
@@ -1494,6 +1552,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         : []),
       ...(note ? [{ role: "system" as const, content: note }] : []),
       ...compactHistory,
+      ...filterMessages,
       { role: "user" as const, content: request.message },
     ];
     const generation = await this.#agent.generateStructured<unknown>(
@@ -1512,6 +1571,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               ...(note ? [{ role: "system" as const, content: note }] : []),
               ...compactHistory,
               { role: "system", content: expansionNote },
+              ...filterMessages,
               { role: "user", content: request.message },
             ]
           : agentMessages,
@@ -1535,6 +1595,50 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     let plan = alreadyChecked.length
       ? parseExpansionPlan(generation.output, locale)
       : parseAgentPlan(generation.output);
+    // Keep external page titles out of the system instruction on a retry.
+    const originalTitles = plan.candidates.map((item) => item.title);
+    if (web) {
+      const step = optionalStep(context, this.#now().getTime(), 14_000);
+      const inference = this.#inferenceForProfile(request.profileId);
+      if (step && inference.contextTokens >= 4096) {
+        try {
+          const hints = await wikipediaHints(
+            this.#agent,
+            this.#wikipedia,
+            inference.model,
+            request.message,
+            plan.candidates,
+            step,
+          );
+          if (hints?.length) {
+            const names = new Set(hints.map((h) => normalize(h.title)));
+            const ranked = parseExpansionPlan({ candidates: hints }, locale);
+            plan = {
+              ...ranked,
+              people: plan.people,
+              candidates: [
+                ...ranked.candidates.map((candidate, index) => ({
+                  ...candidate,
+                  year: hints[index]!.year,
+                })),
+                ...plan.candidates
+                  .filter((c) => !names.has(normalize(c.title)))
+                  .map((c) => ({
+                    ...c,
+                    matchPercent: Math.min(70, c.matchPercent),
+                  })),
+              ].slice(0, 6),
+            };
+          }
+          this.trace("DISCOVERY_WIKIPEDIA", context, {
+            selected: hints?.length ?? 0,
+          });
+        } catch {
+          context.signal?.throwIfAborted();
+          this.trace("DISCOVERY_WIKIPEDIA_FALLBACK", context);
+        }
+      }
+    }
     this.trace("DISCOVERY_PROPOSALS", context, {
       phase: alreadyChecked.length ? "expansion" : "initial",
       model: generation.model,
@@ -1570,9 +1674,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         try {
           const result = await this.validateCandidate(
             candidate,
-            proposal.people[0] ?? null,
+            filters?.person ?? proposal.people[0] ?? null,
             context,
             { ids: excludedIds, names: rejectedNames },
+            filters,
           );
           if (result === null) {
             this.trace("DISCOVERY_CANDIDATE_SKIPPED", context, {
@@ -1621,9 +1726,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               ...agentMessages.slice(0, -1),
               {
                 role: "system",
-                content: policy.retryInstruction(
-                  plan.candidates.map((item) => item.title),
-                ),
+                content: policy.retryInstruction(originalTitles),
               },
               agentMessages.at(-1)!,
             ],
@@ -1713,6 +1816,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?: DiscoveryConversationContext,
     rejectedTitles: string[] = [],
     rejectedIds: Set<string> = new Set(),
+    filters?: DiscoveryFilters,
   ): Promise<DiscoveryResponse | null> {
     let candidates: MetadataCandidate[] | null;
     try {
@@ -1790,7 +1894,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 metadata.ref.providerId !== selected.ref.providerId ||
                 metadata.ref.externalId !== selected.ref.externalId ||
                 metadata.kind !== selected.kind ||
-                metadata.ref.entityType !== selected.kind
+                metadata.ref.entityType !== selected.kind ||
+                (filters && !matchesDiscoveryFilters(metadata, filters))
               )
                 continue;
               return { selected, metadata, alternatives };
@@ -1866,6 +1971,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 undefined,
                 alternatives.map((item) => item.ref),
                 candidate === resolved.selected ? metadata : undefined,
+                filters,
               );
               if (
                 result.ranked.title.availability === "available" ||
@@ -4201,9 +4307,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         id,
         provider,
         request: {
+          ...intent,
           kind,
-          genres: intent.genres,
-          completeOnly: intent.completeOnly,
           locale: context.locale,
           limit: intent.completeOnly ? 6 : 8,
         } satisfies MetadataDiscoveryRequest,
@@ -4423,6 +4528,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     person: string | null,
     context: ProviderContext,
     exclusions?: { ids: ReadonlySet<string>; names: ReadonlySet<string> },
+    filters?: DiscoveryFilters,
   ): Promise<ValidatedCandidate | null> {
     const rankMetadata = (candidates: MetadataCandidate[]) =>
       candidates
@@ -4477,6 +4583,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             )
             .slice(0, 20)
             .map((item) => item.candidate.ref),
+          undefined,
+          filters,
         );
         if (
           validated.ranked.title.availability === "available" ||
@@ -4507,6 +4615,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     requestedEpisode?: EpisodeSelection,
     metadataRefs: MetadataCandidate["ref"][] = [selected.ref],
     resolvedMetadata?: CanonicalTitlePayload,
+    filters?: DiscoveryFilters,
   ): Promise<ValidatedCandidate> {
     const metadataProvider = this.metadataProvider(selected.ref.providerId);
     const metadataScope = this.scopedContext(selected.ref.providerId, context);
@@ -4532,6 +4641,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       throw new Error(
         "Metadata provider returned a different title reference.",
       );
+    if (filters && !matchesDiscoveryFilters(metadata, filters))
+      throw new Error("DISCOVERY_FILTER_MISMATCH");
     const ratingResults = await Promise.allSettled(
       metadataRefs.slice(0, 20).map((ref) => {
         const scope = this.scopedContext(ref.providerId, context);
