@@ -195,7 +195,7 @@ describe.runIf(enabled)("Ollama grounded discovery quality", () => {
       const inference = {
         provider: "ollama" as const,
         baseUrl: "http://127.0.0.1:11434",
-        model: "qwen3.5:4b",
+        model: process.env.STREAMERAI_OLLAMA_EVAL_MODEL ?? "qwen3.5:4b",
         minimumVersion: "0.5.0",
         contextTokens: 4096,
         maxOutputTokens: 512,

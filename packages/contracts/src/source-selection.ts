@@ -66,7 +66,7 @@ export function sourceLanguageTier(
   return audio.length === 0 ? 1 : 0;
 }
 
-function normalizedWords(value: string): string[] {
+export function sourceTitleWords(value: string): string[] {
   return (
     value
       .normalize("NFKD")
@@ -82,14 +82,14 @@ export function sourceTitleFit(
   originalTitle?: string | null,
 ): number {
   if (!releaseName) return 0;
-  const release = normalizedWords(releaseName);
+  const release = sourceTitleWords(releaseName);
   const releaseSet = new Set(release);
   return Math.max(
     0,
     ...[title, originalTitle]
       .filter((value): value is string => Boolean(value))
       .map((alternative) => {
-        const words = normalizedWords(alternative);
+        const words = sourceTitleWords(alternative);
         if (words.length === 0) return 0;
         const coverage =
           words.filter((word) => releaseSet.has(word)).length / words.length;

@@ -54,7 +54,7 @@ export function registerSourceAiPickRoutes(
             message: "Choose sources for this movie or exact episode.",
           },
         });
-      // At most one model call per profile; callers cannot queue repeated clicks.
+      // Only one selection per profile, including any follow-up batches.
       if (pending.has(profileId))
         return reply.code(409).send({
           error: {

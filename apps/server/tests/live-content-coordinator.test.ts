@@ -3314,7 +3314,18 @@ describe("LiveContentCoordinator", () => {
     createPlayback.mockRejectedValueOnce(new Error("selected file went away"));
     dependencies.generateStructured.mockResolvedValueOnce({
       finishReason: "completed",
-      output: { sourceId: title.sources![1]!.id, reason: "Exact match." },
+      output: {
+        judgments: [
+          {
+            id: 0,
+            parsedTitle: "Canonical One",
+            year: 2001,
+            season: null,
+            episode: null,
+            match: true,
+          },
+        ],
+      },
     });
     const searchCountBeforeFallback = vi.mocked(dependencies.media.search).mock
       .calls.length;
@@ -3342,7 +3353,7 @@ describe("LiveContentCoordinator", () => {
     );
     expect(
       JSON.stringify(dependencies.generateStructured.mock.lastCall?.[0]),
-    ).not.toContain(title.sources![0]!.id);
+    ).not.toContain("Canonical.One.2001.1080p.mkv");
     const restarted = new LiveContentCoordinator({
       ...dependencies,
       integrationStateStore: await connectedStateStore(),

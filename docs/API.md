@@ -371,8 +371,17 @@ that episode (movies require null episode coordinates). It calls the selected
 agent without personal preferences or tools and returns
 `{ sourceId: string | null, reason: string, applied: boolean }`. A successful
 choice becomes the remembered source unless a manual choice changed while
-inference was pending. Concurrent calls for one profile return 409; oversized
-context returns 413; unavailable or invalid agent output returns 503.
+inference was pending. The server discards conflicting explicit episodes,
+orders up to 1,000 supplied files by title similarity and ranking score, and
+checks up to three batches of eight within one 60-second deadline. It stops
+at the first batch with validated matches, preferring higher resolution and
+then shortlist order within that batch. A null result covers only the checked
+files. The server writes the explanation in the profile language.
+
+Concurrent requests for one profile return 409. A 413 means an individual
+batch exceeds the configured context estimate. A long list alone no longer
+triggers that check. Unavailable, incomplete or invalid agent output
+(including missing, repeated or unknown batch IDs) returns 503.
 The existing `GET .../preferred-source` response additionally includes optional
 `aiPick: { sourceId, reason }` metadata. Both routes use normal profile access
 checks. Playback continues to revalidate the selected source.

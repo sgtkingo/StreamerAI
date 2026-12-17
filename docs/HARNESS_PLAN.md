@@ -1,10 +1,9 @@
 # Plán vylepšení harnessu pro lokální model
 
-Stav návrhu: 6. 12. 2026. Nic z tohoto plánu zatím není implementované.
-
-Zůstáváme u `qwen3.5:4b` v Q4_K_M a zlepšíme to, co je kolem něj: rozbor
-dotazu, vyhledávání na internetu a výběr zdroje. Vlastní trénink (LoRA) je
-odložený, podmínky pro návrat k němu jsou [níže](#vlastní-trénink).
+Stav k 17. 12. 2026. **Krok 3 je implementovaný.** Výchozí model zůstává
+`qwen3.5:4b` Q4_K_M. Rozbor dotazu a vyhledávání na webu čekají na rozhodnutí
+vlastníka. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md) řeší hlavně
+rychlost na CPU. Dosud jsme netrénovali.
 
 ## Co existuje dnes
 
@@ -14,13 +13,13 @@ odložený, podmínky pro návrat k němu jsou [níže](#vlastní-trénink).
   modelu, který navrhuje tituly z paměti. Dekády a roky nerozpoznají.
 - Návrhy modelu se ověřují v katalogu a teprve potom se hledá přehratelný zdroj.
 - Ruční AI výběr zdroje v
-  [source-ai-pick.ts](../apps/server/src/services/source-ai-pick.ts) vybírá
-  jeden soubor z celého seznamu najednou.
+  [source-ai-pick.ts](../apps/server/src/services/source-ai-pick.ts) posuzuje
+  soubory v dávkách po osmi. Stejnou službu používá náhrada nedostupného zdroje.
 - Kontrakt `SearchProvider` existuje, ale žádný vyhledávač není zapojený.
 
 ## Výsledky testů
 
-Testy běžely 6. 12. 2026 mimo repozitář na notebooku s RTX 4070 (8 GB), i7-13700H
+Původní testy běžely 6. 12. 2026 mimo repozitář na notebooku s RTX 4070 (8 GB), i7-13700H
 a Ollamou 0.40.17, s teplotou 0, kontextem 4096 a bez přemýšlení. Sady jsou malé,
 ručně psané a každá konfigurace běžela jednou nebo dvakrát. Čísla proto ukazují
 směr, rozdíl jednoho až dvou případů je šum.
@@ -53,14 +52,56 @@ aplikace, vychází 4B Q4 hůř:
 
 | Řešení | Správně |
 | --- | --- |
-| Dnešní `suggestSource` | **10/20** |
-| Každý soubor zvlášť | 18/20 |
+| Původní `suggestSource`, potvrzeno 17. 12. | **10/20** |
+| Předběžný pokus s posouzením jednotlivých souborů | 18/20 |
 
-Všech 10 chyb dnešního řešení je „nic neodpovídá“, i když správný soubor v
+Všech 10 chyb původního řešení je „nic neodpovídá“, i když správný soubor v
 seznamu je. Model si přitom někdy bere příklad S03E12 z promptu jako požadovanou
 epizodu. Kratší ID ani vypuštění věty o nejistotě nepomohly (11/20). Při
 posuzování po souborech zbyly dvě chyby: přehlédnutý český název („Cernobyl“) a
 přijatý soubor, jehož název obsahoval podvržený pokyn pro model.
+
+### Srovnání v aplikaci 17. 12. 2026
+
+Na stejném stroji s Ollamou 0.40.17 jsme spouštěli produkční funkci přes
+lokální adaptér. Kontext byl 4 096 tokenů, výstup nejvýše 512, teplota 0
+a přemýšlení vypnuté. Sady měří přesnost výsledné volby včetně správného
+odmítnutí. Časy celého požadavku jsou pro osm souborů, vždy deset měření
+za běh. p95 je proto maximum. `size_vram` z `/api/ps` uvádíme v desetinných
+GB. Jde o údaj Ollamy pro načtený model, nikoli špičku celé GPU.
+
+| Model a začátek digestu | VRAM | Původní sada | Osm souborů | p50 / p95 v sekundách | Discovery |
+| --- | ---: | --- | --- | --- | --- |
+| Qwen3.5 4B Q4_K_M `2a654d98e6fb` | 3,14 GB | 20/20, 20/20 | 10/10, 10/10 | 3,86 / 4,20 a 3,89 / 4,22 | 5/5 |
+| Bonsai 2 9B Q2_0 `c8b5462f8688` | 2,82 GB | 18/20, 18/20 | 10/10, 10/10 | 3,54 / 3,85 a 3,76 / 4,23 | 5/5 |
+
+Bonsai v obou bězích nevybral žádný soubor pro The Matrix a Top Gun.
+Potřeboval asi o 10 % méně VRAM a měl nižší medián u osmi souborů.
+Část měření proběhla souběžně s kontrolami projektu. Rozdíl několika desetin
+sekundy neberme jako prokázané zrychlení. Ponechme Qwen3.5 4B.
+
+Malá sada slouží k regresním testům. Při vývoji pravidel jsme viděli chyby
+obou sad, proto nelze výsledek zobecnit na další domácnosti. Před změnou
+výchozího modelu potřebujeme oddělené případy, měření CPU a studených startů.
+První test vyhledávání s Bonsai trval 20,2 s včetně načtení. Samostatnou
+dobu načtení jsme neměřili. Reprodukce je v [handoffu](HARNESS_HANDOFF.md).
+
+**Výběr alternativy.** [PrismML](https://prismml.com/news/bonsai-2-family)
+uvádí v IFEval 90,02 u ternárního Bonsai 2 9B a 86,69 u plného Qwen3.5 4B.
+V BFCLv3 jsou si blízko (71,81 a 71,52). Jde o testy výrobce s jinou
+referenční přesností. [Bonsai 2 9B v Ollamě](https://ollama.com/library/bonsai-2:9b)
+má balíček 3,2 GB proti místním 3,39 GB u [Qwenu](https://ollama.com/library/qwen3.5:4b).
+Výsledky výše pocházejí z přímého volání adaptéru. Samostatný test připojení
+`preflightOllama` vrací pro Bonsai `MODEL_REQUIREMENTS_NOT_MET`, protože
+[vyžaduje Q4_K_M](../apps/server/src/integrations/ollama-preflight.ts).
+Před případným rozšířením podporovaných modelů otestovat i nástroje
+a omezit změnu na konkrétní ověřené kombinace modelu a kvantizace.
+
+Další kandidát pro pomalejší stroje je [LFM3 1.7B](https://ollama.com/library/lfm3)
+s balíčkem od 1,1 GB. [Qwen3.6](https://ollama.com/library/qwen3.6) začíná
+v Ollamě na 27B a 18 GB, [Gemma 4 E2B](https://ollama.com/library/gemma4)
+na 4,6 GB. Tyto modely jsme lokálně neměřili. Velikost balíčku posloužila
+pouze k předvýběru.
 
 ### Rozbor dotazu
 
@@ -93,13 +134,13 @@ plus samotné hledání.
 
 Případy z testů jsou v
 [harness-eval-cases.ts](../apps/server/tests/harness-eval-cases.ts): 50 dotazů na
-rozbor, 30 popisů filmů a 20 výběrů zdroje. Výběr zdroje už měří volitelný
+rozbor, 30 popisů filmů a 20 původních výběrů zdroje. Přibylo deset seznamů po osmi
+souborech. Výběr zdroje měří volitelný test
 [ollama-source-pick.integration.test.ts](../apps/server/tests/ollama-source-pick.integration.test.ts),
-který se spouští s `STREAMERAI_RUN_OLLAMA_EVAL=1`. Vyžaduje 90 %, takže do
-dokončení kroku 3 neprojde. Rozbor dotazu a hledání podle
-popisu se napojí v krocích 1 a 2.
+který se spouští s `STREAMERAI_RUN_OLLAMA_EVAL=1`. Vyžaduje 90 % v každé sadě samostatně. Rozbor dotazu
+a hledání podle popisu se napojí v krocích 1 a 2.
 
-Před změnami sady rozšířit na 200–300 případů v češtině, angličtině a němčině a
+Před dalším laděním sady rozšířit na 200–300 případů v češtině, angličtině a němčině a
 přidat řazení. Případy označené `holdout` při ladění promptů nepoužívat.
 
 ### 1. Rozbor dotazu modelem
@@ -138,12 +179,18 @@ Pravidla:
 
 ### 3. Výběr zdroje po jednotlivých souborech
 
-Tento krok nezávisí na krocích 1 a 2 a opravuje dnešní úspěšnost 10/20, takže
-může jít první. Model u každého souboru určí název, rok, sérii, epizodu a shodu. Aplikace z
-odpovídajících souborů vybere podle kvality. Testované byly jen 2–4 soubory a
-délka výstupu roste s jejich počtem, proto seznam nejdřív zúží dnešní
-deterministická pravidla. Ta zároveň vyřadí soubory, jejichž název s titulem
-nesouvisí. Přesný limit určí evaluace.
+Služba vyřadí soubory s rozporným explicitním číslem epizody. Zbytek
+seřadí podle podobnosti s místním nebo původním názvem a potom podle
+`rankingScore`. Do modelu jde nejvýše osm názvů s dočasnými ID. Každé
+ID se musí vrátit právě jednou. Neplatný výstup znamená chybu.
+
+Po kladném posudku kód ověřuje název, u filmu také dostupný rok, u seriálu
+přesnou sérii a epizodu. Kontrola názvu může odmítnout překlad, který není
+mezi známými názvy. Z první úspěšné dávky vyhrává nejvyšší uvedené rozlišení,
+při shodě pořadí ve výběru. Vysvětlení vytváří aplikace v jazyce profilu.
+Ruční výběr má nejvýše tři dávky během 60 s. Při náhradě zdroje běží jediná
+dávka do 12 s, poté zůstává původní řazení. Přijetí souboru z další dávky
+ani nejlepší rozlišení ze všech 1 000 souborů tím není zaručeno.
 
 ### 4. Brave Search později
 
@@ -162,15 +209,17 @@ ceny znovu ověřit.
 
 ## Vlastní trénink
 
-Vrátit se k němu, jen pokud po krocích 0–3 platí aspoň jedno:
+[Pilot na Leonardo BOOSTER](HARNESS_TRAINING.md) má strop 100 uzlohodin.
+Nejdřív změřit kratší odpověď bez tréninku. Trénink má smysl, pokud platí
+aspoň jedna podmínka.
 
-- 4B zůstává v evaluaci pod 90 %;
-- chceme podporovat servery bez GPU a 2B je stále výrazně horší než 4B.
+- 4B na nových případech nedosáhne 90 %.
+- Chceme podporovat servery bez GPU a 2B je stále výrazně horší než 4B.
 
-V tom případě začít 2B modelem na rozbor dotazu a párování souborů, trénovat
+V tom případě začít 2B modelem na párování souborů, trénovat
 LoRA v bf16 a kvantizovat až po sloučení. [Unsloth](https://unsloth.ai/docs/models/qwen3.5/fine-tune)
-4bitový trénink Qwen3.5 nedoporučuje. Nepoužívat data z TMDB ani konverzace
-domácností bez výslovného souhlasu.
+4bitový trénink Qwen3.5 nedoporučuje. Pilot nepoužije data z TMDB ani konverzace
+domácností.
 
 ## Příloha: ověřené prompty
 
