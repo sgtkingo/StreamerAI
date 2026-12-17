@@ -142,8 +142,15 @@ your administrator approves a change.
   and connection prompt, complete authentication in the browser, then check
   the server. When registration cannot be determined, use the official
   client to sign in manually.
-- **iPhone and iPad** can use the hosted page in Safari. Connect Cloudflare
-  One Agent first, then choose **Continue in this browser**.
+- **Mobile web (iPhone, iPad and Android)** supports QR and six-digit codes.
+  Check the server address and team on the hosted page. Tap **Open Cloudflare
+  One Agent** to [prefill the team](https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/#enroll-using-a-url).
+  If needed, use the App Store or Google Play link, then return to the page.
+  Android Chrome can also [fall back to Google Play](https://developer.chrome.com/docs/android/intents)
+  if the app cannot open. On iOS use Safari. If your browser blocks the link,
+  open the agent manually. If no team was shared, ask the owner for its name.
+  Sign in, approve the VPN profile, connect and return to **Continue in this
+  browser**. Only the team name is passed to the agent.
 
 Invitations rotate after five minutes. If a QR expires during setup, use a
 fresh one or request manual approval. Keep the existing Cloudflare setup.

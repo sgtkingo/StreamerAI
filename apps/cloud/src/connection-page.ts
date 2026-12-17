@@ -1,3 +1,5 @@
+import { mobileWarpTargets } from "@streamer-ai/contracts";
+
 export const connectionPage = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Connect to StreamerAI</title><link rel="stylesheet" href="/assets/connect.css"><script src="/assets/connect.js" defer></script></head>
@@ -17,8 +19,17 @@ export const connectionPage = `<!doctype html>
 <p id="message" role="status"></p>
 <div id="actions" hidden>
 <strong id="destination"></strong>
-<p id="warp-required" hidden><strong>Cloudflare One (WARP) required</strong><br>In Cloudflare One, sign in to <strong id="warp-team">your organization</strong> and connect. Continue only if you recognize the organization. It can manage network traffic on this device.
-<a href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/" target="_blank" rel="noopener noreferrer">Cloudflare One setup guide ↗</a></p>
+<div id="warp-required" hidden>
+<strong>Cloudflare One (WARP) required</strong>
+<p>Only join <strong id="warp-team">your organization</strong> if you recognize it. It can manage network traffic on this device.</p>
+<div id="warp-mobile" hidden>
+<a id="warp-open" rel="noreferrer" hidden>Open Cloudflare One Agent</a>
+<a id="warp-store" target="_blank" rel="noopener noreferrer"></a>
+<p id="warp-instructions"></p>
+</div>
+<p id="warp-desktop">Sign in to Cloudflare One and connect before continuing.</p>
+<a id="warp-guide" href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/manual-deployment/" target="_blank" rel="noopener noreferrer">Cloudflare One setup guide ↗</a>
+</div>
 <p id="next"></p>
 <a class="primary" id="open-app">Open StreamerAI app</a>
 <a id="open-browser">Continue in this browser</a>
@@ -31,6 +42,7 @@ export const connectionPage = `<!doctype html>
 export const connectionStyles = `
 :root{color-scheme:dark;font:15px/1.55 system-ui,sans-serif;background:#0b0b0d;color:#fafafa}
 *{box-sizing:border-box}
+[hidden]{display:none!important}
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#40191f66,transparent 58%)}
 main{width:min(100%,476px);min-width:0;padding:24px 16px}
 .brand{color:#ff2934;text-align:center;font-size:16px;letter-spacing:.13em;font-weight:850;margin:0 0 26px}
@@ -49,7 +61,11 @@ button,a{padding:13px 10px;margin-top:12px;background:#27272c;color:white;text-d
 button:hover,a:hover{border-color:#ff727c}
 :focus-visible{outline:2px solid #ff727c;outline-offset:3px}
 #destination{display:block;overflow-wrap:anywhere;color:#97e7c2}
-#warp-required{padding:14px;border:1px solid #735336;border-radius:10px;background:#312419;color:#f6cb97;margin-bottom:12px}
+#warp-required{padding:14px;border:1px solid #735336;border-radius:10px;background:#312419;color:#f6cb97;margin:14px 0 12px}
+#warp-required p{margin:8px 0;color:#f6d5b3;font-size:14px}
+#warp-open{background:#ffbb77;color:#2d1907;border-color:transparent}
+#warp-store{background:transparent;border-color:#956841}
+#warp-guide{display:inline-block;width:auto;text-align:left;background:none;border:0;padding:6px 0;margin-top:0;text-decoration:underline;text-underline-offset:3px;font-size:14px}
 #warp-team{overflow-wrap:anywhere}
 #message{margin:18px 0 0;color:#ffb5b9}
 #message:empty{display:none}
@@ -64,6 +80,32 @@ const heading = document.getElementById("heading");
 const title = heading.textContent;
 const openApp = document.getElementById("open-app");
 const openBrowser = document.getElementById("open-browser");
+const warpOpen = document.getElementById("warp-open");
+const warpStore = document.getElementById("warp-store");
+const mobile = ${JSON.stringify(mobileWarpTargets)}.find(target =>
+  new RegExp(target.pattern, "i").test(navigator.userAgent) &&
+  (!target.touch || navigator.maxTouchPoints > 1)
+);
+if (mobile?.ios) {
+  openApp.hidden = true;
+  openBrowser.classList.add("primary");
+}
+function setupWarp(team) {
+  document.getElementById("warp-team").textContent = team || "your organization";
+  if (!mobile) return;
+  document.getElementById("warp-mobile").hidden = false;
+  document.getElementById("warp-desktop").hidden = true;
+  warpStore.href = mobile.store;
+  warpStore.textContent = mobile.label;
+  warpOpen.hidden = !team;
+  if (team) warpOpen.href = mobile.open.replace("{team}", team);
+  else warpOpen.removeAttribute("href");
+  document.getElementById("warp-instructions").textContent = (team
+    ? "If the app doesn’t open, launch it manually and enter the team above. "
+    : "Ask the server owner for the team name and enter it in Cloudflare One Agent. ") +
+    "Sign in, approve the VPN profile, connect and return here.";
+}
+let qrExpiresAt = 0;
 const key = location.hash.slice(1);
 if (key) history.replaceState(null, "", location.pathname);
 
@@ -99,11 +141,13 @@ async function findServer(input) {
           throw new Error("Invalid Cloudflare organization.");
         app.searchParams.set("warpTeam", warpTeam);
       }
-      document.getElementById("warp-team").textContent = warpTeam || "your organization";
-      if (input.key && Number.isSafeInteger(expiresAt) && expiresAt > 0)
+      setupWarp(warpTeam);
+      if (input.key && Number.isSafeInteger(expiresAt) && expiresAt > 0) {
+        qrExpiresAt = expiresAt;
         app.searchParams.set("expiresAt", String(expiresAt));
+      }
     }
-    openApp.href = app.href;
+    if (!openApp.hidden) openApp.href = app.href;
     openBrowser.href = destination.href;
     actions.hidden = false;
     heading.textContent = "Is this your server?";
@@ -123,14 +167,32 @@ async function findServer(input) {
     code.select();
   }
 }
-document.getElementById("back").addEventListener("click", () => {
+function resetInvitation() {
+  qrExpiresAt = 0;
   actions.hidden = true;
+  warpOpen.removeAttribute("href");
+  warpOpen.hidden = true;
+  warpStore.removeAttribute("href");
+  document.getElementById("warp-team").textContent = "";
+  document.getElementById("destination").textContent = "";
   openApp.removeAttribute("href");
   openBrowser.removeAttribute("href");
   heading.textContent = title;
   form.hidden = false;
   code.focus();
-});
+}
+document.getElementById("back").addEventListener("click", resetInvitation);
+function checkExpiry(event) {
+  if (!document.hidden && qrExpiresAt && Date.now() >= qrExpiresAt) {
+    if (event.type === "click") event.preventDefault();
+    resetInvitation();
+    message.textContent = "This QR invitation expired. Scan a new QR or enter the latest server code.";
+  }
+}
+document.addEventListener("visibilitychange", checkExpiry);
+window.addEventListener("pageshow", checkExpiry);
+openApp.addEventListener("click", checkExpiry);
+openBrowser.addEventListener("click", checkExpiry);
 code.addEventListener("input", () => {
   code.value = code.value.replace(/[^0-9]/g, "");
   message.textContent = "";

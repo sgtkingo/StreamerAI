@@ -154,6 +154,31 @@ it("moves WARP setup to Connection and waits for an explicit install or sign-in 
   await user.click(signIn);
   expect(warp).toHaveBeenCalledWith("enroll", "example-team");
 });
+it("offers Cloudflare One Agent for the saved team on iPadOS desktop Safari", async () => {
+  const user = userEvent.setup();
+  vi.stubGlobal("navigator", {
+    userAgent: "Macintosh Safari",
+    maxTouchPoints: 5,
+  });
+  const api = apiWith();
+  api.getCloudflareTunnel = vi.fn().mockResolvedValue({
+    ...privateStatus,
+    requiresWarp: true,
+    warpTeam: "family-1",
+  });
+  const guide = await openCloudflareGuide(api);
+  await user.click(guide.getByRole("button", { name: "Devices" }));
+  expect(
+    guide.getByRole("link", { name: "Open Cloudflare One Agent" }),
+  ).toHaveAttribute(
+    "href",
+    "cf1app://oneapp.cloudflare.com/team?name=family-1",
+  );
+  expect(
+    guide.getByRole("link", { name: "Download on the App Store" }),
+  ).toHaveAttribute("href", "https://apps.apple.com/app/id6443476492");
+});
+
 it("guides private WARP setup and shares the advertised address without a public Access app", async () => {
   const user = userEvent.setup();
   const clipboard = vi.spyOn(navigator.clipboard, "writeText");

@@ -79,6 +79,139 @@ it.each([
   },
 );
 
+const appleStore = "https://apps.apple.com/app/id6443476492";
+const playStore =
+  "https://play.google.com/store/apps/details?id=com.cloudflare.cloudflareoneagent";
+const enrollment = "cf1app://oneapp.cloudflare.com/team?name=family-1";
+const androidIntent =
+  "intent://oneapp.cloudflare.com/team?name=family-1#Intent;scheme=cf1app;package=com.cloudflare.cloudflareoneagent;S.browser_fallback_url=" +
+  encodeURIComponent(playStore) +
+  ";end";
+
+async function mobileInvitation(
+  userAgent: string,
+  team: string | null,
+  qr = false,
+  requiresWarp = true,
+  maxTouchPoints = 5,
+) {
+  vi.stubGlobal("navigator", { userAgent, maxTouchPoints });
+  const result = {
+    origin: "https://private.example.test:8445",
+    serverId: "1678ab34-478d-442d-ad10-b5c0d8c49375",
+    requiresWarp,
+    warpTeam: team,
+    expiresAt: Date.now() + 300000,
+  };
+  const fetcher = vi.fn().mockResolvedValue(Response.json(result));
+  vi.stubGlobal("fetch", fetcher);
+  window.history.replaceState(
+    {},
+    "",
+    "/connect" + (qr ? "#" + "a".repeat(64) : ""),
+  );
+  document.body.innerHTML = new DOMParser().parseFromString(
+    connectionPage,
+    "text/html",
+  ).body.innerHTML;
+  new Function(connectionScript)();
+  if (!qr) {
+    document.querySelector<HTMLInputElement>("#code")!.value = "012345";
+    document.querySelector("form")!.requestSubmit();
+  }
+  await waitFor(() =>
+    expect(document.getElementById("heading")).not.toHaveTextContent("Finding"),
+  );
+  expect(fetcher).toHaveBeenCalledOnce();
+  return {
+    open: document.getElementById("warp-open"),
+    store: document.getElementById("warp-store"),
+    result,
+  };
+}
+
+it.each([
+  ["iPhone Safari", appleStore, enrollment, true],
+  ["iPad Safari", appleStore, enrollment, false],
+  ["Macintosh Safari", appleStore, enrollment, true],
+  ["Android Chrome/145 Mobile", playStore, androidIntent, false],
+  ["Android Chrome/145 Tablet", playStore, androidIntent, true],
+  ["Android Firefox/145", playStore, enrollment, true],
+] as const)(
+  "offers team-only enrollment and a separate store on %s",
+  async (ua, url, link, qr) => {
+    const { open, store } = await mobileInvitation(ua, "family-1", qr);
+    expect(open).toBeVisible();
+    expect(open).toHaveAttribute("href", link);
+    expect(store).toHaveAttribute("href", url);
+    expect(store).toHaveAttribute("rel", "noopener noreferrer");
+    expect(document.getElementById("open-app")!.hidden).toBe(
+      url === appleStore,
+    );
+    expect(document.getElementById("open-browser")).toBeVisible();
+    expect(location.hash).toBe("");
+    document.getElementById("back")!.click();
+    expect(open).not.toHaveAttribute("href");
+    expect(store).not.toHaveAttribute("href");
+  },
+);
+
+it("offers manual setup without a team and never exposes mobile actions for ordinary invitations", async () => {
+  const manual = await mobileInvitation("iPhone", null);
+  expect(manual.open).not.toBeVisible();
+  expect(manual.store).toHaveAttribute("href", appleStore);
+  expect(document.getElementById("warp-instructions")).toHaveTextContent(
+    "Ask the server owner",
+  );
+  const ordinary = await mobileInvitation(
+    "Android Chrome/145",
+    "ignored",
+    false,
+    false,
+  );
+  expect(ordinary.open).not.toHaveAttribute("href");
+  expect(ordinary.store).not.toHaveAttribute("href");
+  expect(document.getElementById("warp-required")).not.toBeVisible();
+});
+
+it("rejects organization names that could add intent parameters", async () => {
+  const { open, store } = await mobileInvitation(
+    "Android Chrome/145",
+    "team#Intent;package=other;end",
+  );
+  expect(document.getElementById("message")).toHaveTextContent(
+    "Invalid Cloudflare organization",
+  );
+  expect(open).not.toHaveAttribute("href");
+  expect(store).not.toHaveAttribute("href");
+});
+
+it("keeps the desktop flow on a Mac without a touchscreen", async () => {
+  const { open, store } = await mobileInvitation(
+    "Macintosh Safari",
+    "family-1",
+    false,
+    true,
+    0,
+  );
+  expect(open).not.toHaveAttribute("href");
+  expect(store).not.toHaveAttribute("href");
+  expect(document.getElementById("open-app")).toBeVisible();
+  expect(document.getElementById("warp-desktop")).toBeVisible();
+});
+
+it("preserves the QR on return from the agent until it expires", async () => {
+  const { result } = await mobileInvitation("iPhone", "family-1", true);
+  const browser = document.getElementById("open-browser");
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(browser).toHaveAttribute("href");
+  vi.spyOn(Date, "now").mockReturnValue(result.expiresAt);
+  window.dispatchEvent(new Event("pageshow"));
+  expect(browser).not.toHaveAttribute("href");
+  expect(document.getElementById("code")).toBeVisible();
+  expect(document.getElementById("message")).toHaveTextContent("expired");
+});
+
 afterEach(() => {
   if (vi.isFakeTimers()) vi.clearAllTimers();
   vi.useRealTimers();

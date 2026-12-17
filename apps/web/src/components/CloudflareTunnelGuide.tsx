@@ -1,3 +1,4 @@
+import { mobileWarpTargets } from "@streamer-ai/contracts";
 import { useRef, useState, type ReactNode } from "react";
 import { AdminIcon } from "./AdminUI";
 
@@ -17,6 +18,11 @@ function WarpDeviceSetup({ savedTeam }: { savedTeam?: string }) {
       };
     }
   ).streamerDesktop?.warp;
+  const mobile = mobileWarpTargets.find(
+    (target) =>
+      new RegExp(target.pattern, "i").test(navigator.userAgent) &&
+      (!target.touch || navigator.maxTouchPoints > 1),
+  );
   const [draft, setTeam] = useState<string>();
   const team = draft ?? savedTeam ?? "";
   const [message, setMessage] = useState("");
@@ -52,6 +58,35 @@ function WarpDeviceSetup({ savedTeam }: { savedTeam?: string }) {
   return (
     <div className="warp-device">
       <h4>Set up this device</h4>
+      {mobile && (
+        <>
+          {valid ? (
+            <>
+              <span>
+                Only join <strong>{team}</strong> if you recognize this
+                organization. It can manage network traffic on this device.
+              </span>
+              <a
+                className="button button--secondary"
+                href={mobile.open.replace("{team}", team)}
+                rel="noreferrer"
+              >
+                Open Cloudflare One Agent
+              </a>
+            </>
+          ) : (
+            <span>
+              Ask the server owner for the team name and enter it in Cloudflare
+              One Agent.
+            </span>
+          )}
+          <GuideLink href={mobile.store}>{mobile.label}</GuideLink>
+          <span>
+            Sign in, approve the VPN profile and connect. If the link does not
+            work, open Cloudflare One Agent manually.
+          </span>
+        </>
+      )}
       {warp && (
         <button
           className="button button--secondary"
@@ -62,9 +97,11 @@ function WarpDeviceSetup({ savedTeam }: { savedTeam?: string }) {
           Install Cloudflare One on this PC
         </button>
       )}
-      <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/">
-        Official downloads for all devices
-      </GuideLink>
+      {!mobile && (
+        <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/download/">
+          Official downloads for all devices
+        </GuideLink>
+      )}
       {warp && (
         <>
           <label className="field">
