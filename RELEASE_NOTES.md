@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.25.0 (2026-12-17)
+
 ### Added
 
 - Open Cloudflare One Agent from a QR invitation or six-digit code on
