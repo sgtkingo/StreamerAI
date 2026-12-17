@@ -212,9 +212,87 @@ it("uses the service order in either direction and merges only linked files, reg
     choices(["local-files", "webshare", "ftp"]).map((row) => row.source),
   ).toEqual([local, webshare, other]);
   expect(sourceMenuChoices([ftp], { downloadLinks })[0]?.source).toBe(ftp);
+  const scan = { ...file("local-files", 4), releaseName: "Scanned.mkv" };
+  const secondDownload = file("downloaded", 5);
+  const grouped = sourceMenuChoices(
+    [scan, secondDownload, local, ftp, webshare, other],
+    {
+      localSourceGroups: [[scan.id, secondDownload.id, local.id]],
+      downloadLinks: [
+        { localSourceId: secondDownload.id, originSourceId: webshare.id },
+        { ...downloadLinks[0]!, downloadId: "owned" },
+      ],
+    },
+  );
+  expect(grouped.map((row) => row.source)).toEqual([local, other]);
+  expect(grouped[0]).toMatchObject({ downloadId: "owned", origin: ftp });
+  expect(grouped[0]?.aliases).toContain(scan.id);
+  expect(
+    sourceMenuChoices([scan, ftp], {
+      localSourceGroups: [[scan.id, local.id]],
+      downloadLinks,
+    }).map((row) => row.source),
+  ).toEqual([scan, ftp]);
 });
 
 describe("AI source pick", () => {
+  it("counts a scan, a saved copy and its provider once and sends only the saved file to AI", async () => {
+    const { user, api, sources, movie, menu, open } = await openAiSourceMenu(
+      async () => ({
+        sourceId: null,
+        reason: "No pick",
+        applied: false,
+      }),
+    );
+    await user.click(
+      within(menu).getByRole("button", { name: "Close search results" }),
+    );
+    const origin = sources[0]!;
+    const scan = {
+      ...origin,
+      id: "c".repeat(32),
+      candidateId: "scan",
+      providerId: "local-files",
+    };
+    const saved = {
+      ...origin,
+      id: "d".repeat(32),
+      candidateId: "saved",
+      providerId: "downloaded",
+    };
+    vi.mocked(api.forceTitleSearch).mockResolvedValue({
+      detail: {
+        title: { ...movie, sources: [scan, origin, saved] },
+        related: [],
+        series: null,
+        localSourceGroups: [[scan.id, saved.id]],
+        downloadLinks: [
+          {
+            localSourceId: saved.id,
+            originSourceId: origin.id,
+            downloadId: "job",
+          },
+        ],
+      },
+      foundSources: 3,
+    });
+    const merged = await open();
+    expect(merged).toHaveTextContent("Found 1 playable source.");
+    expect(merged).toHaveTextContent("Downloaded · Webshare");
+    expect(merged.querySelectorAll(".title-detail__source-row")).toHaveLength(
+      1,
+    );
+    await user.click(
+      within(merged).getByRole("button", { name: "Let AI choose a source" }),
+    );
+    expect(api.pickSourceWithAi).toHaveBeenCalledWith(
+      "default",
+      movie.id,
+      [saved],
+      undefined,
+    );
+  });
+
   it("moves the AI pick first, exposes its explanation and allows a manual override", async () => {
     const { user, menu, sources, api, onPlay, open } = await openAiSourceMenu(
       async () => ({

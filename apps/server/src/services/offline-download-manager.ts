@@ -1,5 +1,5 @@
 import { DownloadStorage } from "./download-storage.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import {
   access,
   mkdir,
@@ -521,7 +521,7 @@ export class OfflineDownloadManager {
     candidateId: string,
     temporary: string,
     signal: AbortSignal,
-  ): Promise<void> {
+  ): Promise<string> {
     this.checkQuota(job, job.totalBytes ?? 0);
     const url = validatePlaybackSourceUrl(
       await this.webshare
@@ -543,6 +543,7 @@ export class OfflineDownloadManager {
     job.totalBytes =
       Number.isFinite(stated) && stated > 0 ? stated : job.totalBytes;
     this.checkQuota(job, job.totalBytes ?? 0);
+    const hash = createHash("sha256");
     const output = await open(temporary, "wx");
     try {
       for await (const chunk of response.body) {
@@ -553,6 +554,7 @@ export class OfflineDownloadManager {
         if (job.bytes > MAX_BYTES)
           throw new Error("File exceeds the 30 GB offline limit.");
         await output.writeFile(buffer);
+        hash.update(buffer);
       }
       await output.sync();
       signal.throwIfAborted();
@@ -565,6 +567,7 @@ export class OfflineDownloadManager {
       throw error;
     }
     await output.close();
+    return hash.digest("hex");
   }
 
   private async prepareFolder(rootId: string, name: string): Promise<string> {
@@ -707,8 +710,10 @@ export class OfflineDownloadManager {
       await this.prepareFolder(job.rootId, ".temporary"),
       job.id + ".part",
     );
+    let contentHash: string;
     try {
-      await this.download(job, candidateId, temporary, signal);
+      contentHash = await this.download(job, candidateId, temporary, signal);
+      await this.local.checkDownloadCopies(job.bytes, signal);
       if ((await realpath(dirname(target))) !== dirname(target))
         throw Error("Destination changed during download.");
       signal.throwIfAborted();
@@ -723,6 +728,7 @@ export class OfflineDownloadManager {
       job.bytes,
       job.direct ? undefined : job.titleId,
       episode,
+      contentHash,
     );
     const record = {
       job: { ...job, state: "complete" as const },

@@ -275,7 +275,7 @@ export function TitleDetail({
   const handledSeriesDownloadRequests = useRef(new Set<number>());
   const [openSourceFor, setOpenSourceFor] = useState<string | null>(null);
   const [forceSearch, setForceSearch] = useState<
-    { status: "searching" } | { status: "done"; message: string } | null
+    { status: "searching" } | { status: "done"; message?: string } | null
   >(null);
   const [episodeSearches, setEpisodeSearches] = useState<
     Record<
@@ -1443,7 +1443,7 @@ export function TitleDetail({
         status: "done",
         message:
           result.foundSources > 0
-            ? `Found ${result.foundSources} playable ${result.foundSources === 1 ? "source" : "sources"}.`
+            ? undefined
             : "No new playable sources found. You can search again later.",
       });
       if (result.foundSources > 0)
@@ -1501,7 +1501,12 @@ export function TitleDetail({
     const preferred = selection?.sourceId ?? preferredSourceId;
     const rowFor = (id: string | null | undefined) =>
       id
-        ? rows.find((row) => row.source.id === id || row.origin?.id === id)
+        ? rows.find(
+            (row) =>
+              row.source.id === id ||
+              row.origin?.id === id ||
+              row.aliases?.includes(id),
+          )
         : undefined;
     const preferredRow = rowFor(preferred);
     const recommendedRow = rowFor(ranked[0]?.id);
@@ -1510,11 +1515,13 @@ export function TitleDetail({
         ? episode
           ? "Checking this episode…"
           : "Checking this title again…"
-        : search && "message" in search
+        : search && "message" in search && search.message
           ? search.message
-          : rows.length
-            ? "Choose a playable source."
-            : "No playable sources found for this episode.";
+          : !episode
+            ? `Found ${rows.length} playable ${rows.length === 1 ? "source" : "sources"}.`
+            : rows.length
+              ? "Choose a playable source."
+              : "No playable sources found for this episode.";
     return (
       <>
         {aiSourceButton(

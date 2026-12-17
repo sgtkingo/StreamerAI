@@ -42,6 +42,55 @@ afterEach(async () => {
 });
 
 describe("local folder connector", () => {
+  it("groups a managed download with identical scans only within the same episode and rechecks changes", async () => {
+    const folder = await mkdtemp(join(tempRoot, "streamer-copy-"));
+    temporary.push(folder);
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    const library = new LocalMediaLibrary(db);
+    const first = join(folder, "Example.Show.S01E01.a.mkv");
+    const other = join(folder, "Example.Show.S01E01.b.mkv");
+    const second = join(folder, "Example.Show.S01E02.mkv");
+    const target = join(folder, "managed.mkv");
+    try {
+      await writeFile(first, "one");
+      await writeFile(other, "two");
+      await writeFile(second, "one");
+      const root = await library.addRoot(folder);
+      await library.waitForScan();
+      const title = db.titles.list()[0]!;
+      await writeFile(target, "one");
+      library.registerDownload(root, target, 3, title.id, {
+        seasonNumber: 1,
+        episodeNumber: 1,
+      });
+      library.enrichLibrary(undefined, "downloaded", title.id);
+      const scan = async () => {
+        library.startScan();
+        await library.waitForScan();
+        expect(library.getConfig().scan.state).toBe("complete");
+        return db.titles.get(title.id)!.sources!;
+      };
+      const sources = await scan();
+      const saved = sources.find((s) => s.providerId === "downloaded")!;
+      const copy = sources.find((s) => s.releaseName.endsWith(".a.mkv"))!;
+      const variant = sources.find((s) => s.releaseName.endsWith(".b.mkv"))!;
+      expect(sources).toHaveLength(4);
+      expect(library.duplicateSourceGroups(sources)).toEqual([
+        [saved.id, copy.id],
+      ]);
+      await writeFile(target, "two");
+      expect(library.duplicateSourceGroups(await scan())).toEqual([
+        [saved.id, variant.id],
+      ]);
+      await rm(target);
+      expect(library.duplicateSourceGroups(await scan())).toEqual([]);
+      expect(await readFile(first, "utf8")).toBe("one");
+    } finally {
+      await library.close();
+      db.close();
+    }
+  });
+
   it("counts saved videos seen in overlapping scan folders once without indexing them twice", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-local-downloads-"));
     temporary.push(folder);
@@ -944,6 +993,16 @@ describe("local folder connector", () => {
         client,
         fetchSource,
       );
+      const scanned = join(folder, "Moon.2009.mkv");
+      await writeFile(scanned, "movie");
+      local.startScan();
+      await local.waitForScan();
+      const scannedSource = db.titles
+        .get("movie-1")!
+        .sources!.find((source) => source.providerId === "local-files")!;
+      expect(
+        local.getFile(scannedSource.candidateId)?.contentHash,
+      ).toBeUndefined();
       const job = downloads.start({
         profileId: "default",
         titleId: "movie-1",
@@ -965,6 +1024,7 @@ describe("local folder connector", () => {
       await local.waitForScan();
       expect(local.allFiles().map((file) => file.name)).toEqual([
         "unrelated-release-928.mkv",
+        "Moon.2009.mkv",
       ]);
       expect(
         db.titles
@@ -987,6 +1047,9 @@ describe("local folder connector", () => {
         expect.objectContaining({ redirect: "error" }),
       );
       const localSource = db.titles.get("movie-1")?.sources?.[0];
+      expect(
+        local.duplicateSourceGroups(db.titles.get("movie-1")!.sources!),
+      ).toEqual([[localSource!.id, scannedSource.id]]);
       const link = { localSourceId: localSource!.id, originSourceId: sourceId };
       expect(
         downloads.sourceLinks("default", "movie-1", [localSource!]),

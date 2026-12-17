@@ -702,8 +702,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     mediaProviderOrder,
     mediaSourceMode,
     sourceSelectionContext,
-    (profileId, titleId, sources) =>
-      offlineDownloads.sourceLinks(profileId, titleId, sources),
+    (profileId, titleId, sources) => ({
+      downloadLinks: offlineDownloads.sourceLinks(profileId, titleId, sources),
+      localSourceGroups: localMediaLibrary.duplicateSourceGroups(sources),
+    }),
   );
   const diagnosticLogs = createDiagnosticLogBuffer();
   const capturesLogs = options.logger === undefined;
@@ -1088,7 +1090,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ? undefined
         : resolve(runtimeConfig.server.dataDir, "StreamerAI", "Downloads"),
     );
-    if (localMediaLibrary.getConfig().roots.length)
+    if (
+      localMediaLibrary.getConfig().roots.length ||
+      localMediaLibrary.hasDownloads()
+    )
       localMediaLibrary.startScan();
     if (environment !== "test") {
       await localMediaLibrary.ensureDefaultRoot(

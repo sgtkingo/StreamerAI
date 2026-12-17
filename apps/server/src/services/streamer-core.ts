@@ -133,11 +133,11 @@ export class StreamerCore {
       originalTitle?: string | null,
       titleId?: string,
     ) => SourceSelectionContext,
-    private readonly downloadLinks?: (
+    private readonly localSourceInfo?: (
       profileId: string,
       titleId: string,
       sources: readonly TitleSource[],
-    ) => TitleDetail["downloadLinks"],
+    ) => Pick<TitleDetail, "downloadLinks" | "localSourceGroups">,
   ) {
     this.preferredSources = new PreferredSourceStore(database);
     this.directPositions = new DirectPositionStore(database);
@@ -937,11 +937,7 @@ export class StreamerCore {
       sourceProviderOrder: this.mediaProviderOrder?.(profileId).filter(
         (id) => id !== "downloaded",
       ),
-      downloadLinks: this.downloadLinks?.(
-        profileId,
-        titleId,
-        connected.sources ?? [],
-      ),
+      ...this.localSourceInfo?.(profileId, titleId, connected.sources ?? []),
       titleLanguages: titleLanguages(
         this.database.profiles.get(profileId),
         titleId,

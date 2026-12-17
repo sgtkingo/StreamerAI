@@ -368,6 +368,9 @@ export type SeriesDetail = z.infer<typeof SeriesDetailSchema>;
 export const TitleDetailSchema = z.object({
   titleLanguages: TitleLanguagesSchema.optional(),
   sourceProviderOrder: z.array(z.string()).optional(),
+  localSourceGroups: z
+    .array(z.array(z.string().regex(/^[a-f0-9]{32}$/)).min(2))
+    .optional(),
   downloadLinks: z
     .array(
       z.object({

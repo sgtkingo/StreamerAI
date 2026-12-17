@@ -302,6 +302,9 @@ Title details include `sourceProviderOrder` for display, independent of the
 playback ranking. Downloaded files share the local service's position.
 `downloadLinks` pairs each managed `localSourceId` with its `originSourceId`.
 Only the profile that saved the file receives its `downloadId` for deletion.
+`localSourceGroups` lists sets of local source IDs with matching SHA-256
+content for the same movie or episode. Clients display one playable row per
+group, preferring the viewer's saved copy. Other files stay on disk.
 
 Live title objects may include `sources`: inspected provider files with stable
 32-character IDs, provider candidate references, quality/language hints and

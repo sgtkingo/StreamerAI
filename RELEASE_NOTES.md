@@ -16,6 +16,11 @@ section moves under the new version and is copied into the GitHub release.
 - The Android client has a new launcher icon, a two-column layout for wider
   screens and a separate pairing guide. Open the info button for updates.
 
+### Improved
+
+- Identical local files and saved downloads share one source row per movie or
+  episode. The server verifies their contents and keeps every copy on disk.
+
 ## v0.23.0 (2026-12-17)
 
 ### Added

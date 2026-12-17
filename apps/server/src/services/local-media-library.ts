@@ -29,6 +29,7 @@ export interface LocalMediaFile {
   name: string;
   sizeBytes: number;
   modifiedMs: number;
+  changedMs?: number;
   contentHash?: string;
 }
 interface LocalSettings {
@@ -179,6 +180,27 @@ export class LocalMediaLibrary {
   hasDownloads() {
     return this.downloads.size > 0;
   }
+
+  // Keep each playable path available for fallback. Only expose matching IDs
+  // within this title and episode, never file paths or hashes to the client.
+  duplicateSourceGroups(sources: readonly TitleSource[]) {
+    const groups = new Map<string, string[]>();
+    for (const source of sources) {
+      const file =
+        source.providerId === "downloaded"
+          ? this.downloads.get(source.candidateId)
+          : source.providerId === "local-files"
+            ? this.files.get(source.candidateId)
+            : undefined;
+      if (!file?.contentHash) continue;
+      const key = `${source.seasonNumber}:${source.episodeNumber}:${file.contentHash}`;
+      const ids = groups.get(key) ?? [];
+      ids.push(source.id);
+      groups.set(key, ids);
+    }
+    return [...groups.values()].filter((ids) => ids.length > 1);
+  }
+
   uniqueFiles(providerId = "local-files"): LocalMediaFile[] {
     if (providerId === "downloaded") return [...this.downloads.values()];
     const files = [...this.files.values()].sort(
@@ -228,6 +250,7 @@ export class LocalMediaLibrary {
     sizeBytes: number,
     titleId?: string,
     selected?: { seasonNumber: number; episodeNumber: number },
+    contentHash?: string,
   ) {
     if (!inside(root.path, path)) throw Error("Invalid download destination.");
     const id = fileId(path);
@@ -240,6 +263,7 @@ export class LocalMediaLibrary {
       name: basename(path),
       sizeBytes,
       modifiedMs: this.now().getTime(),
+      contentHash,
     });
     if (titleId) {
       const prior = this.managedLinks.get(path);
@@ -463,11 +487,8 @@ export class LocalMediaLibrary {
               name: entry.name,
               sizeBytes: info.size,
               modifiedMs: info.mtimeMs,
-              contentHash:
-                this.files.get(id)?.sizeBytes === info.size &&
-                this.files.get(id)?.modifiedMs === info.mtimeMs
-                  ? this.files.get(id)?.contentHash
-                  : undefined,
+              changedMs: info.ctimeMs,
+              contentHash: this.cachedHash(this.files.get(id), info),
             });
           } catch {
             continue;
@@ -477,33 +498,7 @@ export class LocalMediaLibrary {
         }
       }
     }
-    const bySize = new Map<number, LocalMediaFile[]>();
-    for (const file of next.values()) {
-      const group = bySize.get(file.sizeBytes) ?? [];
-      group.push(file);
-      bySize.set(file.sizeBytes, group);
-    }
-    for (const group of bySize.values()) {
-      if (group.length < 2) continue;
-      for (const file of group) {
-        signal.throwIfAborted();
-        if (file.contentHash) continue;
-        try {
-          const hash = createHash("sha256");
-          for await (const chunk of createReadStream(file.path, { signal }))
-            hash.update(chunk);
-          const current = await stat(file.path);
-          if (
-            current.size === file.sizeBytes &&
-            current.mtimeMs === file.modifiedMs
-          )
-            file.contentHash = hash.digest("hex");
-        } catch (error) {
-          if (signal.aborted) throw error;
-          // Keep an unreadable file indexed without assuming it is a duplicate.
-        }
-      }
-    }
+    await this.hashMatchingSizes(next, signal);
     signal.throwIfAborted();
     // A transfer can finish while the scanner awaits filesystem operations.
     let downloadCount = 0;
@@ -514,6 +509,83 @@ export class LocalMediaLibrary {
     this.database.settings.set(INDEX_KEY, [...next.values()]);
     this.enrichLibrary();
     return downloadCount;
+  }
+
+  private cachedHash(
+    file: LocalMediaFile | undefined,
+    info: { size: number; mtimeMs: number; ctimeMs: number },
+  ) {
+    return file?.sizeBytes === info.size &&
+      file.modifiedMs === info.mtimeMs &&
+      file.changedMs === info.ctimeMs
+      ? file.contentHash
+      : undefined;
+  }
+
+  // A new download only needs to be compared with files of its own size.
+  async checkDownloadCopies(sizeBytes: number, signal: AbortSignal) {
+    await this.hashMatchingSizes(this.files, signal, sizeBytes);
+  }
+
+  private async hashMatchingSizes(
+    index: Map<string, LocalMediaFile>,
+    signal: AbortSignal,
+    onlySize?: number,
+  ) {
+    const bySize = new Map<number, LocalMediaFile[]>();
+    const addFile = (file: LocalMediaFile) => {
+      if (onlySize !== undefined && file.sizeBytes !== onlySize) return;
+      if (!file.sizeBytes) return;
+      const group = bySize.get(file.sizeBytes) ?? [];
+      group.push(file);
+      bySize.set(file.sizeBytes, group);
+    };
+    for (const file of index.values()) {
+      if (!this.downloads.has(file.id)) addFile(file);
+    }
+    for (const file of this.downloads.values()) addFile(file);
+    for (const group of bySize.values()) {
+      // When a transfer is pending it supplies the second file in this group.
+      if (onlySize === undefined && group.length < 2) continue;
+      for (const file of group) {
+        signal.throwIfAborted();
+        try {
+          const root = this.downloads.has(file.id)
+            ? this.downloadRoots.get(file.rootId)
+            : this.getRoot(file.rootId)?.path;
+          if (
+            !root ||
+            !inside(root, file.path) ||
+            (await realpath(file.path)) !== file.path
+          ) {
+            delete file.contentHash;
+            continue;
+          }
+          const before = await stat(file.path);
+          if (this.cachedHash(file, before)) continue;
+          delete file.contentHash;
+          if (!before.isFile() || before.size !== file.sizeBytes) continue;
+          const hash = createHash("sha256");
+          for await (const chunk of createReadStream(file.path, { signal }))
+            hash.update(chunk);
+          const after = await stat(file.path);
+          if (
+            before.size === after.size &&
+            before.mtimeMs === after.mtimeMs &&
+            before.ctimeMs === after.ctimeMs &&
+            before.ino === after.ino
+          ) {
+            file.modifiedMs = after.mtimeMs;
+            file.changedMs = after.ctimeMs;
+            file.contentHash = hash.digest("hex");
+          }
+        } catch (error) {
+          if (signal.aborted) throw error;
+          // Keep unavailable or changing files separate.
+          delete file.contentHash;
+        }
+      }
+    }
   }
 
   enrichLibrary(
