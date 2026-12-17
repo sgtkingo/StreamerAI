@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.24.0 (2026-12-17)
+
 ### Added
 
 - Share an optional Cloudflare Zero Trust team name with WARP invitations.
