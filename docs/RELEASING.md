@@ -105,6 +105,20 @@ Pokud za 31 dní nevyjde nová verze, [refresh workflow](../.github/workflows/re
 jednou týdně přepodepíše `stable.json` posledního vydání (stejné soubory, vyšší
 sekvence), aby ho servery nepovažovaly za prošlé.
 
+## Android a dostupnost Maven Central
+
+Po úspěšném sestavení ukládá GitHub Actions do [mezipaměti](https://github.com/actions/cache)
+stažené moduly Gradlu a jejich metadata. Klíč se mění s konfigurací Gradlu,
+nikoli s číslem vydání. APK, podpisové klíče a hesla se do mezipaměti neukládají.
+
+Při přesné shodě klíče se [sestavení](../apps/client/scripts/android-release.sh)
+nejprve pokusí použít [závislosti bez sítě](https://docs.gradle.org/current/userguide/dependency_caching.html).
+Chybějící závislosti se stáhnou online. Pokud Maven Central vrátí HTTP 429
+nebo 5xx, druhý pokus po 10 sekundách upřednostní
+[zrcadlo na Google Cloud Storage](https://storage-download.googleapis.com/maven-central/index.html)
+pro pluginy i knihovny. Při stejné chybě následuje po 90 sekundách poslední
+pokus s Maven Central. Chyby kompilace, testů a podpisu sestavení ukončí.
+
 ## Jak se aktualizace dostane k uživateli
 
 - **Server (Windows):** zkontroluje novou verzi každých 6 hodin a ve výchozím

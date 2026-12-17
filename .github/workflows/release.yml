@@ -169,6 +169,18 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;35.0.0" > /dev/null
+      # Only Gradle's downloaded modules and repository metadata. Keep signing
+      # material, local build outputs and credentials out of the cache.
+      - name: Cache Android dependencies
+        id: android-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches/modules-2/files-2.1
+            ~/.gradle/caches/modules-2/metadata-2.*
+          key: android-modules-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/client/android/**/*.gradle.kts', 'apps/client/android/gradle.properties', 'apps/client/android/gradle/wrapper/gradle-wrapper.properties', 'apps/client/android/gradle/*.toml') }}
+          restore-keys: |
+            android-modules-v1-${{ runner.os }}-${{ runner.arch }}-
       - name: Restore the release keystore
         env:
           KEYSTORE: ${{ secrets.STREAMERAI_ANDROID_KEYSTORE_BASE64 }}
@@ -182,12 +194,15 @@ jobs:
           STREAMERAI_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.STREAMERAI_ANDROID_KEYSTORE_PASSWORD }}
           STREAMERAI_ANDROID_KEY_ALIAS: ${{ secrets.STREAMERAI_ANDROID_KEY_ALIAS }}
           STREAMERAI_ANDROID_KEY_PASSWORD: ${{ secrets.STREAMERAI_ANDROID_KEY_PASSWORD }}
-        # Maven Central sometimes rate-limits hosted runners (HTTP 429); downloads
-        # completed by an earlier attempt are reused from the Gradle cache.
+          ANDROID_CACHE_HIT: ${{ steps.android-cache.outputs.cache-hit }}
         run: |
+          if [ -f ../scripts/android-release.sh ]; then
+            exec bash ../scripts/android-release.sh
+          fi
+          # Preserve the original retry policy when rebuilding an older tag.
           for attempt in 1 2 3; do
-            ./gradlew assembleRelease testDebugUnitTest --no-daemon && exit 0
-            [ "$attempt" = 3 ] || { echo "Gradle attempt $attempt failed; retrying in 60 s."; sleep 60; }
+            ./gradlew assembleRelease testDebugUnitTest --no-daemon --max-workers=2 && exit 0
+            [ "$attempt" = 3 ] || sleep 60
           done
           exit 1
       - name: Verify signature and name the APK
