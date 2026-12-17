@@ -519,8 +519,13 @@ across restarts. Add more absolute folders or mounted drives accessible to the
 home server, including read-only mounts. **Select folder** browses directories
 on the home server. **Enter path** accepts an absolute server path. For Docker,
 use the path inside the container. Each root is scanned recursively in the
-background. Symlinks and registered downloads are skipped. The index refreshes
-on startup and when roots or formats change. Automatic rescans are off by
+background. Scans skip symlinks. When a scan finds saved downloads, the
+summary includes them in the total and shows their count separately.
+`scan.fileCount` counts other indexed files. `scan.downloadCount` counts
+registered downloads found in the selected folders and video formats, once
+per path even when folders overlap. Downloads keep their existing sources.
+The index refreshes on startup and when roots or formats change.
+Automatic rescans are off by
 default. Choose hourly, every six hours or daily for changing libraries. All
 supported formats are enabled initially: MKV, AVI, MP4, M4V, MOV, WebM, MPG,
 MPEG, TS and M2TS. The scan limit is 50,000 files, with at most 1,000 sources

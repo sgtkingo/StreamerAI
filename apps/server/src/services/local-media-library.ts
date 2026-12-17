@@ -45,6 +45,7 @@ interface ManagedFileLink {
 export interface LocalScanStatus {
   state: "idle" | "scanning" | "complete" | "failed";
   fileCount: number;
+  downloadCount: number;
   error: string | null;
   completedAt: string | null;
 }
@@ -134,6 +135,7 @@ export class LocalMediaLibrary {
     this.status = {
       state: "idle",
       fileCount: this.files.size,
+      downloadCount: 0,
       error: null,
       completedAt: null,
     };
@@ -356,11 +358,12 @@ export class LocalMediaLibrary {
     this.scanController = controller;
     this.status = { ...this.status, state: "scanning", error: null };
     const job = this.scan(controller.signal)
-      .then(() => {
+      .then((downloadCount) => {
         if (!controller.signal.aborted)
           this.status = {
             state: "complete",
             fileCount: this.files.size,
+            downloadCount,
             error: null,
             completedAt: this.now().toISOString(),
           };
@@ -415,8 +418,10 @@ export class LocalMediaLibrary {
     this.database.settings.set(CONFIG_KEY, this.settings);
   }
 
-  private async scan(signal: AbortSignal): Promise<void> {
+  private async scan(signal: AbortSignal): Promise<number> {
     const next = new Map<string, LocalMediaFile>();
+    // Count only matching files seen on disk, once even for overlapping roots.
+    const seenDownloads = new Set<string>();
     const extensions = new Set(this.settings.extensions);
     for (const root of this.settings.roots) {
       const dirs = [root.path];
@@ -445,7 +450,10 @@ export class LocalMediaLibrary {
           )
             continue;
           const id = fileId(path);
-          if (this.downloads.has(id)) continue;
+          if (this.downloads.has(id)) {
+            seenDownloads.add(id);
+            continue;
+          }
           try {
             const info = await stat(path);
             next.set(id, {
@@ -498,10 +506,14 @@ export class LocalMediaLibrary {
     }
     signal.throwIfAborted();
     // A transfer can finish while the scanner awaits filesystem operations.
-    for (const id of this.downloads.keys()) next.delete(id);
+    let downloadCount = 0;
+    for (const id of this.downloads.keys()) {
+      if (next.delete(id) || seenDownloads.has(id)) downloadCount++;
+    }
     this.files = next;
     this.database.settings.set(INDEX_KEY, [...next.values()]);
     this.enrichLibrary();
+    return downloadCount;
   }
 
   enrichLibrary(

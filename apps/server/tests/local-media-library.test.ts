@@ -42,6 +42,52 @@ afterEach(async () => {
 });
 
 describe("local folder connector", () => {
+  it("counts saved videos seen in overlapping scan folders once without indexing them twice", async () => {
+    const folder = await mkdtemp(join(tempRoot, "streamer-local-downloads-"));
+    temporary.push(folder);
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    const library = new LocalMediaLibrary(db);
+    const root = { id: "storage", path: folder };
+    const legacy = join(folder, ".streamerai-downloads");
+    try {
+      await Promise.all(
+        Array.from({ length: 56 }, async (_, i) => {
+          const dir = join(legacy, String(i));
+          await mkdir(dir, { recursive: true });
+          const path = join(dir, "movie.mkv");
+          await writeFile(path, "video");
+          library.registerDownload(root, path, 5);
+        }),
+      );
+      library.registerDownload(root, join(legacy, "missing.mkv"), 5);
+      await library.addRoot(folder);
+      await library.waitForScan();
+      expect(library.getConfig().scan).toMatchObject({
+        state: "complete",
+        fileCount: 0,
+        downloadCount: 56,
+      });
+      expect(library.uniqueFiles()).toHaveLength(0);
+
+      await writeFile(join(folder, "Other.mp4"), "clip");
+      await library.addRoot(legacy);
+      await library.waitForScan();
+      expect(library.getConfig().scan).toMatchObject({
+        fileCount: 1,
+        downloadCount: 56,
+      });
+      library.setExtensions(["mp4"]);
+      await library.waitForScan();
+      expect(library.getConfig().scan).toMatchObject({
+        fileCount: 1,
+        downloadCount: 0,
+      });
+    } finally {
+      await library.close();
+      db.close();
+    }
+  });
+
   it("indexes equal-content local copies once while keeping different files of the same size", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-local-duplicates-"));
     temporary.push(folder);
@@ -669,9 +715,18 @@ describe("local folder connector", () => {
         library,
         {} as WebshareClient,
       );
+      library.startScan();
+      await library.waitForScan();
+      expect(library.getConfig().scan).toMatchObject({
+        fileCount: 1,
+        downloadCount: 1,
+      });
       library.disconnect();
       await library.waitForScan();
-      expect(library.getConfig().scan.fileCount).toBe(0);
+      expect(library.getConfig().scan).toMatchObject({
+        fileCount: 0,
+        downloadCount: 0,
+      });
       expect(db.titles.get(title.id)?.sources).toMatchObject([
         { ...episode, providerId: "downloaded", id: original.id },
       ]);

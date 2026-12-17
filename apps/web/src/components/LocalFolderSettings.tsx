@@ -222,7 +222,9 @@ export function LocalFolderSettings({
   const { roots, extensions, availableExtensions, scan } = config;
   const scanning = scan.state === "scanning";
   const failed = scan.state === "failed";
-  const indexed = `${scan.fileCount.toLocaleString()} ${scan.fileCount === 1 ? "file" : "files"} indexed`;
+  const downloads = scan.downloadCount ?? 0;
+  const total = scan.fileCount + downloads;
+  const summary = `${total.toLocaleString()} ${total === 1 ? "file" : "files"} ${downloads ? "found" : "indexed"}`;
   return (
     <div className="local-folder-settings">
       {roots.length > 0 && (
@@ -235,8 +237,16 @@ export function LocalFolderSettings({
                   ? "Scanning folders…"
                   : failed
                     ? "Scan failed"
-                    : indexed}
+                    : summary}
               </strong>
+              {scan.state === "complete" && downloads > 0 && (
+                <small>
+                  {downloads.toLocaleString()} saved{" "}
+                  {downloads === 1 ? "download" : "downloads"}
+                  {scan.fileCount > 0 &&
+                    ` · ${scan.fileCount.toLocaleString()} other ${scan.fileCount === 1 ? "file" : "files"}`}
+                </small>
+              )}
               {scan.completedAt && (
                 <small>
                   Last scan{" "}
@@ -435,7 +445,9 @@ export function LocalFolderSettings({
           </select>
         </label>
         <p>
-          Set download locations in Administration → Storage &amp; Downloads.
+          StreamerAI tracks saved downloads automatically. Scanning only adds
+          other videos to your library. Manage downloads in Administration →
+          Storage &amp; Downloads.
         </p>
       </div>
       <fieldset className="local-formats" disabled={busy}>

@@ -117,7 +117,8 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
         </div>
         <p>
           New downloads use the default folder. With multiple folders you can
-          choose a different one when saving.
+          choose a different one when saving. Saved downloads are available
+          without a folder scan.
         </p>
         <div className="local-folder-settings">
           {!config.roots.length && (

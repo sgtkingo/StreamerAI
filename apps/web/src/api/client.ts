@@ -257,6 +257,7 @@ export interface LocalFolderConfig {
   scan: {
     state: "idle" | "scanning" | "complete" | "failed";
     fileCount: number;
+    downloadCount?: number;
     error: string | null;
     completedAt: string | null;
   };

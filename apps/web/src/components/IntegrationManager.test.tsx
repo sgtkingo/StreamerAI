@@ -695,6 +695,37 @@ describe("integration manager", () => {
     expect(within(card).queryByRole("textbox")).not.toBeInTheDocument();
   });
 
+  it("includes saved downloads in the scan total and distinguishes other videos", async () => {
+    const user = userEvent.setup();
+    const api = apiWith(items.map((item) => ({ ...item, configured: true })));
+    const empty = await api.getLocalFolders();
+    const config = {
+      ...empty,
+      roots: [{ id: "movies", path: "/media/Movies" }],
+      scan: {
+        ...empty.scan,
+        state: "complete" as const,
+        downloadCount: 56,
+        fileCount: 0,
+      },
+    };
+    vi.mocked(api.getLocalFolders).mockResolvedValue(config);
+    vi.mocked(api.scanLocalFolders).mockResolvedValue({
+      ...config,
+      scan: { ...config.scan, fileCount: 1, downloadCount: 1 },
+    });
+    render(<IntegrationManager api={api} context="settings" />);
+    const card = within(
+      (await screen.findByText("Local folder or drive")).closest("article")!,
+    );
+    await user.click(card.getByRole("button", { name: "Settings" }));
+    expect(await card.findByText("56 files found")).toBeVisible();
+    expect(card.getByText("56 saved downloads")).toBeVisible();
+    await user.click(card.getByRole("button", { name: "Scan now" }));
+    expect(await card.findByText("2 files found")).toBeVisible();
+    expect(card.getByText("1 saved download · 1 other file")).toBeVisible();
+  });
+
   it("retries a failed scan and only removes a folder after confirmation", async () => {
     const user = userEvent.setup();
     const api = apiWith(items.map((item) => ({ ...item, configured: true })));
