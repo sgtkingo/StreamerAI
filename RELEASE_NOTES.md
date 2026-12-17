@@ -6,7 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Improved
+
+- Show a moving indicator while an update is installing or its download size
+  is unknown.
 
 ## v0.24.0 (2026-12-17)
 

@@ -2166,25 +2166,24 @@ header .connection-icon {
 }
 .server-updates__progress--installing span {
   display: block;
-  width: 35%;
+  width: 20%;
   height: 100%;
   border-radius: inherit;
   background: #e50914;
-  animation: server-update-installing 1.6s ease-in-out infinite;
+  animation: server-update-installing 1.8s ease-in-out infinite alternate;
 }
 @keyframes server-update-installing {
   from {
-    transform: translateX(-100%);
+    transform: translateX(0);
   }
   to {
-    transform: translateX(286%);
+    transform: translateX(400%);
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .server-updates__progress--installing span {
-    width: 100%;
     animation: none;
-    opacity: 0.6;
+    transform: translateX(200%);
   }
 }
 .server-update-reminder {

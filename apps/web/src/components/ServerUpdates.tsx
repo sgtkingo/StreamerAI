@@ -352,12 +352,22 @@ export function ServerUpdatesPanel() {
       )}
       {(state === "downloading" || pending === "download") && (
         <div role="status">
-          <progress
-            className="server-updates__progress"
-            max={100}
-            value={progress ?? undefined}
-            aria-label="Update download progress"
-          />
+          {progress === null ? (
+            <div
+              className="server-updates__progress server-updates__progress--installing"
+              role="progressbar"
+              aria-label="Update download progress"
+            >
+              <span />
+            </div>
+          ) : (
+            <progress
+              className="server-updates__progress"
+              max={100}
+              value={progress}
+              aria-label="Update download progress"
+            />
+          )}
           <small>
             {progress === null
               ? "Starting download…"
