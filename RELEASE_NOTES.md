@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.23.0 (2026-12-17)
+
 ### Added
 
 - Open **Administration → Services → AI agent → Harness** to control search
