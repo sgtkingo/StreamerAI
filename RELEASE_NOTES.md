@@ -6,8 +6,20 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+### Added
+
+- Open Cloudflare One Agent from a QR invitation or six-digit code on
+  iPhone, iPad and Android. When the owner shares a team name, the link
+  prefills it. The pairing page also links to the App Store or Google Play.
+- Check local Cloudflare tunnel connectors and verify the HTTPS gateway
+  in Administration. The server checks refresh every 30 seconds and appear
+  separately from the WARP status of the current device.
+
 ### Improved
 
+- Review a suggested team from the server or import it from Cloudflare One
+  on Windows or Linux. Save the team to use it in invitations and the
+  device setup guide.
 - Show a moving indicator while an update is installing or its download size
   is unknown.
 
