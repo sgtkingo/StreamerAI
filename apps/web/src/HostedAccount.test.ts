@@ -5,6 +5,7 @@ import { browserScript, page } from "../../cloud/src/pages";
 import {
   connectionPage,
   connectionScript,
+  connectionStyles,
 } from "../../cloud/src/connection-page";
 
 it.each([
@@ -114,6 +115,9 @@ async function mobileInvitation(
     connectionPage,
     "text/html",
   ).body.innerHTML;
+  const style = document.createElement("style");
+  style.textContent = connectionStyles;
+  document.body.append(style);
   new Function(connectionScript)();
   if (!qr) {
     document.querySelector<HTMLInputElement>("#code")!.value = "012345";
@@ -145,9 +149,11 @@ it.each([
     expect(open).toHaveAttribute("href", link);
     expect(store).toHaveAttribute("href", url);
     expect(store).toHaveAttribute("rel", "noopener noreferrer");
-    expect(document.getElementById("open-app")!.hidden).toBe(
-      url === appleStore,
+    const app = document.getElementById("open-app")!;
+    expect(getComputedStyle(app).display).toBe(
+      url === appleStore ? "none" : "block",
     );
+    if (url === appleStore) expect(app).not.toHaveAttribute("href");
     expect(document.getElementById("open-browser")).toBeVisible();
     expect(location.hash).toBe("");
     document.getElementById("back")!.click();

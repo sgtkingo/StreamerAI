@@ -42,7 +42,6 @@ export const connectionPage = `<!doctype html>
 export const connectionStyles = `
 :root{color-scheme:dark;font:15px/1.55 system-ui,sans-serif;background:#0b0b0d;color:#fafafa}
 *{box-sizing:border-box}
-[hidden]{display:none!important}
 body{margin:0;min-height:100svh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 0,#40191f66,transparent 58%)}
 main{width:min(100%,476px);min-width:0;padding:24px 16px}
 .brand{color:#ff2934;text-align:center;font-size:16px;letter-spacing:.13em;font-weight:850;margin:0 0 26px}
@@ -69,6 +68,7 @@ button:hover,a:hover{border-color:#ff727c}
 #warp-team{overflow-wrap:anywhere}
 #message{margin:18px 0 0;color:#ffb5b9}
 #message:empty{display:none}
+[hidden]{display:none!important}
 `;
 
 export const connectionScript = `
