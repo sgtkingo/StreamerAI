@@ -3,6 +3,7 @@ import {
   safeErrorMessage,
   type CloudflareTunnelStatus,
   type StreamerApi,
+  type WarpHealth,
 } from "../api/client";
 import { AdminNote } from "./AdminUI";
 import { WarpConnectionStatus } from "./WarpConnectionStatus";
@@ -69,7 +70,18 @@ export function CloudflareTunnelSetup({
   const [loadAttempt, setLoadAttempt] = useState(0);
   const [routeMessage, setRouteMessage] = useState("");
   const [routeError, setRouteError] = useState("");
-  const [team, setTeam] = useState("");
+  const [health, setHealth] = useState<WarpHealth | null>();
+  const [draft, setTeam] = useState<string>();
+  const suggestion =
+    status?.requiresWarp && !status.warpTeam
+      ? health?.suggestedTeam
+      : undefined;
+  const team = draft ?? status?.warpTeam ?? suggestion ?? "";
+  const importTeam = (
+    window as Window & {
+      streamerDesktop?: { warpTeam?: () => Promise<string | undefined> };
+    }
+  ).streamerDesktop?.warpTeam;
   const validTeam =
     !team || /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
 
@@ -80,7 +92,7 @@ export function CloudflareTunnelSetup({
       .then((value) => {
         if (!active) return;
         setStatus(value);
-        setTeam(value.warpTeam ?? "");
+        setTeam(undefined);
       })
       .catch((cause: unknown) => {
         if (active) setError(safeErrorMessage(cause));
@@ -89,6 +101,58 @@ export function CloudflareTunnelSetup({
       active = false;
     };
   }, [api, loadAttempt]);
+
+  useEffect(() => {
+    setHealth(undefined);
+    const check = api.getWarpHealth;
+    if (!check || !status?.canManage || !status.advertisedOrigin) return;
+    let active = true;
+    let pending = false;
+    const refresh = async () => {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const next = await check();
+        if (active) setHealth(next);
+      } catch {
+        if (active) setHealth(null);
+      } finally {
+        pending = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 30000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [api, status]);
+
+  async function importDeviceTeam() {
+    if (!importTeam || busy) return;
+    setBusy(true);
+    setRouteMessage("");
+    setRouteError("");
+    try {
+      const detected = await importTeam();
+      if (detected) {
+        setTeam(detected);
+        setRouteMessage(
+          "Review the team from this device and choose Save team to share it.",
+        );
+      } else {
+        setRouteMessage(
+          "No team shared. Check your Cloudflare One registration or enter the name manually.",
+        );
+      }
+    } catch {
+      setRouteError("Could not read the team from Cloudflare One.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   if (!api.getCloudflareTunnel) return null;
 
@@ -116,7 +180,7 @@ export function CloudflareTunnelSetup({
           ? await api.setWarpInvites(requiresWarp)
           : await api.setWarpInvites(requiresWarp, warpTeam);
       setStatus(next);
-      setTeam(next.warpTeam ?? "");
+      setTeam(warpTeam === null ? "" : undefined);
       onChanged?.();
       setRouteMessage(
         "Saved. Show a new QR and server code to share this route.",
@@ -133,7 +197,7 @@ export function CloudflareTunnelSetup({
       className="profile-page__section cloudflare-tunnel"
       aria-labelledby="cloudflare-tunnel-title"
     >
-      <WarpConnectionStatus addressStatus={statusLabel} />
+      <WarpConnectionStatus addressStatus={statusLabel} health={health} />
       {status?.canManage &&
         api.setWarpInvites &&
         typeof status.requiresWarp === "boolean" && (
@@ -207,9 +271,21 @@ export function CloudflareTunnelSetup({
                   role={validTeam ? undefined : "alert"}
                 >
                   {validTeam
-                    ? "Include your Cloudflare Zero Trust team name to prefill sign-in. Anyone with the QR or code can see it. Leave blank for manual setup. Saving ends the current invitation."
+                    ? suggestion && draft === undefined
+                      ? "Suggested from Cloudflare One on the server. Confirm with Save team to include it in new invitations. Anyone with the QR or code can see it. Saving ends the current invitation."
+                      : "Include your Cloudflare Zero Trust team name to prefill sign-in. Anyone with the QR or code can see it. Leave blank for manual setup. Saving ends the current invitation."
                     : "Enter only the short team name (1–63 letters, digits or internal hyphens)."}
                 </span>
+                {importTeam && !status.warpTeam && !team && (
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    disabled={busy}
+                    onClick={() => void importDeviceTeam()}
+                  >
+                    Use team from this device
+                  </button>
+                )}
               </form>
             )}
             {routeError && <p role="alert">{routeError}</p>}
@@ -217,7 +293,7 @@ export function CloudflareTunnelSetup({
           </div>
         )}
 
-      <CloudflareTunnelGuide>
+      <CloudflareTunnelGuide savedTeam={status?.warpTeam}>
         <section
           className="cloudflare-tunnel__panel cloudflare-tunnel__settings"
           aria-labelledby="cloudflare-settings-title"

@@ -2,13 +2,29 @@
 
 Open **Administration → Device access → Connection → Cloudflare One (WARP)** from a paired
 owner device. The guide shows the advertised HTTPS address and a connection
-link containing the server ID. It cannot verify the Cloudflare configuration.
+link containing the server ID.
+
+The server checks local cloudflared readiness on loopback ports 20241 through
+20245 and verifies the HTTPS gateway against the installation ID. It checks
+local IPv4 interfaces with the advertised hostname and certificate, so private
+DNS is not required on the server. Checks refresh every 30 seconds while
+the page is visible. Connectors on other hosts, in other containers or on
+custom ports may be invisible. Multiple connectors can serve different
+tunnels. Verify the private route from an enrolled device as well.
+
+**This device** shows the Windows or Linux desktop client status. In a browser,
+**Check WARP** sends a test request to Cloudflare and only describes that
+request. The server itself does not need a Cloudflare One client.
 Complete the checks below before sharing the link.
 
 When the private address is ready, enable **Use WARP for auto-connect**.
 The server shares its private HTTPS address. To prefill sign-in, enter the
 short Zero Trust team name (for example, `home-cinema`) and choose **Save
-team**. Anyone who can resolve the QR or code can see this name. Leave it
+team**. If the server can read a local Cloudflare One registration, it
+suggests the short name for review. In the Windows or Linux desktop client,
+choose **Use team from this device** to share a local registration with the
+form when it is empty. A tunnel alone does not provide the team name.
+Only a saved name is included in invitations. Anyone who can resolve the QR or code can see this name. Leave it
 blank for manual entry. Never enter a token or password. Changing the team
 or the switch ends the current invitation. Disabling WARP clears the name.
 Generate a fresh QR and code after the change.

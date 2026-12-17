@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiError, type StreamerApi } from "../api/client";
+import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
 import { ConnectionSettings } from "./ConnectionSettings";
 
 afterEach(() => {
@@ -204,6 +205,92 @@ it("loads, validates, saves and clears the optional team for WARP invitations", 
   await act(async () => fireEvent.click(save));
   expect(api.setWarpInvites).toHaveBeenLastCalledWith(true, null);
   expect(save).toBeDisabled();
+});
+
+it("refreshes server checks independently and leaves the owner's team draft alone", async () => {
+  vi.useFakeTimers();
+  const status = {
+    available: true,
+    canManage: true,
+    requiresWarp: true,
+    advertisedOrigin: "https://private.example.test:8445",
+  };
+  const api = {
+    getCloudflareTunnel: vi.fn().mockResolvedValue(status),
+    getWarpHealth: vi
+      .fn()
+      .mockResolvedValueOnce({
+        connectors: 2,
+        ready: 2,
+        gatewayVerified: true,
+        suggestedTeam: "suggested",
+      })
+      .mockResolvedValueOnce({
+        connectors: 2,
+        ready: 1,
+        gatewayVerified: true,
+        suggestedTeam: "other",
+      })
+      .mockResolvedValueOnce({
+        connectors: 1,
+        ready: 0,
+        gatewayVerified: false,
+      })
+      .mockRejectedValue(new Error("unavailable")),
+    setWarpInvites: vi
+      .fn()
+      .mockResolvedValue({ ...status, warpTeam: "chosen" }),
+  };
+  vi.stubGlobal("streamerDesktop", { warp: vi.fn() });
+  await act(async () => {
+    render(<CloudflareTunnelSetup api={api as unknown as StreamerApi} />);
+  });
+  expect(screen.getByText("Local checks passed")).toBeVisible();
+  expect(screen.getByText("WARP not checked")).toBeVisible();
+  const input = screen.getByLabelText(/Team name for invitations/);
+  expect(input).toHaveValue("suggested");
+  expect(screen.getByText(/Suggested from Cloudflare One/)).toBeVisible();
+  fireEvent.change(input, { target: { value: "chosen" } });
+  for (const label of [
+    "Some connectors offline",
+    "Local connectors offline",
+    "Server check unavailable",
+  ]) {
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30000);
+    });
+    expect(screen.getByText(label)).toBeVisible();
+    expect(input).toHaveValue("chosen");
+  }
+  expect(api.setWarpInvites).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Save team" })),
+  );
+  expect(api.setWarpInvites).toHaveBeenCalledExactlyOnceWith(true, "chosen");
+  fireEvent.click(screen.getByRole("button", { name: "Devices" }));
+  expect(screen.getByLabelText("Cloudflare team name")).toHaveValue("chosen");
+});
+
+it("imports a team from the desktop only on request and waits for Save team", async () => {
+  const warpTeam = vi.fn().mockResolvedValue("desktop-team");
+  vi.stubGlobal("streamerDesktop", { warpTeam });
+  const api = {
+    getCloudflareTunnel: vi.fn().mockResolvedValue({
+      available: true,
+      canManage: true,
+      requiresWarp: true,
+      advertisedOrigin: "https://private.example.test",
+    }),
+    setWarpInvites: vi.fn(),
+  };
+  render(<CloudflareTunnelSetup api={api as unknown as StreamerApi} />);
+  const button = await screen.findByRole("button", {
+    name: "Use team from this device",
+  });
+  expect(warpTeam).not.toHaveBeenCalled();
+  fireEvent.click(button);
+  expect(await screen.findByDisplayValue("desktop-team")).toBeVisible();
+  expect(api.setWarpInvites).not.toHaveBeenCalled();
 });
 
 it("rotates the displayed invitation after five minutes and stops when the owner stops sharing", async () => {

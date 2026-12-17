@@ -181,6 +181,12 @@ export interface LocalAgentCapability {
   recommendedModel: string | null;
 }
 
+export interface WarpHealth {
+  connectors: number;
+  ready: number;
+  gatewayVerified: boolean;
+  suggestedTeam?: string;
+}
 export interface CloudflareTunnelStatus {
   requiresWarp?: boolean;
   warpTeam?: string;
@@ -460,6 +466,7 @@ export interface StreamerApi {
     audio: Blob,
     signal: AbortSignal,
   ): Promise<{ text: string }>;
+  getWarpHealth?(): Promise<WarpHealth>;
   getCloudflareTunnel?(): Promise<CloudflareTunnelStatus>;
   setWarpInvites?(
     requiresWarp: boolean,
@@ -1372,6 +1379,7 @@ export const apiClient: StreamerApi = {
     }),
   getAuthStatus: () => request<AuthStatus>("/auth/status"),
   getInstallationStatus: () => request("/installation/status"),
+  getWarpHealth: () => request("/installation/cloudflare-tunnel/health"),
   getCloudflareTunnel: () => request("/installation/cloudflare-tunnel"),
   setWarpInvites: (requiresWarp, warpTeam) =>
     request("/installation/cloudflare-tunnel/warp", {

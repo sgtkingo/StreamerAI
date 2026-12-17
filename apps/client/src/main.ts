@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   discoverServers,
+  registeredWarpTeam,
   ServerConnectionError,
   verifyDiscoveredServer,
 } from "@streamer-ai/discovery";
@@ -488,10 +489,37 @@ app
     ipcMain.handle("desktop:choose-server", (event) => {
       if (trustedRemote(event)) showChooser();
     });
+    const supportsWarp =
+      process.platform === "win32" || process.platform === "linux";
+    ipcMain.handle("desktop:warp-team", async (event) => {
+      if (!supportsWarp || !trustedRemote(event) || !remote || settingUpWarp)
+        return;
+      settingUpWarp = true;
+      try {
+        const team = await registeredWarpTeam();
+        if (!team || !trustedRemote(event)) return;
+        // A selected server must never silently learn the PC's organization.
+        const origin = new URL(event.senderFrame!.url).origin;
+        const answer = await dialog.showMessageBox(remote, {
+          type: "question",
+          title: "Cloudflare One",
+          message: "Use the team " + team + " in StreamerAI?",
+          detail:
+            "Share this team name with " +
+            origin +
+            " to fill in the invitation form. Review it before saving.",
+          buttons: ["Cancel", "Use team"],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (answer.response === 1 && trustedRemote(event)) return team;
+      } finally {
+        settingUpWarp = false;
+      }
+    });
     let warpCheck: ReturnType<typeof readWarpStatus> | undefined;
     ipcMain.handle("desktop:warp-status", (event) => {
-      if (process.platform !== "win32" || !trustedRemote(event))
-        return "unknown";
+      if (!supportsWarp || !trustedRemote(event)) return "unknown";
       // Share a single short-lived check across repeated requests from the page.
       warpCheck ??= readWarpStatus().finally(() => {
         setTimeout(() => {

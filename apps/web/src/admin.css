@@ -430,6 +430,12 @@ header .connection-icon {
 .warp-checks p {
   margin: 3px 0 0;
 }
+.warp-checks__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
 .warp-checks strong {
   font-size: 15px;
   font-weight: 600;

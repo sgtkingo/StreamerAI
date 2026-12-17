@@ -9,7 +9,7 @@ function GuideLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-function WarpDeviceSetup() {
+function WarpDeviceSetup({ savedTeam }: { savedTeam?: string }) {
   const warp = (
     window as Window & {
       streamerDesktop?: {
@@ -17,7 +17,8 @@ function WarpDeviceSetup() {
       };
     }
   ).streamerDesktop?.warp;
-  const [team, setTeam] = useState("");
+  const [draft, setTeam] = useState<string>();
+  const team = draft ?? savedTeam ?? "";
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState(false);
   const valid = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
@@ -264,7 +265,6 @@ const steps = [
             forward.
           </li>
         </ol>
-        <WarpDeviceSetup />
         <GuideLink href="https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/deployment/device-enrollment/">
           Cloudflare device enrollment permissions
         </GuideLink>
@@ -273,7 +273,13 @@ const steps = [
   },
 ];
 
-export function CloudflareTunnelGuide({ children }: { children: ReactNode }) {
+export function CloudflareTunnelGuide({
+  children,
+  savedTeam,
+}: {
+  children: ReactNode;
+  savedTeam?: string;
+}) {
   const [stepIndex, setStepIndex] = useState(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const step = steps[stepIndex];
@@ -319,6 +325,9 @@ export function CloudflareTunnelGuide({ children }: { children: ReactNode }) {
               {step.title}
             </h3>
             {step.content}
+            {step.label === "Devices" && (
+              <WarpDeviceSetup savedTeam={savedTeam} />
+            )}
           </div>
           <div className="cloudflare-guide__controls">
             <button

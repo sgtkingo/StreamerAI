@@ -2,6 +2,8 @@ import dgram, { type Socket } from "node:dgram";
 import { randomUUID } from "node:crypto";
 import { networkInterfaces } from "node:os";
 
+export { registeredWarpTeam, runWarpCli, validWarpTeam } from "./warp.js";
+
 export const DISCOVERY_PROTOCOL = "streamerai-discovery" as const;
 export const DISCOVERY_VERSION = 1 as const;
 export const DISCOVERY_PORT = 47777;

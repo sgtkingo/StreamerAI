@@ -5,6 +5,8 @@ import { networkInterfaces } from "node:os";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import { toDataURL } from "qrcode";
+import { registeredWarpTeam, validWarpTeam } from "@streamer-ai/discovery";
+import { checkWarpHealth } from "./warp-health.js";
 import {
   householdHasData,
   householdIdKey,
@@ -40,9 +42,6 @@ const PAIR_COOKIE = "streamer_local_pair";
 const STATE = "server.localAccess";
 const WARP_INVITES = "server.warpInvites";
 const WARP_TEAM = "server.warpTeam";
-const validWarpTeam = (team: unknown): team is string =>
-  typeof team === "string" &&
-  /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team);
 const TUNNEL_ROUTE = "/api/v1/installation/cloudflare-tunnel";
 const CONNECTION_ROUTE = "/api/v1/installation/connection";
 const REDEEM_INVITE_ROUTE = `${CONNECTION_ROUTE}/redeem`;
@@ -464,6 +463,42 @@ export class LocalAccessService {
       reply.header("cache-control", "no-store");
       return this.tunnelStatus();
     });
+    let cached:
+      | {
+          until: number;
+          result: ReturnType<typeof checkWarpHealth>;
+          team: Promise<string | undefined>;
+        }
+      | undefined;
+    app.get(`${TUNNEL_ROUTE}/health`, async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (!this.enabled || !this.isOwner(request) || !this.state().claimed)
+        return reply
+          .code(403)
+          .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+      const origin = this.advertisedHttpsOrigin();
+      if (!origin)
+        return reply
+          .code(409)
+          .send({ error: { code: "CONNECTION_ADDRESS_REQUIRED" } });
+      const { requiresWarp, warpTeam } = this.warpPolicy();
+      const suggest = requiresWarp && !warpTeam;
+      if (!cached || cached.until <= this.now()) {
+        cached = {
+          until: this.now() + 10_000,
+          result: checkWarpHealth(
+            origin,
+            this.database.settings.get<string>("server.instanceId")!,
+          ),
+          team: suggest ? registeredWarpTeam() : Promise.resolve(undefined),
+        };
+      }
+      const [health, suggestedTeam] = await Promise.all([
+        cached.result,
+        cached.team,
+      ]);
+      return { ...health, suggestedTeam: suggest ? suggestedTeam : undefined };
+    });
     app.put(`${TUNNEL_ROUTE}/warp`, async (request, reply) => {
       reply.header("cache-control", "no-store");
       if (!this.enabled || !this.isOwner(request) || !this.state().claimed)
@@ -504,6 +539,7 @@ export class LocalAccessService {
           throw error;
         }
         this.database.transaction(() => {
+          cached = undefined;
           this.database.settings.set(WARP_INVITES, requiresWarp);
           if (nextTeam) this.database.settings.set(WARP_TEAM, nextTeam);
           else this.database.settings.delete(WARP_TEAM);

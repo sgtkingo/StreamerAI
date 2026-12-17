@@ -4,20 +4,17 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
+import {
+  runWarpCli as runCli,
+  validWarpTeam as validTeam,
+} from "@streamer-ai/discovery";
+export { validTeam };
 
 export const warpInstaller = {
   url: "https://downloads.cloudflareclient.com/v1/download/windows/version/2026.9.4083.0",
   bytes: 68591616,
   sha256: "886a97433afffe0233ea61cff18d6893ebe1586df5a67db5d8075385db1e2c5e",
 };
-export function validTeam(team: unknown): team is string {
-  return (
-    typeof team === "string" &&
-    /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team)
-  );
-}
 export async function downloadWarp(directory: string, fetcher: typeof fetch) {
   const response = await fetcher(warpInstaller.url, {
     redirect: "error",
@@ -56,28 +53,6 @@ export async function downloadWarp(directory: string, fetcher: typeof fetch) {
     throw error;
   }
 }
-// Never resolve an executable via PATH or pass an invitation to a shell.
-const cli =
-  process.platform === "linux"
-    ? "/usr/bin/warp-cli"
-    : join(
-        process.env.ProgramFiles ?? "C:\\Program Files",
-        "Cloudflare",
-        "Cloudflare WARP",
-        "warp-cli.exe",
-      );
-
-async function runCli(args: string[], timeout = 5000) {
-  const command = promisify(execFile)(cli, args, {
-    windowsHide: true,
-    timeout,
-    maxBuffer: 64 * 1024,
-  });
-  // An interactive prompt (e.g. first-run terms) needs the official app.
-  command.child.stdin?.end();
-  return (await command).stdout;
-}
-
 export function linuxPackageManager(release: string) {
   const id = /^ID=["']?([a-z0-9_-]+)["']?$/m.exec(release)?.[1];
   if (id === "debian" || id === "ubuntu") return "APT";

@@ -12,6 +12,14 @@ import { LocalAccessService } from "../src/services/local-access.js";
 import { householdIdKey } from "../src/services/household-state.js";
 import { lanVisibilityKey } from "../src/services/server-discovery.js";
 
+const health = vi.hoisted(() => vi.fn());
+const registration = vi.hoisted(() => vi.fn());
+vi.mock("../src/services/warp-health.js", () => ({ checkWarpHealth: health }));
+vi.mock("@streamer-ai/discovery", async (original) => ({
+  ...(await original<typeof import("@streamer-ai/discovery")>()),
+  registeredWarpTeam: registration,
+}));
+
 const qrUrls = vi.hoisted(() => [] as string[]);
 vi.mock("qrcode", async (importOriginal) => {
   const actual = await importOriginal<typeof import("qrcode")>();
@@ -101,6 +109,68 @@ describe("installation access", () => {
       ),
     };
   }
+  it("limits diagnostics to owners, caches checks and keeps suggested teams out of links until saved", async () => {
+    const { app, db, advance } = fixture(privateAddress, "https://localhost");
+    db.settings.set("server.warpInvites", true);
+    const url = tunnelRoute + "/health";
+    const viewer = await app.inject({
+      method: "POST",
+      url: "/api/v1/installation/authorize",
+      headers: { host: "localhost" },
+      payload: { masterPin: "01234567", admin: false },
+    });
+    expect(
+      (await app.inject({ url, headers: { host: "localhost" } })).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          url,
+          headers: { host: "localhost", cookie: cookie(viewer) },
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(health).not.toHaveBeenCalled();
+    expect(registration).not.toHaveBeenCalled();
+    health.mockResolvedValue({
+      connectors: 2,
+      ready: 2,
+      gatewayVerified: true,
+    });
+    registration.mockResolvedValue("server-team");
+    const headers = await ownerHeaders(app);
+    const check = () => app.inject({ url, headers });
+    const result = await check();
+    expect(result.headers["cache-control"]).toBe("no-store");
+    expect(result.json()).toEqual({
+      connectors: 2,
+      ready: 2,
+      gatewayVerified: true,
+      suggestedTeam: "server-team",
+    });
+    await check();
+    expect(health).toHaveBeenCalledExactlyOnceWith(
+      privateAddress,
+      db.settings.get("server.instanceId"),
+    );
+    expect(registration).toHaveBeenCalledOnce();
+    expect(db.settings.get("server.warpTeam")).toBeNull();
+    expect(
+      (await app.inject({ url: tunnelRoute, headers })).json()
+        .advertisedConnectionLink,
+    ).not.toContain("warpTeam");
+    advance(30000);
+    await check();
+    expect(health).toHaveBeenCalledTimes(2);
+    await app.inject({
+      method: "PUT",
+      url: tunnelRoute + "/warp",
+      headers,
+      payload: { requiresWarp: true, warpTeam: "confirmed" },
+    });
+    expect((await check()).json()).not.toHaveProperty("suggestedTeam");
+    expect(registration).toHaveBeenCalledTimes(2);
+  });
   it("allows only the owner to change LAN visibility and preserves direct identity checks", async () => {
     const { app, db } = fixture();
     const url = "/api/v1/installation/connection";

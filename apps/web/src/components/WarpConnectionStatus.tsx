@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { WarpHealth } from "../api/client";
 import { AdminIcon, AdminStatus } from "./AdminUI";
 
 type ClientState =
@@ -81,10 +82,26 @@ async function checkBrowserRoute(signal: AbortSignal): Promise<State> {
   return result[1] === "off" ? "notDetected" : "detected";
 }
 
+function serverStatus(health?: WarpHealth | null) {
+  if (health === undefined) return null;
+  if (!health) return <AdminStatus>Server check unavailable</AdminStatus>;
+  if (health.connectors && !health.ready)
+    return <AdminStatus tone="warning">Local connectors offline</AdminStatus>;
+  if (health.ready < health.connectors)
+    return <AdminStatus tone="warning">Some connectors offline</AdminStatus>;
+  if (health.ready && health.gatewayVerified)
+    return <AdminStatus tone="success">Local checks passed</AdminStatus>;
+  if (health.ready)
+    return <AdminStatus tone="warning">Gateway unverified</AdminStatus>;
+  return <AdminStatus>Tunnel unverified</AdminStatus>;
+}
+
 export function WarpConnectionStatus({
   addressStatus,
+  health,
 }: {
   addressStatus: string;
+  health?: WarpHealth | null;
 }) {
   const readClient = (
     window as Window & {
@@ -141,6 +158,7 @@ export function WarpConnectionStatus({
   }, [readClient, attempt]);
 
   const result = states[state] ?? states.unknown;
+  const badge = serverStatus(health);
   return (
     <>
       <header className="cloudflare-tunnel__header">
@@ -151,15 +169,53 @@ export function WarpConnectionStatus({
           <h2 id="cloudflare-tunnel-title">Cloudflare One (WARP)</h2>
           <p>Private access to your home server</p>
         </div>
-        <span role="status" className="warp-status">
-          <AdminStatus tone={result.tone}>{result.label}</AdminStatus>
-        </span>
+        {badge && (
+          <span role="status" className="warp-status">
+            {badge}
+          </span>
+        )}
       </header>
       <div className="warp-checks">
         <div>
+          <AdminIcon name="connection" />
+          <div>
+            <strong>Server tunnel</strong>
+            <p>
+              {addressStatus}.{" "}
+              {health && (
+                <>
+                  {health.connectors
+                    ? health.ready +
+                      " of " +
+                      health.connectors +
+                      " local cloudflared connectors ready."
+                    : "No local cloudflared status available."}{" "}
+                  {health.gatewayVerified
+                    ? "The local HTTPS gateway reached this server."
+                    : "Could not verify this server through a local HTTPS gateway."}{" "}
+                </>
+              )}
+              Check remote access from an enrolled device.
+            </p>
+          </div>
+          <a
+            className="button button--secondary"
+            href="https://one.dash.cloudflare.com/"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open Cloudflare <AdminIcon name="arrow" />
+          </a>
+        </div>
+        <div>
           <AdminIcon name="devices" />
           <div>
-            <strong>This device</strong>
+            <div className="warp-checks__heading">
+              <strong>This device</strong>
+              <span role="status">
+                <AdminStatus tone={result.tone}>{result.label}</AdminStatus>
+              </span>
+            </div>
             <p>{result.hint}</p>
           </div>
           <button
@@ -178,23 +234,6 @@ export function WarpConnectionStatus({
                 ? "Check WARP"
                 : "Refresh status"}
           </button>
-        </div>
-        <div>
-          <AdminIcon name="connection" />
-          <div>
-            <strong>Server tunnel</strong>
-            <p>
-              {addressStatus}. Tunnel health is only available in Cloudflare.
-            </p>
-          </div>
-          <a
-            className="button button--secondary"
-            href="https://one.dash.cloudflare.com/"
-            target="_blank"
-            rel="noreferrer"
-          >
-            Open Cloudflare <AdminIcon name="arrow" />
-          </a>
         </div>
       </div>
     </>
