@@ -14,6 +14,58 @@ describe("viewer profiles", () => {
     for (const database of databases.splice(0)) database.close();
   });
 
+  it("saves language overrides for just one profile and title and restores inheritance", async () => {
+    const app = createApp({ environment: "test", logger: false });
+    apps.push(app);
+    const viewer = (
+      await app.inject({
+        method: "POST",
+        url: "/api/v1/profiles",
+        payload: { name: "Alex" },
+      })
+    ).json().id;
+    const home = (
+      await app.inject({ method: "GET", url: "/api/v1/home?profileId=default" })
+    ).json();
+    const titles = home.sections.flatMap(
+      (section: { items: { id: string }[] }) => section.items,
+    );
+    const first = titles[0].id;
+    const other = titles.find((item: { id: string }) => item.id !== first).id;
+    const path = (profile: string, id: string) =>
+      `/api/v1/profiles/${profile}/titles/${encodeURIComponent(id)}`;
+    const save = (payload: object) =>
+      app.inject({
+        method: "PUT",
+        url: path("default", first) + "/languages",
+        payload,
+      });
+    const read = async (profile: string, id: string) => {
+      const result = await app.inject({
+        method: "GET",
+        url: path(profile, id),
+      });
+      expect(result.statusCode).toBe(200);
+      return result.json().titleLanguages;
+    };
+    const value = { audio: "ja", subtitles: "cs" };
+    expect((await save(value)).statusCode).toBe(200);
+    expect((await save({ audio: "invalid", subtitles: null })).statusCode).toBe(
+      400,
+    );
+    expect(await read("default", first)).toEqual(value);
+    expect(await read("default", other)).toBeUndefined();
+    expect(await read(viewer, first)).toBeUndefined();
+    const profiles = (
+      await app.inject({ method: "GET", url: "/api/v1/profiles" })
+    ).json().items;
+    expect(
+      profiles.find((item: { id: string }) => item.id === "default").playback,
+    ).toEqual(DEFAULT_PLAYBACK_PREFERENCES);
+    expect((await save({ audio: null, subtitles: null })).statusCode).toBe(200);
+    expect(await read("default", first)).toBeUndefined();
+  });
+
   it("stores and removes an uploaded profile photo and rejects invalid images", async () => {
     const app = createApp({ environment: "test", logger: false });
     apps.push(app);

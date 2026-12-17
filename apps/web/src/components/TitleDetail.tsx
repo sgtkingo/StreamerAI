@@ -24,6 +24,7 @@ import { ComposingDots } from "./ComposingLabel";
 import { DownloadButton } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
 import { useSourceFeedback } from "./SourceFeedback";
+import { TitleLanguageSettings } from "./TitleLanguageSettings";
 
 interface Props {
   api: StreamerApi;
@@ -570,8 +571,8 @@ export function TitleDetail({
       }
       if (event.key !== "Tab" || !dialogRef.current) return;
       const buttons = [
-        ...dialogRef.current.querySelectorAll<HTMLButtonElement>(
-          "button:not([disabled])",
+        ...dialogRef.current.querySelectorAll<HTMLElement>(
+          "button:not([disabled]), select:not([disabled])",
         ),
       ];
       if (!buttons.length) return;
@@ -1808,6 +1809,29 @@ export function TitleDetail({
             </div>
           ) : null}
         </div>
+        {detail && playbackEnabled && (
+          <TitleLanguageSettings
+            key={sourceScope}
+            series={current.kind === "series"}
+            saved={detail.titleLanguages}
+            save={async (languages) => {
+              const saved = await api.setTitleLanguages(
+                profileId,
+                title.id,
+                languages,
+              );
+              if (sourceScopeRef.current === sourceScope) {
+                setPreferredSourceId(null);
+                setSourceSelections({});
+                setPlaybackOutcomes({});
+                setDetail(
+                  (value) => value && { ...value, titleLanguages: saved },
+                );
+              }
+              return saved;
+            }}
+          />
+        )}
         {current.kind === "series" && selectedEpisode && (
           <div className="title-detail__body title-detail__episode-details">
             <h3>Episode details</h3>

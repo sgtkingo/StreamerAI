@@ -29,6 +29,7 @@ import {
   type PlaybackLanguageAvailability,
   type EpisodeSelection,
   type TitleDetail,
+  type TitleLanguages,
   type TitleSource,
 } from "@streamer-ai/contracts";
 import {
@@ -43,6 +44,7 @@ import {
   type StreamerContentProvider,
 } from "./content-provider.js";
 import { PreferredSourceStore } from "./preferred-source-store.js";
+import { titleLanguages, withTitleLanguages } from "./title-languages.js";
 import { DirectPositionStore, isDirectTitleId } from "./direct-search.js";
 import { TitlePriorityStore } from "./title-priority-store.js";
 import { connectedTitleSources } from "./connected-title-sources.js";
@@ -167,6 +169,17 @@ export class StreamerCore {
       throw new UnknownTitleError(titleId);
     this.priorities.opened(profileId, titleId);
     return this.priorities.priority(profileId, titleId);
+  }
+
+  setTitleLanguages(profileId: string, titleId: string, value: TitleLanguages) {
+    const profile = this.database.profiles.get(profileId);
+    if (!profile) throw new UnknownProfileError(profileId);
+    if (!this.database.titles.get(titleId))
+      throw new UnknownTitleError(titleId);
+    this.database.profiles.update(profileId, {
+      preferences: withTitleLanguages(profile, titleId, value),
+    });
+    return value;
   }
 
   preferredSourceId(
@@ -912,6 +925,10 @@ export class StreamerCore {
       seriesSearchActive: series?.status === "searching",
     });
     return TitleDetailSchema.parse({
+      titleLanguages: titleLanguages(
+        this.database.profiles.get(profileId),
+        titleId,
+      ),
       title: this.connectedSources(profileId, title),
       series,
       related: related.map((item) => this.connectedSources(profileId, item)),
@@ -1191,7 +1208,13 @@ export class StreamerCore {
     const playedSource = playback.sourceId ?? sourceId;
     if (playedSource !== undefined)
       this.preferredSources.set(profileId, titleId, playedSource, episode);
-    return playback;
+    return {
+      ...playback,
+      titleLanguages: titleLanguages(
+        this.database.profiles.get(profileId),
+        titleId,
+      ),
+    };
   }
 
   recordPlaybackStart(

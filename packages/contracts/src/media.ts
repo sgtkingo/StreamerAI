@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TitleLanguagesSchema } from "./onboarding.js";
 
 import {
   ExternalEntityRefSchema,
@@ -365,6 +366,7 @@ export const SeriesDetailSchema = z.object({
 export type SeriesDetail = z.infer<typeof SeriesDetailSchema>;
 
 export const TitleDetailSchema = z.object({
+  titleLanguages: TitleLanguagesSchema.optional(),
   title: CatalogTitleSchema,
   series: SeriesDetailSchema.nullable(),
   related: z.array(CatalogTitleSchema).max(12),

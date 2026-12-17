@@ -1,4 +1,4 @@
-import type { PlaybackPreferences } from "./onboarding.js";
+import type { PlaybackPreferences, TitleLanguages } from "./onboarding.js";
 import type { MediaSourcePreferences } from "./media-source-preferences.js";
 
 export interface SourceSelectionEvidence {
@@ -10,6 +10,7 @@ export interface SourceSelectionEvidence {
   format?: {
     resolution?: string | null;
     audioLanguages?: readonly string[];
+    subtitleLanguages?: readonly string[];
   };
   qualityVotes?: { positive: number; negative: number };
   supportsHttpRange?: boolean;
@@ -17,6 +18,7 @@ export interface SourceSelectionEvidence {
 }
 
 export interface SourceSelectionContext {
+  titleLanguages?: TitleLanguages;
   correctness?: (source: SourceSelectionEvidence) => number;
   title: string;
   originalTitle?: string | null;
@@ -39,6 +41,11 @@ const languageAliases: Record<string, string> = {
   jap: "ja",
   slk: "sk",
   slo: "sk",
+  fra: "fr",
+  fre: "fr",
+  ita: "it",
+  spa: "es",
+  pol: "pl",
 };
 
 function language(value: string): string {
@@ -144,6 +151,22 @@ export function sourceAutoScore(
   );
 }
 
+export function titleLanguageScore(
+  source: SourceSelectionEvidence,
+  preferred?: TitleLanguages,
+) {
+  if (!preferred) return 0;
+  const { audio, subtitles } = preferred;
+  const format = source.format;
+  const audioMatch =
+    audio && format?.audioLanguages?.some((code) => language(code) === audio);
+  const subtitleMatch =
+    subtitles &&
+    subtitles !== "off" &&
+    format?.subtitleLanguages?.some((code) => language(code) === subtitles);
+  return (audioMatch ? 2 : 0) + (subtitleMatch ? 1 : 0);
+}
+
 export function rankPlayableSources<T extends SourceSelectionEvidence>(
   sources: readonly T[],
   context: SourceSelectionContext,
@@ -164,6 +187,8 @@ export function rankPlayableSources<T extends SourceSelectionEvidence>(
         (context.correctness
           ? context.correctness(b) - context.correctness(a)
           : 0) ||
+        titleLanguageScore(b, context.titleLanguages) -
+          titleLanguageScore(a, context.titleLanguages) ||
         Number(b.providerId === "downloaded") -
           Number(a.providerId === "downloaded") ||
         (preferences.mode === "by-order"

@@ -252,6 +252,58 @@ function numberedSeriesStructure() {
 }
 
 describe("LiveContentCoordinator", () => {
+  it("tries the requested series audio first on a fresh episode search", async () => {
+    const dependencies = coordinatorDependencies();
+    const title = new PreviewContentProvider()
+      .bootstrapTitles()
+      .find((item) => item.kind === "series")!;
+    const episode = { seasonNumber: 1, episodeNumber: 2 };
+    vi.mocked(dependencies.media.search).mockResolvedValue(
+      ["CZ", "JPN"].map((code) => ({
+        ref: { providerId: "webshare", candidateId: code },
+        releaseName: `${title.title}.S01E02.${code}.mkv`,
+        sizeBytes: 100,
+        ...episode,
+        confidence: 0.9,
+        provenance: { ...provenance, providerId: "webshare" },
+      })),
+    );
+    const options = {
+      ...dependencies,
+      sourceSelectionContext: (
+        _profile: string,
+        name: string,
+        _original?: string | null,
+        id?: string,
+      ) =>
+        ({
+          title: name,
+          displayHeight: 1080,
+          playback: {
+            primaryAudioLanguage: "cs",
+            secondaryAudioLanguage: "en",
+          },
+          titleLanguages:
+            id === title.id ? { audio: "ja", subtitles: "cs" } : undefined,
+          preferences: {
+            mode: "auto",
+            providerOrder: ["webshare"],
+            requireSeeking: false,
+            requireDirectPlay: false,
+          },
+        }) as const,
+    };
+    const coordinator = await seriesCoordinator(options);
+    await coordinator.checkPlayback(
+      "default",
+      { ...title, sources: [] },
+      episode,
+    );
+    expect(
+      vi.mocked(dependencies.media.inspect).mock.calls[0]?.[0].candidateId,
+    ).toBe("JPN");
+  });
+
   it("uses stored availability for search after a restart and inspects again on Play", async () => {
     const dependencies = coordinatorDependencies();
     dependencies.media.createPlayback = vi

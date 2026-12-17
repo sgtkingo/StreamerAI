@@ -2,6 +2,7 @@ import type {
   PlaybackAudioTrack,
   PlaybackMediaInfo,
   PlaybackPreferences,
+  TitleLanguages,
 } from "@streamer-ai/contracts";
 
 export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
@@ -20,7 +21,7 @@ export const DEFAULT_PLAYBACK_PREFERENCES: PlaybackPreferences = {
 };
 
 const languageAliases: Record<string, string[]> = {
-  cs: ["cs", "ces", "cze"],
+  cs: ["cs", "ces", "cze", "cz"],
   en: ["en", "eng"],
   sk: ["sk", "slk", "slo"],
   de: ["de", "deu", "ger"],
@@ -28,21 +29,28 @@ const languageAliases: Record<string, string[]> = {
   es: ["es", "spa"],
   it: ["it", "ita"],
   pl: ["pl", "pol"],
-  ja: ["ja", "jpn"],
+  ja: ["ja", "jpn", "jap"],
 };
 
 function matchesLanguage(actual: string | null, preferred: string): boolean {
   return (
     actual !== null &&
-    (languageAliases[preferred] ?? [preferred]).includes(actual.toLowerCase())
+    (languageAliases[preferred] ?? [preferred]).includes(
+      actual.trim().toLowerCase().split(/[-_]/)[0] ?? "",
+    )
   );
 }
 
 export function preferredAudioTrack(
   info: PlaybackMediaInfo,
   preferences: PlaybackPreferences,
+  languages?: TitleLanguages,
 ): PlaybackAudioTrack | undefined {
+  const audio = languages?.audio;
   return (
+    (audio
+      ? info.audioTracks.find((track) => matchesLanguage(track.language, audio))
+      : undefined) ??
     info.audioTracks.find((track) =>
       matchesLanguage(track.language, preferences.primaryAudioLanguage),
     ) ??
@@ -53,23 +61,40 @@ export function preferredAudioTrack(
   );
 }
 
-export function preferredEmbeddedSubtitle(
+function profileSubtitleLanguage(
+  preferences: PlaybackPreferences,
+  audio: PlaybackAudioTrack | undefined,
+) {
+  if (!preferences.autoFindSubtitles || !audio) return "off";
+  if (matchesLanguage(audio.language, preferences.primaryAudioLanguage))
+    return preferences.primaryAudioSubtitleLanguage;
+  if (matchesLanguage(audio.language, preferences.secondaryAudioLanguage))
+    return preferences.secondaryAudioSubtitleLanguage;
+  return "off";
+}
+
+export function preferredSubtitle(
   info: PlaybackMediaInfo,
   preferences: PlaybackPreferences,
   audio: PlaybackAudioTrack | undefined,
+  languages?: TitleLanguages,
 ): string {
-  if (!preferences.autoFindSubtitles || !audio) return "off";
-  const desired = matchesLanguage(
-    audio.language,
-    preferences.primaryAudioLanguage,
-  )
-    ? preferences.primaryAudioSubtitleLanguage
-    : matchesLanguage(audio.language, preferences.secondaryAudioLanguage)
-      ? preferences.secondaryAudioSubtitleLanguage
-      : "off";
+  const desired =
+    languages?.subtitles ?? profileSubtitleLanguage(preferences, audio);
   if (desired === "off") return "off";
-  const subtitle = info.subtitleTracks.find((track) =>
-    matchesLanguage(track.language, desired),
+  const matches = (track: { language: string | null }) =>
+    matchesLanguage(track.language, desired);
+  if (!languages?.subtitles) {
+    const embedded = info.subtitleTracks.find(matches);
+    return embedded ? `embedded:${embedded.streamIndex}` : "off";
+  }
+  // Forced tracks can contain only signs or isolated lines of dialogue.
+  const embedded = info.subtitleTracks.filter(matches);
+  const full = embedded.find((track) => !track.forced);
+  if (full) return `embedded:${full.streamIndex}`;
+  const external = info.externalSubtitleTracks?.find(
+    (track) => matches(track) && !track.forced && track.matchType !== "fuzzy",
   );
-  return subtitle ? `embedded:${subtitle.streamIndex}` : "off";
+  if (external) return `external:${external.fileId}`;
+  return embedded[0] ? `embedded:${embedded[0].streamIndex}` : "off";
 }

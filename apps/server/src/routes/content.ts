@@ -3,6 +3,7 @@ import {
   CreateViewerProfileSchema,
   DiscoveryRequestSchema,
   EpisodeSelectionSchema,
+  TitleLanguagesSchema,
   UpdateViewerProfileSchema,
   type ViewerProfile,
 } from "@streamer-ai/contracts";
@@ -413,6 +414,34 @@ export function registerContentRoutes(
           titleId,
           retry === true,
           prefetch === true,
+        );
+      } catch (error) {
+        return sendDomainError(reply, error);
+      }
+    },
+  );
+
+  app.put(
+    "/api/v1/profiles/:profileId/titles/:titleId/languages",
+    { schema: { params: titleParamsSchema } },
+    async (request, reply) => {
+      const { profileId, titleId } = request.params as {
+        profileId: string;
+        titleId: string;
+      };
+      const value = TitleLanguagesSchema.safeParse(request.body);
+      if (!value.success)
+        return reply.code(400).send({
+          error: {
+            code: "INVALID_REQUEST",
+            message: "Choose supported audio and subtitle languages.",
+          },
+        });
+      try {
+        return dependencies.core.setTitleLanguages(
+          profileId,
+          titleId,
+          value.data,
         );
       } catch (error) {
         return sendDomainError(reply, error);

@@ -16,7 +16,7 @@ import { connectionInterrupted } from "../connection-recovery";
 import { applyAudioOutput } from "../audio-output";
 import {
   preferredAudioTrack,
-  preferredEmbeddedSubtitle,
+  preferredSubtitle,
 } from "../playback-preferences";
 import { Brand } from "./Brand";
 import {
@@ -199,11 +199,15 @@ export function VideoPlayer({
             : 0))
         : 0;
       const canResume = savedPercent >= 2 && savedPercent < 95 && resumeAt > 0;
-      const audio = preferredAudioTrack(manifest, preferences);
+      const audio = preferredAudioTrack(
+        manifest,
+        preferences,
+        grant.titleLanguages,
+      );
       setInfo(manifest);
       setSelectedAudio(audio?.streamIndex ?? null);
       setSelectedSubtitle(
-        preferredEmbeddedSubtitle(manifest, preferences, audio),
+        preferredSubtitle(manifest, preferences, audio, grant.titleLanguages),
       );
       setSourceStart(resumeAt);
       setPosition(resumeAt);
@@ -216,6 +220,7 @@ export function VideoPlayer({
     },
     [
       episode,
+      grant.titleLanguages,
       preferences,
       title.kind,
       title.progressPercent,
@@ -1627,8 +1632,11 @@ export function VideoPlayer({
                               : position,
                             track.streamIndex,
                           );
-                          if (preferences.autoFindSubtitles) {
-                            const preferred = preferredEmbeddedSubtitle(
+                          if (
+                            preferences.autoFindSubtitles &&
+                            !grant.titleLanguages?.subtitles
+                          ) {
+                            const preferred = preferredSubtitle(
                               info,
                               preferences,
                               track,

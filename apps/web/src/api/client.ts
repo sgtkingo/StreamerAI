@@ -19,6 +19,7 @@ import type {
   ViewerProfile,
   UpdateViewerProfile,
   TitleDetail,
+  TitleLanguages,
   TitleSource,
   EpisodeSelection,
   EnvironmentLocationsResponse,
@@ -793,6 +794,11 @@ export interface StreamerApi {
     patch: UpdateViewerProfile,
   ): Promise<ViewerProfile>;
   getHome(profileId: string): Promise<HomeFeed>;
+  setTitleLanguages(
+    profileId: string,
+    titleId: string,
+    languages: TitleLanguages,
+  ): Promise<TitleLanguages>;
   getTitleDetail(
     profileId: string,
     titleId: string,
@@ -1857,6 +1863,11 @@ export const apiClient: StreamerApi = {
     }),
   getHome: (profileId) =>
     request<HomeFeed>(`/home?profileId=${encodeURIComponent(profileId)}`),
+  setTitleLanguages: (profileId, titleId, languages) =>
+    request<TitleLanguages>(
+      `/profiles/${encodeURIComponent(profileId)}/titles/${encodeURIComponent(titleId)}/languages`,
+      { method: "PUT", body: JSON.stringify(languages) },
+    ),
   getTitleDetail: (profileId, titleId, retry = false, prefetch = false) => {
     const query = new URLSearchParams();
     if (retry) query.set("retry", "true");

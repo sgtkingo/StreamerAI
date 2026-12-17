@@ -6,6 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+### Added
+
+- Choose audio and subtitles for a movie or an entire series in **Audio & subtitles**
+  on its details page. Each profile can keep its own choices or use profile defaults.
+
 ### Improved
 
 - Find **Report a bug** next to the theme selector on the profile chooser.

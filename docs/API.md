@@ -211,6 +211,7 @@ afterward.
 | `GET` | `/profiles` | List up to five viewer profiles with non-secret playback, taste and appearance preferences, including `onboardingComplete`. |
 | `POST` | `/profiles` | Create an incomplete viewer profile from `{ "name": "Alex", "locale": "cs" }`; returns `409 PROFILE_LIMIT_REACHED` after five. |
 | `PATCH` | `/profiles/:profileId` | Update display name, interface locale, genre list, taste prompt, playback or partial appearance preferences. |
+| `PUT` | `/profiles/:profileId/titles/:titleId/languages` | Set both language choices for a movie or series, e.g. `{"audio":"ja","subtitles":"cs"}`. Each field accepts a supported media language or `null` to follow the profile. Subtitles also accept `"off"`. Two nulls remove the override. Title details and playback grants include `titleLanguages` when set. |
 | `GET` | `/profiles/:profileId/library` | List the profile Library. |
 | `GET` | `/profiles/:profileId/titles/:titleId` | Open a validated film/series detail. A series response includes a progressively updated season/episode guide; poll while `series.status` is `searching`. Related titles come only from the validated local catalogue. |
 | `PUT` | `/profiles/:profileId/library/:titleId` | Explicitly save a validated title. |

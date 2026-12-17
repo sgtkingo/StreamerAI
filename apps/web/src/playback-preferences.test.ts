@@ -3,7 +3,7 @@ import type { PlaybackMediaInfo } from "@streamer-ai/contracts";
 import {
   DEFAULT_PLAYBACK_PREFERENCES,
   preferredAudioTrack,
-  preferredEmbeddedSubtitle,
+  preferredSubtitle,
 } from "./playback-preferences";
 
 const media: PlaybackMediaInfo = {
@@ -34,12 +34,66 @@ const media: PlaybackMediaInfo = {
 };
 
 describe("profile playback preferences", () => {
+  it("uses a matching external track for an explicit subtitle choice when only forced text is embedded", () => {
+    const info: PlaybackMediaInfo = {
+      ...media,
+      subtitleTracks: [{ ...media.subtitleTracks[0]!, forced: true }],
+      externalSubtitleTracks: [
+        {
+          fileId: "czech",
+          filename: "movie.cs.srt",
+          language: "cs",
+          extension: "srt",
+          matchType: "language",
+          matchScore: 0.97,
+          forced: false,
+          default: false,
+        },
+      ],
+    };
+    expect(
+      preferredSubtitle(info, DEFAULT_PLAYBACK_PREFERENCES, undefined, {
+        audio: null,
+        subtitles: "cs",
+      }),
+    ).toBe("external:czech");
+  });
+  it("falls back to profile audio and respects subtitle-only overrides", () => {
+    const preferences = {
+      ...DEFAULT_PLAYBACK_PREFERENCES,
+      autoFindSubtitles: true,
+      primaryAudioSubtitleLanguage: "cs" as const,
+    };
+    const audio = preferredAudioTrack(media, preferences, {
+      audio: "ja",
+      subtitles: null,
+    });
+    expect(audio?.streamIndex).toBe(2);
+    expect(
+      preferredSubtitle(media, preferences, audio, {
+        audio: "ja",
+        subtitles: null,
+      }),
+    ).toBe("embedded:3");
+    expect(
+      preferredSubtitle(media, preferences, audio, {
+        audio: null,
+        subtitles: "off",
+      }),
+    ).toBe("off");
+    expect(
+      preferredSubtitle(media, preferences, audio, {
+        audio: null,
+        subtitles: "fr",
+      }),
+    ).toBe("off");
+  });
   it("prefers Czech audio even when English is the first track", () => {
     const audio = preferredAudioTrack(media, DEFAULT_PLAYBACK_PREFERENCES);
     expect(audio?.streamIndex).toBe(2);
-    expect(
-      preferredEmbeddedSubtitle(media, DEFAULT_PLAYBACK_PREFERENCES, audio),
-    ).toBe("off");
+    expect(preferredSubtitle(media, DEFAULT_PLAYBACK_PREFERENCES, audio)).toBe(
+      "off",
+    );
   });
 
   it("uses Czech subtitles for secondary English audio when enabled", () => {
@@ -50,7 +104,7 @@ describe("profile playback preferences", () => {
     const englishOnly = { ...media, audioTracks: [media.audioTracks[0]!] };
     const audio = preferredAudioTrack(englishOnly, preferences);
     expect(audio?.streamIndex).toBe(1);
-    expect(preferredEmbeddedSubtitle(englishOnly, preferences, audio)).toBe(
+    expect(preferredSubtitle(englishOnly, preferences, audio)).toBe(
       "embedded:3",
     );
   });

@@ -4,6 +4,7 @@ import {
   type SourceSelectionContext,
 } from "@streamer-ai/contracts";
 import { createHash, randomUUID } from "node:crypto";
+import { titleLanguages } from "./services/title-languages.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
 import {
@@ -371,46 +372,49 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     title: string,
     originalTitle?: string | null,
     titleId?: string,
-  ): SourceSelectionContext => ({
-    title,
-    originalTitle,
-    correctness: (() => {
-      const profile = database.profiles.get(profileId);
-      const items =
-        profile &&
-        titleId &&
-        profile.preferences.sourceFeedbackEnabled !== false
-          ? database.sourceFeedback
-              .list(profile.accountId, titleId)
-              .map((item) => item.payload)
-          : [];
-      return (source) => {
-        return items
-          .filter(
-            (item) =>
-              item.providerId === source.providerId &&
-              item.candidateId === source.candidateId &&
-              (source.seasonNumber === undefined ||
-                (item.seasonNumber === source.seasonNumber &&
-                  item.episodeNumber === source.episodeNumber)),
-          )
-          .reduce(
-            (total, item) =>
-              total + (item.vote === "up" ? 1 : item.vote === "down" ? -1 : 0),
-            0,
-          );
-      };
-    })(),
-    playback:
-      PlaybackPreferencesSchema.safeParse(
-        database.profiles.get(profileId)?.preferences.playback ?? {},
-      ).data ?? PlaybackPreferencesSchema.parse({}),
-    displayHeight: requestDisplayHeight(),
-    preferences: {
-      ...sourcePreferences.get(profileId),
-      providerOrder: mediaProviderOrder(profileId),
-    },
-  });
+  ): SourceSelectionContext => {
+    const profile = database.profiles.get(profileId);
+    return {
+      title,
+      originalTitle,
+      titleLanguages: titleLanguages(profile, titleId),
+      correctness: (() => {
+        const items =
+          profile &&
+          titleId &&
+          profile.preferences.sourceFeedbackEnabled !== false
+            ? database.sourceFeedback
+                .list(profile.accountId, titleId)
+                .map((item) => item.payload)
+            : [];
+        return (source) => {
+          return items
+            .filter(
+              (item) =>
+                item.providerId === source.providerId &&
+                item.candidateId === source.candidateId &&
+                (source.seasonNumber === undefined ||
+                  (item.seasonNumber === source.seasonNumber &&
+                    item.episodeNumber === source.episodeNumber)),
+            )
+            .reduce(
+              (total, item) =>
+                total +
+                (item.vote === "up" ? 1 : item.vote === "down" ? -1 : 0),
+              0,
+            );
+        };
+      })(),
+      playback:
+        PlaybackPreferencesSchema.safeParse(profile?.preferences.playback ?? {})
+          .data ?? PlaybackPreferencesSchema.parse({}),
+      displayHeight: requestDisplayHeight(),
+      preferences: {
+        ...sourcePreferences.get(profileId),
+        providerOrder: mediaProviderOrder(profileId),
+      },
+    };
+  };
   const subtitleProviders = new AdapterRegistry<SubtitleProvider>(
     "subtitle",
     options.subtitleProviders?.list() ?? [],

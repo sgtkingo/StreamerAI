@@ -116,6 +116,57 @@ async function openAiSourceMenu(pick: () => Promise<SourceAiPickResponse>) {
   return { user, api, sources, movie, menu: await open(), onPlay, open };
 }
 
+it("saves languages for the entire series and returns to profile defaults", async () => {
+  const user = userEvent.setup();
+  const save = vi
+    .fn()
+    .mockImplementation(async (_profile, _title, value) => value);
+  const api = {
+    ...offlineApi,
+    getTitleDetail: vi
+      .fn()
+      .mockResolvedValue({ title, related: [], series: null }),
+    setTitleLanguages: save,
+    checkPlayback: vi.fn().mockResolvedValue({ ok: true }),
+  } as unknown as StreamerApi;
+  render(
+    <ToastProvider>
+      <TitleDetail
+        api={api}
+        profileId="alex"
+        title={title}
+        playbackEnabled
+        onClose={vi.fn()}
+        onOpenRelated={vi.fn()}
+        onPlay={vi.fn()}
+        onAdded={vi.fn()}
+      />
+    </ToastProvider>,
+  );
+  const toggle = await screen.findByRole("button", {
+    name: /Audio & subtitles.*Profile defaults/,
+  });
+  await user.click(toggle);
+  expect(screen.getByText(/all episodes of this series/)).toBeVisible();
+  await user.selectOptions(screen.getByLabelText("Audio language"), "ja");
+  await user.selectOptions(screen.getByLabelText("Subtitles"), "cs");
+  await user.click(screen.getByRole("button", { name: "Save languages" }));
+  expect(save).toHaveBeenCalledWith("alex", title.id, {
+    audio: "ja",
+    subtitles: "cs",
+  });
+  expect(toggle).toHaveTextContent(/日本語.*Čeština/);
+  await user.click(toggle);
+  await user.click(
+    screen.getByRole("button", { name: "Use profile defaults" }),
+  );
+  expect(save).toHaveBeenLastCalledWith("alex", title.id, {
+    audio: null,
+    subtitles: null,
+  });
+  expect(toggle).toHaveTextContent("Profile defaults");
+});
+
 describe("AI source pick", () => {
   it("moves the AI pick first, exposes its explanation and allows a manual override", async () => {
     const { user, menu, sources, api, onPlay, open } = await openAiSourceMenu(

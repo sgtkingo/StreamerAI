@@ -1558,6 +1558,56 @@ textarea:not(:disabled):hover {
   border-radius: 6px;
   background: #48505a;
 }
+.title-languages {
+  padding: 0 clamp(18px, 5vw, 42px);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+.title-languages__toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px 18px;
+  width: 100%;
+  padding: 16px 0;
+  border: 0;
+  background: transparent;
+  color: var(--white);
+  text-align: left;
+  cursor: pointer;
+}
+.title-languages__toggle strong {
+  font-size: 15px;
+}
+.title-languages__toggle span,
+.title-languages p {
+  color: var(--slate);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.title-languages__toggle svg {
+  flex: none;
+  margin-left: auto;
+}
+.title-languages__toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.title-languages p {
+  margin: 0 0 14px;
+}
+.title-languages p[role="alert"] {
+  color: #ffabae;
+}
+.title-languages .settings-field-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  margin-bottom: 12px;
+}
+.title-languages__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 18px;
+}
 .title-detail__body {
   padding: 26px 42px 34px;
   border-top: 1px solid #333;

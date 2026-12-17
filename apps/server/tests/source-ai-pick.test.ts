@@ -99,6 +99,15 @@ describe("AI source selection", () => {
     await core.preparePlayback("viewer", title.id);
     expect(preparePlayback.mock.calls[0]![3]).toBeUndefined();
     expect(preparePlayback.mock.calls[0]![4]).toBe(sources[1]!.id);
+    const choice = { audio: "ja", subtitles: "cs" } as const;
+    core.setTitleLanguages("viewer", title.id, choice);
+    expect(
+      (await core.preparePlayback("viewer", title.id)).titleLanguages,
+    ).toEqual(choice);
+    expect(preparePlayback.mock.calls[1]![4]).toBeUndefined();
+    await core.preparePlayback("viewer", title.id, undefined, sources[0]!.id);
+    expect(preparePlayback.mock.calls[2]![3]).toBe(sources[0]!.id);
+    expect(preferred.get("viewer", title.id)).toBe(sources[0]!.id);
   });
   it("persists the chosen source with its explanation and sends no personal preferences or credentials", async () => {
     const { pick, generate, preferred, title, sources } = setup();
@@ -166,6 +175,19 @@ describe("AI source selection", () => {
     complete(result(sources[1]!.id));
     expect((await pending).json().applied).toBe(false);
     expect(preferred.get("viewer", title.id)).toBe(sources[0]!.id);
+  });
+  it("discards a pick if the viewer changes title languages during inference", async () => {
+    const { db, pick, generate, preferred, title, sources } = setup();
+    const core = new StreamerCore(db, () => new Date());
+    generate.mockImplementationOnce(async () => {
+      core.setTitleLanguages("viewer", title.id, {
+        audio: "ja",
+        subtitles: "cs",
+      });
+      return result(sources[0]!.id);
+    });
+    expect((await pick()).json().applied).toBe(false);
+    expect(preferred.get("viewer", title.id)).toBeNull();
   });
   it("requires an exact episode and rejects mixed source lists before inference", async () => {
     const { pick, generate, sources } = setup();

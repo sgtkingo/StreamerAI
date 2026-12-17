@@ -1,11 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { StreamerDatabase } from "@streamer-ai/database";
+import { titleLanguages } from "./title-languages.js";
 import type {
   EpisodeSelection,
   PreferredSourceSelection,
+  TitleLanguages,
 } from "@streamer-ai/contracts";
 
 interface StoredSelection {
+  languages?: TitleLanguages;
   sourceId: string;
   revision: string;
   aiPick?: { sourceId: string; reason: string };
@@ -49,9 +52,20 @@ export class PreferredSourceStore {
     const value = this.database.settings.get<unknown>(
       this.key(profileId, titleId, episode),
     );
-    if (typeof value === "string") return { sourceId: value };
+    if (!value) return { sourceId: null };
+    // A previous file choice only applies under the same title language settings.
+    const current = titleLanguages(
+      this.database.profiles.get(profileId),
+      titleId,
+    );
+    if (typeof value === "string") return { sourceId: current ? null : value };
     if (value && typeof value === "object" && "sourceId" in value) {
       const stored = value as StoredSelection;
+      if (
+        stored.languages?.audio !== current?.audio ||
+        stored.languages?.subtitles !== current?.subtitles
+      )
+        return { sourceId: null };
       return {
         sourceId: stored.sourceId,
         ...(stored.aiPick ? { aiPick: stored.aiPick } : {}),
@@ -65,11 +79,12 @@ export class PreferredSourceStore {
     titleId: string,
     episode?: EpisodeSelection,
   ): string {
-    return JSON.stringify(
+    return JSON.stringify([
       this.database.settings.get<unknown>(
         this.key(profileId, titleId, episode),
       ) ?? null,
-    );
+      titleLanguages(this.database.profiles.get(profileId), titleId),
+    ]);
   }
 
   setAi(
@@ -80,6 +95,7 @@ export class PreferredSourceStore {
     episode?: EpisodeSelection,
   ): void {
     this.database.settings.set(this.key(profileId, titleId, episode), {
+      languages: titleLanguages(this.database.profiles.get(profileId), titleId),
       profileId,
       titleId,
       seasonNumber: episode?.seasonNumber ?? null,
@@ -98,6 +114,7 @@ export class PreferredSourceStore {
   ): void {
     const current = this.selection(profileId, titleId, episode);
     this.database.settings.set(this.key(profileId, titleId, episode), {
+      languages: titleLanguages(this.database.profiles.get(profileId), titleId),
       profileId,
       titleId,
       seasonNumber: episode?.seasonNumber ?? null,

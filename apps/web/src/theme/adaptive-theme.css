@@ -1027,7 +1027,7 @@ html[data-theme]:not([data-theme="cinematic"]) :focus-visible {
 
 .profile-chooser__header-actions {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: flex-end;
   flex-wrap: wrap;
   gap: 14px;

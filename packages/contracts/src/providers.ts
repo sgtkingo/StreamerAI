@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TitleLanguagesSchema } from "./onboarding.js";
 
 import {
   CatalogTitleSchema,
@@ -259,6 +260,7 @@ export type PlaybackSourceRefreshRequest = z.infer<
 
 export const PlaybackGrantSchema = z
   .object({
+    titleLanguages: TitleLanguagesSchema.optional(),
     grantId: z.string().trim().min(1).max(160),
     titleId: z.string().trim().min(1).max(160),
     providerId: z.string().trim().min(1).max(80),

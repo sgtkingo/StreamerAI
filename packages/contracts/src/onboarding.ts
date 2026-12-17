@@ -101,6 +101,15 @@ export const MediaLanguageSchema = z.enum([
 ]);
 export type MediaLanguage = z.infer<typeof MediaLanguageSchema>;
 
+/** A null selection follows the corresponding profile preference. */
+export const TitleLanguagesSchema = z
+  .object({
+    audio: MediaLanguageSchema.nullable(),
+    subtitles: z.union([MediaLanguageSchema, z.literal("off")]).nullable(),
+  })
+  .strict();
+export type TitleLanguages = z.infer<typeof TitleLanguagesSchema>;
+
 export const PlaybackPreferencesSchema = z
   .object({
     primaryAudioLanguage: MediaLanguageSchema.default("cs"),

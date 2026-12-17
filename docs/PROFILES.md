@@ -28,9 +28,15 @@ Settings saves interface locale, appearance and playback language/subtitle
 preferences per viewer. The player prefers the configured primary audio,
 then secondary audio, then the first track. When automatic subtitles are
 enabled it selects matching embedded text subtitles according to the chosen
-audio track. External subtitle search and output-device selection are not
-implemented yet and are labelled accordingly. Preferences saves genres and a
-free-form taste prompt; injecting that prompt into the agent is future work.
+audio track. Preferences saves genres and a free-form taste prompt.
+
+Open **Audio & subtitles** on a movie or series to change either choice for
+this profile on the home server. The choice applies to every episode and
+device using that profile. **Profile default** follows later profile changes.
+**Use profile defaults** removes both choices. With a specific subtitle
+language, the player tries embedded text tracks and then matching subtitle
+files from the playback manifest. **Off** disables automatic subtitles for
+this title. When the selected audio is missing, the usual profile order applies.
 
 The onboarding profile step includes playback-language settings, the full theme
 selection and independent weather/lighting previews. Appearance changes preview

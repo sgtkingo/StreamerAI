@@ -11,6 +11,7 @@ import {
   orderMediaSources,
   rankMediaSources,
   rankPlayableSources,
+  titleLanguageScore,
   mediaSourceRankingScore,
   resolveMediaSourceOrder,
   type MediaSourceRankingMode,
@@ -3759,6 +3760,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
     let yielded = 0;
     let incomplete = false;
+    const languages = this.#sourceSelectionContext?.(
+      profileId,
+      title.title,
+      title.originalTitle,
+      title.id,
+    ).titleLanguages;
     for (const search of mediaSearchVariants(
       title.title,
       title.originalTitle,
@@ -3784,7 +3791,23 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         bypassCache,
       );
       if (!allSucceeded || candidates.length >= 20) incomplete = true;
-      for (const item of candidates) {
+      // Fresh results have only filenames until the provider inspects them.
+      const ordered = languages?.audio
+        ? candidates
+            .map((item) => ({
+              item,
+              score: titleLanguageScore(
+                {
+                  ...item.ref,
+                  format: formatFromReleaseName(item.releaseName),
+                },
+                languages,
+              ),
+            }))
+            .sort((a, b) => b.score - a.score)
+            .map((entry) => entry.item)
+        : candidates;
+      for (const item of ordered) {
         if (
           !canTry(item.ref) ||
           !titleMatchesRelease(

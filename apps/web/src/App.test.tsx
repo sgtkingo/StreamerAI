@@ -302,6 +302,7 @@ function createApi(): StreamerApi {
       generatedAt: "2026-09-27T12:00:00.000Z",
       sections: [],
     }),
+    setTitleLanguages: vi.fn(),
     getTitleDetail: vi.fn().mockImplementation(async (_profileId, titleId) => ({
       title: { id: titleId },
       series: null,

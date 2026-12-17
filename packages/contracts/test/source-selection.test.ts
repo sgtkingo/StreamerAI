@@ -24,6 +24,23 @@ const context: SourceSelectionContext = {
 };
 
 describe("source selection", () => {
+  it("uses explicit title languages before the profile's usual source ranking", () => {
+    const sources = [
+      { providerId: "downloaded", format: { audioLanguages: ["cs"] } },
+      { providerId: "webshare", format: { audioLanguages: ["ja"] } },
+      {
+        providerId: "webshare",
+        format: { audioLanguages: ["jpn"], subtitleLanguages: ["ces"] },
+      },
+    ];
+    expect(
+      rankPlayableSources(sources, {
+        ...context,
+        titleLanguages: { audio: "ja", subtitles: "cs" },
+      }),
+    ).toEqual([sources[2], sources[1], sources[0]]);
+    expect(rankPlayableSources(sources, context)[0]).toBe(sources[0]);
+  });
   it.each(["auto", "by-order"] as const)(
     "prefers a saved download in %s mode",
     (mode) => {

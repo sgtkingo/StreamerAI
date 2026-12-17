@@ -123,6 +123,58 @@ afterEach(() => {
 });
 
 describe("VideoPlayer output and episode flow", () => {
+  it.each([false, true])(
+    "keeps the title's Czech subtitles when switching from Japanese audio (profile auto subtitles %s)",
+    async (autoFindSubtitles) => {
+      const fetchWindow = vi
+        .fn()
+        .mockResolvedValue({ ok: true, json: async () => subtitleWindow(0) });
+      vi.stubGlobal("fetch", fetchWindow);
+      render(
+        <VideoPlayer
+          api={api({
+            getPlaybackManifest: vi.fn().mockResolvedValue({
+              ...manifest,
+              audioTracks: [
+                ...manifest.audioTracks,
+                {
+                  ...manifest.audioTracks[0]!,
+                  streamIndex: 4,
+                  language: "jpn",
+                  title: "Japanese",
+                },
+              ],
+            }),
+          })}
+          profileId="default"
+          title={baseTitle}
+          grant={{ ...grant, titleLanguages: { audio: "ja", subtitles: "cs" } }}
+          preferences={{
+            ...DEFAULT_PLAYBACK_PREFERENCES,
+            autoFindSubtitles,
+            secondaryAudioSubtitleLanguage: "off",
+          }}
+          onPlayEpisode={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      await waitFor(() =>
+        expect(fetchWindow).toHaveBeenCalledWith(
+          expect.stringContaining("/subtitles/3/window?"),
+          expect.anything(),
+        ),
+      );
+      expect(document.querySelector("video")?.getAttribute("src")).toContain(
+        "audio=4",
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Audio" }));
+      fireEvent.click(screen.getByRole("button", { name: /English 5.1/ }));
+      fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+      expect(screen.getByRole("button", { name: /Czech/ })).toHaveClass(
+        "is-selected",
+      );
+    },
+  );
   it("applies the starting volume and configured skip interval", async () => {
     render(
       <VideoPlayer
