@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.26.0 (2026-12-18)
+
 ### Added
 
 - Prepare a GGUF model in Administration and run it on the server with
