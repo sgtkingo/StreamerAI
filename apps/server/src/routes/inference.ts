@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   HarnessSettingsSchema,
+  PrepareInferenceSchema,
   type HarnessSettings,
 } from "@streamer-ai/contracts";
 import {
@@ -32,6 +33,7 @@ import {
 } from "../integrations/agent-model-catalog.js";
 
 export interface InferenceRouteDependencies {
+  builtin: import("../services/builtin-inference.js").BuiltinInference;
   readHarness: (request: FastifyRequest) => HarnessSettings;
   saveHarness: (request: FastifyRequest, settings: HarnessSettings) => void;
   agentRouter?: AgentRouter;
@@ -56,6 +58,39 @@ export function registerInferenceRoutes(
   app: FastifyInstance,
   dependencies: InferenceRouteDependencies,
 ): void {
+  app.get("/api/v1/admin/inference", async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return dependencies.builtin.status();
+  });
+  app.post("/api/v1/admin/inference/prepare", async (request, reply) => {
+    const parsed = PrepareInferenceSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_INFERENCE",
+          message: "Select a local model and backend.",
+        },
+      });
+    try {
+      return reply
+        .code(202)
+        .send(await dependencies.builtin.prepare(parsed.data));
+    } catch (error) {
+      const busy = error instanceof Error && error.message === "Busy";
+      return reply.code(busy ? 409 : 400).send({
+        error: {
+          code: busy ? "INFERENCE_BUSY" : "INVALID_INFERENCE",
+          message: busy
+            ? "Wait for active requests or installation to finish."
+            : "Unknown model or unsupported backend.",
+        },
+      });
+    }
+  });
+  app.delete("/api/v1/admin/inference/prepare", async () => {
+    dependencies.builtin.cancel();
+    return dependencies.builtin.status();
+  });
   app.get("/api/v1/admin/harness", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return dependencies.readHarness(request);
@@ -90,9 +125,14 @@ export function registerInferenceRoutes(
     const provider = query.provider;
     if (
       typeof provider !== "string" ||
-      !["ollama", "custom", "codex", "claude", ...REMOTE_API_NAMES].includes(
-        provider,
-      )
+      ![
+        "builtin",
+        "ollama",
+        "custom",
+        "codex",
+        "claude",
+        ...REMOTE_API_NAMES,
+      ].includes(provider)
     )
       return reply.code(400).send({
         error: {
@@ -128,11 +168,13 @@ export function registerInferenceRoutes(
           }
         : {}),
       recommendedModel:
-        recommendedModel(
-          provider as AgentName,
-          catalog.models,
-          effort as ReasoningEffort,
-        ) ?? catalog.recommendedModel,
+        provider === "builtin"
+          ? catalog.recommendedModel
+          : (recommendedModel(
+              provider as AgentName,
+              catalog.models,
+              effort as ReasoningEffort,
+            ) ?? catalog.recommendedModel),
     };
   });
 
@@ -266,7 +308,11 @@ export function registerInferenceRoutes(
       !selection ||
       (selection.mode === "api" && selection.provider === "ollama");
     return {
-      runtime: ollamaSelected ? "Ollama" : selection.provider,
+      runtime: ollamaSelected
+        ? "Ollama"
+        : selection.provider === "builtin"
+          ? "StreamerAI Inference"
+          : selection.provider,
       model: ollamaSelected
         ? config.model
         : (selection.model ?? selection.provider),
@@ -705,6 +751,18 @@ export function registerInferenceRoutes(
     );
     if (dependencies.profileExists && !dependencies.profileExists(profileId))
       return { state: "unknown", checkedAt: dependencies.now().toISOString() };
+    const selection = dependencies.agentRouter?.selection(profileId);
+    if (selection?.provider === "builtin") {
+      const model =
+        selection.model ?? dependencies.builtin.catalog().recommendedModel;
+      return {
+        state:
+          model && model === dependencies.builtin.running
+            ? "loaded"
+            : "unloaded",
+        checkedAt: dependencies.now().toISOString(),
+      };
+    }
     const config =
       dependencies.configForProfile?.(profileId) ?? dependencies.config;
     const controller = new AbortController();

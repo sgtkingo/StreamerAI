@@ -42,7 +42,7 @@ export function modelReasoningEfforts(
   model: string,
 ): ReasoningEffort[] {
   const id = model.toLowerCase();
-  if (provider === "ollama") return ["none"];
+  if (provider === "ollama" || provider === "builtin") return ["none"];
   if (provider === "codex") return ["low", "medium", "high"];
   if (provider === "claude") return ["low", "medium", "high"];
   if (provider === "anthropic")

@@ -1,7 +1,9 @@
 # Plán vylepšení harnessu pro lokální model
 
-Stav k 17. 12. 2026. **Kroky 1–3 jsou implementované a lokálně otestované.**
-Výchozí model zůstává `qwen3.5:4b` Q4_K_M. Správce nastavuje Wikipedii
+Stav k 18. 12. 2026. **Kroky 1–3 jsou implementované a lokálně otestované.**
+[StreamerAI Inference](INFERENCE.md) spouští GGUF přes llama.cpp. Ollama
+zůstává volitelná. Pro obě varianty používáme stejný harness a srovnávací
+test. Správce nastavuje Wikipedii
 pro celou domácnost. [Návrh pilotu na Leonardo BOOSTER](HARNESS_TRAINING.md)
 řeší hlavně rychlost na CPU. Dosud jsme netrénovali.
 

@@ -32,7 +32,7 @@ the request, looks up titles and checks your connected sources. If the best
 source disappears, the player can try another match. You supply your own
 media and authorized provider accounts.
 
-- **Discover by mood.** Refine the suggestions in conversation. Run inference with Ollama and optional speech recognition on your home server.
+- **Discover by mood.** Refine the suggestions in conversation. Run [StreamerAI Inference](docs/INFERENCE.md) or Ollama and optional speech recognition on your home server.
 - **Share a server.** Up to five profiles keep separate libraries, watch histories and playback preferences. Pick up on another paired device.
 - **Bring your library.** Add local folders, connect TMDB for metadata and configure supported providers in Administration.
 - **Choose where to connect.** Use the local network, set up private remote access with [Cloudflare One](docs/CLOUDFLARE_TUNNEL.md), or link [StreamerAI Cloud](docs/ACCOUNTS.md) for sync and encrypted backups.
@@ -67,7 +67,8 @@ docker compose up --build -d
 
 Open [Administration](http://localhost:8080/admin) or the [viewing app](http://localhost:8080/).
 For LAN discovery, set `STREAMERAI_ADVERTISE_URL` to an address other devices can reach.
-For AI search, the default configuration expects host-native Ollama with `qwen3.5:4b`.
+For AI search, prepare a GGUF under **Administration → Services → AI agent → Local provider**.
+You can also keep an existing Ollama connection. Model downloads require an explicit action.
 See [Docker and runtime configuration](docs/DEVELOPMENT.md).
 
 **Back up the Docker volume and keep a separate copy of

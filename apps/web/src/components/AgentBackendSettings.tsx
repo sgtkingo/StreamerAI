@@ -20,9 +20,13 @@ import {
   useMcpHosts,
 } from "./McpHostSetup";
 import { useToasts } from "./ToastProvider";
+import { BuiltinSetup } from "./BuiltinSetup";
 
-type LocalProvider = "ollama" | "custom";
-type RemoteProvider = Exclude<AgentBackend, LocalAgentCapability["provider"]>;
+type LocalProvider = "ollama" | "custom" | "builtin";
+type RemoteProvider = Exclude<
+  AgentBackend,
+  LocalAgentCapability["provider"] | "builtin"
+>;
 type Side = "local" | "external";
 type Transport = "api" | "mcp";
 type GuideLocalState =
@@ -103,7 +107,8 @@ function localMode(_provider: LocalProvider): AgentSelection["mode"] {
 function isLocal(selection: AgentSelection) {
   return (
     selection.mode === "api" &&
-    localProviders.includes(selection.provider as LocalProvider)
+    (selection.provider === "builtin" ||
+      localProviders.includes(selection.provider as LocalProvider))
   );
 }
 function isEnabled(selection: AgentSelection) {
@@ -251,6 +256,7 @@ export function AgentBackendSettings({
   const [effort, setEffort] = useState<AgentReasoningEffort>("low");
   const [contextTokens, setContextTokens] = useState("");
   const [localModel, setLocalModel] = useState("");
+  const [builtinReady, setBuiltinReady] = useState(false);
   const [externalModel, setExternalModel] = useState("");
   const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
   const [externalSettingsOpen, setExternalSettingsOpen] = useState(false);
@@ -317,7 +323,11 @@ export function AgentBackendSettings({
     side === "local" ? localProvider : remoteProvider;
   const mcp = side === "external" && transport === "mcp";
   const activeLocal = !!current && isLocal(current) && current.available;
-  const draftLocalActive = activeLocal && current.provider === localProvider;
+  const draftLocalActive =
+    activeLocal &&
+    current.provider === localProvider &&
+    (localProvider !== "builtin" ||
+      (current.effectiveModel === localModel && builtinReady));
   const activeExternal =
     !!current &&
     !isLocal(current) &&
@@ -333,7 +343,7 @@ export function AgentBackendSettings({
   const models = activeCatalog?.models ?? [];
   const chosenModel = resolveModel(activeCatalog, model);
   const allowedLevels =
-    provider === "custom"
+    provider === "custom" || provider === "builtin"
       ? (["none"] as AgentReasoningEffort[])
       : chosenModel
         ? chosenModel.reasoningEfforts
@@ -361,9 +371,17 @@ export function AgentBackendSettings({
         setCurrent(status);
         setContextTokens(status.contextTokens?.toString() ?? "");
         setLoaded(true);
+        const fresh =
+          !!api.getBuiltinInference &&
+          status.provider === "ollama" &&
+          status.mode === "api" &&
+          status.code === "SETUP_REQUIRED" &&
+          !status.model;
         if (isLocal(status)) {
           setSide("local");
-          setLocalProvider(status.provider as LocalProvider);
+          setLocalProvider(
+            fresh ? "builtin" : (status.provider as LocalProvider),
+          );
         } else if (status.mode === "mcp") {
           setSide("external");
           setTransport("mcp");
@@ -375,7 +393,15 @@ export function AgentBackendSettings({
           setRemoteProvider(status.provider as RemoteProvider);
         }
         setEffort(selectionEffort(status) ?? "low");
-        setLocalModel(isLocal(status) ? (status.model ?? "") : "");
+        setLocalModel(
+          isLocal(status) && !fresh
+            ? (status.model ??
+                (status.provider === "builtin"
+                  ? status.effectiveModel
+                  : null) ??
+                "")
+            : "",
+        );
         setExternalModel(
           !isLocal(status) && status.mode === "api" ? (status.model ?? "") : "",
         );
@@ -591,6 +617,7 @@ export function AgentBackendSettings({
       );
       setCapabilities(local);
       const foundModels = {
+        builtin: [],
         ollama:
           ollamaCatalog.status === "available" ? ollamaCatalog.models : [],
         custom:
@@ -604,7 +631,7 @@ export function AgentBackendSettings({
       setError(safeErrorMessage(cause));
       return {
         providers: [],
-        models: { ollama: [], custom: [] },
+        models: { builtin: [], ollama: [], custom: [] },
         failed: true,
       };
     } finally {
@@ -702,7 +729,12 @@ export function AgentBackendSettings({
           : choice.side === "local"
             ? choice.local
             : choice.remote;
-      let chosenEffort = choice.effort;
+      let chosenEffort: AgentReasoningEffort =
+        selectedProvider === "builtin" ? "none" : choice.effort;
+      if (selectedProvider === "builtin" && (!builtinReady || !choice.model)) {
+        setError("Prepare and verify the GGUF model before activating it.");
+        return false;
+      }
       const ollama = selectedProvider === "ollama" && mode === "api";
       const catalog =
         ollama || choice.normalizeEffort
@@ -1443,7 +1475,11 @@ export function AgentBackendSettings({
         )
       )
         setGuideApiProvider(draft.guideApiProvider as RemoteProvider);
-      if (draft.localProvider === "ollama" || draft.localProvider === "custom")
+      if (
+        draft.localProvider === "ollama" ||
+        draft.localProvider === "custom" ||
+        draft.localProvider === "builtin"
+      )
         setLocalProvider(draft.localProvider);
       if (typeof draft.ollamaModel === "string")
         setOllamaModel(draft.ollamaModel);
@@ -1606,7 +1642,11 @@ export function AgentBackendSettings({
             <button
               className={`agent-backend__activate ${draftLocalActive ? "is-active" : ""}`}
               type="button"
-              disabled={busy || !loaded}
+              disabled={
+                busy ||
+                !loaded ||
+                (localProvider === "builtin" && !builtinReady)
+              }
               onClick={(event) => {
                 event.stopPropagation();
                 void activateLocal();
@@ -1616,9 +1656,7 @@ export function AgentBackendSettings({
               {draftLocalActive ? "Active" : "Activate"}
             </button>
           </div>
-          <p>
-            Run a private model with Ollama or a local OpenAI-compatible server.
-          </p>
+          <p>Run a private model on your server or connect a local provider.</p>
           <label className="field agent-backend__local-provider">
             <span>Local provider</span>
             <select
@@ -1626,133 +1664,151 @@ export function AgentBackendSettings({
               onClick={() => chooseSide("local")}
               onChange={(event) => {
                 chooseSide("local");
+                setBuiltinReady(false);
+                setConnectionEdited(false);
                 setLocalProvider(event.target.value as LocalProvider);
                 setLocalModel("");
               }}
             >
+              {api.getBuiltinInference && (
+                <option value="builtin">
+                  StreamerAI Inference (llama.cpp)
+                </option>
+              )}
               <option value="ollama">Ollama</option>
               <option value="custom">Custom</option>
             </select>
           </label>
-          <div className="agent-backend__card-actions">
-            <div className="agent-backend__card-actions-group">
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={discovering}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void discover();
-                }}
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                >
-                  <circle cx="8.5" cy="8.5" r="5.5" />
-                  <path d="m12.5 12.5 4 4" />
-                </svg>
-                {discovering ? "Discovering…" : "Discover"}
-              </button>
-            </div>
-            <div className="agent-backend__card-actions-group">
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={busy || discovering}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void autoLocal();
-                }}
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <path d="m10 2 1.45 5.05L16 9l-4.55 1.95L10 16l-1.45-5.05L4 9l4.55-1.95L10 2Z" />
-                  <path d="m16 12 .8 2.2L19 15l-2.2.8L16 18l-.8-2.2L13 15l2.2-.8L16 12Z" />
-                </svg>
-                Auto
-              </button>
-              <button
-                className="button button--ghost agent-backend__settings-button"
-                type="button"
-                aria-label="Settings"
-                aria-expanded={localSettingsOpen}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  chooseSide("local");
-                  setLocalSettingsOpen((open) => !open);
-                  setExternalSettingsOpen(false);
-                }}
-              >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 20 20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.7"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                >
-                  <circle cx="10" cy="10" r="3" />
-                  <path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" />
-                </svg>
-                Settings
-              </button>
-            </div>
-          </div>
-          {capabilities && (
-            <ul className="agent-backend__capabilities">
-              {capabilities.map((item) => (
-                <li key={item.provider}>
-                  <strong>
-                    {item.provider === "custom" ? "Custom" : "Ollama"}
-                  </strong>
-                  <span className={item.ready ? "is-ready" : ""}>
-                    {item.ready ? "Ready" : item.message}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-          {discoveredModels && (
-            <div className="agent-backend__discovered-models">
-              {localProviders.map((id) => (
-                <div key={id}>
-                  <strong>
-                    {id === "ollama" ? "Ollama" : "Custom"} models (
-                    {discoveredModels[id].length})
-                  </strong>
-                  {discoveredModels[id].length ? (
-                    <ul>
-                      {discoveredModels[id].map((item) => (
-                        <li key={item.id}>{item.label}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <p>No models found.</p>
-                  )}
+          {localProvider === "builtin" ? (
+            <BuiltinSetup
+              api={api}
+              model={localModel}
+              onModel={setLocalModel}
+              onReady={setBuiltinReady}
+            />
+          ) : (
+            <>
+              <div className="agent-backend__card-actions">
+                <div className="agent-backend__card-actions-group">
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={discovering}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void discover();
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                    >
+                      <circle cx="8.5" cy="8.5" r="5.5" />
+                      <path d="m12.5 12.5 4 4" />
+                    </svg>
+                    {discovering ? "Discovering…" : "Discover"}
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
-          {localSettingsOpen && (
-            <div
-              className="agent-backend__settings"
-              onClick={(event) => event.stopPropagation()}
-            >
-              {localSettingsContent(false)}
-            </div>
+                <div className="agent-backend__card-actions-group">
+                  <button
+                    className="button button--ghost"
+                    type="button"
+                    disabled={busy || discovering}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      void autoLocal();
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <path d="m10 2 1.45 5.05L16 9l-4.55 1.95L10 16l-1.45-5.05L4 9l4.55-1.95L10 2Z" />
+                      <path d="m16 12 .8 2.2L19 15l-2.2.8L16 18l-.8-2.2L13 15l2.2-.8L16 12Z" />
+                    </svg>
+                    Auto
+                  </button>
+                  <button
+                    className="button button--ghost agent-backend__settings-button"
+                    type="button"
+                    aria-label="Settings"
+                    aria-expanded={localSettingsOpen}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      chooseSide("local");
+                      setLocalSettingsOpen((open) => !open);
+                      setExternalSettingsOpen(false);
+                    }}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.7"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <circle cx="10" cy="10" r="3" />
+                      <path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" />
+                    </svg>
+                    Settings
+                  </button>
+                </div>
+              </div>
+              {capabilities && (
+                <ul className="agent-backend__capabilities">
+                  {capabilities.map((item) => (
+                    <li key={item.provider}>
+                      <strong>
+                        {item.provider === "custom" ? "Custom" : "Ollama"}
+                      </strong>
+                      <span className={item.ready ? "is-ready" : ""}>
+                        {item.ready ? "Ready" : item.message}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {discoveredModels && (
+                <div className="agent-backend__discovered-models">
+                  {localProviders.map((id) => (
+                    <div key={id}>
+                      <strong>
+                        {id === "ollama" ? "Ollama" : "Custom"} models (
+                        {discoveredModels[id].length})
+                      </strong>
+                      {discoveredModels[id].length ? (
+                        <ul>
+                          {discoveredModels[id].map((item) => (
+                            <li key={item.id}>{item.label}</li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>No models found.</p>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+              {localSettingsOpen && (
+                <div
+                  className="agent-backend__settings"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  {localSettingsContent(false)}
+                </div>
+              )}
+            </>
           )}
         </article>
         <article
@@ -1965,7 +2021,9 @@ export function AgentBackendSettings({
           <ContextSettings
             value={contextTokens}
             onChange={setContextTokens}
-            maximum={chosenModel?.maxContextTokens}
+            maximum={
+              provider === "builtin" ? 32768 : chosenModel?.maxContextTokens
+            }
             effective={current?.effectiveContextTokens}
           />
         )}
@@ -2036,7 +2094,10 @@ export function AgentBackendSettings({
             className="button button--secondary"
             type="button"
             disabled={
-              !loaded || busy || (Boolean(model) && !mcp && loadingModels)
+              !loaded ||
+              busy ||
+              (Boolean(model) && !mcp && loadingModels) ||
+              (provider === "builtin" && !builtinReady)
             }
             onClick={() => void saveDraft()}
           >
@@ -2107,6 +2168,24 @@ export function AgentBackendSettings({
                 {guideStep === 0 && (
                   <>
                     <h4>Where should the agent run?</h4>
+                    {api.getBuiltinInference && (
+                      <button
+                        type="button"
+                        className="button button--secondary"
+                        onClick={() => {
+                          chooseSide("local");
+                          if (localProvider !== "builtin") {
+                            setLocalProvider("builtin");
+                            setLocalModel("");
+                            setBuiltinReady(false);
+                            setConnectionEdited(false);
+                          }
+                          setGuideOpen(false);
+                        }}
+                      >
+                        Set up StreamerAI Inference on this server
+                      </button>
+                    )}
                     <p>
                       Choose where your assistant lives. You can change this
                       later.

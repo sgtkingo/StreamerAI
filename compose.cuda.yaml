@@ -1,0 +1,4 @@
+# Optional NVIDIA passthrough for managed inference on a CUDA-capable Docker host.
+services:
+  server:
+    gpus: all

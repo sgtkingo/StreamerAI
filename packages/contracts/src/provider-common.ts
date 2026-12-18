@@ -181,9 +181,10 @@ export const ProviderContextSchema = z
   .strict();
 export type SerializableProviderContext = z.infer<typeof ProviderContextSchema>;
 
-/** Runtime-only cancellation is deliberately excluded from serialized payloads. */
+/** Cancellation and scheduling hints stay within the application. */
 export interface ProviderContext extends SerializableProviderContext {
   readonly signal?: AbortSignal;
+  readonly priority?: "playback";
 }
 
 export const ProviderHealthSchema = z

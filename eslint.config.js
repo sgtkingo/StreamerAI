@@ -12,6 +12,7 @@ export default tseslint.config(
       "**/.flight/**",
       "**/.wrangler/**",
       "tmp/**",
+      ".tools/**",
       "apps/client/release/**",
       "apps/client/android/**/build/**",
       "apps/web/public/**",

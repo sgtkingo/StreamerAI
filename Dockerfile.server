@@ -14,9 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends git cmake build
 
 RUN node scripts/distribution/build-runtime.mjs /runtime
 
-FROM node:24.22.2-bookworm-slim AS runtime
+# Managed Linux CUDA builds need glibc >= 2.38 and GLIBCXX_3.4.32.
+FROM node:24.22.2-trixie-slim AS runtime
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+    && apt-get install -y --no-install-recommends ffmpeg ca-certificates libgomp1 tar gzip \
     && rm -rf /var/lib/apt/lists/* \
     && mkdir -p /app/data \
     && chown node:node /app/data

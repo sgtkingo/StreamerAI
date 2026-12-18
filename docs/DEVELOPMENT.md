@@ -50,7 +50,9 @@ data volume and `.secrets/streamerai_master_key`; losing the key makes saved
 provider credentials intentionally unrecoverable. Do not copy the key into the
 data volume or source control.
 
-The default Compose profile expects host-native Ollama at
+The server can run [managed GGUF inference](INFERENCE.md) directly. Add
+`-f compose.yaml -f compose.cuda.yaml` to Docker Compose for NVIDIA access.
+The optional Ollama connection defaults to
 `http://host.docker.internal:11434` and the installed model
 `qwen3.5:4b`. The API remains private behind nginx and the web app is
 available at `http://localhost:8080`.

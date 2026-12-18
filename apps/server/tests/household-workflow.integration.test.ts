@@ -842,6 +842,19 @@ it("allows only the household owner to read and update harness settings", async 
   });
   const clientHeaders = { ...headers, cookie: getCookie(viewer) };
   const url = "/api/v1/admin/harness";
+  for (const method of ["GET", "POST", "DELETE"] as const) {
+    const path =
+      "/api/v1/admin/inference" + (method === "GET" ? "" : "/prepare");
+    const denied = await home.app.inject({
+      method,
+      url: path,
+      headers: clientHeaders,
+      ...(method === "POST"
+        ? { payload: { model: "qwen3.5-2b", backend: "auto" } }
+        : {}),
+    });
+    expect(denied.statusCode).toBe(403);
+  }
   const read = async () =>
     (await home.app.inject({ url, headers: ownerHeaders })).json();
   const defaults = {

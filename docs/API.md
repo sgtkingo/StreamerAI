@@ -210,6 +210,20 @@ credits when available. Comparisons use title suggestions. Unsupported TV
 genres such as Thriller remain hints. Fast results stay provisional and do
 not apply the model's filters.
 
+The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
+
+- `GET /admin/inference` returns hardware, supported backends, download sizes,
+  detected models, verification state, current job, loaded model and queue depth.
+- `POST /admin/inference/prepare` takes `{"model":"qwen3.5-4b","backend":"auto"}`.
+  Supported choices depend on the host. A 202 starts one job, a 409 means
+  another preparation is active and a 400 indicates an invalid choice. Poll
+  the status until `ready`, `failed` or `cancelled`. Use
+  `DELETE /admin/inference/prepare` to cancel.
+- `GET /inference/models?provider=builtin` returns verified models.
+  `PUT /inference/selection` with
+  `{"mode":"api","provider":"builtin","model":"qwen3.5-4b"}` activates one.
+  The optional `contextTokens` is 2048–32768, default 4096. Reasoning is off.
+
 `GET /admin/harness` and `PUT /admin/harness` read and replace the household's
 AI harness settings under **Administration → Services → AI agent → Harness**.
 PUT requires all four booleans. Sending the following defaults restores just

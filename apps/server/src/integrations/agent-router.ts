@@ -9,6 +9,8 @@ import type {
 } from "@streamer-ai/contracts";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import type { RuntimeConfig } from "../runtime-config.js";
+import type { BuiltinInference } from "../services/builtin-inference.js";
+import { readinessRequest } from "./local-chat-messages.js";
 import {
   readHouseholdSetting,
   writeHouseholdSetting,
@@ -80,6 +82,16 @@ export function parseAgentSelection(value: unknown): AgentSelection {
     ...(model ? { model } : {}),
     reasoningEffort: reasoningEffort as ReasoningEffort,
   };
+  if (input.mode === "api" && input.provider === "builtin") {
+    if (contextTokens !== undefined && contextTokens > 32768)
+      throw Error("StreamerAI Inference supports up to 32768 context tokens.");
+    return {
+      mode: "api",
+      provider: "builtin",
+      ...options,
+      reasoningEffort: "none",
+    };
+  }
   if (input.mode === "disabled")
     return { mode: "disabled", provider: "ollama", ...options };
   if (input.mode === "mcp")
@@ -132,6 +144,7 @@ export class AgentRouter implements AgentProvider {
     ) => Promise<AgentModelCatalog> = async () =>
       fallbackCatalog("ollama", "Ollama model discovery is unavailable."),
     private readonly custom: CustomLocalAgent = new CustomLocalAgent(database),
+    private readonly builtin?: BuiltinInference,
   ) {}
   customConfig(profileId: string): CustomLocalAgentConfig | null {
     return this.custom.config(profileId);
@@ -152,19 +165,7 @@ export class AgentRouter implements AgentProvider {
       return false;
     try {
       const result = await this.custom.generateStructured<{ ready: boolean }>(
-        {
-          model: config.model,
-          messages: [{ role: "user", content: 'Return {"ready":true}.' }],
-          outputSchemaName: "agent_ready",
-          outputJsonSchema: {
-            type: "object",
-            properties: { ready: { type: "boolean" } },
-            required: ["ready"],
-          },
-          allowedToolNames: [],
-          temperature: 0,
-          maxOutputTokens: 32,
-        },
+        readinessRequest(config.model),
         {
           requestId: `custom-verify-${Date.now()}`,
           profileId,
@@ -199,6 +200,8 @@ export class AgentRouter implements AgentProvider {
   }
   contextTokens(profileId: string, fallback: number): number {
     const selection = this.selection(profileId);
+    if (selection.provider === "builtin")
+      return selection.contextTokens ?? 4096;
     const requested = selection.contextTokens ?? fallback;
     if (selection.mode !== "api" || selection.provider !== "ollama")
       return requested;
@@ -213,6 +216,12 @@ export class AgentRouter implements AgentProvider {
   }
   async select(profileId: string, selection: AgentSelection): Promise<void> {
     const parsed = parseAgentSelection(selection);
+    if (
+      parsed.provider === "builtin" &&
+      (!parsed.model ||
+        !this.builtin?.catalog().models.some((m) => m.id === parsed.model))
+    )
+      throw Error("Prepare and verify the selected GGUF model first.");
     if (
       parsed.mode === "api" &&
       parsed.provider === "ollama" &&
@@ -247,11 +256,17 @@ export class AgentRouter implements AgentProvider {
     }
     await this.host.close();
     writeHouseholdSetting(this.database, agentSelectionKey, profileId, parsed);
+    await this.builtin?.release();
   }
   async models(
     provider: AgentName,
     profileId: string,
   ): Promise<AgentModelCatalog> {
+    if (provider === "builtin")
+      return (
+        this.builtin?.catalog() ??
+        fallbackCatalog(provider, "StreamerAI Inference is unavailable.")
+      );
     if (provider === "custom") return this.custom.listModels(profileId);
     if (provider === "ollama") {
       const cached = this.ollamaCatalogCache.get(profileId);
@@ -335,6 +350,8 @@ export class AgentRouter implements AgentProvider {
     provider: AgentName,
     effort: ReasoningEffort = "low",
   ): string | null {
+    if (provider === "builtin")
+      return this.builtin?.catalog().recommendedModel ?? null;
     if (provider === "custom")
       return this.custom.config(profileId)?.model ?? null;
     if (provider === "ollama")
@@ -387,6 +404,21 @@ export class AgentRouter implements AgentProvider {
         message:
           "MCP is selected. Connect an external host to use StreamerAI tools; no embedded agent will run.",
       };
+    if (selection.mode === "api" && selection.provider === "builtin") {
+      const catalog = await this.models("builtin", profileId);
+      const effectiveModel = selection.model ?? catalog.recommendedModel;
+      const available = catalog.models.some((m) => m.id === effectiveModel);
+      return {
+        ...selection,
+        available,
+        effectiveModel,
+        effectiveReasoningEffort: "none" as const,
+        code: available ? "CONFIGURED" : "SETUP_REQUIRED",
+        message: available
+          ? "StreamerAI Inference is ready."
+          : "Prepare and verify the selected GGUF model.",
+      };
+    }
     if (selection.mode === "api" && selection.provider === "ollama") {
       const configured = await this.ollamaReady(profileId);
       if (!configured)
@@ -539,7 +571,11 @@ export class AgentRouter implements AgentProvider {
     const selection = this.selection(context.profileId ?? "default");
     if (selection.mode === "api" && selection.provider === "ollama")
       return this.ollama.health(context);
-    if (selection.mode === "api" && selection.provider !== "custom")
+    if (
+      selection.mode === "api" &&
+      selection.provider !== "custom" &&
+      selection.provider !== "builtin"
+    )
       return this.remoteApi.health(
         selection.provider as RemoteApiName,
         context.profileId ?? "default",
@@ -566,6 +602,15 @@ export class AgentRouter implements AgentProvider {
       };
     if (selection.mode === "api" && selection.provider === "ollama")
       return this.ollama.capabilities(context);
+    if (selection.mode === "api" && selection.provider === "builtin")
+      return {
+        models: this.builtin?.catalog().models.map((m) => m.id) ?? [],
+        structuredOutput: true,
+        toolCalling: false,
+        maxContextTokens: selection.contextTokens ?? 4096,
+        maxOutputTokens: 512,
+        checkedAt: this.now().toISOString(),
+      };
     if (selection.mode === "api" && selection.provider === "custom")
       return {
         models: [
@@ -610,6 +655,17 @@ export class AgentRouter implements AgentProvider {
     if (selection.mode === "api") {
       await this.host.close();
       const effort = selection.reasoningEffort ?? "low";
+      if (selection.provider === "builtin") {
+        const model =
+          selection.model ?? this.builtin?.catalog().recommendedModel;
+        if (!model || !this.builtin)
+          throw Error("StreamerAI Inference is not configured.");
+        return this.builtin.generateStructured<TOutput>(
+          { ...request, model },
+          context,
+          selection.contextTokens ?? 4096,
+        );
+      }
       if (selection.provider === "ollama") {
         const catalog = await this.models(
           "ollama",
@@ -796,6 +852,6 @@ export class AgentRouter implements AgentProvider {
     };
   }
   async close(): Promise<void> {
-    await this.host.close();
+    await Promise.all([this.host.close(), this.builtin?.close()]);
   }
 }

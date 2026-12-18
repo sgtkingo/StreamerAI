@@ -46,6 +46,7 @@ import { OllamaAgentProvider } from "./integrations/ollama-agent-provider.js";
 import { discoverOllamaModels } from "./integrations/ollama-model-catalog.js";
 import { discoveryTierForAgent } from "./integrations/agent-model-catalog.js";
 import { AgentRouter } from "./integrations/agent-router.js";
+import { BuiltinInference } from "./services/builtin-inference.js";
 import { StreamerToolService } from "./mcp/streamer-tools.js";
 import {
   McpAccessTokens,
@@ -97,7 +98,10 @@ import { OfflineDownloadManager } from "./services/offline-download-manager.js";
 import { WebshareExternalSubtitleService } from "./services/external-subtitle-service.js";
 import { MultiSourceExternalSubtitleService } from "./services/multi-source-subtitle-service.js";
 import type { StreamerContentProvider } from "./services/content-provider.js";
-import { LiveContentCoordinator } from "./services/live-content-coordinator.js";
+import {
+  LiveContentCoordinator,
+  type HarnessInference,
+} from "./services/live-content-coordinator.js";
 import {
   InMemoryPlaybackTicketStore,
   type PlaybackTicketStore,
@@ -434,6 +438,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     now,
   );
   const inferenceFetcher = options.inferenceFetch ?? defaultInferenceFetch();
+  const builtin = new BuiltinInference(
+    database,
+    resolve(runtimeConfig.server.dataDir, "inference"),
+  );
   const agent = new AgentRouter(
     database,
     runtimeConfig.agent,
@@ -453,47 +461,39 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     (profileId) =>
       discoverOllamaModels(inferenceFetcher, configForProfile(profileId)),
     new CustomLocalAgent(database, options.remoteApiFetch ?? fetch, now),
+    builtin,
   );
-  const agentInferenceForProfile = (
-    profileId: string,
-  ): RuntimeConfig["inference"] => {
+  const agentInferenceForProfile = (profileId: string): HarnessInference => {
     const selection = agent.selection(profileId);
-    return selection.mode === "local" ||
-      (selection.mode === "api" && selection.provider !== "ollama")
-      ? {
-          ...configForProfile(profileId),
-          model:
-            selection.model ??
-            agent.cachedRecommendedModel(
-              profileId,
-              selection.provider,
-              selection.reasoningEffort,
-            ) ??
-            selection.provider,
-          contextTokens: selection.contextTokens ?? 8192,
-          maxOutputTokens: 1024,
-          discoveryTier: discoveryTierForAgent(
-            selection.provider,
-            selection.model ??
-              agent.cachedRecommendedModel(
-                profileId,
-                selection.provider,
-                selection.reasoningEffort,
-              ) ??
-              undefined,
-          ),
-        }
-      : {
-          ...configForProfile(profileId),
-          model:
-            selection.model ??
-            agent.cachedRecommendedModel(
-              profileId,
-              "ollama",
-              selection.reasoningEffort,
-            ) ??
-            configForProfile(profileId).model,
-        };
+    const { provider, reasoningEffort } = selection;
+    const selectedModel =
+      selection.model ??
+      agent.cachedRecommendedModel(profileId, provider, reasoningEffort);
+    if (provider === "ollama") {
+      const { model, contextTokens, maxOutputTokens, discoveryTier } =
+        configForProfile(profileId);
+      return {
+        model: selectedModel ?? model,
+        contextTokens,
+        maxOutputTokens,
+        discoveryTier,
+      };
+    }
+    if (provider === "builtin")
+      return {
+        model: selectedModel ?? provider,
+        contextTokens: selection.contextTokens ?? 4096,
+        maxOutputTokens: 512,
+      };
+    return {
+      model: selectedModel ?? provider,
+      contextTokens: selection.contextTokens ?? 8192,
+      maxOutputTokens: 1024,
+      discoveryTier: discoveryTierForAgent(
+        provider,
+        selectedModel ?? undefined,
+      ),
+    };
   };
   const providerDescriptors = [
     ...metadata.list().map((provider) => provider.descriptor()),
@@ -1294,6 +1294,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     }),
   );
   registerInferenceRoutes(app, {
+    builtin,
     readHarness: (request) => readHarness(accountAuth.account(request).id),
     saveHarness: (request, settings) =>
       database.settings.set(

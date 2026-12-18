@@ -1,7 +1,9 @@
 # Handoff: local-model harness
 
-Updated 2026-12-17. **Tasks A, B and C are implemented.**
-Keep `qwen3.5:4b` as the default. The household owner can configure all four
+Updated 2026-12-18. **Tasks A, B and C are implemented.**
+See [managed inference and the reusable benchmark](INFERENCE.md) for the
+llama.cpp and Ollama comparison. Existing Ollama installations keep their selection.
+The household owner can configure all four
 switches under **Administration → Services → AI agent → Harness**.
 **Restore defaults** enables all four without changing the agent selection.
 

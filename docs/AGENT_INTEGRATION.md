@@ -7,7 +7,7 @@ External MCP host --stdio--> StreamerAI MCP bridge --loopback HTTP--> StreamerAI
                                                                |
                                                   StreamerCore / LiveContentCoordinator
                                                                |
-                                         AgentRouter --> Ollama/Custom/remote API | local Codex | local Claude
+                                         AgentRouter --> StreamerAI Inference | Ollama | Custom | remote API | local Codex | local Claude
                                                                |
                                                    metadata and media validators
 ```
@@ -17,9 +17,9 @@ dispatcher strips source URLs, credentials, playback ticket paths, and provider
 payloads. Discovery still goes through the existing compact, balanced, or
 extended instruction policy, followed by canonical metadata and media checks.
 Codex, Claude, and remote API models use balanced instructions by default and
-extended instructions for capable model families such as Astra, Opus, and Pro;
-the Ollama policy remains based on model size and token budget. Reasoning effort
-does not change the search ruleset. Each profile stores one selected
+extended instructions for capable model families such as Astra, Opus, and Pro.
+Ollama and StreamerAI Inference use model size and token budget. Reasoning effort
+does not change the search ruleset. The household shares one selected
 backend. The local host switches between Codex and Claude and closes sessions
 from the previous provider when preferences change.
 
@@ -54,8 +54,9 @@ Agent. External Agent switches between API and MCP. Selecting MCP stores
 only a compatibility placeholder in that payload. MCP does not start an
 embedded agent, and status reports `MCP_HOST_REQUIRED` because StreamerAI
 does not currently detect whether an external host has connected. The thinking slider is controlled by the external
-host in this mode. The Local Agent card offers Ollama and Custom, a local
-OpenAI-compatible server. Discover lists all models reported by Ollama's
+host in this mode. The Local Agent card offers [StreamerAI Inference](INFERENCE.md),
+Ollama and Custom, a local OpenAI-compatible server. Managed models are
+verified in the built-in provider panel. Discover lists all models reported by Ollama's
 `/api/tags` and Custom's `/v1/models`; Auto prefers a ready Ollama and then
 Custom. The actions use local readiness from
 `GET /api/v1/inference/local-providers?profileId=default`. The endpoint also

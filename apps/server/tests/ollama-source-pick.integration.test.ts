@@ -1,5 +1,4 @@
-import { createHash } from "node:crypto";
-import type { TitleSource } from "@streamer-ai/contracts";
+import { titleSource } from "./harness-scoring.js";
 import { describe, expect, it } from "vitest";
 import { OllamaAgentProvider } from "../src/integrations/ollama-agent-provider.js";
 import { suggestSource } from "../src/services/source-ai-pick.js";
@@ -11,7 +10,7 @@ import {
 // Opt-in quality evaluation of AI source selection against an installed model.
 // No app credentials or external providers are used.
 const enabled = process.env.STREAMERAI_RUN_OLLAMA_EVAL === "1";
-const NOW = "2026-12-06T12:00:00.000Z";
+
 const inference = {
   provider: "ollama" as const,
   baseUrl: "http://127.0.0.1:11434",
@@ -21,27 +20,6 @@ const inference = {
   maxOutputTokens: 512,
   timeoutMs: 60_000,
 };
-
-function titleSource(releaseName: string, index: number): TitleSource {
-  return {
-    id: createHash("md5").update(`${index}:${releaseName}`).digest("hex"),
-    providerId: "webshare",
-    candidateId: String(index),
-    releaseName,
-    sizeBytes: null,
-    format: {
-      label: "Unknown",
-      container: null,
-      resolution: /\b\d{3,4}p\b/.exec(releaseName)?.[0] ?? null,
-      videoCodec: null,
-      audioLanguages: [],
-      subtitleLanguages: [],
-    },
-    seasonNumber: null,
-    episodeNumber: null,
-    checkedAt: NOW,
-  };
-}
 
 describe.runIf(enabled)("Ollama source selection quality", () => {
   for (const { name, cases } of [

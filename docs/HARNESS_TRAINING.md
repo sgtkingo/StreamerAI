@@ -1,5 +1,9 @@
 # Vlastní model pro Streamer na Leonardo BOOSTER
 
+Pro vyhodnocení exportovaného GGUF použijte [společný benchmark](INFERENCE.md)
+a [referenční měření Qwen3.5 4B](benchmarks/qwen35-4b-cuda.json).
+Případy označené `holdout` vynechte z tréninku i výběru promptů.
+
 Návrh experimentu k 17. 12. 2026. Účet ani zůstatek jsme neověřovali a na
 clusteru jsme nic nespouštěli.
 

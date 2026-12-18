@@ -10,6 +10,7 @@ deploy/nginx.conf
 docs
 instructions
 tmp
+.tools
 apps/client/release
 apps/client/android/.gradle
 apps/client/android/.kotlin

@@ -47,6 +47,7 @@ export interface RuntimeConfig {
     readonly mode: "api" | "local" | "mcp" | "disabled";
     readonly provider:
       | "ollama"
+      | "builtin"
       | "custom"
       | "codex"
       | "claude"
@@ -209,6 +210,7 @@ export function readRuntimeConfig(
   if (
     ![
       "ollama",
+      "builtin",
       "custom",
       "codex",
       "claude",
@@ -233,7 +235,9 @@ export function readRuntimeConfig(
   if (agentModel && !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(agentModel))
     throw new Error("STREAMERAI_AGENT_MODEL is invalid.");
   const reasoningEffort =
-    env.STREAMERAI_AGENT_REASONING_EFFORT?.trim() || "low";
+    agentProvider === "builtin"
+      ? "none"
+      : env.STREAMERAI_AGENT_REASONING_EFFORT?.trim() || "low";
   if (!["none", "low", "medium", "high"].includes(reasoningEffort))
     throw new Error(
       "STREAMERAI_AGENT_REASONING_EFFORT must be none, low, medium, or high.",

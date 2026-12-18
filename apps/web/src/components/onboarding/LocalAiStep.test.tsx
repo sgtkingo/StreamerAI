@@ -50,6 +50,8 @@ it("activates an installed model using a supported thinking level", async () => 
       onEnabledChange={onEnabledChange}
     />,
   );
+  expect(fetch).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Optional Ollama setup"));
   fireEvent.click(
     await screen.findByRole("button", { name: "Use this local model" }),
   );

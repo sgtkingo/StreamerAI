@@ -147,6 +147,64 @@ function useBinaryLocalModels(api: StreamerApi) {
 }
 
 describe("AgentBackendSettings", () => {
+  it("prepares a private model on fresh setups and activates only after verification", async () => {
+    const api = createApi();
+    vi.mocked(api.getAgentSelection).mockResolvedValue({
+      provider: "ollama",
+      mode: "api",
+      available: false,
+      code: "SETUP_REQUIRED",
+      message: "Setup required",
+    });
+    const model = {
+      id: "test-4b",
+      label: "Test",
+      local: true,
+      bytes: 1024,
+      backend: null,
+      recommendedBackend: "cuda" as const,
+    };
+    const status = {
+      build: "b1",
+      hardware: { ramMiB: 16000, gpu: "NVIDIA", vramMiB: 8000 },
+      backends: ["cpu" as const, "cuda" as const],
+      recommendedModel: model.id,
+      models: [model],
+      runtimeBytes: { cpu: 0, cuda: 0 },
+      job: null,
+      running: null,
+      pending: 0,
+    };
+    api.getBuiltinInference = vi.fn().mockResolvedValue(status);
+    api.prepareInference = vi
+      .fn()
+      .mockResolvedValue({ ...status, models: [{ ...model, backend: "cpu" }] });
+    const user = userEvent.setup();
+    render(<AgentBackendSettings api={api} profileId="default" />);
+    expect(await screen.findByLabelText("GGUF model")).toHaveValue(model.id);
+    const save = screen.getByRole("button", { name: "Save agent preference" });
+    expect(save).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Compute backend"), "cpu");
+    await user.click(screen.getByRole("button", { name: "Verify model" }));
+    expect(api.prepareInference).toHaveBeenCalledWith({
+      model: model.id,
+      backend: "cpu",
+    });
+    expect(api.setAgentSelection).not.toHaveBeenCalled();
+    await waitFor(() => expect(save).toBeEnabled());
+    await user.click(save);
+    expect(api.setAgentSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "builtin",
+        mode: "api",
+        model: model.id,
+        reasoningEffort: "none",
+      }),
+    );
+    expect(api.connectLocalAgent).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByLabelText("Local provider"), "ollama");
+    expect(screen.queryByLabelText("GGUF model")).toBeNull();
+  });
   it("leaves the current backend selected if initial Ollama preflight fails", async () => {
     const api = createApi("mcp");
     const models = vi.mocked(api.getAgentModels).getMockImplementation()!;

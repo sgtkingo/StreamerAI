@@ -49,7 +49,6 @@ import {
   type TitleSource,
 } from "@streamer-ai/contracts";
 import { createHash } from "node:crypto";
-import type { RuntimeConfig } from "../runtime-config.js";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
 import type {
   DiscoveryConversationContext,
@@ -229,6 +228,14 @@ function interleaveProviders<T>(
   return result;
 }
 
+/** Only the model and its budgets cross from inference adapters into discovery. */
+export interface HarnessInference {
+  readonly model: string;
+  readonly contextTokens: number;
+  readonly maxOutputTokens: number;
+  readonly discoveryTier?: "compact" | "balanced" | "extended";
+}
+
 export interface LiveContentCoordinatorOptions {
   agent: AgentProvider;
   wikipedia?: SearchProvider;
@@ -251,8 +258,8 @@ export interface LiveContentCoordinatorOptions {
     providerId: string,
     profileId: string,
   ) => string | null;
-  inference: RuntimeConfig["inference"];
-  inferenceForProfile?: (profileId: string) => RuntimeConfig["inference"];
+  inference: HarnessInference;
+  inferenceForProfile?: (profileId: string) => HarnessInference;
   localeForProfile: (profileId: string) => "cs" | "en" | "de";
   loadEpisodeCandidates?: (titleId: string) => Array<{
     episode: EpisodeSelection;
@@ -1010,10 +1017,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     providerId: string,
     profileId: string,
   ) => string | null;
-  readonly #inference: RuntimeConfig["inference"];
-  readonly #inferenceForProfile: (
-    profileId: string,
-  ) => RuntimeConfig["inference"];
+  readonly #inference: HarnessInference;
+  readonly #inferenceForProfile: (profileId: string) => HarnessInference;
   readonly #localeForProfile: LiveContentCoordinatorOptions["localeForProfile"];
   readonly #now: () => Date;
   readonly #savePlaybackSource: LiveContentCoordinatorOptions["savePlaybackSource"];
@@ -2741,6 +2746,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         },
         {
           ...this.playbackContext(profileId, title),
+          priority: "playback",
           deadlineAt: new Date(this.#now().getTime() + 12_000).toISOString(),
           signal: AbortSignal.timeout(12_000),
         },

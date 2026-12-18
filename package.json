@@ -18,6 +18,7 @@
     ]
   },
   "scripts": {
+    "benchmark": "node apps/server/node_modules/tsx/dist/cli.mjs apps/server/tests/benchmark.ts",
     "speech:runtime": "node scripts/distribution/speech-runtime.mjs",
     "dev": "pnpm --parallel --stream --filter @streamer-ai/server --filter @streamer-ai/web dev",
     "build": "pnpm -r --if-present build",

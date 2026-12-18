@@ -22,9 +22,10 @@ export function LocalAiStep({
 }: LocalAiStepProps) {
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [agentRevision, setAgentRevision] = useState(0);
+  const [showOllama, setShowOllama] = useState(false);
   useEffect(() => {
     let mounted = true;
-    if (!api.getOllamaConfig) return;
+    if (!showOllama || !api.getOllamaConfig) return;
     void Promise.resolve()
       .then(() => api.getOllamaConfig(profileId))
       .then((config) => {
@@ -34,7 +35,7 @@ export function LocalAiStep({
     return () => {
       mounted = false;
     };
-  }, [api, profileId]);
+  }, [api, profileId, showOllama]);
   useEffect(() => {
     let mounted = true;
     void api
@@ -67,40 +68,7 @@ export function LocalAiStep({
           ? "Pick one AI connection for every profile, or continue without one. You can change it later in Administration → Services. Local tools keep their own sign-in. API providers receive the discovery requests profiles send to StreamerAI."
           : "Pick one AI connection, or continue without one. You can change this later in Settings. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI."}
       </p>
-      <ServerAiSetup
-        configuredModel={configuredModel}
-        onUseLocalModel={async (model) => {
-          const result = await api.connectLocalAgent({
-            profileId,
-            baseUrl: "http://127.0.0.1:11434",
-            model,
-          });
-          if (!result.ok) throw new Error(result.message);
-          const catalog = await api.getAgentModels("ollama", profileId, "low");
-          const option = catalog.models.find((item) => item.id === model);
-          if (catalog.status !== "available" || !option)
-            throw new Error(
-              "The connected model could not be found. Refresh the installed models and try again.",
-            );
-          const reasoningEffort = option.reasoningEfforts.includes("low")
-            ? "low"
-            : (option.reasoningEfforts[0] ?? "none");
-          const selection = await api.setAgentSelection({
-            profileId,
-            mode: "api",
-            provider: "ollama",
-            model,
-            reasoningEffort,
-          });
-          if (!selection.available) {
-            onEnabledChange(false);
-            throw new Error(selection.message);
-          }
-          setConfiguredModel(model);
-          setAgentRevision((value) => value + 1);
-          onEnabledChange(true);
-        }}
-      />
+
       <AgentBackendSettings
         key={agentRevision}
         api={api}
@@ -108,6 +76,53 @@ export function LocalAiStep({
         onChanged={onEnabledChange}
         guideAtTop
       />
+      <details
+        onToggle={(event) => {
+          if (event.currentTarget.open) setShowOllama(true);
+        }}
+      >
+        <summary>Optional Ollama setup</summary>
+        {showOllama && (
+          <ServerAiSetup
+            configuredModel={configuredModel}
+            onUseLocalModel={async (model) => {
+              const result = await api.connectLocalAgent({
+                profileId,
+                baseUrl: "http://127.0.0.1:11434",
+                model,
+              });
+              if (!result.ok) throw new Error(result.message);
+              const catalog = await api.getAgentModels(
+                "ollama",
+                profileId,
+                "low",
+              );
+              const option = catalog.models.find((item) => item.id === model);
+              if (catalog.status !== "available" || !option)
+                throw new Error(
+                  "The connected model could not be found. Refresh the installed models and try again.",
+                );
+              const reasoningEffort = option.reasoningEfforts.includes("low")
+                ? "low"
+                : (option.reasoningEfforts[0] ?? "none");
+              const selection = await api.setAgentSelection({
+                profileId,
+                mode: "api",
+                provider: "ollama",
+                model,
+                reasoningEffort,
+              });
+              if (!selection.available) {
+                onEnabledChange(false);
+                throw new Error(selection.message);
+              }
+              setConfiguredModel(model);
+              setAgentRevision((value) => value + 1);
+              onEnabledChange(true);
+            }}
+          />
+        )}
+      </details>
       <p className="privacy-line" role="status">
         {enabled
           ? household

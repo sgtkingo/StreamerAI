@@ -12,6 +12,7 @@ export * from "./media-source-preferences.js";
 export * from "./source-selection.js";
 export * from "./source-ai-pick.js";
 export * from "./discovery-harness.js";
+export * from "./builtin-inference.js";
 export * from "./account-sync.js";
 export * from "./source-feedback.js";
 export * from "./encrypted-sync.js";

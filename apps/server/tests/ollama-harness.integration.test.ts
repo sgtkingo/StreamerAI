@@ -1,3 +1,4 @@
+import { normalized, correct } from "./harness-scoring.js";
 import { describe, expect, it } from "vitest";
 import { type DiscoveryFilters } from "@streamer-ai/contracts";
 import { OllamaAgentProvider } from "../src/integrations/ollama-agent-provider.js";
@@ -20,7 +21,6 @@ import {
 import {
   TITLE_RECALL_EVAL_CASES,
   INTENT_EVAL_CASES,
-  type IntentEvalCase,
 } from "./harness-eval-cases.js";
 
 const enabled = process.env.STREAMERAI_RUN_OLLAMA_EVAL === "1";
@@ -43,36 +43,6 @@ function context() {
     secretRef: null,
     signal: AbortSignal.timeout(55000),
   };
-}
-function normalized(title: string | null) {
-  return (
-    title
-      ?.normalize("NFKD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .replace(/^(the|an|a) /, "") ?? null
-  );
-}
-function correct(item: IntentEvalCase, actual: DiscoveryFilters) {
-  const near = (a: number | null, b: number | null) =>
-    a === b || (a !== null && b !== null && Math.abs(a - b) <= 1);
-  return (
-    item.kind === actual.kind &&
-    near(item.yearFrom, actual.yearFrom) &&
-    near(item.yearTo, actual.yearTo) &&
-    normalized(item.similarTo) === normalized(actual.similarTo) &&
-    normalized(item.person) === normalized(actual.person) &&
-    item.includeGenres.length === actual.includeGenres.length &&
-    item.includeGenres.every((group) =>
-      actual.includeGenres.some((g) => group.includes(g)),
-    ) &&
-    item.excludeGenres.length === actual.excludeGenres.length &&
-    item.excludeGenres.every((g) =>
-      actual.excludeGenres.some((actual) => actual === g),
-    )
-  );
 }
 function report(name: string, rows: { ok: boolean; ms: number }[]) {
   const times = rows.map((r) => r.ms).sort((a, b) => a - b);

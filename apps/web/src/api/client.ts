@@ -6,6 +6,8 @@ import {
 import type {
   DiscoveryRequest,
   HarnessSettings,
+  BuiltinInferenceStatus,
+  PrepareInference,
   DiscoveryResponse,
   HistoryResponse,
   HomeFeed,
@@ -87,6 +89,7 @@ export interface LocalAgentDiscovery {
 }
 
 export type AgentBackend =
+  | "builtin"
   | "ollama"
   | "custom"
   | "codex"
@@ -443,6 +446,9 @@ export interface AccountConnections {
 
 export interface StreamerApi {
   getHarnessSettings?(): Promise<HarnessSettings>;
+  getBuiltinInference?(): Promise<BuiltinInferenceStatus>;
+  prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
+  cancelInference?(): Promise<BuiltinInferenceStatus>;
   saveHarnessSettings?(settings: HarnessSettings): Promise<HarnessSettings>;
   getSpeechSetup?(): Promise<{
     download?: {
@@ -1323,6 +1329,17 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 
 export const apiClient: StreamerApi = {
   getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
+  getBuiltinInference: () =>
+    request<BuiltinInferenceStatus>("/admin/inference"),
+  prepareInference: (input) =>
+    request<BuiltinInferenceStatus>("/admin/inference/prepare", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  cancelInference: () =>
+    request<BuiltinInferenceStatus>("/admin/inference/prepare", {
+      method: "DELETE",
+    }),
   saveHarnessSettings: (settings) =>
     request<HarnessSettings>("/admin/harness", {
       method: "PUT",

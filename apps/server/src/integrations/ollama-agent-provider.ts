@@ -1,3 +1,4 @@
+import { localChatMessages } from "./local-chat-messages.js";
 import {
   AgentCapabilitiesSchema,
   AgentGenerationRequestSchema,
@@ -228,7 +229,7 @@ export class OllamaAgentProvider implements AgentProvider {
             "/api/chat",
             {
               model: request.model,
-              messages: request.messages,
+              messages: localChatMessages(request),
               stream: false,
               think: wireThink,
               format: request.outputJsonSchema,

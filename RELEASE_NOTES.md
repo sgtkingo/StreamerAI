@@ -6,6 +6,13 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+### Added
+
+- Prepare a GGUF model in Administration and run it on the server with
+  StreamerAI Inference. Existing Ollama and external connections remain available.
+- Compare local models on the same discovery and playback examples with
+  `pnpm benchmark`, including latency, memory and per-case changes.
+
 ### Changed
 
 - One performance setting now controls seasonal and weather animations in setup
