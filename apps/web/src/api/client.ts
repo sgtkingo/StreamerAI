@@ -1,4 +1,9 @@
 import { trackUpdateWrite } from "../update-writes";
+import type {
+  NetworkStorageId,
+  NetworkStorageSettings,
+  NetworkStorageStatus,
+} from "./networkStorage";
 import type { PluginAction, PluginCatalog } from "./plugins";
 import {
   connectionInterrupted,
@@ -637,6 +642,15 @@ export interface StreamerApi {
     profileId?: string,
   ): Promise<IntegrationCatalogItem>;
   disconnectIntegration(id: string, profileId?: string): Promise<void>;
+  connectNetworkStorage(
+    id: NetworkStorageId,
+    settings: NetworkStorageSettings,
+    profileId?: string,
+  ): Promise<NetworkStorageStatus>;
+  recheckNetworkStorage(
+    id: NetworkStorageId,
+    profileId?: string,
+  ): Promise<NetworkStorageStatus>;
   getDownloadDestinations(): Promise<{ roots: { id: string; path: string }[] }>;
   getDownloadStorage(): Promise<DownloadStorageConfig>;
   configureDownloadStorage(
@@ -904,6 +918,12 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  NETWORK_STORAGE_UNAVAILABLE:
+    "Network storage requires rclone on your StreamerAI server.",
+  NETWORK_STORAGE_FAILED:
+    "The server could not read this folder. Check the connection, credentials and folder permissions.",
+  NETWORK_STORAGE_INVALID:
+    "Check the storage address, port and connection settings.",
   PLUGIN_INVALID_REQUEST:
     "Check the repository ID, HTTPS address and signing key.",
   PLUGIN_CONFLICT:
@@ -1151,6 +1171,26 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function readNetworkStorageStatus(value: unknown): NetworkStorageStatus {
+  if (
+    !isRecord(value) ||
+    typeof value.configured !== "boolean" ||
+    typeof value.fileCount !== "number" ||
+    !Number.isSafeInteger(value.fileCount) ||
+    value.fileCount < 0 ||
+    (value.checkedAt !== null &&
+      (typeof value.checkedAt !== "string" ||
+        !Number.isFinite(Date.parse(value.checkedAt))))
+  )
+    throw new ApiError("The home server returned an invalid storage status.");
+  return {
+    configured: value.configured,
+    fileCount: value.fileCount,
+    checkedAt:
+      value.checkedAt === null ? null : new Date(value.checkedAt).toISOString(),
+  };
 }
 
 const integrationErrors = new Set<PublicIntegrationErrorCode>([
@@ -1607,6 +1647,28 @@ export const apiClient: StreamerApi = {
         method: "DELETE",
       },
     ),
+  connectNetworkStorage: (id, settings, profileId = "default") =>
+    request<unknown>(`/integrations/${encodeURIComponent(id)}/connect`, {
+      method: "POST",
+      redirect: "error",
+      body: JSON.stringify({
+        profileId,
+        host: settings.host,
+        port: settings.port,
+        username: settings.username,
+        password: settings.password,
+        path: settings.path,
+        share: id === "nas" ? settings.share : undefined,
+        domain: id === "nas" ? settings.domain : undefined,
+        hostKey: id === "sftp" ? settings.hostKey : undefined,
+        allowInsecure: id === "ftp" ? settings.allowInsecure : undefined,
+      }),
+    }).then(readNetworkStorageStatus),
+  recheckNetworkStorage: (id, profileId = "default") =>
+    request<unknown>(`/integrations/${encodeURIComponent(id)}/recheck`, {
+      method: "POST",
+      body: JSON.stringify({ profileId }),
+    }).then(readNetworkStorageStatus),
   getDownloadDestinations: () =>
     request<{ roots: { id: string; path: string }[] }>(
       "/download-destinations",

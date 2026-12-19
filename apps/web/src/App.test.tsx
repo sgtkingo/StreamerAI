@@ -100,6 +100,8 @@ function createApi(): StreamerApi {
         selected,
       })),
     disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+    connectNetworkStorage: vi.fn(),
+    recheckNetworkStorage: vi.fn(),
     getDownloadDestinations: vi.fn().mockResolvedValue({ roots: [] }),
     getDownloadStorage: vi.fn(),
     configureDownloadStorage: vi.fn(),
