@@ -10,7 +10,19 @@ const release = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
 /** A link can select an existing catalog entry, never a URL, key or action. */
 export function readPluginLink(search: string) {
   const params = new URLSearchParams(search);
-  if (params.get("tab") !== "services" || !params.has("plugin")) return;
+  if (params.get("tab") !== "services") return;
+  if (params.has("bundle")) {
+    const bundle = params.get("bundle")!;
+    if (
+      params.getAll("tab").length !== 1 ||
+      params.getAll("bundle").length !== 1 ||
+      ["plugin", "repo", "version"].some((key) => params.has(key)) ||
+      !slug.test(bundle)
+    )
+      return "invalid" as const;
+    return { bundle };
+  }
+  if (!params.has("plugin")) return;
   const id = params.get("plugin")!;
   const repo = params.get("repo") ?? "";
   const version = params.get("version") ?? "";
@@ -27,8 +39,10 @@ export function readPluginLink(search: string) {
 }
 
 export function clearPluginLink(url: URL) {
-  if (!url.searchParams.has("plugin")) return;
-  for (const key of ["plugin", "repo", "version"]) url.searchParams.delete(key);
+  if (!url.searchParams.has("plugin") && !url.searchParams.has("bundle"))
+    return;
+  for (const key of ["plugin", "repo", "version", "bundle"])
+    url.searchParams.delete(key);
 }
 
 export function publisherName(offer: PluginOffer | BundledService) {

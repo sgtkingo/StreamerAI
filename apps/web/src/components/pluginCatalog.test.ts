@@ -12,6 +12,11 @@ it("allows only exact, unambiguous marketplace selections", () => {
   expect(readPluginLink("?tab=services")).toBeUndefined();
   for (const invalid of [
     link + "&repo=other",
+    link + "&bundle=webshare",
+    "?tab=services&bundle=webshare&bundle=tmdb",
+    "?tab=services&bundle=webshare&repo=official",
+    "?tab=services&bundle=../sample",
+    "?tab=services&bundle=webshare&version=1.0.0",
     link + "&plugin=another",
     link.replace("official", "https://example.com"),
     link.replace("sample", "../sample"),

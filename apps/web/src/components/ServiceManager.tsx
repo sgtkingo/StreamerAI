@@ -141,15 +141,17 @@ export function ServiceManager({
   const requested =
     link &&
     link !== "invalid" &&
-    marketplace.find((item) =>
-      "manifest" in item
+    marketplace.find((item) => {
+      if ("bundle" in link)
+        return !("manifest" in item) && item.id === link.bundle;
+      return "manifest" in item
         ? item.repo === link.repo &&
-          item.manifest.id === link.id &&
-          item.manifest.version === link.version
+            item.manifest.id === link.id &&
+            item.manifest.version === link.version
         : link.repo === "official" &&
-          item.id === link.id &&
-          item.version === link.version,
-    );
+            item.id === link.id &&
+            item.version === link.version;
+    });
   const controls = { busy, perform };
   const cards = { ...controls, installed, openBundled };
   const canRefresh = catalog?.repositories.some(
@@ -296,7 +298,9 @@ export function ServiceManager({
                         <p role="alert">
                           {link === "invalid"
                             ? "This installation link is invalid."
-                            : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
+                            : "bundle" in link
+                              ? "This service is not included with your server."
+                              : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
                         </p>
                       )}
                       <div className="integration-block__actions">

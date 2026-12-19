@@ -390,6 +390,40 @@ it("accepts an exact version of a shipped service in the official catalog link",
   expect(manage).not.toHaveBeenCalled();
 });
 
+it("uses the server's own bundle version and waits for confirmation on a restore link", async () => {
+  window.history.replaceState({}, "", "/admin?tab=services&bundle=webshare");
+  const service = { ...webshare, version: "2.4.3" };
+  const { user, manage } = openServices({
+    ...catalog,
+    bundled: [{ ...service, installed: false }, localFolders],
+  });
+  manage.mockResolvedValueOnce({
+    ...catalog,
+    bundled: [service, localFolders],
+  });
+  const card = within(await screen.findByRole("article", { name: "Webshare" }));
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  await user.click(card.getByRole("button", { name: "Install" }));
+  expect(manage).not.toHaveBeenCalled();
+  await user.click(card.getByRole("button", { name: "Confirm install" }));
+  expect(manage).toHaveBeenCalledWith({
+    action: "install-bundled",
+    id: "webshare",
+    version: "2.4.3",
+  });
+  expect(window.location.search).toBe("?tab=services");
+});
+
+it("never substitutes a downloadable offer for a missing bundled service", async () => {
+  window.history.replaceState({}, "", "/admin?tab=services&bundle=example");
+  const { manage } = openServices(catalog);
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "This service is not included with your server.",
+  );
+  expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+  expect(manage).not.toHaveBeenCalled();
+});
+
 it("unlocks the local uninstall action after the owner disconnects the service", async () => {
   const { user, manage } = openServices(
     { ...catalog, bundled: [{ ...webshare, connected: true }] },

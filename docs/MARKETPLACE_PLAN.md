@@ -37,7 +37,7 @@ Decision record and implementation order, 2026-12-19. Related work lives in
 
 ## Status after the first implementation
 
-The independent Marketplace checkout at revision `31a3a84` contains the
+The independent Marketplace checkout at revision `b812e10` contains the
 site, the reviewed official and community directories, package validation,
 the signing and deployment workflows, and a community repository exporter.
 It uses the same SDK v1 validator as Streamer. The local sample is Caption
@@ -58,8 +58,10 @@ Open the public web catalog, choose **Set server**, and enter the base URL
 of the Streamer web interface. The browser remembers it on that device.
 The installation link opens the selected release in the owner's Services
 page. A missing or stale catalog requires a refresh, and the owner must
-review the source and permissions. Shipped services have configuration
-links. The in-app catalog can also remove or restore optional bundles.
+review the source and permissions. A shipped service can open its own card
+with `/admin?tab=services&bundle=webshare`. The home server supplies its
+local version for setup or restore. Bundle links cannot select a download.
+Cloud Sync opens Cloud settings directly.
 
 ### Offline verification across both repositories
 
