@@ -1,27 +1,36 @@
 // Run in a disposable server image with a reviewed marketplace checkout at
-// /catalog, an empty /tmp and no network. See docs/MARKETPLACE_PLAN.md.
+// /catalog and an empty /tmp. Only --live needs network access.
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import { collect, payload, signedCatalog } from "/catalog/scripts/catalog.js";
 import { createApp } from "/app/dist/app.js";
+import { pluginTransport } from "/app/dist/plugins/transport.js";
 import { InMemoryPlaybackTicketStore } from "/app/dist/services/playback-ticket-store.js";
 import { openStreamerDatabase } from "@streamer-ai/database";
 
-const { privateKey, publicKey } = generateKeyPairSync("ed25519");
-const officialKey = publicKey
-  .export({ format: "der", type: "spki" })
-  .toString("base64");
+const live = process.argv.includes("--live");
 const catalog = collect();
 const sample = catalog.assets.find(
   (item) => item.entry.manifest.id === "caption-check",
 );
 assert.ok(sample);
 const { manifest, artifact } = sample.entry;
-const envelope = signedCatalog(
-  payload(catalog),
-  privateKey.export({ type: "pkcs8", format: "pem" }),
-  officialKey,
-);
+function fixture() {
+  const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+  const officialKey = publicKey
+    .export({ format: "der", type: "spki" })
+    .toString("base64");
+  const envelope = signedCatalog(
+    payload(catalog),
+    privateKey.export({ type: "pkcs8", format: "pem" }),
+    officialKey,
+  );
+  return { officialKey, envelope };
+}
+const source = live
+  ? { officialKey: process.env.STREAMERAI_MARKETPLACE_PUBLIC_KEY }
+  : fixture();
+assert.ok(source.officialKey, "Provide the reviewed public key for --live.");
 const filename = "/tmp/marketplace-smoke.sqlite";
 const base = "/api/v1/plugins";
 const identity = {
@@ -32,14 +41,17 @@ const identity = {
 let offline = false;
 let requests = 0;
 const plugins = {
-  officialKey,
-  transport: async (url, { purpose }) => {
+  officialKey: source.officialKey,
+  transport: async (url, options) => {
     requests++;
     assert.equal(offline, false);
-    if (purpose === "catalog") return Buffer.from(JSON.stringify(envelope));
-    assert.equal(purpose, "package");
+    if (options.purpose === "catalog")
+      return live
+        ? pluginTransport(url, options)
+        : Buffer.from(JSON.stringify(source.envelope));
+    assert.equal(options.purpose, "package");
     assert.equal(url, artifact.url);
-    return sample.bytes;
+    return live ? pluginTransport(url, options) : sample.bytes;
   },
 };
 async function check(run) {

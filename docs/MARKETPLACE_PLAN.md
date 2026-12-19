@@ -35,14 +35,15 @@ Decision record and implementation order, 2026-12-19. Related work lives in
    Publish only on explicit request. Consider optional ratings and statistics
    separately, after the static catalog has shipped.
 
-## Status after the first implementation
+## Deployment on 2026-12-19
 
-The independent Marketplace checkout at revision `b812e10` contains the
-site, the reviewed official and community directories, package validation,
-the signing and deployment workflows, and a community repository exporter.
-It uses the same SDK v1 validator as Streamer. The local sample is Caption
-Check, a two-language offline subtitle pack. The official feed and npm
-packages have not been published.
+The [public Marketplace](https://marketplace.streamer-ai.workers.dev/) launched
+from revision `fb66438` with [Caption Check 1.0.0](https://github.com/sgtkingo/StreamerAI-Marketplace/releases/tag/caption-check-v1.0.0).
+The GitHub workflow verifies package downloads before updating the signed
+catalog on the generated `published` branch. It renews the signature each
+Tuesday. The Cloudflare Worker verifies the feed before serving it. The
+storefront is deployed separately with Wrangler until a dedicated deployment
+token is configured. The SDK and CLI remain available from the source checkout.
 
 The server always lists the services shipped with the app locally. To turn
 on the remote official feed, set `STREAMERAI_MARKETPLACE_PUBLIC_KEY` to the
@@ -55,7 +56,7 @@ server startup and daily. The owner can also refresh manually. Removing a
 source requires uninstalling its packages first.
 
 Open the public web catalog, choose **Set server**, and enter the base URL
-of the Streamer web interface. The browser remembers it on that device.
+of the Streamer web interface. Saving it on that device is optional.
 The installation link opens the selected release in the owner's Services
 page. A missing or stale catalog requires a refresh, and the owner must
 review the source and permissions. A shipped service can open its own card
@@ -81,6 +82,17 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64
   --mount "type=bind,source=$smoke,target=/app/marketplace-smoke.mjs,readonly" `
   --entrypoint node streamer-ai-server:latest marketplace-smoke.mjs
 ```
+
+### Verify the live deployment
+
+Use the same isolated Docker command with network access by removing
+`--network none`. Pass `-e STREAMERAI_MARKETPLACE_PUBLIC_KEY` before the
+image name after setting the reviewed public pin in the shell. Append
+`--live` after `marketplace-smoke.mjs`. Only forward the public pin.
+This tests the Cloudflare endpoint, the GitHub asset redirect and the
+package digest against the reviewed checkout. The restart and playback
+steps reject any further network requests. The production household and
+its installed services are untouched.
 
 ### Release gates
 
