@@ -1,0 +1,22 @@
+{
+  "name": "@streamer-ai/cli",
+  "version": "1.0.0",
+  "description": "Develop and package services for StreamerAI",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.7"
+  },
+  "bin": {
+    "streamer-ai": "./src/cli.mjs"
+  },
+  "files": [
+    "src"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "@streamer-ai/sdk": "workspace:*"
+  }
+}
