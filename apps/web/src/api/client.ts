@@ -675,6 +675,7 @@ export interface StreamerApi {
     candidateId: string,
     rootId: string,
     replaceExisting?: boolean,
+    providerId?: string,
   ): Promise<OfflineDownload>;
   cancelOfflineDownload(profileId: string, downloadId: string): Promise<void>;
   deleteOfflineDownload?(profileId: string, downloadId: string): Promise<void>;
@@ -1694,12 +1695,23 @@ export const apiClient: StreamerApi = {
         body: JSON.stringify({ titleId, sourceId, rootId, replaceExisting }),
       },
     ),
-  startDirectDownload: (profileId, candidateId, rootId, replaceExisting) =>
+  startDirectDownload: (
+    profileId,
+    candidateId,
+    rootId,
+    replaceExisting,
+    providerId,
+  ) =>
     request<OfflineDownload>(
       `/profiles/${encodeURIComponent(profileId)}/offline-downloads/direct`,
       {
         method: "POST",
-        body: JSON.stringify({ candidateId, rootId, replaceExisting }),
+        body: JSON.stringify({
+          candidateId,
+          rootId,
+          replaceExisting,
+          providerId,
+        }),
       },
     ),
   getDirectSearchProviders: (profileId) =>

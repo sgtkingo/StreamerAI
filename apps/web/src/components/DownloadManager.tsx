@@ -22,10 +22,8 @@ import { safeErrorMessage } from "../api/client";
 import { useToasts } from "./ToastProvider";
 import { formatDownloadSize } from "./download-size";
 import { refreshMissingEpisodesForDownload } from "./batch-availability";
+import { isDownloadableSource as downloadable } from "./download-capability";
 
-const downloadable = (source: TitleSource) =>
-  source.providerId === "webshare" &&
-  /\.(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(source.releaseName);
 const episodeKey = (episode: EpisodeSelection) =>
   `${episode.seasonNumber}:${episode.episodeNumber}`;
 const batchKey = (titleId: string, seasonNumber?: number) =>
@@ -112,7 +110,7 @@ interface DownloadContextValue {
     source: TitleSource,
     replaceExisting?: boolean,
   ) => void;
-  /** Fast Search: saves a Webshare file into the "Fast Search" folder. */
+  /** Save a supported source in the "Fast Search" folder. */
   requestDirect: (item: DirectSearchItem, replaceExisting?: boolean) => void;
   stopSource: (jobId: string) => Promise<void>;
   confirmDelete: (jobs: OfflineDownload[], label: string) => void;
@@ -895,7 +893,7 @@ export function DownloadProvider({
     (item: DirectSearchItem, replaceExisting = false) => {
       void (async () => {
         try {
-          if (!api.startDirectDownload) return;
+          if (!item.downloadable || !api.startDirectDownload) return;
           const roots = (await api.getDownloadDestinations()).roots;
           if (roots.length === 0) {
             showToast(
@@ -927,6 +925,7 @@ export function DownloadProvider({
                 item.candidateId,
                 rootId,
                 replaceExisting,
+                item.providerId,
               );
               updateJobs([...jobsRef.current, job]);
               showToast(`Downloading ${item.releaseName}.`, "success");

@@ -8,6 +8,7 @@ import {
 import { SourceOriginStack, titleSourceProviderIds } from "./SourceIcon";
 import { DownloadButton, DownloadGlyph } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
+import { hasDownloadableSource } from "./download-capability";
 import type { PlaybackCheckState } from "./usePlaybackChecks";
 
 let cardHoverAudioContext: AudioContext | null = null;
@@ -262,26 +263,11 @@ export function TitleCard({
       : source.seasonNumber === null && source.episodeNumber === null,
   );
   const sourceProviderIds = titleSourceProviderIds(item, episode);
-  const downloadable =
-    (episode ? alternateSources : (item.sources ?? [])).some(
-      (source) =>
-        source.providerId === "webshare" &&
-        /\.(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(
-          source.releaseName,
-        ),
-    ) ||
-    (item.availabilityProvider === "webshare" &&
-      (item.availability === "available" || item.availability === "partial") &&
-      item.formats.some(
-        (format) =>
-          format.container !== null &&
-          /^(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(
-            format.container,
-          ),
-      ));
-  const availableOffline = (
-    episode ? alternateSources : (item.sources ?? [])
-  ).some((source) => ["local-files", "downloaded"].includes(source.providerId));
+  const visibleSources = episode ? alternateSources : (item.sources ?? []);
+  const downloadable = hasDownloadableSource(item, visibleSources);
+  const availableOffline = visibleSources.some((source) =>
+    ["local-files", "downloaded"].includes(source.providerId),
+  );
   const displayAvailability =
     checkStatus === "failed"
       ? "unavailable"

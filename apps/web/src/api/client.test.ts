@@ -3,6 +3,32 @@ import { apiClient } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("identifies the Fast Search provider and preserves legacy requests", async () => {
+  const fetcher = vi.fn(async () => Response.json({}));
+  vi.stubGlobal("fetch", fetcher);
+  await apiClient.startDirectDownload!("a", "film", "dir", false, "example");
+  expect(fetcher).toHaveBeenLastCalledWith(
+    "/api/v1/profiles/a/offline-downloads/direct",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({
+        candidateId: "film",
+        rootId: "dir",
+        replaceExisting: false,
+        providerId: "example",
+      }),
+    }),
+  );
+  await apiClient.startDirectDownload!("a", "film", "dir");
+  expect(fetcher).toHaveBeenLastCalledWith(
+    "/api/v1/profiles/a/offline-downloads/direct",
+    expect.objectContaining({
+      method: "POST",
+      body: JSON.stringify({ candidateId: "film", rootId: "dir" }),
+    }),
+  );
+});
+
 it("reads the local plugin catalog and only submits the selected release identity", async () => {
   const catalog = { repositories: [], available: [], installed: [] };
   const fetcher = vi.fn(async () => Response.json(catalog));

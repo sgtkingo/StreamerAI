@@ -10,10 +10,7 @@ import { DownloadButton, DownloadGlyph, TrashGlyph } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
 import { formatDownloadSize } from "./download-size";
 import { useToasts } from "./ToastProvider";
-
-const canDownload = (source: TitleSource) =>
-  source.providerId === "webshare" &&
-  /\.(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(source.releaseName);
+import { isDownloadableSource } from "./download-capability";
 
 function episodeCode(source: TitleSource) {
   return source.seasonNumber != null && source.episodeNumber != null
@@ -449,7 +446,7 @@ export function DownloadPage({
                         }
                       : undefined;
                   const alternatives = (title?.sources ?? [])
-                    .filter(canDownload)
+                    .filter(isDownloadableSource)
                     .filter(
                       (candidate) =>
                         title?.kind !== "series" ||

@@ -8,6 +8,7 @@ import {
 import { expect, it, vi } from "vitest";
 import type { DirectSearchItem, StreamerApi } from "../api/client";
 import { FastSearchPage } from "./FastSearchPage";
+import { DownloadProvider } from "./DownloadManager";
 import { EMPTY_FILTERS, filterItems, sortItems } from "./fast-search";
 
 function item(
@@ -146,6 +147,50 @@ function api(overrides: Partial<StreamerApi> = {}) {
     ...overrides,
   } as unknown as StreamerApi;
 }
+
+it("sends a matching provider with the selected downloadable Fast Search result", async () => {
+  const client = api({
+    getDirectSearchProviders: vi
+      .fn()
+      .mockResolvedValue({
+        providers: [{ id: "example", name: "Example video" }],
+      }),
+    directSearch: vi
+      .fn()
+      .mockResolvedValue({
+        provider: "example",
+        hasMore: false,
+        items: [item("example", "m1", "Moon.mkv", { downloadable: true })],
+      }),
+    getOfflineDownloads: vi.fn().mockResolvedValue({ items: [] }),
+    getDownloadDestinations: vi
+      .fn()
+      .mockResolvedValue({ roots: [{ id: "root" }] }),
+    startDirectDownload: vi.fn().mockResolvedValue({ state: "downloading" }),
+  });
+  render(
+    <DownloadProvider api={client} profileId="p1">
+      <FastSearchPage api={client} profileId="p1" onPlaybackReady={vi.fn()} />
+    </DownloadProvider>,
+  );
+  await screen.findByRole("button", { name: "Example video" });
+  fireEvent.change(screen.getByLabelText("Search file names"), {
+    target: { value: "moon" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Search" }));
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Download Moon.mkv" }),
+  );
+  await waitFor(() =>
+    expect(client.startDirectDownload).toHaveBeenCalledWith(
+      "p1",
+      "m1",
+      "root",
+      false,
+      "example",
+    ),
+  );
+});
 
 it("searches every source, plays a file and explains why local files cannot be saved", async () => {
   const client = api();

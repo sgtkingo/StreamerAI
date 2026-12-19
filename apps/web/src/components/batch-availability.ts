@@ -1,10 +1,7 @@
-import type { TitleDetail, TitleSource } from "@streamer-ai/contracts";
+import type { TitleDetail } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { retryPlaybackCheck } from "./retry-playback-check";
-
-const downloadable = (source: TitleSource) =>
-  source.providerId === "webshare" &&
-  /\.(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(source.releaseName);
+import { isDownloadableSource } from "./download-capability";
 
 /** Recheck unavailable episodes before choosing files for a user-started batch. */
 export async function refreshMissingEpisodesForDownload(
@@ -44,7 +41,7 @@ export async function refreshMissingEpisodesForDownload(
           await api.forceEpisodeSearch(profileId, detail.title.id, selection)
         ).sources;
       }
-      if (!sources.some(downloadable)) continue;
+      if (!sources.some(isDownloadableSource)) continue;
       const existing = result.detail ?? detail;
       detail = {
         ...existing,
