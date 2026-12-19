@@ -84,6 +84,18 @@ function sagaStem(value: string): string {
   return stem.length >= 6 ? stem : "";
 }
 
+function suggestedTitles(items: Array<{ title: CatalogTitle }>) {
+  return {
+    titleIds: items.map(({ title }) => title.id),
+    titles: items.map(({ title }) => title.title),
+    titleDetails: items.map(({ title: { kind, year, originalTitle } }) => ({
+      kind,
+      year,
+      originalTitle,
+    })),
+  };
+}
+
 function discoveryRequestHash(request: DiscoveryRequest): string {
   return createHash("sha256")
     .update(
@@ -91,6 +103,9 @@ function discoveryRequestHash(request: DiscoveryRequest): string {
         profileId: request.profileId,
         sessionId: request.sessionId ?? null,
         message: request.message,
+        ...(request.visibleTitleIds && {
+          visibleTitleIds: request.visibleTitleIds,
+        }),
         ...(request.useWikipedia === undefined
           ? {}
           : { useWikipedia: request.useWikipedia }),
@@ -580,22 +595,24 @@ export class StreamerCore {
       this.database.titles.upsert(storageTitle(item.title));
     }
     const quickRequestId = `quick-${createHash("sha256").update(request.idempotencyKey).digest("hex")}`;
-    const existingReplies = this.database.discoverySessions
-      .listMessages<{ stage?: string }>(sessionId)
-      .filter(
+    // Both branches can contribute visible cards, whichever finishes first.
+    // Never append a late quick reply to a newer turn.
+    const messages = this.database.discoverySessions.listMessages(sessionId);
+    if (
+      messages.findLast((item) => item.role === "user")?.requestId ===
+        request.idempotencyKey &&
+      !messages.some(
         (item) =>
-          item.role === "assistant" &&
-          (item.requestId === request.idempotencyKey ||
-            item.requestId === quickRequestId),
-      );
-    if (existingReplies.length === 0) {
+          item.role === "assistant" && item.requestId === quickRequestId,
+      )
+    ) {
       this.database.discoverySessions.appendMessage({
         id: randomUUID(),
         sessionId,
         role: "assistant",
         content: {
           reply: response.reply,
-          titles: ranked.map((item) => item.title.title),
+          ...suggestedTitles(ranked),
           stage: response.stage === "needs-input" ? "needs-input" : "quick",
         },
         requestId: quickRequestId,
@@ -747,8 +764,7 @@ export class StreamerCore {
           role: "assistant",
           content: {
             reply: response.reply,
-            titleIds: ranked.map((item) => item.title.id),
-            titles: ranked.map((item) => item.title.title),
+            ...suggestedTitles(ranked),
             stage: response.stage,
           },
           requestId: request.idempotencyKey,

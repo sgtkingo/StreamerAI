@@ -31,6 +31,43 @@ Pro NVIDIA v Dockeru použijte na hostiteli s funkčním předáním GPU
 `docker compose -f compose.yaml -f compose.cuda.yaml up -d`. Běžný Compose
 GPU nevyžaduje. Obě varianty používají stejný datový svazek.
 
+### Navazující dotazy v chatu
+
+[Konverzační harness](../apps/server/src/services/discovery-follow-up.ts)
+pracuje s pořadím karet, které divák při odeslání zprávy viděl. Server
+ověří jejich ID proti poslední odpovědi v dané konverzaci včetně výsledků
+rychlého hledání. Jednoznačný výběr typu „ten druhý“ s uloženými údaji
+ověří přímo v původním aktivním katalogu bez dalšího volání modelu.
+Pokud správce mezitím katalog vypnul, přesný výběr se do jiných katalogů
+nepřeposílá. Oprava roku, změna filmu na seriál nebo hledání pokračování
+může vyžadovat nový titul a využívá dostupné zdroje metadat.
+
+Na devíti známých dotazech v češtině, angličtině a němčině se Qwen3.5 4B
+Q4_K_M na CUDA zlepšil z 5/9 na 9/9. V pěti opakováních na načteném modelu
+byl medián generování 1,51–1,83 s oproti původním 3,31 s. Měření nezahrnuje
+živé katalogy ani kontrolu přehrávání. Ve 12 dalších případech se simulovaným
+katalogem prošlo 11/12. Model může u filmových sérií přeskočit druhý díl.
+
+### Jak dlouho zůstane model v paměti
+
+V **Administration → Services → AI agent → Local Agent** nastavte posuvník
+**Keep model loaded** a zvolte **Save idle time**. Správce nastavuje jednu
+hodnotu pro celou domácnost. Na výběr je 1, 5, 10, 15, 30, 60, 120 nebo
+240 minut. **Restore default** obnoví a uloží výchozích **15 minut**.
+Delší interval šetří čas při dalším dotazu, po tuto dobu ale model zabírá
+RAM nebo VRAM. Historie konverzace se ukládá samostatně a uvolněním paměti
+se nesmaže.
+
+Pokud má správa služeb záložky, je nastavení agenta v **Installed**.
+
+- StreamerAI Inference spustí časovač po dokončení poslední úlohy ve
+  frontě. Změna platí i pro už načtený model. Při zkrácení pod dobu,
+  kterou model už čeká, se nečinný proces ukončí. Probíhající dotaz doběhne.
+- Ollama dostane hodnotu `keep_alive` s příštím generováním nebo ověřením
+  modelu. O skutečném uvolnění paměti rozhoduje server Ollamy.
+- U vlastního serveru s kompatibilním API a u vzdálených služeb dobu
+  uchování modelu řídí jejich provozovatel.
+
 ### Vlastní GGUF
 
 Uložte důvěryhodný jednosouborový GGUF jako
@@ -68,7 +105,7 @@ kvůli váhám a běhovým knihovnám narůst o několik GB.
   vypnuté myšlení, výchozí kontext 4 096 a maximálně 512 výstupních tokenů.
   Jeden požadavek běží a nejvýše 15 čeká. Náhradní přehrávání má přednost
   před čekajícími úlohami. Čekání se počítá do původního limitu.
-  Po pěti minutách klidu se proces ukončí. Při chybě se dotaz automaticky
+  Po nastavené době klidu se proces ukončí. Při chybě se dotaz automaticky
   nepřeposílá jinému poskytovateli.
 
 ## Opakovatelný benchmark

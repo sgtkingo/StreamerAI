@@ -489,6 +489,11 @@ export const DiscoveryRequestSchema = z
     sessionId: z.string().trim().min(1).max(120).optional(),
     /** Initial parallel search may create its client-selected shared session. */
     createSession: z.boolean().optional(),
+    /** Order of the cards shown when sending a follow-up, including the best match. */
+    visibleTitleIds: z
+      .array(z.string().trim().min(1).max(160))
+      .max(100)
+      .optional(),
     /** False skips Wikipedia for this request. Household restrictions always apply. */
     useWikipedia: z.boolean().optional(),
     idempotencyKey: z.string().trim().min(8).max(120),

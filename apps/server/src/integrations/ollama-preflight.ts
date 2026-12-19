@@ -1,3 +1,4 @@
+import { DEFAULT_MODEL_KEEP_ALIVE_MINUTES } from "@streamer-ai/contracts";
 import type { RuntimeConfig } from "../runtime-config.js";
 
 export type OllamaHealthState =
@@ -294,6 +295,7 @@ export async function preflightOllama(options: {
   now: () => Date;
 }): Promise<OllamaPreflightResult> {
   const { fetch, config, now } = options;
+  const keepAlive = `${config.keepAliveMinutes ?? DEFAULT_MODEL_KEEP_ALIVE_MINUTES}m`;
   const checks = failedChecks();
   let version = "unknown";
   let digest = "unknown";
@@ -353,7 +355,7 @@ export async function preflightOllama(options: {
         prompt: 'Return exactly this object: {"ready":true,"language":"cs"}.',
         stream: false,
         think: false,
-        keep_alive: "2m",
+        keep_alive: keepAlive,
         format: {
           type: "object",
           additionalProperties: false,
@@ -381,7 +383,7 @@ export async function preflightOllama(options: {
         model: config.model,
         stream: false,
         think: false,
-        keep_alive: "2m",
+        keep_alive: keepAlive,
         messages: [
           {
             role: "user",

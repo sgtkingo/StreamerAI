@@ -628,7 +628,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 </section>
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
-                  <AgentBackendSettings api={api} profileId={first.id} />
+                  <AgentBackendSettings api={api} profileId={first.id} admin />
                   <HarnessSettingsPanel api={api} />
                 </section>
                 <SpeechSetup api={api} />

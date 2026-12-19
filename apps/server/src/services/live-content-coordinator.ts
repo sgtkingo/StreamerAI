@@ -21,6 +21,7 @@ import {
   type SourceSelectionContext,
   type SourceSelectionEvidence,
   type AgentProvider,
+  type AgentGenerationResult,
   type CatalogTitle,
   type CanonicalTitlePayload,
   type DiscoveryRequest,
@@ -61,6 +62,14 @@ import {
   releaseEpisode,
 } from "./episode-release.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
+import {
+  discoveryHistory,
+  resolveFollowUp,
+  followUpMessages,
+  selectedCatalogCandidate,
+  matchesFollowUp,
+  type DiscoveryFollowUp,
+} from "./discovery-follow-up.js";
 import { isDescription, wikipediaHints } from "./wikipedia-discovery.js";
 import {
   parseDiscoveryFilters,
@@ -126,6 +135,14 @@ export const AGENT_SCHEMA = {
         },
       },
     },
+  },
+} as const;
+
+const FOLLOW_UP_SCHEMA = {
+  ...AGENT_SCHEMA,
+  properties: {
+    ...AGENT_SCHEMA.properties,
+    candidates: { ...AGENT_SCHEMA.properties.candidates, maxItems: 1 },
   },
 } as const;
 
@@ -1232,6 +1249,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const directEpisode = directEpisodeRequest(request.message);
     if (directEpisode)
       return this.discoverFast(request, completedAt, conversation);
+    const followUp = resolveFollowUp(request, conversation);
     const titleSearch = fastTitleSearch(request.message);
     const missing = await this.missingRequiredIntegrations(
       true,
@@ -1256,6 +1274,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     if (
+      !followUp &&
       (titleSearch.kind === "series" ||
         titleSearch.year !== null ||
         plainTitleQuery(request.message)) &&
@@ -1292,9 +1311,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     const locale = context.locale;
-    const regex = parseThematicDiscoveryIntent(request.message);
+    const regex = followUp
+      ? null
+      : parseThematicDiscoveryIntent(request.message);
     const harness = this.#harnessForProfile(request.profileId);
     const web =
+      !followUp &&
       harness.wikipedia &&
       request.useWikipedia !== false &&
       titleSearch.year === null &&
@@ -1306,6 +1328,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     let filters: DiscoveryFilters | undefined;
     let thematicIntent = web ? null : regex;
     if (
+      !followUp &&
       !web &&
       harness.parseFilters &&
       titleSearch.year === null &&
@@ -1394,6 +1417,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         filters,
         web,
         harness.retrySuggestions,
+        followUp,
       );
       const response =
         initial && thematicIntent
@@ -1435,9 +1459,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     filters: DiscoveryFilters | undefined,
     web: SearchProvider | undefined,
     retrySuggestions: boolean,
+    followUp: DiscoveryFollowUp | null,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
-    const history = (conversation?.messages ?? []).flatMap((message) => {
+    const history = (
+      followUp ? [] : discoveryHistory(request, conversation)
+    ).flatMap((message) => {
       const data = record(message.content);
       const previousTitles = Array.isArray(data?.titles)
         ? data.titles
@@ -1525,6 +1552,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         expansionNote.length -
         note.length,
     );
+    // Reserve room for the entire current question. Remove it before slicing
+    // so a truncated copy cannot reappear as an earlier request.
+    const current = history.findLastIndex((m) => m.role === "user");
+    if (current >= 0 && history[current]?.content === request.message)
+      history.splice(current, 1);
+    remaining = Math.max(0, remaining - request.message.length);
     const older = history.slice(0, Math.max(0, history.length - 6));
     const olderUserRequests = older
       .filter((message) => message.role === "user")
@@ -1548,72 +1581,79 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       ...(earlierPreferences
         ? [
             {
-              role: "system" as const,
+              role: "user" as const,
               content: `Earlier user requests and corrections: ${earlierPreferences}`,
             },
           ]
         : []),
       ...recent,
     ];
-    const lastCurrentUser = compactHistory.findLastIndex(
-      (message) =>
-        message.role === "user" && message.content === request.message,
-    );
-    if (lastCurrentUser >= 0) compactHistory.splice(lastCurrentUser, 1);
-    const agentMessages = [
-      { role: "system" as const, content: instruction },
-      { role: "system" as const, content: displayInstruction },
-      ...(catalogNote
-        ? [{ role: "system" as const, content: catalogNote }]
-        : []),
-      ...(expansionNote
-        ? [{ role: "system" as const, content: expansionNote }]
-        : []),
-      ...(note ? [{ role: "system" as const, content: note }] : []),
-      ...compactHistory,
-      ...filterMessages,
-      { role: "user" as const, content: request.message },
-    ];
-    const generation = await this.#agent.generateStructured<unknown>(
-      {
-        model: this.#inferenceForProfile(context.profileId ?? "default").model,
-        messages: alreadyChecked.length
-          ? [
-              {
-                role: "system",
-                content:
-                  "Suggest up to 3 different familiar real films or series fitting the WHOLE request: setting, themes, mood and exclusions. Preserve earlier preferences. Prefer obvious, unambiguous titles. Exclude the already checked titles and their aliases. Return only candidates with title and kind, without explanations.",
-              },
-              ...(catalogNote
-                ? [{ role: "system" as const, content: catalogNote }]
-                : []),
-              ...(note ? [{ role: "system" as const, content: note }] : []),
-              ...compactHistory,
-              { role: "system", content: expansionNote },
-              ...filterMessages,
-              { role: "user", content: request.message },
-            ]
-          : agentMessages,
-        outputSchemaName: alreadyChecked.length
-          ? "streamer_ai_discovery_expansion"
-          : "streamer_ai_discovery_candidates",
-        outputJsonSchema: alreadyChecked.length
-          ? EXPANSION_SCHEMA
-          : AGENT_SCHEMA,
-        allowedToolNames: [],
-        temperature: policy.temperature,
-        maxOutputTokens: Math.min(
-          alreadyChecked.length ? 256 : Infinity,
-          this.#inferenceForProfile(context.profileId ?? "default")
-            .maxOutputTokens,
-        ),
-      },
-      context,
-    );
+    const agentMessages = followUp
+      ? followUpMessages(followUp, request.message, locale)
+      : [
+          { role: "system" as const, content: instruction },
+          { role: "system" as const, content: displayInstruction },
+          ...(catalogNote
+            ? [{ role: "system" as const, content: catalogNote }]
+            : []),
+          ...(expansionNote
+            ? [{ role: "system" as const, content: expansionNote }]
+            : []),
+          ...(note ? [{ role: "system" as const, content: note }] : []),
+          ...compactHistory,
+          ...filterMessages,
+          { role: "user" as const, content: request.message },
+        ];
+    const selected = followUp && selectedCatalogCandidate(followUp, locale);
+    let plan: AgentPlan;
+    let generation: AgentGenerationResult<unknown> | undefined;
+    if (selected) {
+      plan = { people: [], acknowledgement: "", candidates: [selected] };
+    } else {
+      generation = await this.#agent.generateStructured<unknown>(
+        {
+          model: this.#inferenceForProfile(context.profileId ?? "default")
+            .model,
+          messages: alreadyChecked.length
+            ? [
+                {
+                  role: "system",
+                  content:
+                    "Suggest up to 3 different familiar real films or series fitting the WHOLE request: setting, themes, mood and exclusions. Preserve earlier preferences. Prefer obvious, unambiguous titles. Exclude the already checked titles and their aliases. Return only candidates with title and kind, without explanations.",
+                },
+                ...(catalogNote
+                  ? [{ role: "system" as const, content: catalogNote }]
+                  : []),
+                ...(note ? [{ role: "system" as const, content: note }] : []),
+                ...compactHistory,
+                { role: "system", content: expansionNote },
+                ...filterMessages,
+                { role: "user", content: request.message },
+              ]
+            : agentMessages,
+          outputSchemaName: alreadyChecked.length
+            ? "streamer_ai_discovery_expansion"
+            : "streamer_ai_discovery_candidates",
+          outputJsonSchema: alreadyChecked.length
+            ? EXPANSION_SCHEMA
+            : followUp
+              ? FOLLOW_UP_SCHEMA
+              : AGENT_SCHEMA,
+          allowedToolNames: [],
+          temperature: policy.temperature,
+          maxOutputTokens: Math.min(
+            alreadyChecked.length ? 256 : Infinity,
+            this.#inferenceForProfile(context.profileId ?? "default")
+              .maxOutputTokens,
+          ),
+        },
+        context,
+      );
+      plan = alreadyChecked.length
+        ? parseExpansionPlan(generation.output, locale)
+        : parseAgentPlan(generation.output);
+    }
     context.signal?.throwIfAborted();
-    let plan = alreadyChecked.length
-      ? parseExpansionPlan(generation.output, locale)
-      : parseAgentPlan(generation.output);
     // Keep external page titles out of the system instruction on a retry.
     const originalTitles = plan.candidates.map((item) => item.title);
     if (web) {
@@ -1659,11 +1699,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       }
     }
     this.trace("DISCOVERY_PROPOSALS", context, {
-      phase: alreadyChecked.length ? "expansion" : "initial",
-      model: generation.model,
-      finishReason: generation.finishReason,
-      inputTokens: generation.inputTokens,
-      outputTokens: generation.outputTokens,
+      phase: selected
+        ? "selection"
+        : alreadyChecked.length
+          ? "expansion"
+          : "initial",
+      model: generation?.model,
+      finishReason: generation?.finishReason,
+      inputTokens: generation?.inputTokens,
+      outputTokens: generation?.outputTokens,
       candidates: plan.candidates.map(({ title, kind, year }) => ({
         title,
         kind,
@@ -1677,7 +1721,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const attemptedHints = new Set<string>();
     let unresolvedHints = 0;
     const validatePlan = async (proposal: AgentPlan) => {
-      for (const candidate of proposal.candidates) {
+      for (const candidate of followUp
+        ? proposal.candidates.slice(0, 1)
+        : proposal.candidates) {
         context.signal?.throwIfAborted();
         if (rejectedNames.has(normalize(candidate.title))) {
           this.trace("DISCOVERY_CANDIDATE_SKIPPED", context, {
@@ -1693,10 +1739,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         try {
           const result = await this.validateCandidate(
             candidate,
-            filters?.person ?? proposal.people[0] ?? null,
+            followUp ? null : (filters?.person ?? proposal.people[0] ?? null),
             context,
             { ids: excludedIds, names: rejectedNames },
             filters,
+            followUp,
           );
           if (result === null) {
             this.trace("DISCOVERY_CANDIDATE_SKIPPED", context, {
@@ -1731,6 +1778,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     };
     await validatePlan(plan);
     if (
+      !followUp &&
       retrySuggestions &&
       validated.length === 0 &&
       alreadyChecked.length === 0 &&
@@ -4210,11 +4258,18 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   private async searchMetadata(
     query: MetadataSearchQuery,
     context: ProviderContext,
+    catalogId?: string | null,
   ): Promise<MetadataCandidate[]> {
-    const providers = await this.activeProviders(
+    // An exact card belongs to one catalog. Only query that provider if it
+    // is still active, and never forward a retired catalog's title elsewhere.
+    const active = await this.activeProviders(
       this.#metadataProviders,
       context.profileId ?? "default",
     );
+    const providers = catalogId
+      ? active.filter(([id]) => catalogId.startsWith(`sai:${id}:`))
+      : active;
+    if (catalogId && providers.length === 0) return [];
     if (providers.length === 0)
       throw new Error("No metadata provider is connected.");
     const settled = await Promise.allSettled(
@@ -4554,9 +4609,19 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     context: ProviderContext,
     exclusions?: { ids: ReadonlySet<string>; names: ReadonlySet<string> },
     filters?: DiscoveryFilters,
+    followUp?: DiscoveryFollowUp | null,
   ): Promise<ValidatedCandidate | null> {
+    const selection = followUp?.selection;
     const rankMetadata = (candidates: MetadataCandidate[]) =>
       candidates
+        .filter(
+          (candidate) =>
+            !followUp?.catalogId ||
+            canonicalTitleId(candidate.ref) === followUp.catalogId,
+        )
+        .filter(
+          (candidate) => !selection || matchesFollowUp(selection, candidate),
+        )
         .filter(
           (candidate) =>
             !exclusions ||
@@ -4582,11 +4647,13 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           limit: 5,
         },
         context,
+        followUp?.catalogId,
       );
-    let ranked = rankMetadata(await search(agent.year));
+    const year = selection?.year ?? agent.year;
+    let ranked = rankMetadata(await search(year));
     // The model supplies an approximate year; TMDB treats it as an exact filter.
     // Retry without the year before treating a real title as unresolved.
-    if (ranked.length === 0 && agent.year !== null)
+    if (ranked.length === 0 && year !== null && !selection?.year)
       ranked = rankMetadata(await search(null));
     let nonPlayable: ValidatedCandidate | null = null;
     for (const { candidate } of ranked) {
@@ -4610,6 +4677,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             .map((item) => item.candidate.ref),
           undefined,
           filters,
+          selection,
         );
         if (
           validated.ranked.title.availability === "available" ||
@@ -4641,6 +4709,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     metadataRefs: MetadataCandidate["ref"][] = [selected.ref],
     resolvedMetadata?: CanonicalTitlePayload,
     filters?: DiscoveryFilters,
+    selection?: DiscoveryFollowUp["selection"],
   ): Promise<ValidatedCandidate> {
     const metadataProvider = this.metadataProvider(selected.ref.providerId);
     const metadataScope = this.scopedContext(selected.ref.providerId, context);
@@ -4666,6 +4735,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       throw new Error(
         "Metadata provider returned a different title reference.",
       );
+    if (selection && !matchesFollowUp(selection, metadata))
+      throw new Error("DISCOVERY_REFERENCE_MISMATCH");
     if (filters && !matchesDiscoveryFilters(metadata, filters))
       throw new Error("DISCOVERY_FILTER_MISMATCH");
     const ratingResults = await Promise.allSettled(

@@ -1,6 +1,8 @@
 import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
 import {
   DEFAULT_HARNESS_SETTINGS,
+  DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
+  ModelKeepAliveSchema,
   HarnessSettingsSchema,
   PlaybackPreferencesSchema,
   type SourceSelectionContext,
@@ -268,6 +270,16 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     database = openStreamerDatabase({ filename, clock: now });
   }
   const activeInferenceConfig = { ...runtimeConfig.inference };
+  const keepAliveKey = (accountId: string) => `agent.keepAlive.${accountId}`;
+  const readKeepAlive = (accountId: string) =>
+    ModelKeepAliveSchema.safeParse(
+      database.settings.get(keepAliveKey(accountId)),
+    ).data ?? { minutes: DEFAULT_MODEL_KEEP_ALIVE_MINUTES };
+  const keepAliveMinutes = (profileId: string) =>
+    readKeepAlive(
+      database.profiles.get(profileId)?.accountId ??
+        database.accounts.getHousehold().id,
+    ).minutes;
   const profileInferenceConfigs = new Map<string, RuntimeConfig["inference"]>();
   const configForProfile = (profileId: string) => {
     const cached = profileInferenceConfigs.get(profileId);
@@ -293,13 +305,17 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     config: RuntimeConfig["inference"],
   ): RuntimeConfig["inference"] {
     const selection = agent.selection(profileId);
+    const localConfig = {
+      ...config,
+      keepAliveMinutes: keepAliveMinutes(profileId),
+    };
     return selection.mode === "api" && selection.provider === "ollama"
       ? {
-          ...config,
+          ...localConfig,
           ...(selection.model ? { model: selection.model } : {}),
           contextTokens: agent.contextTokens(profileId, config.contextTokens),
         }
-      : config;
+      : localConfig;
   }
   const isManualAgent = (profileId: string) =>
     readHouseholdSetting<unknown>(
@@ -441,6 +457,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const builtin = new BuiltinInference(
     database,
     resolve(runtimeConfig.server.dataDir, "inference"),
+    (profileId) => keepAliveMinutes(profileId) * 60_000,
   );
   const agent = new AgentRouter(
     database,
@@ -1295,6 +1312,14 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   );
   registerInferenceRoutes(app, {
     builtin,
+    readKeepAlive: (request) => readKeepAlive(accountAuth.account(request).id),
+    saveKeepAlive: (request, value) => {
+      database.settings.set(
+        keepAliveKey(accountAuth.account(request).id),
+        value,
+      );
+      builtin.refreshIdleTimeout();
+    },
     readHarness: (request) => readHarness(accountAuth.account(request).id),
     saveHarness: (request, settings) =>
       database.settings.set(
@@ -1319,7 +1344,6 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       );
       // The agent is shared, so every profile's cached config is stale.
       profileInferenceConfigs.clear();
-      Object.assign(configForProfile(profileId), selection);
     },
   });
   registerTmdbRoutes(app, {

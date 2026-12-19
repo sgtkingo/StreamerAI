@@ -212,7 +212,7 @@ export function BuiltinSetup({
               )}
               <p>
                 {status.running ? "Loaded · " + status.running : "Idle"} ·{" "}
-                {status.pending} pending · Unloads after 5 minutes idle.
+                {status.pending} pending
               </p>
             </>
           )}

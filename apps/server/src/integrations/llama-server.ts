@@ -1,4 +1,7 @@
-import { AgentGenerationRequestSchema } from "@streamer-ai/contracts";
+import {
+  AgentGenerationRequestSchema,
+  DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
+} from "@streamer-ai/contracts";
 import { localChatMessages } from "./local-chat-messages.js";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -19,7 +22,7 @@ export interface LlamaOptions {
   contextTokens: number;
   backend: "cpu" | "cuda" | "vulkan";
   maxOutputTokens: number;
-  idleMs?: number;
+  idleMs?: number | ((profileId: string) => number);
 }
 
 async function freePort() {
@@ -96,6 +99,8 @@ export class LlamaServer implements AgentProvider {
   private url = "";
   private token = "";
   private idle?: NodeJS.Timeout;
+  private idleSince?: number;
+  private lastProfileId = "default";
   private active?: Promise<void>;
   private stopping?: Promise<void>;
   private shutdown = new AbortController();
@@ -243,18 +248,35 @@ export class LlamaServer implements AgentProvider {
     await this.stopping;
   }
 
+  // Changing the timeout neither unloads active work nor restarts the idle clock.
+  refreshIdleTimeout() {
+    if (this.closed || this.pending || this.idleSince === undefined) return;
+    clearTimeout(this.idle);
+    const duration =
+      typeof this.options.idleMs === "function"
+        ? this.options.idleMs(this.lastProfileId)
+        : (this.options.idleMs ?? DEFAULT_MODEL_KEEP_ALIVE_MINUTES * 60_000);
+    const remaining = duration - (Date.now() - this.idleSince);
+    this.idle = setTimeout(
+      () => {
+        this.idleSince = undefined;
+        void this.stopChild();
+      },
+      Math.max(0, remaining),
+    );
+    this.idle.unref();
+  }
+
   private drain() {
     if (this.closed || this.active) return;
     clearTimeout(this.idle);
     const job = this.queue.shift();
     if (!job) {
-      this.idle = setTimeout(
-        () => void this.stopChild(),
-        this.options.idleMs ?? 300000,
-      );
-      this.idle.unref();
+      this.idleSince = Date.now();
+      this.refreshIdleTimeout();
       return;
     }
+    this.idleSince = undefined;
     this.active = job.run().finally(() => {
       this.active = undefined;
       this.drain();
@@ -288,6 +310,7 @@ export class LlamaServer implements AgentProvider {
           signal.removeEventListener("abort", cancel);
           try {
             signal.throwIfAborted();
+            this.lastProfileId = context.profileId ?? "default";
             await this.start(signal);
             const response = await fetch(this.url + "/v1/chat/completions", {
               method: "POST",

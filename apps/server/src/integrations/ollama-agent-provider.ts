@@ -1,6 +1,7 @@
 import { localChatMessages } from "./local-chat-messages.js";
 import {
   AgentCapabilitiesSchema,
+  DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
   AgentGenerationRequestSchema,
   ProviderHealthSchema,
   type AgentGenerationRequest,
@@ -233,7 +234,7 @@ export class OllamaAgentProvider implements AgentProvider {
               stream: false,
               think: wireThink,
               format: request.outputJsonSchema,
-              keep_alive: "5m",
+              keep_alive: `${config.keepAliveMinutes ?? DEFAULT_MODEL_KEEP_ALIVE_MINUTES}m`,
               options: {
                 num_ctx: config.contextTokens,
                 num_predict: numPredict,

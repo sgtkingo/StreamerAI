@@ -74,7 +74,11 @@ export class BuiltinInference {
   constructor(
     private db: StreamerDatabase,
     private root: string,
+    private readonly idleMs?: (profileId: string) => number,
   ) {}
+  refreshIdleTimeout() {
+    this.server?.refreshIdleTimeout();
+  }
   private file(id: string) {
     return join(this.root, "models", id + ".gguf");
   }
@@ -203,6 +207,7 @@ export class BuiltinInference {
       executable: executable(this.root, backend),
       contextTokens,
       maxOutputTokens: 512,
+      idleMs: this.idleMs,
     });
   }
   private async install(

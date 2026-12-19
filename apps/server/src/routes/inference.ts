@@ -1,6 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   HarnessSettingsSchema,
+  ModelKeepAliveSchema,
+  type ModelKeepAlive,
   PrepareInferenceSchema,
   type HarnessSettings,
 } from "@streamer-ai/contracts";
@@ -34,6 +36,8 @@ import {
 
 export interface InferenceRouteDependencies {
   builtin: import("../services/builtin-inference.js").BuiltinInference;
+  readKeepAlive: (request: FastifyRequest) => ModelKeepAlive;
+  saveKeepAlive: (request: FastifyRequest, value: ModelKeepAlive) => void;
   readHarness: (request: FastifyRequest) => HarnessSettings;
   saveHarness: (request: FastifyRequest, settings: HarnessSettings) => void;
   agentRouter?: AgentRouter;
@@ -61,6 +65,22 @@ export function registerInferenceRoutes(
   app.get("/api/v1/admin/inference", async (_request, reply) => {
     reply.header("Cache-Control", "no-store");
     return dependencies.builtin.status();
+  });
+  app.get("/api/v1/admin/inference/keep-alive", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return dependencies.readKeepAlive(request);
+  });
+  app.put("/api/v1/admin/inference/keep-alive", async (request, reply) => {
+    const parsed = ModelKeepAliveSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_MODEL_KEEP_ALIVE",
+          message: "Choose a supported idle time in minutes.",
+        },
+      });
+    dependencies.saveKeepAlive(request, parsed.data);
+    return parsed.data;
   });
   app.post("/api/v1/admin/inference/prepare", async (request, reply) => {
     const parsed = PrepareInferenceSchema.safeParse(request.body);

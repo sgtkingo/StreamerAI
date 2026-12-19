@@ -6,6 +6,7 @@ import {
 import type {
   DiscoveryRequest,
   HarnessSettings,
+  ModelKeepAlive,
   BuiltinInferenceStatus,
   PrepareInference,
   DiscoveryResponse,
@@ -446,6 +447,8 @@ export interface AccountConnections {
 
 export interface StreamerApi {
   getHarnessSettings?(): Promise<HarnessSettings>;
+  getModelKeepAlive?(): Promise<ModelKeepAlive>;
+  saveModelKeepAlive?(value: ModelKeepAlive): Promise<ModelKeepAlive>;
   getBuiltinInference?(): Promise<BuiltinInferenceStatus>;
   prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
   cancelInference?(): Promise<BuiltinInferenceStatus>;
@@ -1329,6 +1332,13 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 
 export const apiClient: StreamerApi = {
   getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
+  getModelKeepAlive: () =>
+    request<ModelKeepAlive>("/admin/inference/keep-alive"),
+  saveModelKeepAlive: (value) =>
+    request<ModelKeepAlive>("/admin/inference/keep-alive", {
+      method: "PUT",
+      body: JSON.stringify(value),
+    }),
   getBuiltinInference: () =>
     request<BuiltinInferenceStatus>("/admin/inference"),
   prepareInference: (input) =>

@@ -21,6 +21,7 @@ import {
 } from "./McpHostSetup";
 import { useToasts } from "./ToastProvider";
 import { BuiltinSetup } from "./BuiltinSetup";
+import { ModelKeepAliveSettings } from "./ModelKeepAliveSettings";
 
 type LocalProvider = "ollama" | "custom" | "builtin";
 type RemoteProvider = Exclude<
@@ -239,11 +240,13 @@ export function AgentBackendSettings({
   api,
   profileId,
   onChanged,
+  admin = false,
   guideAtTop = false,
 }: {
   api: StreamerApi;
   profileId: string;
   onChanged?: (available: boolean) => void;
+  admin?: boolean;
   guideAtTop?: boolean;
 }) {
   const [current, setCurrent] = useState<AgentSelection | null>(null);
@@ -1613,7 +1616,8 @@ export function AgentBackendSettings({
         const target = event.target;
         if (
           !(target instanceof HTMLElement) ||
-          guideDialogRef.current?.contains(target)
+          guideDialogRef.current?.contains(target) ||
+          target.closest(".agent-backend__keep-alive")
         )
           return;
         if (target.closest(".agent-backend__ollama")) setConnectionEdited(true);
@@ -1809,6 +1813,9 @@ export function AgentBackendSettings({
                 </div>
               )}
             </>
+          )}
+          {admin && localProvider !== "custom" && (
+            <ModelKeepAliveSettings api={api} provider={localProvider} />
           )}
         </article>
         <article

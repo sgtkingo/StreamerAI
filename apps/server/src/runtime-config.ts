@@ -39,6 +39,7 @@ export interface RuntimeConfig {
     readonly maxOutputTokens: number;
     readonly timeoutMs: number;
     readonly discoveryTier?: "compact" | "balanced" | "extended";
+    readonly keepAliveMinutes?: number;
     readonly reasoningEffort?: "none" | "low" | "medium" | "high";
   };
   readonly agent: {

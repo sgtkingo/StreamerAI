@@ -724,6 +724,12 @@ export function HomePage({
           profileId,
           message,
           sessionId: result.sessionId,
+          visibleTitleIds: [
+            ...(displayGroups?.bestMatch
+              ? [displayGroups.bestMatch.title.id]
+              : []),
+            ...visibleCandidates.map((item) => item.title.id),
+          ].slice(0, 100),
           idempotencyKey,
         },
         controller.signal,
