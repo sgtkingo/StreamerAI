@@ -71,6 +71,7 @@ export function registerDirectSearchRoutes(
   core: StreamerCore,
   backend: DirectSearchBackend | undefined,
   now: () => Date,
+  supportsDownload: (providerId: string) => boolean,
 ): void {
   const unavailable = (reply: FastifyReply) =>
     failure(
@@ -129,7 +130,12 @@ export function registerDirectSearchRoutes(
         );
         return {
           provider,
-          items: directSearchItems(query, found.slice(0, PAGE), offset),
+          items: directSearchItems(
+            query,
+            found.slice(0, PAGE),
+            offset,
+            supportsDownload,
+          ),
           hasMore: found.length > PAGE,
         };
       } catch (error) {

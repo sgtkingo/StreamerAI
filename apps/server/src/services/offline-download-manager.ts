@@ -11,8 +11,12 @@ import {
 } from "node:fs/promises";
 import { dirname, extname, isAbsolute, join, relative, sep } from "node:path";
 import type { StreamerDatabase } from "@streamer-ai/database";
-import type { TitleSource } from "@streamer-ai/contracts";
-import { WebshareClient } from "../integrations/webshare-client.js";
+import {
+  ConnectorIdSchema,
+  type MediaCandidateRef,
+  type TitleSource,
+} from "@streamer-ai/contracts";
+import type { DownloadProvider } from "../integrations/download-provider.js";
 import { validatePlaybackSourceUrl } from "./playback-ticket-store.js";
 import {
   LOCAL_MEDIA_EXTENSIONS,
@@ -73,13 +77,26 @@ export class OfflineDownloadManager {
   private queue: Array<() => void> = [];
   private reservedPaths = new Set<string>();
   private deleting = new Set<string>();
+  private readonly providers = new Map<string, DownloadProvider>();
+  private readonly legacyDirectId?: string;
 
   constructor(
     private readonly database: StreamerDatabase,
     private readonly local: LocalMediaLibrary,
-    private readonly webshare: WebshareClient,
+    providers: readonly DownloadProvider[],
     private readonly fetchSource: typeof fetch = globalThis.fetch,
   ) {
+    for (const provider of providers) {
+      const id = ConnectorIdSchema.parse(provider.id);
+      if (this.providers.has(id))
+        throw new Error("Duplicate download provider.");
+      this.providers.set(id, provider);
+      if (provider.legacyDirect) {
+        if (this.legacyDirectId)
+          throw new Error("Ambiguous legacy download provider.");
+        this.legacyDirectId = id;
+      }
+    }
     this.preferred = new PreferredSourceStore(database);
     this.storage = new DownloadStorage(database, local.getConfig().roots);
     for (const record of database.settings.get<SavedDownload[]>(SAVED_KEY) ??
@@ -118,6 +135,17 @@ export class OfflineDownloadManager {
     this.savedBytes = this.usedBytes();
     if (this.local.hasDownloads())
       this.local.enrichLibrary(undefined, "downloaded");
+  }
+
+  supports(providerId: string): boolean {
+    return this.providers.has(providerId);
+  }
+
+  private provider(id = this.legacyDirectId): DownloadProvider {
+    const provider = id && this.providers.get(id);
+    if (!provider)
+      throw new Error("Choose a source that supports offline downloads.");
+    return provider;
   }
 
   private persistSaved() {
@@ -288,8 +316,8 @@ export class OfflineDownloadManager {
       throw new Error("Profile not found.");
     const title = this.database.titles.get(input.titleId);
     const source = title?.sources?.find((item) => item.id === input.sourceId);
-    if (!source || source.providerId !== "webshare")
-      throw new Error("Choose a Webshare source to save offline.");
+    if (!source || !this.supports(source.providerId))
+      throw new Error("Choose a source that supports offline downloads.");
     if (!this.storage.getRoot(input.rootId))
       throw new Error("Choose a connected destination folder.");
     const existing = this.saved.get(savedKey(input));
@@ -326,7 +354,7 @@ export class OfflineDownloadManager {
     return this.enqueue(job, (signal) =>
       this.transfer(
         job,
-        source.candidateId,
+        { providerId: source.providerId, candidateId: source.candidateId },
         source.releaseName,
         source.seasonNumber !== null && source.episodeNumber !== null
           ? {
@@ -340,9 +368,10 @@ export class OfflineDownloadManager {
     );
   }
 
-  /** Saves a Fast Search file (Webshare) into the root's "Fast Search" folder. */
+  /** Saves a provider file into the root's "Fast Search" folder. */
   async startDirect(input: {
     profileId: string;
+    providerId?: string;
     candidateId: string;
     rootId: string;
     replaceExisting?: boolean;
@@ -351,7 +380,8 @@ export class OfflineDownloadManager {
       throw new Error("Profile not found.");
     if (!this.storage.getRoot(input.rootId))
       throw new Error("Choose a connected destination folder.");
-    const ref = { providerId: "webshare", candidateId: input.candidateId };
+    const provider = this.provider(input.providerId);
+    const ref = { providerId: provider.id, candidateId: input.candidateId };
     const key = {
       profileId: input.profileId,
       titleId: directTitleId(ref),
@@ -369,11 +399,14 @@ export class OfflineDownloadManager {
       )
     )
       throw new Error("This file is already downloading.");
-    const file = await this.webshare
-      .forProfile(input.profileId)
-      .fileInfo(input.candidateId);
-    if (!file.downloadable || file.passwordProtected)
-      throw new Error("Webshare does not allow downloading this file.");
+    let file;
+    try {
+      file = await provider.inspect(input.profileId, input.candidateId);
+    } catch {
+      throw new Error("The source could not verify this file.");
+    }
+    if (!file)
+      throw new Error("This source does not allow downloading this file.");
     const ext = extname(file.name).slice(1).toLowerCase();
     if (
       !LOCAL_MEDIA_EXTENSIONS.includes(
@@ -387,7 +420,7 @@ export class OfflineDownloadManager {
       ...key,
       state: "downloading",
       bytes: 0,
-      totalBytes: file.size,
+      totalBytes: file.sizeBytes,
       error: null,
       label: file.name,
       direct: true,
@@ -395,7 +428,7 @@ export class OfflineDownloadManager {
     if (this.saved.get(savedKey(key)) !== existing)
       throw Error("This download has changed.");
     return this.enqueue(job, (signal) =>
-      this.transferDirect(job, input.candidateId, file.name, signal, existing),
+      this.transferDirect(job, ref, file.name, signal, existing),
     );
   }
 
@@ -515,19 +548,27 @@ export class OfflineDownloadManager {
     await Promise.all(this.running.values());
   }
 
-  /** Streams the Webshare file into a new temporary file, with size limits. */
+  /** Streams a provider file into a new temporary file, with size limits. */
   private async download(
     job: OfflineDownload,
-    candidateId: string,
+    ref: MediaCandidateRef,
     temporary: string,
     signal: AbortSignal,
   ): Promise<string> {
     this.checkQuota(job, job.totalBytes ?? 0);
-    const url = validatePlaybackSourceUrl(
-      await this.webshare
-        .forProfile(job.profileId)
-        .createVideoLink(candidateId),
-    );
+    let url: string;
+    try {
+      url = validatePlaybackSourceUrl(
+        await this.provider(ref.providerId).createLink(
+          job.profileId,
+          ref.candidateId,
+          signal,
+        ),
+      );
+    } catch {
+      throw new Error("The source could not provide a download link.");
+    }
+    signal.throwIfAborted();
     const response = await this.fetchSource(url, {
       method: "GET",
       redirect: "error",
@@ -583,7 +624,7 @@ export class OfflineDownloadManager {
 
   private async transferDirect(
     job: OfflineDownload,
-    candidateId: string,
+    ref: MediaCandidateRef,
     filename: string,
     signal: AbortSignal,
     existing?: SavedDownload,
@@ -616,7 +657,7 @@ export class OfflineDownloadManager {
     }
     this.reservedPaths.add(target);
     try {
-      await this.saveTransfer(job, candidateId, target, signal);
+      await this.saveTransfer(job, ref, target, signal);
     } finally {
       this.reservedPaths.delete(target);
     }
@@ -646,7 +687,7 @@ export class OfflineDownloadManager {
 
   private async transfer(
     job: OfflineDownload,
-    candidateId: string,
+    ref: MediaCandidateRef,
     filename: string,
     selectedEpisode:
       { seasonNumber: number; episodeNumber: number } | undefined,
@@ -685,13 +726,7 @@ export class OfflineDownloadManager {
     if (!existing) await mkdir(jobFolder);
     const target = existing?.target ?? join(jobFolder, name);
     try {
-      await this.saveTransfer(
-        job,
-        candidateId,
-        target,
-        signal,
-        selectedEpisode,
-      );
+      await this.saveTransfer(job, ref, target, signal, selectedEpisode);
     } catch (error) {
       if (!existing) await rmdir(jobFolder).catch(() => undefined);
       throw error;
@@ -700,7 +735,7 @@ export class OfflineDownloadManager {
 
   private async saveTransfer(
     job: OfflineDownload,
-    candidateId: string,
+    ref: MediaCandidateRef,
     target: string,
     signal: AbortSignal,
     episode?: { seasonNumber: number; episodeNumber: number },
@@ -712,7 +747,7 @@ export class OfflineDownloadManager {
     );
     let contentHash: string;
     try {
-      contentHash = await this.download(job, candidateId, temporary, signal);
+      contentHash = await this.download(job, ref, temporary, signal);
       await this.local.checkDownloadCopies(job.bytes, signal);
       if ((await realpath(dirname(target))) !== dirname(target))
         throw Error("Destination changed during download.");

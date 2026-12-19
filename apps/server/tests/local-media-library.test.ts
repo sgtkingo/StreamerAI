@@ -25,6 +25,7 @@ import {
 import { createApp } from "../src/app.js";
 import { OfflineDownloadManager } from "../src/services/offline-download-manager.js";
 import type { WebshareClient } from "../src/integrations/webshare-client.js";
+import { WebshareDownloadProvider } from "../src/integrations/webshare-download-provider.js";
 import type { AgentProvider, MetadataProvider } from "@streamer-ai/contracts";
 import { LiveContentCoordinator } from "../src/services/live-content-coordinator.js";
 import { StreamerCore } from "../src/services/streamer-core.js";
@@ -759,11 +760,7 @@ describe("local folder connector", () => {
       db.settings.set("local-files.saved-downloads", [
         { job, target, candidateId: original.candidateId },
       ]);
-      const downloads = new OfflineDownloadManager(
-        db,
-        library,
-        {} as WebshareClient,
-      );
+      const downloads = new OfflineDownloadManager(db, library, []);
       library.startScan();
       await library.waitForScan();
       expect(library.getConfig().scan).toMatchObject({
@@ -863,7 +860,7 @@ describe("local folder connector", () => {
     const downloads = new OfflineDownloadManager(
       db,
       local,
-      client,
+      [new WebshareDownloadProvider(client)],
       fetchSource,
     );
     try {
@@ -990,7 +987,7 @@ describe("local folder connector", () => {
       const downloads = new OfflineDownloadManager(
         db,
         local,
-        client,
+        [new WebshareDownloadProvider(client)],
         fetchSource,
       );
       const scanned = join(folder, "Moon.2009.mkv");
@@ -1068,7 +1065,7 @@ describe("local folder connector", () => {
       const restarted = new OfflineDownloadManager(
         db,
         local,
-        client,
+        [new WebshareDownloadProvider(client)],
         fetchSource,
       );
       expect(restarted.list("default")).toMatchObject([
