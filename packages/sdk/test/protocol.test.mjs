@@ -121,7 +121,7 @@ test("offline packs validate tracks, limits and paired episode identity", () => 
 
 test("a remote adapter declares exactly its endpoint origin", () => {
   const remote = { type: "http-json", endpoint: "https://service.example/v1" };
-  for (const category of ["metadata", "media", "subtitle"]) {
+  for (const category of ["metadata", "subtitle"]) {
     const pkg = {
       manifest: {
         ...manifest,
@@ -149,6 +149,86 @@ test("a remote adapter declares exactly its endpoint origin", () => {
     );
   }
 });
+
+test("v1 catalogs can describe media while unknown and HTTP media packages cannot run", () => {
+  const media = {
+    ...manifest,
+    category: "media",
+    permissions: { origins: ["https://service.example"] },
+  };
+  const payload = { ...catalog, plugins: [{ ...entry, manifest: media }] };
+  assert.deepEqual(parseManifest(media), media);
+  assert.deepEqual(parseCatalog(payload), payload);
+  assert.throws(() =>
+    parsePackage({
+      manifest: media,
+      adapter: { type: "http-json", endpoint: "https://service.example/v1" },
+    }),
+  );
+});
+
+for (const [id, name, origin, capabilities, searchLimit] of [
+  ["webshare", "Webshare", "https://webshare.cz", true, 100],
+  ["hellspy", "Hellspy", "https://api.hellspy.to", false, 64],
+]) {
+  test(id + " packages select exactly one trusted media protocol", () => {
+    const media = {
+      ...manifest,
+      id,
+      name,
+      version: "1.0.0",
+      category: "media",
+      permissions: { origins: [origin] },
+    };
+    const adapter = {
+      type: "media-service",
+      protocol: id + "-v1",
+      searchLimit,
+      downloads: capabilities,
+      siblingSubtitles: capabilities,
+    };
+    const pkg = { manifest: media, adapter };
+    assert.deepEqual(parsePackage(pkg), pkg);
+    for (const limit of [1, 100])
+      parsePackage({ ...pkg, adapter: { ...adapter, searchLimit: limit } });
+    for (const change of [
+      { id: "another" },
+      { name: "Another service" },
+      { category: "metadata" },
+      { permissions: { origins: ["https://other.example"] } },
+      { permissions: { origins: [origin, "https://other.example"] } },
+    ])
+      assert.throws(() =>
+        parsePackage({ ...pkg, manifest: { ...media, ...change } }),
+      );
+    for (const change of [
+      { type: "http-json" },
+      { protocol: capabilities ? "hellspy-v1" : "webshare-v1" },
+      { protocol: id + "-v2" },
+      { downloads: !capabilities },
+      { siblingSubtitles: !capabilities },
+      { downloads: Number(capabilities) },
+      { endpoint: origin + "/api" },
+      { script: "run.js" },
+      ...[0, 101, 2.5, "20", null].map((searchLimit) => ({ searchLimit })),
+    ])
+      assert.throws(() =>
+        parsePackage({ ...pkg, adapter: { ...adapter, ...change } }),
+      );
+    for (const key of Object.keys(adapter)) {
+      const partial = { ...adapter };
+      delete partial[key];
+      assert.throws(() => parsePackage({ ...pkg, adapter: partial }));
+    }
+    for (const category of ["metadata", "subtitle", "media"])
+      assert.throws(() =>
+        parsePackage({
+          manifest: { ...media, category },
+          adapter: { type: "http-json", endpoint: origin + "/api" },
+        }),
+      );
+  });
+}
 
 test("remote addresses require credential-free HTTPS on public DNS names", () => {
   assert.equal(

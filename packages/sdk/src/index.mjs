@@ -151,11 +151,69 @@ function checkTrack(track) {
   );
 }
 
+// Media packages select a host implementation. They cannot supply URLs or code.
+const mediaServices = new Map([
+  [
+    "webshare",
+    {
+      name: "Webshare",
+      origin: "https://webshare.cz",
+      protocol: "webshare-v1",
+      downloads: true,
+      siblingSubtitles: true,
+    },
+  ],
+  [
+    "hellspy",
+    {
+      name: "Hellspy",
+      origin: "https://api.hellspy.to",
+      protocol: "hellspy-v1",
+      downloads: false,
+      siblingSubtitles: false,
+    },
+  ],
+]);
+
+function checkMediaService(manifest, adapter) {
+  const service = mediaServices.get(manifest.id);
+  check(
+    service &&
+      manifest.category === "media" &&
+      manifest.name === service.name &&
+      manifest.permissions.origins[0] === service.origin,
+    "media service identity or permission",
+  );
+  fields(adapter, "media adapter", [
+    "type",
+    "protocol",
+    "searchLimit",
+    "downloads",
+    "siblingSubtitles",
+  ]);
+  check(
+    adapter.type === "media-service" &&
+      adapter.protocol === service.protocol &&
+      adapter.downloads === service.downloads &&
+      adapter.siblingSubtitles === service.siblingSubtitles,
+    "media protocol or capabilities",
+  );
+  check(
+    Number.isInteger(adapter.searchLimit) &&
+      adapter.searchLimit >= 1 &&
+      adapter.searchLimit <= 100,
+    "media search limit",
+  );
+}
+
 export function parsePackage(value) {
   fields(value, "service package", ["manifest", "adapter"]);
-  const { permissions, category } = parseManifest(value.manifest);
+  const manifest = parseManifest(value.manifest);
+  const { permissions, category } = manifest;
   const { adapter } = value;
-  if (adapter?.type === "http-json") {
+  if (category === "media" || mediaServices.has(manifest.id)) {
+    checkMediaService(manifest, adapter);
+  } else if (adapter?.type === "http-json") {
     fields(adapter, "HTTP adapter", ["type", "endpoint"]);
     check(
       assertPublicUrl(adapter.endpoint).origin === permissions.origins[0],

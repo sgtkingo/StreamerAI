@@ -66,6 +66,15 @@ Send the generated `health.request.json` to your own endpoint with a JSON
 client. Save its response and run `node "$cli" test --health-response health.json`
 to check for a healthy result matching the package version.
 
+## Maintain a media package
+
+The IDs `webshare` and `hellspy` are reserved for the two
+[host media protocols](../sdk/README.md#media-packages). To check an update,
+save the package's `manifest` and `adapter` as `manifest.json` and
+`adapter.json` in a working directory. Run `validate`, `test` and `build`
+there. The CLI only scaffolds subtitle and metadata services. Media packages
+are accepted as community contributions to the main catalog only.
+
 ## Submit a community package
 
 Choose a unique ID and set a public author name. Review the generated files.

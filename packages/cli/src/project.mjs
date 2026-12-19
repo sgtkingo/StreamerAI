@@ -106,13 +106,10 @@ function readJson(file) {
 }
 
 export function readProject() {
-  const service = parsePackage({
+  return parsePackage({
     manifest: readJson("manifest.json"),
     adapter: readJson("adapter.json"),
   });
-  if (service.manifest.category === "media")
-    throw new Error("Remote media is reserved for a future runtime.");
-  return service;
 }
 
 function checkCue(track) {
@@ -145,9 +142,9 @@ function checkCue(track) {
 }
 
 export function testProject(service, healthResponse) {
+  if (healthResponse !== undefined && service.adapter.type !== "http-json")
+    throw new Error("Health responses apply only to HTTP services.");
   if (service.adapter.type === "subtitle-pack") {
-    if (healthResponse !== undefined)
-      throw new Error("Health responses apply only to HTTP services.");
     for (const track of service.adapter.tracks) checkCue(track);
   } else if (healthResponse !== undefined) {
     const health = readJson(healthResponse);

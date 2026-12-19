@@ -55,7 +55,7 @@ out of all fields. Publisher status belongs to the reviewed catalog entry.
   or WebVTT tracks. Use a matching title and release name. Movies have null
   season and episode. Episodes use season 0 or higher and episode 1 or higher.
   Unknown years are null. Known years range from 1870 to 2200.
-- For `http-json`, use `subtitle` or `metadata`. The wire format reserves `media` for future host support. Set
+- For `http-json`, use `subtitle` or `metadata`. Set
   `adapter` to `{"type":"http-json","endpoint":"https://service.example/v1"}`
   and declare `permissions.origins` as `["https://service.example"]`.
   Only one origin is supported. URLs require HTTPS on the default port,
@@ -63,6 +63,27 @@ out of all fields. Publisher status belongs to the reviewed catalog entry.
 - Cap raw UTF-8 bytes at `MAX_PACKAGE_BYTES` (1 MiB) before parsing.
   `parsePackage` also checks the compact JSON size. Streamer validates
   actual service responses and parses subtitle cues separately.
+
+## Media packages
+
+The `media` category selects one of two protocols implemented by the host.
+Use `type: "media-service"` and all four adapter fields below. The package
+cannot provide code, a custom endpoint or credentials. Each manifest must
+declare the matching ID, name and single origin.
+
+| ID         | Name     | Origin                   | `protocol`    | `searchLimit` | `downloads` | `siblingSubtitles` |
+| ---------- | -------- | ------------------------ | ------------- | ------------: | ----------- | ------------------ |
+| `webshare` | Webshare | `https://webshare.cz`    | `webshare-v1` |           100 | true        | true               |
+| `hellspy`  | Hellspy  | `https://api.hellspy.to` | `hellspy-v1`  |            64 | false       | false              |
+
+The table gives the search limits shipped in version 1.0.0. The SDK accepts
+integer limits from 1 to 100. The host can enforce a lower provider limit.
+The capability flags are fixed by the protocol.
+
+Catalog consumers must require a community entry in the main signed catalog
+before installing either service. `parseManifest` and `parseCatalog` keep
+the v1 wire format readable independently of host support. Call
+`parsePackage` to validate the actual adapter before activation.
 
 ## Catalog consumers
 

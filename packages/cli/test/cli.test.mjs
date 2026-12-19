@@ -82,6 +82,8 @@ test("reject unsafe project names and unsupported categories, without clobbering
   for (const args of [
     ["create", "sub/service"],
     ["create", "."],
+    ["create", "webshare"],
+    ["create", "hellspy", "--category", "media"],
     ["create", "river", "--category", "agent"],
     ["create", "river", "--endpoint", "http://localhost:9000"],
     ["create", "river", "--category", "metadata"],
@@ -98,6 +100,46 @@ test("reject unsafe project names and unsupported categories, without clobbering
   assert.match(run(dir, ["validate"], 1), /manifest fields/);
   writeFileSync(file, "{");
   assert.match(run(dir, ["build"], 1), /UTF-8 JSON/);
+});
+
+test("builds reviewed media declarations without accepting a custom endpoint", (t) => {
+  const dir = sandbox(t);
+  const manifest = {
+    schemaVersion: 1,
+    sdkVersion: 1,
+    id: "hellspy",
+    name: "Hellspy",
+    version: "1.0.0",
+    author: "StreamerAI community",
+    description: "Search Hellspy.",
+    category: "media",
+    permissions: { origins: ["https://api.hellspy.to"] },
+  };
+  const adapter = {
+    type: "media-service",
+    protocol: "hellspy-v1",
+    searchLimit: 64,
+    downloads: false,
+    siblingSubtitles: false,
+  };
+  save(join(dir, "manifest.json"), manifest);
+  save(join(dir, "adapter.json"), adapter);
+  run(dir, ["validate"]);
+  run(dir, ["test"]);
+  assert.match(
+    run(dir, ["test", "--health-response", "health.json"], 1),
+    /HTTP/,
+  );
+  run(dir, ["build"]);
+  assert.deepEqual(json(join(dir, "dist", "hellspy-1.0.0.streamer.json")), {
+    manifest,
+    adapter,
+  });
+  save(join(dir, "adapter.json"), {
+    type: "http-json",
+    endpoint: "https://api.hellspy.to/",
+  });
+  run(dir, ["publish"], 1);
 });
 
 test("cue smoke test rejects empty intervals and checks WebVTT", (t) => {

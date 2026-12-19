@@ -32,9 +32,26 @@ export interface SubtitlePack {
   tracks: SubtitleTrack[];
 }
 
+export type MediaServiceAdapter = {
+  type: "media-service";
+  /** Integer from 1 to 100. The host can impose a smaller upstream limit. */
+  searchLimit: number;
+} & (
+  | {
+      protocol: "webshare-v1";
+      downloads: true;
+      siblingSubtitles: true;
+    }
+  | {
+      protocol: "hellspy-v1";
+      downloads: false;
+      siblingSubtitles: false;
+    }
+);
+
 export interface PluginPackage {
   manifest: PluginManifest;
-  adapter: HttpAdapter | SubtitlePack;
+  adapter: HttpAdapter | SubtitlePack | MediaServiceAdapter;
 }
 
 export interface CatalogEntry {
