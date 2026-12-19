@@ -71,6 +71,7 @@
 }
 .plugin-filters input,
 .plugin-filters select,
+.plugin-repository textarea,
 .plugin-repository input:not([type="checkbox"]) {
   max-width: 100%;
   min-width: 0;
@@ -81,6 +82,10 @@
   border-radius: 7px;
   color: var(--white);
   font-size: 13px;
+}
+.plugin-repository textarea {
+  font: inherit;
+  resize: vertical;
 }
 .plugin-error,
 .service-market [role="alert"] {

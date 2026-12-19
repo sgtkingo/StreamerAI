@@ -3,6 +3,7 @@ import { safeErrorMessage, type StreamerApi } from "../api/client";
 import type { PluginAction, PluginCatalog } from "../api/plugins";
 import { IntegrationManager } from "./IntegrationManager";
 import { AdminIcon, AdminNote } from "./AdminUI";
+import { MarketplaceLauncher } from "./MarketplaceLauncher";
 import { clearPluginLink, offerStatus, readPluginLink } from "./pluginCatalog";
 import { BrowsePlugins, PluginCards } from "./PluginCards";
 import { PluginRepositories } from "./PluginRepositories";
@@ -268,6 +269,19 @@ export function ServiceManager({
               </div>
             )}
           </div>
+          {tab === "Marketplace" && (
+            <MarketplaceLauncher
+              busy={busy}
+              onSelect={({ path, link: selection }) => {
+                if (selection === "cloud") {
+                  onCloud?.();
+                  return;
+                }
+                window.history.replaceState(window.history.state, "", path);
+                setLink(selection);
+              }}
+            />
+          )}
           {((!catalog && !error) || busy) && (
             <p role="status">
               {busy ? "Applying changes…" : "Loading services…"}

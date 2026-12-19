@@ -1,6 +1,49 @@
 import { expect, it } from "vitest";
 import type { InstalledPlugin, PluginOffer } from "../api/plugins";
-import { offerStatus, publisherName, readPluginLink } from "./pluginCatalog";
+import {
+  offerStatus,
+  publisherName,
+  readMarketplacePath,
+  readPluginLink,
+} from "./pluginCatalog";
+
+it("accepts only canonical relative installation paths from the public marketplace", () => {
+  const signed =
+    "/admin?tab=services&plugin=sample&version=1.2.3&repo=official";
+  const bundled = "/admin?tab=services&bundle=local-files";
+  const cloud = "/admin?tab=cloud";
+  expect(readMarketplacePath(signed)?.link).toEqual({
+    repo: "official",
+    id: "sample",
+    version: "1.2.3",
+  });
+  expect(readMarketplacePath(bundled)?.link).toEqual({ bundle: "local-files" });
+  expect(readMarketplacePath(cloud)?.link).toBe("cloud");
+  for (const invalid of [
+    null,
+    [signed],
+    "/admin?tab=devices",
+    "https://example.org" + signed,
+    "//example.org" + signed,
+    "/path/.." + signed,
+    signed + "#",
+    signed + "&action=install",
+    signed + "&repo=official",
+    signed + "\n",
+    signed.replace("sample", "%73ample"),
+    signed.replace("official", "custom"),
+    signed.replace("1.2.3", "1.02.3"),
+    signed.replace(
+      "version=1.2.3&repo=official",
+      "repo=official&version=1.2.3",
+    ),
+    bundled.replace("local-files", "../local-files"),
+    bundled + "&tab=services",
+    cloud + "#token",
+    cloud + "&plugin=a",
+  ])
+    expect(readMarketplacePath(invalid)).toBeUndefined();
+});
 
 it("allows only exact, unambiguous marketplace selections", () => {
   const link = "?tab=services&plugin=sample&repo=official&version=1.2.3";

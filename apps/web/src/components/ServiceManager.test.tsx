@@ -51,7 +51,10 @@ const catalog: PluginCatalog = {
   available: [offer],
 };
 const link = "/admin?tab=services&plugin=example&repo=official&version=1.0.0";
-afterEach(() => window.history.replaceState({}, "", "/"));
+afterEach(() => {
+  vi.restoreAllMocks();
+  window.history.replaceState({}, "", "/");
+});
 
 function openServices(
   state: PluginCatalog = catalog,
@@ -59,6 +62,7 @@ function openServices(
 ) {
   const user = userEvent.setup();
   const manage = vi.fn().mockResolvedValue(state);
+  const onCloud = vi.fn();
   const api = {
     getPlugins: vi.fn().mockResolvedValue(state),
     managePlugin: manage,
@@ -66,12 +70,97 @@ function openServices(
     ...overrides,
   } as unknown as StreamerApi;
   render(
-    <ServiceManager api={api} profileId="alex">
+    <ServiceManager api={api} profileId="alex" onCloud={onCloud}>
       <h2>AI agent</h2>
     </ServiceManager>,
   );
-  return { user, manage };
+  return { user, manage, onCloud };
 }
+
+it("binds only the opened public window and acknowledges one reviewed selection without sending server details", async () => {
+  const origin = "https://marketplace.streamer-ai.workers.dev";
+  const path = "/admin?tab=services&plugin=example&version=1.0.0&repo=official";
+  const postMessage = vi.fn();
+  const popup = { postMessage, closed: false } as unknown as Window;
+  const open = vi.spyOn(window, "open").mockReturnValue(popup);
+  const ready = { type: "streamerai.marketplace.ready" };
+  const select = { type: "streamerai.marketplace.select", path };
+  const send = (data: unknown, from = origin, source = popup) =>
+    fireEvent(
+      window,
+      new MessageEvent("message", { origin: from, source, data }),
+    );
+  const { user, manage } = openServices();
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  send(ready);
+  await user.click(
+    screen.getByRole("button", { name: "Open public marketplace" }),
+  );
+  expect(open).toHaveBeenCalledWith(origin + "/#streamer", "_blank");
+  send(ready, origin + ".example.org");
+  send(ready, origin, window);
+  send(select);
+  expect(postMessage).not.toHaveBeenCalled();
+  send(ready);
+  expect(postMessage.mock.calls).toEqual([
+    [{ type: "streamerai.marketplace.bound" }, origin],
+  ]);
+  send(select, "https://example.org");
+  send(select, origin, window);
+  send({ ...select, path: origin + path });
+  send({ ...select, path: path + "&action=install" });
+  send({ ...select, url: "https://example.org" });
+  expect(postMessage).toHaveBeenCalledTimes(1);
+  expect(window.location.search).toBe("");
+  send(select);
+  send(select);
+  expect(postMessage).toHaveBeenCalledTimes(2);
+  expect(postMessage).toHaveBeenLastCalledWith(
+    { type: "streamerai.marketplace.accepted" },
+    origin,
+  );
+  expect(window.location.pathname + window.location.search).toBe(path);
+  expect(
+    screen.getByRole("button", { name: "Show all services" }),
+  ).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Install" }));
+  expect(screen.getByRole("button", { name: "Confirm install" })).toBeVisible();
+  expect(manage).not.toHaveBeenCalled();
+});
+
+it("supports pasted selections when pop-ups are blocked and rejects absolute links", async () => {
+  vi.spyOn(window, "open").mockReturnValue(null);
+  const { user, manage, onCloud } = openServices({
+    ...catalog,
+    bundled: [localFolders],
+  });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  await user.click(
+    screen.getByRole("button", { name: "Open public marketplace" }),
+  );
+  expect(screen.getByText(/window was blocked/)).toBeVisible();
+  const input = screen.getByRole("textbox", { name: "Installation link" });
+  expect(input).toHaveFocus();
+  await user.paste("https://example.org/admin?tab=cloud");
+  const review = screen.getByRole("button", { name: "Review link" });
+  await user.click(review);
+  expect(screen.getByRole("alert")).toBeVisible();
+  expect(onCloud).not.toHaveBeenCalled();
+  await user.clear(input);
+  await user.paste("/admin?tab=services&bundle=local-files");
+  await user.click(review);
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(
+    screen.getByRole("article", { name: localFolders.name }),
+  ).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Open installation link" }),
+  );
+  await user.paste("/admin?tab=cloud");
+  await user.click(screen.getByRole("button", { name: "Review link" }));
+  expect(onCloud).toHaveBeenCalledOnce();
+  expect(manage).not.toHaveBeenCalled();
+});
 
 it("binds a link to the current catalog and requires explicit permission confirmation", async () => {
   window.history.replaceState(

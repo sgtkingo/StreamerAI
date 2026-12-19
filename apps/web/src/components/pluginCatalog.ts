@@ -45,6 +45,24 @@ export function clearPluginLink(url: URL) {
     url.searchParams.delete(key);
 }
 
+/** Only canonical relative links can cross the public marketplace boundary. */
+export function readMarketplacePath(path: unknown) {
+  if (path === "/admin?tab=cloud") return { path, link: "cloud" as const };
+  if (
+    typeof path !== "string" ||
+    path.length > 200 ||
+    !path.startsWith("/admin?")
+  )
+    return;
+  const link = readPluginLink(path.slice("/admin".length));
+  if (!link || link === "invalid") return;
+  const expected =
+    "bundle" in link
+      ? `/admin?tab=services&bundle=${link.bundle}`
+      : `/admin?tab=services&plugin=${link.id}&version=${link.version}&repo=official`;
+  if (path === expected) return { path, link };
+}
+
 export function publisherName(offer: PluginOffer | BundledService) {
   if ("repo" in offer && offer.repo !== "official") return "Custom";
   return offer.publisher === "official" ? "Official" : "Community";
