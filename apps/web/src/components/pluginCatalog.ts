@@ -1,4 +1,8 @@
-import type { InstalledPlugin, PluginOffer } from "../api/plugins";
+import type {
+  BundledService,
+  InstalledPlugin,
+  PluginOffer,
+} from "../api/plugins";
 
 const slug = /^[a-z][a-z0-9-]{0,79}$/;
 const release = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
@@ -27,8 +31,8 @@ export function clearPluginLink(url: URL) {
   for (const key of ["plugin", "repo", "version"]) url.searchParams.delete(key);
 }
 
-export function publisherName(offer: PluginOffer) {
-  if (offer.repo !== "official") return "Custom";
+export function publisherName(offer: PluginOffer | BundledService) {
+  if ("repo" in offer && offer.repo !== "official") return "Custom";
   return offer.publisher === "official" ? "Official" : "Community";
 }
 

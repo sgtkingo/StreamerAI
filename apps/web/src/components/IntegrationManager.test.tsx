@@ -125,6 +125,20 @@ describe("integration manager", () => {
         api={api}
         context="settings"
         managedIds={["other-example"]}
+        bundled={["webshare", "hellspy", "cloudflare-sync", "local-files"].map(
+          (id, index) => ({
+            id,
+            name: id,
+            description: "Test service",
+            version: "1.0.0",
+            author: "Team",
+            category: id === "cloudflare-sync" ? "sync" : "media",
+            publisher: index < 2 ? "community" : "official",
+            preinstalled: index >= 2,
+            installed: true,
+            connected: true,
+          }),
+        )}
       />,
     );
     await screen.findByText("Cloud sync");

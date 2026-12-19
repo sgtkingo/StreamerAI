@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type {
+  BundledService,
   InstalledPlugin,
   PluginAction,
   PluginOffer,
@@ -17,7 +18,167 @@ const categories = {
   metadata: "Movie databases",
   media: "Stream sources",
   subtitle: "Subtitle sources",
+  sync: "Sync services",
 };
+
+type Service = PluginOffer | BundledService;
+type CardListProps = PluginControls & {
+  items: Service[];
+  installed: InstalledPlugin[];
+  openBundled: (id: string) => void;
+};
+
+function description(item: Service) {
+  return "manifest" in item ? item.manifest : item;
+}
+
+function originLabel(item: Service) {
+  if ("preinstalled" in item) return "Included with StreamerAI";
+  return item.repo === "official" ? "StreamerAI catalog" : item.repo;
+}
+
+function Introduction({
+  item,
+  previous,
+}: {
+  item: Service;
+  previous?: string;
+}) {
+  const {
+    id,
+    name,
+    category,
+    version,
+    author,
+    description: summary,
+  } = description(item);
+  const publisher = publisherName(item);
+  return (
+    <>
+      <div className="integration-block__top">
+        <div className="integration-block__identity">
+          <SourceIcon providerId={id} />
+          <div>
+            <h4>
+              <bdi>{name}</bdi>
+            </h4>
+            <span className="integration-block__status">
+              {categories[category]} · {previous && <>{previous} → </>}
+              {version}
+            </span>
+          </div>
+        </div>
+        <AdminStatus tone={publisher === "Official" ? "success" : "neutral"}>
+          {publisher}
+        </AdminStatus>
+      </div>
+      <p>
+        By <bdi>{author}</bdi> · <bdi>{originLabel(item)}</bdi>
+      </p>
+      <p>
+        <bdi>{summary}</bdi>
+      </p>
+    </>
+  );
+}
+
+function BundledCard({
+  item,
+  busy,
+  perform,
+  openBundled,
+}: PluginControls & {
+  item: BundledService;
+  openBundled: (id: string) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const { name, id, version, installed, connected, preinstalled } = item;
+  const label = installed ? "Uninstall" : "Install";
+  const confirm = async () => {
+    if (
+      await perform({
+        action: installed ? "uninstall-bundled" : "install-bundled",
+        id,
+        version,
+      })
+    )
+      setConfirming(false);
+  };
+  return (
+    <article className="integration-block plugin-card" aria-label={name}>
+      <Introduction item={item} />
+      {installed && (
+        <p>
+          <AdminStatus tone={connected ? "success" : "neutral"}>
+            {preinstalled ? "Preinstalled" : "Installed"}
+            {connected && " · Connected"}
+          </AdminStatus>
+        </p>
+      )}
+      {confirming ? (
+        <div
+          className="plugin-review"
+          role="group"
+          aria-label={label + " " + name}
+        >
+          <strong>{label} for the whole household?</strong>
+          <code>
+            {id} · {version}
+          </code>
+          <p>
+            {installed
+              ? "You can reinstall this service from the local catalog."
+              : "Setup opens next. You can connect the service when ready."}
+          </p>
+          <div className="integration-block__actions">
+            <button
+              type="button"
+              className="plugin-confirm"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              Confirm {label.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {connected && !preinstalled && (
+            <p>Disconnect in Installed before uninstalling.</p>
+          )}
+          <div className="integration-block__actions">
+            {installed && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openBundled(id)}
+              >
+                {connected ? "Settings" : "Set up"}
+              </button>
+            )}
+            {!preinstalled && (
+              <button
+                type="button"
+                disabled={busy || connected}
+                className={installed ? "integration-block__remove" : undefined}
+                onClick={() => setConfirming(true)}
+              >
+                {label}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
 
 function Permissions({ origins }: { origins: string[] }) {
   if (!origins.length) return <p>No network access required.</p>;
@@ -72,35 +233,10 @@ function PluginCard({
   };
   return (
     <article className="integration-block plugin-card" aria-label={name}>
-      <div className="integration-block__top">
-        <div className="integration-block__identity">
-          <SourceIcon providerId={id} />
-          <div>
-            <h4>
-              <bdi>{name}</bdi>
-            </h4>
-            <span className="integration-block__status">
-              {categories[manifest.category]} ·{" "}
-              {status === "Update" && previous && (
-                <>{previous.manifest.version} → </>
-              )}
-              {version}
-            </span>
-          </div>
-        </div>
-        <AdminStatus
-          tone={publisherName(item) === "Official" ? "success" : "neutral"}
-        >
-          {publisherName(item)}
-        </AdminStatus>
-      </div>
-      <p>
-        By <bdi>{manifest.author}</bdi> ·{" "}
-        <bdi>{repo === "official" ? "StreamerAI catalog" : repo}</bdi>
-      </p>
-      <p>
-        <bdi>{manifest.description}</bdi>
-      </p>
+      <Introduction
+        item={item}
+        previous={status === "Update" ? previous?.manifest.version : undefined}
+      />
       {manifest.category === "media" && (
         <p>
           Direct streaming from external media add-ons is not available yet.
@@ -229,43 +365,43 @@ function PluginCard({
   );
 }
 
-export function PluginCards({
-  items,
-  ...props
-}: PluginControls & {
-  items: PluginOffer[];
-  installed: InstalledPlugin[];
-}) {
+export function PluginCards({ items, ...props }: CardListProps) {
   return (
     <div className="integration-group__cards">
-      {items.map((item) => (
-        <PluginCard
-          key={[item.repo, item.manifest.id, item.artifact.sha256].join("/")}
-          item={item}
-          {...props}
-        />
-      ))}
+      {items.map((item) =>
+        "preinstalled" in item ? (
+          <BundledCard
+            key={[item.id, item.version, item.installed, item.connected].join(
+              "/",
+            )}
+            item={item}
+            {...props}
+          />
+        ) : (
+          <PluginCard
+            key={[item.repo, item.manifest.id, item.artifact.sha256].join("/")}
+            item={item}
+            {...props}
+          />
+        ),
+      )}
     </div>
   );
 }
 
-export function BrowsePlugins({
-  items,
-  ...props
-}: PluginControls & {
-  items: PluginOffer[];
-  installed: InstalledPlugin[];
-}) {
+export function BrowsePlugins({ items, ...props }: CardListProps) {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [publisher, setPublisher] = useState("");
   const choices = Object.entries(categories).filter(([id]) =>
-    items.some((item) => item.manifest.category === id),
+    items.some((item) => description(item).category === id),
   );
   const activeCategory = choices.some(([id]) => id === category)
     ? category
     : "";
   const filtered = items.filter((item) => {
-    const { manifest } = item;
+    const manifest = description(item);
+    if (publisher && publisherName(item) !== publisher) return false;
     if (activeCategory && manifest.category !== activeCategory) return false;
     return [
       manifest.id,
@@ -273,7 +409,7 @@ export function BrowsePlugins({
       manifest.author,
       manifest.description,
       publisherName(item),
-      item.repo === "official" ? "StreamerAI catalog" : item.repo,
+      originLabel(item),
     ].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
   });
   return (
@@ -297,6 +433,16 @@ export function BrowsePlugins({
               {label}
             </option>
           ))}
+        </select>
+        <select
+          aria-label="Publisher"
+          value={publisher}
+          onChange={(event) => setPublisher(event.target.value)}
+        >
+          <option value="">All publishers</option>
+          <option>Official</option>
+          <option>Community</option>
+          <option>Custom</option>
         </select>
       </div>
       {filtered.length ? (

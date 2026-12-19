@@ -621,7 +621,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
           )}
           {section === "services" &&
             (first ? (
-              <ServiceManager api={api} profileId={first.id}>
+              <ServiceManager
+                api={api}
+                profileId={first.id}
+                onCloud={() => selectSection("cloud")}
+              >
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
                   <AgentBackendSettings api={api} profileId={first.id} />

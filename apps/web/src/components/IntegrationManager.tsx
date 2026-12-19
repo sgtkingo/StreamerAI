@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
 import { resolveMediaSourceOrder } from "@streamer-ai/contracts";
 import type {
@@ -8,6 +8,8 @@ import type {
   StreamerApi,
 } from "../api/client";
 import { safeErrorMessage } from "../api/client";
+import type { BundledService } from "../api/plugins";
+import { publisherName } from "./pluginCatalog";
 import { InfoTip } from "./InfoTip";
 import { SourceIcon } from "./SourceIcon";
 import { LocalFolderSettings } from "./LocalFolderSettings";
@@ -17,16 +19,14 @@ import { useToasts } from "./ToastProvider";
 
 type SourceCategory = IntegrationCatalogItem["category"];
 
-function BundledPublisher({ id }: { id: string }) {
-  const label =
-    id === "webshare" || id === "hellspy"
-      ? "Community"
-      : id === "local-files" || id === "cloudflare-sync"
-        ? "Official · Preinstalled"
-        : id === "tmdb"
-          ? "Official"
-          : null;
-  return label && <span className="service-publisher">{label}</span>;
+function BundledPublisher({ service }: { service?: BundledService }) {
+  if (!service) return null;
+  return (
+    <span className="service-publisher">
+      {publisherName(service)}
+      {service.preinstalled && " · Preinstalled"}
+    </span>
+  );
 }
 
 const groups: {
@@ -126,6 +126,8 @@ function connectionError(id: string, code: string): string {
 interface IntegrationManagerProps {
   api: StreamerApi;
   managedIds?: readonly string[];
+  bundled?: readonly BundledService[];
+  setupRequest?: { id: string };
   context: "onboarding" | "settings";
   profileId?: string;
   category?: "services" | "agents" | "sync";
@@ -291,6 +293,8 @@ function ActionIcon({
 export function IntegrationManager({
   api,
   managedIds,
+  bundled,
+  setupRequest,
   context,
   profileId = "default",
   category = "services",
@@ -308,12 +312,24 @@ export function IntegrationManager({
   discoveredAgentIds = null,
 }: IntegrationManagerProps) {
   const { showToast } = useToasts();
-  const [integrations, setItems] = useState<IntegrationCatalogItem[]>([
-    coreIntegration("tmdb", initialTmdbState === "connected"),
-    coreIntegration("webshare", initialWebshareState === "connected"),
-  ]);
+  const [integrations, setItems] = useState<IntegrationCatalogItem[]>(() =>
+    api.getPlugins
+      ? []
+      : [
+          coreIntegration("tmdb", initialTmdbState === "connected"),
+          coreIntegration("webshare", initialWebshareState === "connected"),
+        ],
+  );
+  const bundledById = new Map(bundled?.map((service) => [service.id, service]));
+  const installedVersion = bundled
+    ?.filter((service) => service.installed)
+    .map((service) => service.id)
+    .join(",");
   const items = integrations.filter(
-    (item) => !item.managed && !managedIds?.includes(item.id),
+    (item) =>
+      !item.managed &&
+      !managedIds?.includes(item.id) &&
+      bundledById.get(item.id)?.installed !== false,
   );
   const [addedIds, setAddedIds] = useState<string[]>([]);
   const [sourceOrder, setSourceOrder] = useState<string[]>([]);
@@ -384,7 +400,7 @@ export function IntegrationManager({
     return () => {
       active = false;
     };
-  }, [api, profileId]);
+  }, [api, profileId, installedVersion]);
 
   useEffect(() => {
     let active = true;
@@ -396,6 +412,7 @@ export function IntegrationManager({
         .then((response) => {
           if (!active || requestRevision !== revision) return;
           setItems((current) => {
+            if (api.getPlugins) return response.items;
             const byId = new Map(current.map((item) => [item.id, item]));
             for (const item of response.items) byId.set(item.id, item);
             return [...byId.values()];
@@ -417,7 +434,7 @@ export function IntegrationManager({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("streamer:household-changed", onFocus);
     };
-  }, [api, discoveryRevision, profileId]);
+  }, [api, discoveryRevision, profileId, installedVersion]);
 
   useEffect(() => {
     if (category === "agents" || !api.getAccount) return;
@@ -575,7 +592,7 @@ export function IntegrationManager({
         discoveredAgentIds.includes(item.id)),
   );
 
-  const openSetup = (id: string) => {
+  const openSetup = useCallback((id: string | null) => {
     setExpandedId((current) => (current === id ? null : id));
     setConfirmId(null);
     setMessage(null);
@@ -584,7 +601,33 @@ export function IntegrationManager({
     setPassword("");
     setShowToken(false);
     setShowPassword(false);
-  };
+  }, []);
+
+  const handled = useRef<typeof setupRequest>();
+  const uninstalled =
+    expandedId && bundledById.get(expandedId)?.installed === false;
+  const setupAvailable = items.some((item) => item.id === setupRequest?.id);
+  const setupVisible = setupRequest && visibleIds.has(setupRequest.id);
+  useEffect(() => {
+    if (uninstalled) openSetup(null);
+  }, [uninstalled, openSetup]);
+
+  useEffect(() => {
+    if (!setupRequest || !setupAvailable || setupRequest === handled.current)
+      return;
+    const { id } = setupRequest;
+    if (!setupVisible) {
+      setAddedIds((current) =>
+        current.includes(id) ? current : [...current, id],
+      );
+      return;
+    }
+    handled.current = setupRequest;
+    setPicker(null);
+    // Keep an unfinished connection form intact when switching from Marketplace.
+    if (!expandedId) openSetup(id);
+    document.getElementById("service-card-" + id)?.focus();
+  }, [setupRequest, setupAvailable, setupVisible, expandedId, openSetup]);
 
   const openAgentSettings = () => {
     const opening = expandedId !== "ollama";
@@ -996,6 +1039,8 @@ export function IntegrationManager({
                       className={`integration-block${item.id === "cloudflare-sync" ? " integration-block--cloud-sync" : ""}${dropTarget === item.id ? " integration-block--drop-target" : ""}${draggedSource === item.id ? " integration-block--dragging" : ""}`}
                       key={item.id}
                       data-source-id={item.id}
+                      id={managedIds ? "service-card-" + item.id : undefined}
+                      tabIndex={managedIds ? -1 : undefined}
                       onDragOver={(event) => {
                         if (
                           draggedSource &&
@@ -1159,7 +1204,9 @@ export function IntegrationManager({
                                         ? "Planned"
                                         : "Ready to connect"}
                             </span>
-                            {managedIds && <BundledPublisher id={item.id} />}
+                            <BundledPublisher
+                              service={bundledById.get(item.id)}
+                            />
                           </div>
                         </div>
                         <div className="integration-block__actions">
@@ -1596,7 +1643,9 @@ export function IntegrationManager({
                             <strong>{item.name}</strong>
                             <small>
                               {item.planned ? "Planned · " : ""}
-                              {managedIds && <BundledPublisher id={item.id} />}
+                              <BundledPublisher
+                                service={bundledById.get(item.id)}
+                              />
                               {item.description}
                             </small>
                           </span>

@@ -32,14 +32,33 @@ export interface InstalledPlugin extends PluginOffer {
   rollbackOrigins: string[];
 }
 
+export interface BundledService {
+  id: string;
+  name: string;
+  description: string;
+  category: "media" | "metadata" | "sync";
+  publisher: "official" | "community";
+  author: string;
+  version: string;
+  preinstalled: boolean;
+  installed: boolean;
+  connected: boolean;
+}
+
 export interface PluginCatalog {
   repositories: PluginRepository[];
   available: PluginOffer[];
   installed: InstalledPlugin[];
+  bundled?: BundledService[];
 }
 
 export type PluginAction =
   | { action: "refresh"; repo?: string }
+  | {
+      action: "install-bundled" | "uninstall-bundled";
+      id: string;
+      version: string;
+    }
   | { action: "add-repository"; repo: string; url: string; publicKey: string }
   | { action: "remove-repository"; repo: string }
   | {

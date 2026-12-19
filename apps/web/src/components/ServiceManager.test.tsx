@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StreamerApi } from "../api/client";
 import type {
+  BundledService,
   InstalledPlugin,
   PluginCatalog,
   PluginOffer,
@@ -52,13 +53,17 @@ const catalog: PluginCatalog = {
 const link = "/admin?tab=services&plugin=example&repo=official&version=1.0.0";
 afterEach(() => window.history.replaceState({}, "", "/"));
 
-function openServices(state: PluginCatalog = catalog) {
+function openServices(
+  state: PluginCatalog = catalog,
+  overrides: Partial<StreamerApi> = {},
+) {
   const user = userEvent.setup();
   const manage = vi.fn().mockResolvedValue(state);
   const api = {
     getPlugins: vi.fn().mockResolvedValue(state),
     managePlugin: manage,
     getIntegrations: vi.fn().mockResolvedValue({ items: [] }),
+    ...overrides,
   } as unknown as StreamerApi;
   render(
     <ServiceManager api={api} profileId="alex">
@@ -79,7 +84,11 @@ it("binds a link to the current catalog and requires explicit permission confirm
   expect(
     await screen.findByRole("tab", { name: "Marketplace", selected: true }),
   ).toBeVisible();
-  expect(await screen.findByText("Community")).toBeVisible();
+  expect(
+    await within(
+      await screen.findByRole("article", { name: "Example subtitles" }),
+    ).findByText("Community"),
+  ).toBeVisible();
   expect(screen.queryByRole("heading", { name: "AI agent" })).toBeNull();
   expect(manage).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Install" }));
@@ -243,9 +252,169 @@ it("filters one catalog by publisher and never honors custom claims to official 
   const tab = screen.getByRole("tab", { name: "Installed" });
   fireEvent.keyDown(tab, { key: "ArrowRight" });
   expect(screen.getByRole("tab", { name: "Marketplace" })).toHaveFocus();
-  expect(await screen.findByText("Community")).toBeVisible();
-  expect(screen.getByText("Custom")).toBeVisible();
+  expect(
+    await screen.findByRole("article", { name: "Example subtitles" }),
+  ).toHaveTextContent("Community");
+  expect(
+    screen.getByRole("article", { name: "Other subtitles" }),
+  ).toHaveTextContent("Custom");
   await user.type(screen.getByRole("searchbox"), "custom");
-  expect(screen.queryByText("Community")).toBeNull();
-  expect(screen.getByText("Custom")).toBeVisible();
+  expect(
+    screen.queryByRole("article", { name: "Example subtitles" }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("article", { name: "Other subtitles" }),
+  ).toHaveTextContent("Custom");
+});
+
+const webshare: BundledService = {
+  id: "webshare",
+  name: "Webshare",
+  version: "1.0.0",
+  author: "Community team",
+  description: "Video files",
+  category: "media",
+  publisher: "community",
+  preinstalled: false,
+  installed: true,
+  connected: false,
+};
+const localFolders: BundledService = {
+  ...webshare,
+  id: "local-files",
+  name: "Local folders and data",
+  publisher: "official",
+  preinstalled: true,
+};
+
+it("filters bundled and signed services together and protects connected or fixed services", async () => {
+  const { user, manage } = openServices({
+    ...catalog,
+    bundled: [{ ...webshare, connected: true }, localFolders],
+  });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const localCard = within(
+    await screen.findByRole("article", { name: localFolders.name }),
+  );
+  expect(localCard.getByText("Preinstalled")).toBeVisible();
+  expect(localCard.queryByRole("button", { name: "Uninstall" })).toBeNull();
+  const communityCard = within(
+    screen.getByRole("article", { name: webshare.name }),
+  );
+  expect(
+    communityCard.getByRole("button", { name: "Uninstall" }),
+  ).toBeDisabled();
+  expect(communityCard.getByText(/Disconnect in Installed/)).toBeVisible();
+  const filter = screen.getByRole("combobox", { name: "Publisher" });
+  await user.selectOptions(filter, "Official");
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(
+    screen.getByRole("article", { name: localFolders.name }),
+  ).toBeVisible();
+  await user.selectOptions(filter, "Community");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  await user.selectOptions(
+    screen.getByRole("combobox", { name: "Category" }),
+    "media",
+  );
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("article", { name: webshare.name })).toBeVisible();
+  expect(manage).not.toHaveBeenCalled();
+});
+
+it("removes a disconnected built-in from the picker and restores its setup without automatic connection", async () => {
+  const bundled = { ...catalog, bundled: [webshare] };
+  const removed = { ...catalog, bundled: [{ ...webshare, installed: false }] };
+  const integrated = {
+    id: "webshare",
+    name: "Webshare",
+    category: "media",
+    description: "Files",
+    configured: false,
+    planned: false,
+    selected: false,
+    setup: { documentationUrl: null },
+  };
+  const getIntegrations = vi.fn().mockResolvedValue({ items: [integrated] });
+  const connectWebshare = vi.fn();
+  const { user, manage } = openServices(bundled, {
+    getIntegrations,
+    connectWebshare,
+  });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const card = within(await screen.findByRole("article", { name: "Webshare" }));
+  await user.click(card.getByRole("button", { name: "Uninstall" }));
+  expect(manage).not.toHaveBeenCalled();
+  getIntegrations.mockResolvedValue({ items: [] });
+  manage.mockResolvedValueOnce(removed);
+  await user.click(card.getByRole("button", { name: "Confirm uninstall" }));
+  expect(manage).toHaveBeenLastCalledWith({
+    action: "uninstall-bundled",
+    id: "webshare",
+    version: "1.0.0",
+  });
+  await user.click(screen.getByRole("tab", { name: "Installed" }));
+  const streams = within(
+    screen.getByRole("region", { name: "Stream sources" }),
+  );
+  await user.click(
+    streams.getByRole("button", { name: /Choose a stream source/ }),
+  );
+  expect(streams.queryByText("Webshare")).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const restored = within(
+    await screen.findByRole("article", { name: "Webshare" }),
+  );
+  await user.click(restored.getByRole("button", { name: "Install" }));
+  getIntegrations.mockResolvedValue({ items: [integrated] });
+  await user.click(restored.getByRole("button", { name: "Confirm install" }));
+  expect(manage).toHaveBeenLastCalledWith({
+    action: "install-bundled",
+    id: "webshare",
+    version: "1.0.0",
+  });
+  expect(await streams.findByLabelText(/Username/)).toBeVisible();
+  expect(connectWebshare).not.toHaveBeenCalled();
+});
+
+it("accepts an exact version of a shipped service in the official catalog link", async () => {
+  window.history.replaceState({}, "", link.replace("example", "webshare"));
+  const { manage } = openServices({
+    ...catalog,
+    bundled: [{ ...webshare, installed: false }],
+  });
+  expect(
+    await screen.findByRole("article", { name: "Webshare" }),
+  ).toBeVisible();
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(manage).not.toHaveBeenCalled();
+});
+
+it("unlocks the local uninstall action after the owner disconnects the service", async () => {
+  const { user, manage } = openServices(
+    { ...catalog, bundled: [{ ...webshare, connected: true }] },
+    {
+      getIntegrations: vi.fn().mockResolvedValue({
+        items: [
+          {
+            id: "webshare",
+            name: "Webshare",
+            category: "media",
+            description: "Video files",
+            setup: { documentationUrl: null },
+            planned: false,
+            selected: false,
+            configured: true,
+          },
+        ],
+      }),
+      disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+    },
+  );
+  await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+  await user.click(screen.getByRole("button", { name: "Disconnect now" }));
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const card = within(await screen.findByRole("article", { name: "Webshare" }));
+  expect(card.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+  expect(manage).not.toHaveBeenCalled();
 });

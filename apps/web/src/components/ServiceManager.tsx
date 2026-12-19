@@ -14,6 +14,8 @@ type Tab = (typeof tabs)[number];
 
 const results = {
   install: "Service installed.",
+  "install-bundled": "Service installed.",
+  "uninstall-bundled": "Service uninstalled.",
   uninstall: "Service uninstalled.",
   enable: "Service enabled.",
   disable: "Service disabled.",
@@ -25,10 +27,12 @@ const results = {
 export function ServiceManager({
   api,
   profileId,
+  onCloud,
   children,
 }: {
   api: StreamerApi;
   profileId: string;
+  onCloud?: () => void;
   children: ReactNode;
 }) {
   const available = !!api.getPlugins && !!api.managePlugin;
@@ -42,6 +46,7 @@ export function ServiceManager({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [setupRequest, setSetupRequest] = useState<{ id: string }>();
   const { showToast } = useToasts();
   useUpdatePending(busy);
 
@@ -76,6 +81,28 @@ export function ServiceManager({
     if (catalog) setError("");
   };
 
+  const openBundled = (id: string) => {
+    if (id === "cloudflare-sync" && onCloud) {
+      onCloud();
+      return;
+    }
+    setSetupRequest({ id });
+    selectTab("Installed");
+  };
+
+  const connectionChanged = (id: string, connected: boolean) => {
+    setCatalog((current) =>
+      !current?.bundled
+        ? current
+        : {
+            ...current,
+            bundled: current.bundled.map((service) =>
+              service.id === id ? { ...service, connected } : service,
+            ),
+          },
+    );
+  };
+
   const perform = async (action: PluginAction) => {
     if (busy || !api.managePlugin) return false;
     setError("");
@@ -90,6 +117,7 @@ export function ServiceManager({
       )
         showToast("Service catalog refreshed.", "success");
       if (action.action === "install") selectTab("Installed");
+      if (action.action === "install-bundled") openBundled(action.id);
       return true;
     } catch (reason) {
       const message = safeErrorMessage(reason);
@@ -106,17 +134,24 @@ export function ServiceManager({
     catalog?.available.filter(
       (item) => offerStatus(item, installed) === "Update",
     ) ?? [];
+  const marketplace = [
+    ...(catalog?.bundled ?? []),
+    ...(catalog?.available ?? []),
+  ];
   const requested =
     link &&
     link !== "invalid" &&
-    catalog?.available.find(
-      (item) =>
-        item.repo === link.repo &&
-        item.manifest.id === link.id &&
-        item.manifest.version === link.version,
+    marketplace.find((item) =>
+      "manifest" in item
+        ? item.repo === link.repo &&
+          item.manifest.id === link.id &&
+          item.manifest.version === link.version
+        : link.repo === "official" &&
+          item.id === link.id &&
+          item.version === link.version,
     );
   const controls = { busy, perform };
-  const cards = { ...controls, installed };
+  const cards = { ...controls, installed, openBundled };
   const canRefresh = catalog?.repositories.some(
     (repo) => repo.status !== "unconfigured",
   );
@@ -193,6 +228,9 @@ export function ServiceManager({
             context="settings"
             profileId={profileId}
             managedIds={installed.map((item) => item.manifest.id)}
+            bundled={catalog?.bundled}
+            setupRequest={setupRequest}
+            onConnectionChange={connectionChanged}
           />
           {installed.length > 0 && (
             <section
@@ -267,8 +305,8 @@ export function ServiceManager({
                         </button>
                       </div>
                     </>
-                  ) : catalog.available.length ? (
-                    <BrowsePlugins items={catalog.available} {...cards} />
+                  ) : marketplace.length ? (
+                    <BrowsePlugins items={marketplace} {...cards} />
                   ) : (
                     <p>
                       {canRefresh
