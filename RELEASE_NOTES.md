@@ -6,6 +6,26 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+### Added
+
+- Manage services in **Administration → Services**. Browse bundled services
+  and signed Marketplace catalogs, review permissions and install or remove
+  add-ons. Bundled services work offline. Remote catalogs require a trusted
+  public key on the server.
+- Search and play files from FTP, FTPS, SFTP and SMB shares with read-only
+  access. Docker Compose includes rclone. For a native server, install
+  rclone 1.76.1 on the server's PATH or set `STREAMERAI_RCLONE_PATH`.
+- Choose how long a local model stays loaded after a request under
+  **Services → Installed → AI agent → Local Agent**. The default is
+  15 minutes for both StreamerAI Inference and Ollama.
+
+### Improved
+
+- Follow-ups like “show me the second one” use the order of the cards on
+  screen. When you select a known title, StreamerAI checks its original
+  catalog directly. You can also correct the year, switch between a film
+  and a series, or ask for a sequel.
+
 ### Fixed
 
 - Windows, Android and browser clients reload after activating a web update.
