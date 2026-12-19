@@ -6123,7 +6123,7 @@ textarea:not(:disabled):hover {
   overflow: visible;
 }
 
-.discovery-chat__mark.is-searching::before {
+.discovery-chat__mark:is(.is-searching, .is-dozing)::before {
   position: absolute;
   z-index: -1;
   inset: -30px;
@@ -6144,6 +6144,61 @@ textarea:not(:disabled):hover {
 .discovery-chat__mark-star {
   position: relative;
   z-index: 1;
+}
+
+.discovery-chat__sleep {
+  position: absolute;
+  bottom: calc(100% - 6px);
+  left: 3px;
+  pointer-events: none;
+  color: #f1d9ff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  text-shadow:
+    0 1px 3px #241531,
+    0 0 8px #c490ed;
+}
+
+.discovery-chat__sleep > span {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  animation: discovery-chat-doze 2.85s linear infinite;
+}
+
+.discovery-chat__sleep > span:nth-child(2) {
+  animation-delay: -950ms;
+  transform: translate(-8px, -11px);
+}
+
+.discovery-chat__sleep > span:nth-child(3) {
+  animation-delay: -1900ms;
+  transform: translate(-13px, -24px) scale(1.15);
+}
+
+@media (max-width: 480px) {
+  .discovery-chat__sleep {
+    scale: 0.78;
+  }
+}
+
+@keyframes discovery-chat-doze {
+  0% {
+    opacity: 0;
+    transform: translate(2px, 4px) scale(0.55) rotate(-12deg);
+  }
+  18%,
+  65% {
+    opacity: 1;
+  }
+  45% {
+    transform: translate(-10px, -14px) scale(0.9) rotate(8deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-16px, -38px) scale(1.2) rotate(-8deg);
+  }
 }
 
 .discovery-chat__orbit {
@@ -6633,6 +6688,8 @@ textarea:not(:disabled):hover {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .discovery-chat__mark.is-dozing::before,
+  .discovery-chat__sleep > span,
   .discovery-chat__quick-field {
     animation: none;
   }
