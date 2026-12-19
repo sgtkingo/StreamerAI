@@ -657,6 +657,7 @@ export class WebshareClient {
       requestSignal.throwIfAborted();
       const response = await this.#fetch(`${this.#baseUrl}/${endpoint}/`, {
         method: "POST",
+          redirect: "manual",
         headers: {
           accept: "text/xml; charset=UTF-8",
           "content-type": "application/x-www-form-urlencoded; charset=UTF-8",

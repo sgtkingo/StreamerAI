@@ -27,6 +27,7 @@ export interface PlaybackTicketStore {
   markStarted(grantId: string): boolean;
   revoke(grantId: string): boolean;
   revokeActive(): void;
+  revokeProvider?(id: string): void;
   /** True while a playback ticket is live (someone is watching). */
   hasActive?(): boolean;
   onRevoke?(listener: () => void): () => void;
@@ -142,5 +143,9 @@ export class InMemoryPlaybackTicketStore implements PlaybackTicketStore {
   revokeActive(): void {
     this.#active = null;
     for (const listener of this.revokeListeners) listener();
+  }
+
+  revokeProvider(id: string) {
+    if (this.#active?.providerId === id) this.revokeActive();
   }
 }

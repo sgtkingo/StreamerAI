@@ -324,6 +324,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const playbackMediaEngine =
     options.playbackMediaEngine ?? new FfmpegPlaybackMediaEngine();
   const localMediaLibrary = new LocalMediaLibrary(database, now);
+  const officialKey =
+    options.plugins?.officialKey ??
+    process.env.STREAMERAI_MARKETPLACE_PUBLIC_KEY;
   const mediaServices = createBundledMediaServices(
     {
       secretStore: stores.secretStore,
@@ -331,14 +334,19 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       profileExists: (profileId) => database.profiles.get(profileId) !== null,
       fetch: options.providerFetch ?? defaultProviderFetch(),
       now,
-      issuePlaybackTicket: (input) => playbackTicketStore.issue(input),
+      mediaSignal: (id) => bundled.lifetime(id),
+      searchLimit: (id) => bundled.searchLimit(id),
+      issuePlaybackTicket: (input) => {
+        bundled.lifetime(input.providerId).throwIfAborted();
+        return playbackTicketStore.issue(input);
+      },
       probeMedia: (url) => playbackMediaEngine.probe(url),
       diagnostic: (event) => logDiscoveryEvent(app.log, event),
       externalSubtitleSource: options.externalSubtitleSource,
     },
     options.bundledMediaServices,
   );
-  const bundled = new BundledServices(
+  const bundled: BundledServices = new BundledServices(
     database,
     stores.integrationStateStore,
     new Set([
@@ -348,6 +356,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     () =>
       accountSync?.status(database.accounts.getHousehold().id).configured ===
       true,
+    !!officialKey,
+    (id) => {
+      playbackTicketStore.revokeProvider?.(id);
+      offlineDownloads.cancelProvider(id);
+    },
   );
   stores.integrationStateStore = bundled.activeStore();
   const offlineDownloads = new OfflineDownloadManager(
@@ -355,8 +368,14 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     localMediaLibrary,
     [...mediaServices.downloads, ...(options.downloadProviders ?? [])],
     globalThis.fetch,
-    (id) => bundled.available(id),
+    (id) => bundled.downloads(id),
   );
+  const playbackFor = (id: string) => {
+    const policy = mediaServices.playbackFor(id);
+    if (!policy?.siblingSubtitles || bundled.siblingSubtitles(id))
+      return policy;
+    return { ...policy, siblingSubtitles: undefined };
+  };
   const metadata = new AdapterRegistry("metadata", [
     new TmdbMetadataProvider({
       client: new TmdbApiClient({
@@ -835,9 +854,8 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     now,
     settings: database.settings,
     reserved: providerIds,
-    officialKey:
-      options.plugins?.officialKey ??
-      process.env.STREAMERAI_MARKETPLACE_PUBLIC_KEY,
+    officialKey,
+    media: bundled,
     officialUrl:
       options.plugins?.officialUrl ??
       (process.env.STREAMERAI_MARKETPLACE_URL || undefined),
@@ -1254,6 +1272,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     },
     isManaged: (id) => runtime.has(id),
     isInstalled: (id) => bundled.available(id),
+    managedMedia: (id, profile) => bundled.managedMedia(id, profile),
   });
   registerContentRoutes(app, {
     core,
@@ -1327,9 +1346,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         },
       );
     },
-    mediaServices.playbackFor,
+    playbackFor,
     new MultiSourceExternalSubtitleService({
-      playbackFor: mediaServices.playbackFor,
+      playbackFor,
       get providers() {
         return runtime.subtitles;
       },

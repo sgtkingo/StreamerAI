@@ -37,6 +37,7 @@ import {
 const CONNECTOR_VERSION = "0.1.0";
 
 export interface WebshareMediaProviderOptions {
+  searchLimit?: () => number;
   client: WebshareClient;
   /** Stores the direct URL ephemerally and returns a same-origin ticket path. */
   issuePlaybackTicket: (input: PlaybackTicketInput) => Promise<string> | string;
@@ -68,6 +69,7 @@ function isVideoType(type: string | null): boolean {
 export class WebshareMediaProvider implements MediaProvider {
   readonly #diagnostic: DiscoveryDiagnosticSink | undefined;
   readonly #client: WebshareClient;
+  readonly #searchLimit: () => number;
   readonly #issuePlaybackTicket: WebshareMediaProviderOptions["issuePlaybackTicket"];
   readonly #probeMedia: WebshareMediaProviderOptions["probeMedia"];
   readonly #now: () => Date;
@@ -86,6 +88,7 @@ export class WebshareMediaProvider implements MediaProvider {
   constructor(options: WebshareMediaProviderOptions) {
     this.#diagnostic = options.diagnostic;
     this.#client = options.client;
+    this.#searchLimit = options.searchLimit ?? (() => 100);
     this.#issuePlaybackTicket = options.issuePlaybackTicket;
     this.#probeMedia = options.probeMedia;
     this.#now = options.now ?? (() => new Date());
@@ -166,7 +169,10 @@ export class WebshareMediaProvider implements MediaProvider {
     });
     const result = await this.#client
       .forProfile(context.profileId ?? "default")
-      .search({ query, limit: request.limit }, context.signal);
+      .search(
+        { query, limit: Math.min(request.limit, this.#searchLimit()) },
+        context.signal,
+      );
     return this.#candidates(
       result.items,
       request.seasonNumber,
@@ -182,7 +188,11 @@ export class WebshareMediaProvider implements MediaProvider {
     const result = await this.#client
       .forProfile(context.profileId ?? "default")
       .search(
-        { query: request.query, limit: request.limit, offset: request.offset },
+        {
+          query: request.query,
+          limit: Math.min(request.limit, this.#searchLimit()),
+          offset: request.offset,
+        },
         context.signal,
       );
     return this.#candidates(result.items, null, null);

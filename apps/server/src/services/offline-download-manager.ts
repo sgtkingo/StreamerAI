@@ -68,6 +68,7 @@ const safeName = (name: string) =>
 export class OfflineDownloadManager {
   private jobs = new Map<string, OfflineDownload>();
   private controllers = new Map<string, AbortController>();
+  private jobProviders = new Map<string, string>();
   private running = new Map<string, Promise<void>>();
   private saved = new Map<string, SavedDownload>();
   private preferred: PreferredSourceStore;
@@ -208,6 +209,7 @@ export class OfflineDownloadManager {
 
   private enqueue(
     job: OfflineDownload,
+    providerId: string,
     transfer: (signal: AbortSignal) => Promise<void>,
   ) {
     const key = savedKey(job);
@@ -222,6 +224,7 @@ export class OfflineDownloadManager {
     const controller = new AbortController();
     this.jobs.set(job.id, job);
     this.controllers.set(job.id, controller);
+    this.jobProviders.set(job.id, providerId);
     job.queued = true;
     const task = new Promise<void>((resolve) => {
       const start = () => {
@@ -254,6 +257,7 @@ export class OfflineDownloadManager {
       this.drain();
     }).finally(() => {
       this.controllers.delete(job.id);
+      this.jobProviders.delete(job.id);
       this.running.delete(job.id);
     });
     this.running.set(job.id, task);
@@ -352,7 +356,7 @@ export class OfflineDownloadManager {
       totalBytes: source.sizeBytes,
       error: null,
     };
-    return this.enqueue(job, (signal) =>
+    return this.enqueue(job, source.providerId, (signal) =>
       this.transfer(
         job,
         { providerId: source.providerId, candidateId: source.candidateId },
@@ -428,9 +432,16 @@ export class OfflineDownloadManager {
     };
     if (this.saved.get(savedKey(key)) !== existing)
       throw Error("This download has changed.");
-    return this.enqueue(job, (signal) =>
+    if (!this.supports(provider.id))
+      throw new Error("Source is no longer installed.");
+    return this.enqueue(job, provider.id, (signal) =>
       this.transferDirect(job, ref, file.name, signal, existing),
     );
+  }
+
+  cancelProvider(providerId: string) {
+    for (const [id, provider] of this.jobProviders)
+      if (provider === providerId) this.controllers.get(id)?.abort();
   }
 
   cancel(id: string, profileId: string): boolean {

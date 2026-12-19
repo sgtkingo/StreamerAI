@@ -31,6 +31,7 @@ import type { PlaybackTicketInput } from "../services/playback-ticket-store.js";
 
 const VERSION = "0.1.0";
 export interface HellspyMediaProviderOptions {
+  searchLimit?: () => number;
   client: HellspyClient;
   issuePlaybackTicket: (input: PlaybackTicketInput) => string | Promise<string>;
   probeMedia?: (url: string) => Promise<PlaybackMediaInfo>;
@@ -127,7 +128,7 @@ export class HellspyMediaProvider implements MediaProvider {
     const items = await this.options.client.search(
       context.profileId ?? "default",
       query,
-      request.limit,
+      Math.min(request.limit, this.options.searchLimit?.() ?? 64),
       context.signal,
     );
     return items.map((item) => ({
@@ -148,7 +149,7 @@ export class HellspyMediaProvider implements MediaProvider {
     const items = await this.options.client.search(
       context.profileId ?? "default",
       request.query,
-      request.limit,
+      Math.min(request.limit, this.options.searchLimit?.() ?? 64),
       context.signal,
       request.offset,
     );

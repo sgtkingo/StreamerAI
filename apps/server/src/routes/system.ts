@@ -32,6 +32,10 @@ export interface SystemRouteDependencies {
   providerDescriptors?: readonly ProviderDescriptor[];
   isManaged?: (id: string) => boolean;
   isInstalled?: (id: string) => boolean;
+  managedMedia?: (
+    id: string,
+    profileId: string,
+  ) => "active" | "disabled" | undefined;
   secretStore: SecretStore;
   integrationStateStore: IntegrationStateStore;
   database: StreamerDatabase;
@@ -315,7 +319,10 @@ export function registerSystemRoutes(
           : "persistent",
       items: [...descriptors.values()]
         .filter(
-          (descriptor) => dependencies.isInstalled?.(descriptor.id) !== false,
+          (descriptor) =>
+            dependencies.isInstalled?.(descriptor.id) !== false ||
+            dependencies.managedMedia?.(descriptor.id, profileId) ===
+              "disabled",
         )
         .map((descriptor) => {
           if (dependencies.isManaged?.(descriptor.id)) {
@@ -340,6 +347,13 @@ export function registerSystemRoutes(
             };
           }
           const state = byId.get(descriptor.id);
+          const media = dependencies.managedMedia?.(descriptor.id, profileId);
+          if (media === "disabled")
+            return {
+              ...integrationCatalogItem(descriptor, "connected", true),
+              managed: true,
+              disabled: true,
+            };
           const status =
             descriptor.id === "tmdb"
               ? tmdb.status
@@ -348,7 +362,8 @@ export function registerSystemRoutes(
             descriptor.id === "tmdb"
               ? tmdb.configured
               : state?.configured === true;
-          return integrationCatalogItem(descriptor, status, configured);
+          const item = integrationCatalogItem(descriptor, status, configured);
+          return media ? { ...item, managed: true } : item;
         }),
     };
   });

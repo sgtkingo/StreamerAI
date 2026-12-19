@@ -32,6 +32,8 @@ export interface MediaServiceDependencies {
   integrationStateStore: IntegrationStateStore;
   profileExists: (profileId: string) => boolean;
   externalSubtitleSource?: ExternalSubtitleSource;
+  mediaSignal?: (id: string) => AbortSignal;
+  searchLimit?: (id: string) => number;
 }
 export type MediaServiceFactory = (
   dependencies: MediaServiceDependencies,

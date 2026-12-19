@@ -9,6 +9,8 @@ import {
   validatePublicKey,
   verifyCatalog,
   type CatalogEntry,
+  type CatalogEnvelope,
+  type MediaServiceAdapter,
   type PluginCatalog,
   type PluginPackage,
 } from "@streamer-ai/sdk";
@@ -81,6 +83,8 @@ interface Repository extends SavedRepo {
 interface Version {
   entry: CatalogEntry;
   data: string;
+  // Keep the offer's signature even after a later catalog replaces it.
+  proof?: CatalogEnvelope;
 }
 interface Installation {
   repo: string;
@@ -91,6 +95,7 @@ interface Installation {
 interface SavedState {
   repositories: SavedRepo[];
   installed: Installation[];
+  adoptedMedia?: string[];
 }
 
 export interface PluginManagerOptions {
@@ -100,6 +105,14 @@ export interface PluginManagerOptions {
   officialUrl?: string;
   transport?: PluginTransport;
   reserved?: ReadonlySet<string>;
+  media?: {
+    supportsMedia(id: string): boolean;
+    connected(id: string): boolean;
+    busy(id: string): boolean;
+    legacyConnected(id: string): boolean;
+    retireLegacy(ids: Iterable<string>): void;
+    setMedia(packages: Map<string, MediaServiceAdapter | null>): void;
+  };
   // Prepare the full provider set before committing the SQLite state.
   prepare?: (plugins: PluginPackage[]) => () => void;
 }
@@ -134,6 +147,7 @@ function withdrawn(repo: Repository, version: Version) {
 
 export class PluginManager {
   private readonly repositories = new Map<string, Repository>();
+  private adoptedMedia = new Set<string>();
   private installed: Installation[] = [];
   private busy = false;
   private readonly transport: PluginTransport;
@@ -150,6 +164,11 @@ export class PluginManager {
     };
     this.repositories.set(official.id, official);
     const saved = options.settings.get<SavedState>(STORAGE);
+    if (Array.isArray(saved?.adoptedMedia)) {
+      for (const id of saved.adoptedMedia)
+        if (id === "webshare" || id === "hellspy") this.adoptedMedia.add(id);
+      this.options.media?.retireLegacy(this.adoptedMedia);
+    }
     if (!Array.isArray(saved?.repositories) || !Array.isArray(saved.installed))
       return;
     for (const entry of saved.repositories) {
@@ -189,17 +208,22 @@ export class PluginManager {
           !repo ||
           !repo.catalog ||
           typeof install.enabled !== "boolean" ||
-          !this.supports(install.current.entry) ||
+          !this.supports(install.current.entry, repo, true) ||
           this.find(pkg.manifest.id)
         )
           continue;
+        this.checkMediaProof(install.current, repo);
         if (withdrawn(repo, install.current)) install.enabled = false;
         if (install.previous) {
           try {
             const previous = readVersion(install.previous);
+            this.checkMediaProof(install.previous, repo);
             if (
               previous.manifest.id !== pkg.manifest.id ||
-              previous.manifest.category !== pkg.manifest.category
+              previous.manifest.category !== pkg.manifest.category ||
+              install.previous.entry.publisher !==
+                install.current.entry.publisher ||
+              !newer(pkg.manifest.version, previous.manifest.version)
             )
               delete install.previous;
           } catch {
@@ -213,15 +237,34 @@ export class PluginManager {
     }
     this.prepare(this.installed)();
   }
-  private supports(entry: CatalogEntry) {
-    const { id, category } = entry.manifest;
-    // A media adapter needs a protected streaming channel. Do not issue
-    // playback tickets for arbitrary external URLs.
-    return (
-      category !== "media" &&
-      !RESERVED.has(id) &&
-      !this.options.reserved?.has(id)
+  private checkMediaProof(version: Version, repo: Repository) {
+    if (version.entry.manifest.category !== "media") return;
+    const signed = verifyCatalog(version.proof, repo.publicKey, 0);
+    requireValue(
+      signed.plugins.some((offer) => isDeepStrictEqual(offer, version.entry)),
+      "PLUGIN_VERIFICATION_FAILED",
     );
+  }
+  private supports(entry: CatalogEntry, repo: Repository, restoring = false) {
+    const { id, category } = entry.manifest;
+    if (category === "media") {
+      // Only a reviewed protocol driver may use the host's credential vault
+      // and playback broker. A custom index cannot impersonate these IDs.
+      const { name, permissions } = entry.manifest;
+      return (
+        repo.id === "official" &&
+        entry.publisher === "community" &&
+        !!this.options.media &&
+        (restoring || this.options.media.supportsMedia(id)) &&
+        ((id === "webshare" &&
+          name === "Webshare" &&
+          permissions.origins[0] === "https://webshare.cz") ||
+          (id === "hellspy" &&
+            name === "Hellspy" &&
+            permissions.origins[0] === "https://api.hellspy.to"))
+      );
+    }
+    return !RESERVED.has(id) && !this.options.reserved?.has(id);
   }
   private find(id: string) {
     return this.installed.find((i) => i.current.entry.manifest.id === id);
@@ -254,11 +297,19 @@ export class PluginManager {
     );
   }
   private prepare(installed: Installation[]) {
-    return (
-      this.options.prepare?.(
-        installed.filter((i) => i.enabled).map((i) => readVersion(i.current)),
-      ) ?? (() => {})
-    );
+    const media = new Map<string, MediaServiceAdapter | null>();
+    const other: PluginPackage[] = [];
+    for (const item of installed) {
+      const { adapter, manifest } = readVersion(item.current);
+      if (adapter.type === "media-service") {
+        media.set(manifest.id, item.enabled ? adapter : null);
+      } else if (item.enabled) other.push({ manifest, adapter });
+    }
+    const activate = this.options.prepare?.(other);
+    return () => {
+      activate?.();
+      this.options.media?.setMedia(media);
+    };
   }
   private save(
     repositories: Map<string, Repository>,
@@ -266,6 +317,10 @@ export class PluginManager {
   ) {
     const activate =
       installed === this.installed ? undefined : this.prepare(installed);
+    const adoptedMedia = new Set(this.adoptedMedia);
+    for (const { current } of installed)
+      if (current.entry.manifest.category === "media")
+        adoptedMedia.add(current.entry.manifest.id);
     const saved: SavedState = {
       repositories: [...repositories.values()].map(
         ({ id, url, publicKey, envelope, withdrawn }) => ({
@@ -277,8 +332,11 @@ export class PluginManager {
         }),
       ),
       installed,
+      adoptedMedia: [...adoptedMedia],
     };
     this.options.settings.set(STORAGE, saved);
+    this.adoptedMedia = adoptedMedia;
+    this.options.media?.retireLegacy(adoptedMedia);
     this.repositories.clear();
     for (const [id, repo] of repositories) this.repositories.set(id, repo);
     this.installed = installed;
@@ -309,12 +367,19 @@ export class PluginManager {
           : repo
               .catalog!.plugins.filter(
                 (entry) =>
-                  this.supports(entry) &&
+                  this.supports(entry, repo) &&
                   !repo.withdrawn.includes(
                     entry.manifest.id + "@" + entry.manifest.version,
                   ),
               )
-              .map((entry) => ({ repo: repo.id, ...entry })),
+              .map((entry) => ({
+                repo: repo.id,
+                ...entry,
+                ...(entry.manifest.category === "media" &&
+                this.options.media?.legacyConnected(entry.manifest.id)
+                  ? { legacyConnected: true }
+                  : {}),
+              })),
       ),
       installed: this.installed.map((i) => {
         const repo = this.repositories.get(i.repo)!;
@@ -325,6 +390,13 @@ export class PluginManager {
         return {
           repo: i.repo,
           ...i.current.entry,
+          ...(i.current.entry.manifest.category === "media"
+            ? {
+                connected:
+                  this.options.media?.connected(i.current.entry.manifest.id) ??
+                  false,
+              }
+            : {}),
           enabled: i.enabled,
           revoked: withdrawn(repo, i.current),
           rollbackVersion: previous?.version ?? null,
@@ -398,7 +470,7 @@ export class PluginManager {
     requireValue(entry && this.fresh(repo), "PLUGIN_UNAVAILABLE");
     const { manifest, artifact } = entry;
     requireValue(
-      this.supports(entry) &&
+      this.supports(entry, repo) &&
         artifact.sha256 === params.sha256 &&
         manifest.version === params.version,
       "PLUGIN_CONFLICT",
@@ -419,7 +491,12 @@ export class PluginManager {
       );
     } else requireValue(this.installed.length < 32, "PLUGIN_CONFLICT");
     const bytes = await this.download(artifact.url, "package", artifact.bytes);
-    const current = { entry, data: bytes.toString("base64") };
+    const current: Version = { entry, data: bytes.toString("base64") };
+    if (manifest.category === "media") {
+      requireValue(!this.options.media?.busy(manifest.id), "PLUGIN_CONFLICT");
+      current.proof = repo.envelope as CatalogEnvelope;
+      checked(() => this.checkMediaProof(current, repo));
+    }
     checked(() => readVersion(current));
     requireValue(this.fresh(repo), "PLUGIN_UNAVAILABLE");
     const replacement = {
@@ -498,6 +575,13 @@ export class PluginManager {
           "PLUGIN_CONFLICT",
         );
         const repository = this.repositories.get(item.repo)!;
+        if (item.current.entry.manifest.category === "media") {
+          requireValue(
+            !this.options.media?.busy(id) &&
+              (action !== "uninstall" || !this.options.media?.connected(id)),
+            "PLUGIN_CONFLICT",
+          );
+        }
         const next = { ...item };
         switch (action) {
           case "uninstall":

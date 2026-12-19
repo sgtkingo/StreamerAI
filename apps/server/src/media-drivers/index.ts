@@ -8,6 +8,24 @@ import type { MediaServiceFactory } from "../integrations/bundled-media-services
 import { WebshareClient } from "./webshare-client.js";
 import { WebshareDownloadProvider } from "./webshare-download-provider.js";
 import { WebshareMediaProvider } from "./webshare-media-provider.js";
+import type { ProviderFetch } from "../integrations/tmdb-api-client.js";
+
+function scopedFetch(
+  id: string,
+  fetch: ProviderFetch,
+  lifetime?: (id: string) => AbortSignal,
+): ProviderFetch {
+  return async (url, options) => {
+    const active = lifetime?.(id);
+    if (!active) return fetch(url, options);
+    const response = await fetch(url, {
+      ...options,
+      signal: AbortSignal.any([options.signal, active]),
+    });
+    active.throwIfAborted();
+    return response;
+  };
+}
 
 export const webshareService: MediaServiceFactory = ({
   fetch,
@@ -19,12 +37,19 @@ export const webshareService: MediaServiceFactory = ({
   integrationStateStore,
   profileExists,
   externalSubtitleSource,
+  mediaSignal,
+  searchLimit,
 }) => {
-  const settings = { fetch, secretStore, timeoutMs: 8_000 };
+  const settings = {
+    fetch: scopedFetch("webshare", fetch, mediaSignal),
+    secretStore,
+    timeoutMs: 8_000,
+  };
   const client = new WebshareClient(settings);
   return {
     provider: new WebshareMediaProvider({
       client,
+      searchLimit: () => searchLimit?.("webshare") ?? 100,
       issuePlaybackTicket,
       probeMedia,
       now,
@@ -46,6 +71,8 @@ export const webshareService: MediaServiceFactory = ({
 
 export const hellspyService: MediaServiceFactory = ({
   fetch,
+  mediaSignal,
+  searchLimit,
   secretStore,
   now,
   issuePlaybackTicket,
@@ -53,10 +80,15 @@ export const hellspyService: MediaServiceFactory = ({
   integrationStateStore,
   profileExists,
 }) => {
-  const client = new HellspyClient({ fetch, secretStore, now });
+  const client = new HellspyClient({
+    fetch: scopedFetch("hellspy", fetch, mediaSignal),
+    secretStore,
+    now,
+  });
   return {
     provider: new HellspyMediaProvider({
       client,
+      searchLimit: () => searchLimit?.("hellspy") ?? 64,
       issuePlaybackTicket,
       probeMedia,
       now,
