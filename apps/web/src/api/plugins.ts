@@ -1,0 +1,52 @@
+export interface PluginRepository {
+  id: string;
+  url: string;
+  publicKey: string;
+  revision: number | null;
+  status: "unconfigured" | "ready" | "expired" | "unavailable" | "empty";
+}
+
+export interface PluginManifest {
+  schemaVersion: 1;
+  sdkVersion: 1;
+  id: string;
+  name: string;
+  description: string;
+  author: string;
+  category: "subtitle" | "metadata" | "media";
+  version: string;
+  permissions: { origins: string[] };
+}
+
+export interface PluginOffer {
+  repo: string;
+  manifest: PluginManifest;
+  publisher: "official" | "community";
+  artifact: { url: string; sha256: string; bytes: number };
+}
+
+export interface InstalledPlugin extends PluginOffer {
+  enabled: boolean;
+  revoked: boolean;
+  rollbackVersion: string | null;
+  rollbackOrigins: string[];
+}
+
+export interface PluginCatalog {
+  repositories: PluginRepository[];
+  available: PluginOffer[];
+  installed: InstalledPlugin[];
+}
+
+export type PluginAction =
+  | { action: "refresh"; repo?: string }
+  | { action: "add-repository"; repo: string; url: string; publicKey: string }
+  | { action: "remove-repository"; repo: string }
+  | {
+      action: "install";
+      repo: string;
+      id: string;
+      version: string;
+      sha256: string;
+    }
+  | { action: "enable" | "disable" | "uninstall" | "rollback"; id: string };

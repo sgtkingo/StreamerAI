@@ -1,4 +1,5 @@
 import { trackUpdateWrite } from "../update-writes";
+import type { PluginAction, PluginCatalog } from "./plugins";
 import {
   connectionInterrupted,
   isGatewayFailure,
@@ -445,6 +446,8 @@ export interface AccountConnections {
 }
 
 export interface StreamerApi {
+  getPlugins?(): Promise<PluginCatalog>;
+  managePlugin?(action: PluginAction): Promise<PluginCatalog>;
   getHarnessSettings?(): Promise<HarnessSettings>;
   getBuiltinInference?(): Promise<BuiltinInferenceStatus>;
   prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
@@ -898,6 +901,16 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  PLUGIN_INVALID_REQUEST:
+    "Check the repository ID, HTTPS address and signing key.",
+  PLUGIN_CONFLICT:
+    "The service or repository has changed. Check for updates and try again.",
+  PLUGIN_UNAVAILABLE:
+    "The repository or service is unavailable. Try refreshing the catalog.",
+  PLUGIN_VERIFICATION_FAILED:
+    "StreamerAI could not verify this download. Check the repository and signing key.",
+  PLUGIN_REVOKED:
+    "This service version has been withdrawn. Choose a different version.",
   CONNECTION_CLOUD_REQUIRED:
     "Link this household to StreamerAI Cloud to create an invitation.",
   CONNECTION_ADDRESS_REQUIRED:
@@ -1328,6 +1341,12 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 }
 
 export const apiClient: StreamerApi = {
+  getPlugins: () => request("/plugins"),
+  managePlugin: (action) =>
+    request("/plugins/actions", {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
   getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
   getBuiltinInference: () =>
     request<BuiltinInferenceStatus>("/admin/inference"),

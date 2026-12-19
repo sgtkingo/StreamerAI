@@ -1,0 +1,55 @@
+import type { InstalledPlugin, PluginOffer } from "../api/plugins";
+
+const slug = /^[a-z][a-z0-9-]{0,79}$/;
+const release = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
+
+/** A link can select an existing catalog entry, never a URL, key or action. */
+export function readPluginLink(search: string) {
+  const params = new URLSearchParams(search);
+  if (params.get("tab") !== "services" || !params.has("plugin")) return;
+  const id = params.get("plugin")!;
+  const repo = params.get("repo") ?? "";
+  const version = params.get("version") ?? "";
+  if (
+    ["tab", "plugin", "repo", "version"].some(
+      (key) => params.getAll(key).length !== 1,
+    ) ||
+    !slug.test(id) ||
+    !slug.test(repo) ||
+    !release.test(version)
+  )
+    return "invalid" as const;
+  return { id, version, repo };
+}
+
+export function clearPluginLink(url: URL) {
+  for (const key of ["plugin", "repo", "version"]) url.searchParams.delete(key);
+}
+
+export function publisherName(offer: PluginOffer) {
+  if (offer.repo !== "official") return "Custom";
+  return offer.publisher === "official" ? "Official" : "Community";
+}
+
+function isNewer(next: string, previous: string) {
+  if (!release.test(next) || !release.test(previous)) return false;
+  const current = previous.split(".").map(Number);
+  for (const [index, part] of next.split(".").map(Number).entries()) {
+    if (part !== current[index]) return part > current[index];
+  }
+  return false;
+}
+
+export function offerStatus(offer: PluginOffer, installed: InstalledPlugin[]) {
+  const existing = installed.find(
+    (item) => item.manifest.id === offer.manifest.id,
+  );
+  if (!existing) return "Install";
+  if (existing.repo !== offer.repo) return "Different repository";
+  if (isNewer(offer.manifest.version, existing.manifest.version))
+    return "Update";
+  return existing.manifest.version === offer.manifest.version &&
+    existing.artifact.sha256 === offer.artifact.sha256
+    ? "Installed"
+    : "Unavailable";
+}
