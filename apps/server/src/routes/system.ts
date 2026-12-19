@@ -31,6 +31,7 @@ export interface SystemRouteDependencies {
   }>;
   providerDescriptors?: readonly ProviderDescriptor[];
   isManaged?: (id: string) => boolean;
+  isInstalled?: (id: string) => boolean;
   secretStore: SecretStore;
   integrationStateStore: IntegrationStateStore;
   database: StreamerDatabase;
@@ -198,8 +199,8 @@ export function registerSystemRoutes(
     const complete = completionRecorded;
     const requiredSteps = [
       ...(!complete ? ["complete_profile"] : []),
-      ...(!metadataAvailable ? ["connect_tmdb"] : []),
-      ...(!playbackAvailable ? ["connect_webshare"] : []),
+      ...(!metadataAvailable ? ["connect_metadata"] : []),
+      ...(!playbackAvailable ? ["connect_media"] : []),
       ...(localAiEnabled && !selectedAgent.configured
         ? ["configure_local_ai"]
         : []),
@@ -312,39 +313,43 @@ export function registerSystemRoutes(
         dependencies.integrationStateStore.persistence === "memory"
           ? "memory"
           : "persistent",
-      items: [...descriptors.values()].map((descriptor) => {
-        if (dependencies.isManaged?.(descriptor.id)) {
-          return {
-            ...integrationCatalogItem(descriptor, "connected", true),
-            managed: true,
-          };
-        }
-        if (descriptor.id === "cloudflare-sync") {
-          const configured = accountSync?.configured === true;
+      items: [...descriptors.values()]
+        .filter(
+          (descriptor) => dependencies.isInstalled?.(descriptor.id) !== false,
+        )
+        .map((descriptor) => {
+          if (dependencies.isManaged?.(descriptor.id)) {
+            return {
+              ...integrationCatalogItem(descriptor, "connected", true),
+              managed: true,
+            };
+          }
+          if (descriptor.id === "cloudflare-sync") {
+            const configured = accountSync?.configured === true;
+            const status =
+              accountSync?.status === "error"
+                ? "unavailable"
+                : configured
+                  ? "connected"
+                  : accountSync?.linked
+                    ? "action_required"
+                    : "not_configured";
+            return {
+              ...integrationCatalogItem(descriptor, status, configured),
+              selected: accountSync?.linked === true,
+            };
+          }
+          const state = byId.get(descriptor.id);
           const status =
-            accountSync?.status === "error"
-              ? "unavailable"
-              : configured
-                ? "connected"
-                : accountSync?.linked
-                  ? "action_required"
-                  : "not_configured";
-          return {
-            ...integrationCatalogItem(descriptor, status, configured),
-            selected: accountSync?.linked === true,
-          };
-        }
-        const state = byId.get(descriptor.id);
-        const status =
-          descriptor.id === "tmdb"
-            ? tmdb.status
-            : (state?.status ?? "not_configured");
-        const configured =
-          descriptor.id === "tmdb"
-            ? tmdb.configured
-            : state?.configured === true;
-        return integrationCatalogItem(descriptor, status, configured);
-      }),
+            descriptor.id === "tmdb"
+              ? tmdb.status
+              : (state?.status ?? "not_configured");
+          const configured =
+            descriptor.id === "tmdb"
+              ? tmdb.configured
+              : state?.configured === true;
+          return integrationCatalogItem(descriptor, status, configured);
+        }),
     };
   });
 

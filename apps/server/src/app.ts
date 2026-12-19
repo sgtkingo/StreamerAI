@@ -148,6 +148,7 @@ import { SpeechService } from "./services/speech.js";
 import { registerSpeechRoutes } from "./routes/speech.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
 import { PluginManager } from "./plugins/manager.js";
+import { BundledServices } from "./plugins/bundled.js";
 import { PluginRuntime } from "./plugins/runtime.js";
 import { pluginTransport, type PluginTransport } from "./plugins/transport.js";
 
@@ -337,10 +338,24 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     },
     options.bundledMediaServices,
   );
+  const bundled = new BundledServices(
+    database,
+    stores.integrationStateStore,
+    new Set([
+      "tmdb",
+      ...mediaServices.providers.map((provider) => provider.descriptor().id),
+    ]),
+    () =>
+      accountSync?.status(database.accounts.getHousehold().id).configured ===
+      true,
+  );
+  stores.integrationStateStore = bundled.activeStore();
   const offlineDownloads = new OfflineDownloadManager(
     database,
     localMediaLibrary,
     [...mediaServices.downloads, ...(options.downloadProviders ?? [])],
+    globalThis.fetch,
+    (id) => bundled.available(id),
   );
   const metadata = new AdapterRegistry("metadata", [
     new TmdbMetadataProvider({
@@ -372,7 +387,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const mediaProviderOrder = (profileId: string) =>
     sourcePreferences.order(
       profileId,
-      media.list().map((provider) => provider.descriptor().id),
+      media
+        .list()
+        .map((provider) => provider.descriptor().id)
+        .filter((id) => bundled.available(id)),
     );
   const mediaSourceMode = (profileId: string) =>
     sourcePreferences.mode(profileId);
@@ -836,7 +854,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ? localAccess.isOwner(request)
         : environment !== "production" ||
           ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip)),
+    bundled,
   );
+  if (environment !== "test") plugins.start();
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),
     requireOwner: (request, reply) => {
@@ -1233,6 +1253,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       return [...providerDescriptors, ...runtime.descriptors()];
     },
     isManaged: (id) => runtime.has(id),
+    isInstalled: (id) => bundled.available(id),
   });
   registerContentRoutes(app, {
     core,
@@ -1379,7 +1400,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       media
         .list()
         .map((provider) => provider.descriptor().id)
-        .filter((id) => id !== "downloaded"),
+        .filter((id) => id !== "downloaded" && bundled.available(id)),
   });
   registerSourceFeedbackRoutes(app, database);
   registerSourceAiPickRoutes(app, {
@@ -1389,6 +1410,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   });
 
   app.addHook("onClose", async () => {
+    plugins.close();
     runtime.close();
     await discoveryResponder?.close();
     if (localBackupTimer) clearInterval(localBackupTimer);

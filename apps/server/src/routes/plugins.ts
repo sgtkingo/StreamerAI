@@ -1,11 +1,15 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { PluginError, type PluginManager } from "../plugins/manager.js";
+import type { BundledServices } from "../plugins/bundled.js";
 
 export function registerPluginRoutes(
   app: FastifyInstance,
   manager: PluginManager,
   canManage: (request: FastifyRequest) => boolean,
+  bundled: BundledServices,
 ) {
+  const catalog = () => ({ ...manager.snapshot(), bundled: bundled.list() });
+  bundled.guard(app);
   app.register(async (routes) => {
     routes.addHook("preHandler", async (request, reply) => {
       reply.header("cache-control", "no-store");
@@ -17,10 +21,11 @@ export function registerPluginRoutes(
           },
         });
     });
-    routes.get("/api/v1/plugins", async () => manager.snapshot());
+    routes.get("/api/v1/plugins", async () => catalog());
     routes.post("/api/v1/plugins/actions", async (request, reply) => {
       try {
-        return await manager.act(request.body);
+        if (!bundled.apply(request.body)) await manager.act(request.body);
+        return catalog();
       } catch (error) {
         const { code, message } =
           error instanceof PluginError

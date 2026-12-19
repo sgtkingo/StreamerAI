@@ -85,6 +85,7 @@ export class OfflineDownloadManager {
     private readonly local: LocalMediaLibrary,
     providers: readonly DownloadProvider[],
     private readonly fetchSource: typeof fetch = globalThis.fetch,
+    private readonly isInstalled: (providerId: string) => boolean = () => true,
   ) {
     for (const provider of providers) {
       const id = ConnectorIdSchema.parse(provider.id);
@@ -138,11 +139,11 @@ export class OfflineDownloadManager {
   }
 
   supports(providerId: string): boolean {
-    return this.providers.has(providerId);
+    return this.providers.has(providerId) && this.isInstalled(providerId);
   }
 
   private provider(id = this.legacyDirectId): DownloadProvider {
-    const provider = id && this.providers.get(id);
+    const provider = id && this.isInstalled(id) && this.providers.get(id);
     if (!provider)
       throw new Error("Choose a source that supports offline downloads.");
     return provider;

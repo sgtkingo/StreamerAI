@@ -45,6 +45,24 @@ const change = (manager: PluginManager, action: string) => {
   };
 };
 describe("owner-installed packages", () => {
+  it("checks catalogs daily without automatically installing releases and stops on close", async () => {
+    vi.useFakeTimers();
+    const { manager, transport } = setup();
+    try {
+      manager.start();
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(manager.snapshot().available).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(86400000);
+      expect(transport).toHaveBeenCalledTimes(2);
+      expect(manager.snapshot().installed).toEqual([]);
+      manager.close();
+      await vi.advanceTimersByTimeAsync(86400000);
+      expect(transport).toHaveBeenCalledTimes(2);
+    } finally {
+      manager.close();
+      vi.useRealTimers();
+    }
+  });
   it("verifies and persists a package, updates, rolls back offline and removes it", async () => {
     const { manager, restart, activate, install, pkg, catalog, transport } =
       setup();

@@ -322,6 +322,8 @@ describe("system API", () => {
     });
     expect(response.json().requiredSteps).not.toContain("connect_tmdb");
     expect(response.json().requiredSteps).not.toContain("connect_webshare");
+    expect(response.json().requiredSteps).not.toContain("connect_metadata");
+    expect(response.json().requiredSteps).not.toContain("connect_media");
   });
 
   it("saves planned source choices without marking adapters configured", async () => {

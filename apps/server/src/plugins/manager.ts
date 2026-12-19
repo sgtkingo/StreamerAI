@@ -137,6 +137,8 @@ export class PluginManager {
   private installed: Installation[] = [];
   private busy = false;
   private readonly transport: PluginTransport;
+  private readonly closing = new AbortController();
+  private refreshTimer?: NodeJS.Timeout;
 
   constructor(private readonly options: PluginManagerOptions) {
     this.transport = options.transport ?? pluginTransport;
@@ -223,6 +225,27 @@ export class PluginManager {
   }
   private find(id: string) {
     return this.installed.find((i) => i.current.entry.manifest.id === id);
+  }
+  /** Refresh signed metadata only. An update still requires owner review. */
+  start() {
+    if (this.refreshTimer || this.closing.signal.aborted) return;
+    const refresh = async () => {
+      if (this.closing.signal.aborted) return;
+      try {
+        await this.act({ action: "refresh" });
+      } catch {
+        // A failed repository keeps the last verified snapshot. The owner
+        // sees its status on the next visit to Marketplace.
+      } finally {
+        if (!this.closing.signal.aborted)
+          this.refreshTimer = setTimeout(refresh, 24 * 60 * 60 * 1000).unref();
+      }
+    };
+    this.refreshTimer = setTimeout(refresh, 3000).unref();
+  }
+  close() {
+    clearTimeout(this.refreshTimer);
+    this.closing.abort();
   }
   private fresh(repo: Repository) {
     return (
@@ -316,11 +339,16 @@ export class PluginManager {
     limit: number,
   ) {
     try {
-      return await this.transport(url, {
+      const bytes = await this.transport(url, {
         purpose,
         limit,
-        signal: AbortSignal.timeout(15000),
+        signal: AbortSignal.any([
+          AbortSignal.timeout(15000),
+          this.closing.signal,
+        ]),
       });
+      this.closing.signal.throwIfAborted();
+      return bytes;
     } catch {
       throw new PluginError("PLUGIN_UNAVAILABLE");
     }
