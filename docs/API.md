@@ -1,5 +1,34 @@
 # HTTP API
 
+## Service packages
+
+Use the existing installation owner session. On a paired server, viewers
+cannot inspect or manage the plugin repositories. Trusted-local production
+servers restrict management to loopback. AI providers are managed separately.
+
+- `GET /api/v1/plugins` returns the local snapshot with `repositories`,
+  `available`, `installed`, and `bundled`. It never accepts a package location
+  from a link. The existing `GET /api/v1/integrations` includes active
+  external services marked `managed: true` and omits removed bundles.
+- `POST /api/v1/plugins/actions` requires JSON with an `action` and the
+  fields below. A successful response contains the updated snapshot.
+
+| Action | Additional fields |
+| --- | --- |
+| `refresh` | Optional `repo` slug |
+| `add-repository` | `repo`, `url`, `publicKey` |
+| `remove-repository` | `repo` |
+| `install` (including updates) | `repo`, `id`, `version`, `sha256` |
+| `enable`, `disable`, `uninstall` | `id`, installed `version`, `sha256` |
+| `rollback` | `id`, installed `version`, `sha256`, reviewed `rollbackVersion` |
+| `install-bundled`, `uninstall-bundled` | `id`, server `version` |
+
+Conflicts or revocations return 409. Invalid input returns 400, and catalog
+or package retrieval and verification failures return 502. An owner should
+refresh before retrying a stale selection. See [marketplace setup](MARKETPLACE_PLAN.md).
+
+## Request conventions
+
 The current API prefix is `/api/v1`. During local development Vite proxies this
 prefix to the Fastify server. JSON requests with a body must send
 `Content-Type: application/json`; requests without a body should not send an

@@ -34,3 +34,57 @@ Decision record and implementation order, 2026-12-19. Related work lives in
    recovery from key rotation, revoked versions and repository downtime.
    Publish only on explicit request. Consider optional ratings and statistics
    separately, after the static catalog has shipped.
+
+## Status after the first implementation
+
+The independent Marketplace checkout at revision `31a3a84` contains the
+site, the reviewed official and community directories, package validation,
+the signing and deployment workflows, and a community repository exporter.
+It uses the same SDK v1 validator as Streamer. The local sample is Caption
+Check, a two-language offline subtitle pack. The official feed and npm
+packages have not been published.
+
+The server always lists the services shipped with the app locally. To turn
+on the remote official feed, set `STREAMERAI_MARKETPLACE_PUBLIC_KEY` to the
+reviewed base64 SPKI DER public key, and optionally set
+`STREAMERAI_MARKETPLACE_URL` to a different HTTPS catalog location. Only
+the public key belongs on a household server. Additional sources are added
+with their URL and public key in **Services → Marketplace → Manage repositories**.
+The host must be a public DNS name over HTTPS. Refresh runs shortly after
+server startup and daily. The owner can also refresh manually. Removing a
+source requires uninstalling its packages first.
+
+Open the public web catalog, choose **Set server**, and enter the base URL
+of the Streamer web interface. The browser remembers it on that device.
+The installation link opens the selected release in the owner's Services
+page. A missing or stale catalog requires a refresh, and the owner must
+review the source and permissions. Shipped services have configuration
+links. The in-app catalog can also remove or restore optional bundles.
+
+### Offline verification across both repositories
+
+From the Streamer root in PowerShell, with the reviewed Marketplace checkout
+next to it and `docker compose build` completed, run the following check.
+It uses the real publication generator with a temporary key, substitutes
+local files for HTTPS, installs the package, restarts on a temporary SQLite
+database, reads the timed captions through a playback grant, and uninstalls
+the package. No production key or live account is required.
+
+```powershell
+$catalog = (Resolve-Path ../StreamerAI-Marketplace).Path
+$smoke = (Resolve-Path scripts/distribution/marketplace-smoke.mjs).Path
+docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m `
+  -e NODE_ENV=test -e STREAMERAI_DATA_DIR=/tmp/streamer `
+  --mount "type=bind,source=$catalog,target=/catalog,readonly" `
+  --mount "type=bind,source=$smoke,target=/app/marketplace-smoke.mjs,readonly" `
+  --entrypoint node streamer-ai-server:latest marketplace-smoke.mjs
+```
+
+### Release gates
+
+Follow `docs/OPERATIONS.md` in the Marketplace checkout to provision
+signing, protected publication and Cloudflare. Confirm the production public
+key out of band. Validate the first release and GitHub asset redirect against
+a staging household before enabling the official feed by default. A fresh
+catalog is needed for new downloads. Outages do not remove installed versions.
+Use `docs/COMMUNITY.md` in that checkout to export an independent static feed.

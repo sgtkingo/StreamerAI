@@ -51,3 +51,31 @@ the relevant files. Build Docker images for integrated milestones and verify
 the packaged runtime without replacing running services. Check that offline
 startup, existing service connections and disconnected deployments still work.
 Record completed scope and any remaining release gates here.
+
+## Implementation checkpoint
+
+- Steps 1–4 have a working v1 path. See the [CLI guide](../packages/cli/README.md)
+  and [SDK contract](../packages/sdk/README.md). Supported packages are
+  offline SRT/VTT packs and remote HTTPS subtitle or metadata providers.
+  The remote adapter receives whitelisted inputs for its operation, locale
+  and the contract version. A credential grant, local file access, third-party
+  scripts, direct media URLs and remote artwork are outside this version.
+- The home server verifies signed catalogs, prevents revision rollback, and
+  stores reviewed releases and one previous version in SQLite. Updates
+  require owner confirmation. Disabling a version aborts its active calls.
+  Revocation is sticky for the configured repository and prevents rollback
+  to the withdrawn version. Budget limits are 1 MiB per package, eight
+  additional repositories and 32 installed external packages.
+- Webshare and Hellspy have trusted server factories in
+  [bundled-media-services.ts](../apps/server/src/integrations/bundled-media-services.ts).
+  Direct Search and offline storage use registered download capabilities.
+  Shipped services remain installed on upgrade. Disconnect TMDB, Webshare or
+  Hellspy to remove them locally. Their distribution files stay in the
+  server image, allowing offline reinstallation. Local folders and Cloud Sync
+  stay installed. Users still control their connections and data access.
+- Remaining work in step 5 includes separately released media implementations,
+  generic credential setup and migrations. Step 6 requires an enforceable
+  network and playback boundary before accepting third-party media sources.
+  The SDK reserves the media category, but v1 publishing and installation
+  intentionally exclude external media packages. Search/enrichment, new
+  sync implementations and executable extensions remain future work.

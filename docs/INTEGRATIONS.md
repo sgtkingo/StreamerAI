@@ -250,7 +250,7 @@ responses, and cancellation separately. An empty successful array is not an
 error. Use bounded timeouts, rate limiting, backoff and caching at the adapter
 edge; do not make one provider's outage cancel healthy provider results.
 
-Community adapters execute as trusted server-side code. This TypeScript
+Adapters compiled into the server execute as trusted server-side code. This TypeScript
 contract validates exchanged data; it is not a sandbox. Review adapter code
 before installing it. Validate and restrict network URL schemes and hosts to
 avoid server-side request forgery, including redirects and DNS changes. Limit
@@ -259,7 +259,15 @@ and all direct playback URLs inside the server, never in a catalog record,
 browser response, log, or public error. An adapter must sanitize upstream
 messages before logging or returning a normalized failure.
 
-### Registering a community connector
+### Installing a community service
+
+The [Marketplace](MARKETPLACE_PLAN.md) accepts declarative packages.
+Use the [SDK](../packages/sdk/README.md) and [CLI](../packages/cli/README.md)
+for an offline subtitle pack or a remote metadata or subtitle service.
+The installed server maps them into the provider registries. Additional
+implementation privileges require a reviewed server change.
+
+### Registering an adapter compiled into the server
 
 1. Choose one family and a stable lowercase provider ID. Implement its full
    interface under `apps/server/src/integrations` or an isolated workspace

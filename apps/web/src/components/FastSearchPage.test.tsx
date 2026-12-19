@@ -150,18 +150,14 @@ function api(overrides: Partial<StreamerApi> = {}) {
 
 it("sends a matching provider with the selected downloadable Fast Search result", async () => {
   const client = api({
-    getDirectSearchProviders: vi
-      .fn()
-      .mockResolvedValue({
-        providers: [{ id: "example", name: "Example video" }],
-      }),
-    directSearch: vi
-      .fn()
-      .mockResolvedValue({
-        provider: "example",
-        hasMore: false,
-        items: [item("example", "m1", "Moon.mkv", { downloadable: true })],
-      }),
+    getDirectSearchProviders: vi.fn().mockResolvedValue({
+      providers: [{ id: "example", name: "Example video" }],
+    }),
+    directSearch: vi.fn().mockResolvedValue({
+      provider: "example",
+      hasMore: false,
+      items: [item("example", "m1", "Moon.mkv", { downloadable: true })],
+    }),
     getOfflineDownloads: vi.fn().mockResolvedValue({ items: [] }),
     getDownloadDestinations: vi
       .fn()
