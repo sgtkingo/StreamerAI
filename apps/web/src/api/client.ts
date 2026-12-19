@@ -1772,6 +1772,7 @@ export const apiClient: StreamerApi = {
       tmdbIntegration?.configured === true ||
       tmdbIntegration?.status === "connected" ||
       (tmdbIntegration === undefined &&
+        !status.requiredSteps.includes("connect_metadata") &&
         !status.requiredSteps.includes("connect_tmdb") &&
         complete);
     const localAi = status.integrations.localAi;

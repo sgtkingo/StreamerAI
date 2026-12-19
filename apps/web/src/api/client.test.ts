@@ -3,6 +3,24 @@ import { apiClient } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each(["connect_tmdb", "connect_metadata"])(
+  "recognizes %s on a completed setup with no TMDB record",
+  async (step) => {
+    vi.stubGlobal("fetch", async () =>
+      Response.json({
+        complete: true,
+        integrations: {},
+        requiredSteps: [step],
+        capabilities: { playback: true },
+      }),
+    );
+    expect(await apiClient.getSetupStatus()).toMatchObject({
+      tmdb: "not-configured",
+      playback: true,
+    });
+  },
+);
+
 it("identifies the Fast Search provider and preserves legacy requests", async () => {
   const fetcher = vi.fn(async () => Response.json({}));
   vi.stubGlobal("fetch", fetcher);
