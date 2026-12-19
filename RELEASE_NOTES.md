@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.27.0 (2026-12-19)
+
 ### Added
 
 - Manage services in **Administration → Services**. Browse bundled services
