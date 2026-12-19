@@ -21,6 +21,7 @@ const workspaceDirectories = {
   "@streamer-ai/contracts": "packages/contracts",
   "@streamer-ai/database": "packages/database",
   "@streamer-ai/discovery": "packages/discovery",
+  "@streamer-ai/sdk": "packages/sdk",
 };
 
 function json(filename) {
