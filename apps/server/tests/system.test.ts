@@ -259,7 +259,11 @@ describe("system API", () => {
     });
     const integrationBody = integrations.json();
     expect(integrationBody.persistence).toBe("memory");
-    expect(integrationBody.items).toHaveLength(16);
+    expect(integrationBody.items).toHaveLength(13);
+    for (const id of ["ftp", "ftps", "sftp", "nas"])
+      expect(integrationBody.items).not.toContainEqual(
+        expect.objectContaining({ id }),
+      );
     expect(
       integrationBody.items.find((item: { id: string }) => item.id === "tmdb"),
     ).toMatchObject({ id: "tmdb", status: "action_required" });

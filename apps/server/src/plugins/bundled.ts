@@ -1,5 +1,8 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { INTEGRATION_DESCRIPTORS } from "@streamer-ai/contracts";
+import {
+  INTEGRATION_DESCRIPTORS,
+  NETWORK_STORAGE_IDS,
+} from "@streamer-ai/contracts";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import type { MediaServiceAdapter } from "@streamer-ai/sdk";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
@@ -7,6 +10,8 @@ import { SERVER_VERSION } from "../version.js";
 import { PluginError } from "./manager.js";
 
 const key = "server.plugins.removed-bundles.v1";
+const networkKey = "server.plugins.installed-network.v1";
+const networkIds = new Set<string>(NETWORK_STORAGE_IDS);
 const mediaIds = new Set(["webshare", "hellspy"]);
 const definitions = [
   {
@@ -22,6 +27,12 @@ const definitions = [
     name: "Cloud Sync",
   },
   { id: "tmdb", publisher: "official", preinstalled: false, name: "TMDB" },
+  ...NETWORK_STORAGE_IDS.map((id) => ({
+    id,
+    publisher: "official" as const,
+    preinstalled: false as const,
+    name: INTEGRATION_DESCRIPTORS[id].name.en,
+  })),
   {
     id: "webshare",
     publisher: "community",
@@ -59,7 +70,13 @@ export class BundledServices {
       (service) => service.preinstalled || providers.has(service.id),
     );
     const saved = db.settings.get<string[]>(key);
+    const installed = db.settings.get<string[]>(networkKey);
     for (const service of this.bundles) {
+      if (networkIds.has(service.id)) {
+        if (!Array.isArray(installed) || !installed.includes(service.id))
+          this.removed.add(service.id);
+        continue;
+      }
       if (
         !service.preinstalled &&
         Array.isArray(saved) &&
@@ -122,7 +139,8 @@ export class BundledServices {
     return this.available(id) && (this.media.get(id)?.siblingSubtitles ?? true);
   }
   available(id: string) {
-    if (mediaIds.has(id) && !this.providers.has(id)) return false;
+    if ((mediaIds.has(id) || networkIds.has(id)) && !this.providers.has(id))
+      return false;
     if (this.supportsMedia(id) || this.retired.has(id))
       return !!this.media.get(id) || this.legacyConnected(id);
     return !this.removed.has(id);
@@ -178,9 +196,21 @@ export class BundledServices {
     const next = new Set(this.removed);
     if (install) next.delete(service.id);
     else next.add(service.id);
-    this.db.settings.set(key, [...next]);
+    if (networkIds.has(service.id))
+      this.db.settings.set(
+        networkKey,
+        NETWORK_STORAGE_IDS.filter(
+          (id) => this.providers.has(id) && !next.has(id),
+        ),
+      );
+    else
+      this.db.settings.set(
+        key,
+        [...next].filter((id) => !networkIds.has(id)),
+      );
     this.removed = next;
-    if (!install && mediaIds.has(service.id)) this.stop(service.id);
+    if (!install && (mediaIds.has(service.id) || networkIds.has(service.id)))
+      this.stop(service.id);
     return true;
   }
   guard(app: FastifyInstance) {

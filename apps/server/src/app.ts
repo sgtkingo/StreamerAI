@@ -1,4 +1,8 @@
-import Fastify, { type FastifyBaseLogger, type FastifyInstance } from "fastify";
+import Fastify, {
+  type FastifyBaseLogger,
+  type FastifyInstance,
+  type FastifyRequest,
+} from "fastify";
 import {
   DEFAULT_HARNESS_SETTINGS,
   HarnessSettingsSchema,
@@ -327,6 +331,13 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const officialKey =
     options.plugins?.officialKey ??
     process.env.STREAMERAI_MARKETPLACE_PUBLIC_KEY;
+  const canManageServices = (request: FastifyRequest): boolean =>
+    !request.headers["x-streamer-mcp-token"] &&
+    !request.headers["x-streamer-internal-token"] &&
+    (localAccess.enabled
+      ? localAccess.isOwner(request)
+      : environment !== "production" ||
+        ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip));
   const mediaServices = createBundledMediaServices(
     {
       secretStore: stores.secretStore,
@@ -334,6 +345,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       profileExists: (profileId) => database.profiles.get(profileId) !== null,
       fetch: options.providerFetch ?? defaultProviderFetch(),
       now,
+      isOwner: canManageServices,
+      accountId: (profileId) => database.profiles.get(profileId)?.accountId,
+      revoke: (id) => playbackTicketStore.revokeProvider?.(id),
+      onRevoke: (listener) => playbackTicketStore.onRevoke?.(listener),
       mediaSignal: (id) => bundled.lifetime(id),
       searchLimit: (id) => bundled.searchLimit(id),
       issuePlaybackTicket: (input) => {
@@ -862,18 +877,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     transport: options.plugins?.transport,
     prepare: (packages) => runtime.prepare(packages),
   });
-  registerPluginRoutes(
-    app,
-    plugins,
-    (request) =>
-      !request.headers["x-streamer-mcp-token"] &&
-      !request.headers["x-streamer-internal-token"] &&
-      (localAccess.enabled
-        ? localAccess.isOwner(request)
-        : environment !== "production" ||
-          ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip)),
-    bundled,
-  );
+  registerPluginRoutes(app, plugins, canManageServices, bundled);
   if (environment !== "test") plugins.start();
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),

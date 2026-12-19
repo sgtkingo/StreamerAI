@@ -83,6 +83,10 @@ Record completed scope and any remaining release gates here.
   package cancels provider operations and invalidates playback tickets.
   Disconnect all profiles before uninstalling. Local folders and Cloud Sync
   stay installed. TMDB remains a removable shipped service.
-- Step 6 includes additional media protocols, generic credential setup,
+- FTP, explicit FTPS, SFTP and NAS over SMB are optional official services.
+  Their trusted drivers ship with the host and require an explicit install.
+  Network access starts only when the owner connects a folder. The service
+  uses a local vault and the playback broker. See [network storage](INTEGRATIONS.md#network-storage).
+- Further work includes additional media protocols, generic credential setup,
   search and enrichment, and new sync implementations. Executable
   extensions require a sandbox and resource limits.

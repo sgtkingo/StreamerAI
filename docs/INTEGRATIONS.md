@@ -302,7 +302,7 @@ these permissions. See [migration and deployment](MODULAR_SERVICES_PLAN.md).
    data format.
 7. Document upstream terms, attribution, API authorization, cache limits,
    permissions and privacy in the connector's own README. A placeholder for
-   ČSFD, FTP/FTPS, NAS, OpenSubtitles, or Titulky.com is not an assertion that
+   ČSFD, OpenSubtitles, or Titulky.com is not an assertion that
    an approved API or reliable playback path exists.
 
 Keep source-specific protocol code, retries and transformations inside the
@@ -329,10 +329,65 @@ record. A future migration needs a stored canonical entity ID plus a
 resolution; a title-and-year hash is not a safe substitute. This limitation
 does not affect retaining several media alternatives on one resolved title.
 
+### Network storage
+
+Open **Services → Marketplace**, install the required storage service and
+open **Installed**. A server owner can connect one folder per protocol per
+account. All profiles on that account share the connection. Enter the host
+without a URL scheme and a path such as `/Movies`. Use a read-only account
+restricted on the storage server to the folders you intend to share.
+
+| Service | Default port | Connection |
+| --- | --- | --- |
+| FTP | 21 | Requires explicit consent to send credentials and video in cleartext. Use only on a trusted network. |
+| FTPS | 21 | Explicit TLS. Use the server name on a trusted certificate. |
+| SFTP | 22 | Password authentication over SSH. Obtain the server's public host key from its administrator. Paste the algorithm and base64 public key only, for example the first two fields of `ssh_host_ed25519_key.pub`. |
+| NAS | 445 | SMB share, with an optional domain. For `\\nas\Video\Movies`, enter host `nas`, share `Video` and path `/Movies`. |
+
+Connecting scans the selected directory. Use **Recheck** after adding
+videos or changing permissions. Movie and episode discovery and Fast Search
+use the in-memory file index, which expires after five minutes. Scans are
+bounded to 30 seconds, 24 levels, 50,000 file entries and 16 MiB of listing
+data. Select a smaller folder if the server cannot finish a scan. These
+sources stream on demand and do not mirror files to local storage.
+
+The host vault keeps the location and credentials on this installation.
+Disconnecting deletes the credentials and revokes playback. Disconnect
+before uninstalling. A failed replacement leaves the old connection intact.
+The player receives a playback grant. Only the server media engine can
+read the temporary loopback source, which supports byte ranges.
+
+Docker Compose mounts rclone 1.76.1 with the trusted media drivers. For a
+native server, install this version of [rclone](https://rclone.org/downloads/)
+on the server's PATH or point `STREAMERAI_RCLONE_PATH` at its executable.
+Use the [FTP](https://rclone.org/ftp/), [SFTP](https://rclone.org/sftp/)
+and [SMB](https://rclone.org/smb/) backend guides for protocol details.
+No rclone configuration file is required.
+
+### Isolated storage tests
+
+From the project root after `docker compose build`, use a disposable Docker
+project to verify all four protocols with an internal network, temporary
+credentials and a synthetic video. This tests certificate and host key
+rejection, search, byte ranges, FFprobe, seeking, FFmpeg and disconnection.
+
+```powershell
+$env:TEST_PASSWORD = [guid]::NewGuid().ToString("N")
+$project = "storage-check-" + [guid]::NewGuid().ToString("N")
+$file = "scripts/distribution/network-storage/compose.yaml"
+try {
+  docker compose -p $project -f $file up --build --exit-code-from verify
+  if ($LASTEXITCODE -ne 0) { throw "Storage checks failed." }
+} finally {
+  docker compose -p $project -f $file down --volumes
+  Remove-Item Env:TEST_PASSWORD
+}
+```
+
 ### Planned choices in onboarding and Settings
 
-The built-in IMDb, Hellspy, ČSFD, local folder/drive, FTP, FTPS, NAS,
-OpenSubtitles, Titulky.com, Google Search, and Google Drive entries have
+The built-in IMDb, ČSFD, OpenSubtitles, Titulky.com, Google Search,
+and Google Drive entries have
 `planned: true` in the integration catalog. Onboarding and Settings can persist
 a user's interest through
 `PUT /api/v1/integrations/:integrationId/selection`. Selecting one records

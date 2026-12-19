@@ -147,6 +147,10 @@ it.each(["webshare", "hellspy"] as const)(
         "local-files",
         "cloudflare-sync",
         "tmdb",
+        "ftp",
+        "ftps",
+        "sftp",
+        "nas",
       ]);
       expect(listing.available).toHaveLength(1);
       expect(

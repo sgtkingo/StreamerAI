@@ -24,6 +24,10 @@ const STORAGE = "server.plugins.v1";
 export const OFFICIAL_CATALOG =
   "https://marketplace.streamer-ai.workers.dev/v1/catalog.json";
 const RESERVED = new Set([
+  "ftp",
+  "ftps",
+  "sftp",
+  "nas",
   "tmdb",
   "webshare",
   "hellspy",

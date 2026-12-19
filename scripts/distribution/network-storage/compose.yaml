@@ -1,0 +1,48 @@
+# Ephemeral fixtures only. No host ports, home server data, or WAN access.
+services:
+  storage:
+    image: streamer-network-fixture:local
+    build: .
+    environment:
+      TEST_PASSWORD: ${TEST_PASSWORD:?Set a disposable test password}
+    volumes:
+      - public:/public
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bash",
+          "-ec",
+          "for port in 21 22 445; do true > /dev/tcp/localhost/$$port; done",
+        ]
+      start_period: 3s
+      interval: 2s
+      retries: 10
+  verify:
+    image: streamer-ai-server:latest
+    entrypoint: ["node", "/app/verify.mjs"]
+    depends_on:
+      storage:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m
+    environment:
+      NODE_ENV: test
+      STREAMERAI_DATA_DIR: /tmp/streamer
+      SSL_CERT_FILE: /public/ftp.crt
+      TEST_PASSWORD: ${TEST_PASSWORD:?Set a disposable test password}
+    volumes:
+      - public:/public:ro
+      - ./verify.mjs:/app/verify.mjs:ro
+      - type: image
+        source: streamer-ai-data-init:latest
+        target: /app/dist/media-drivers
+        read_only: true
+        image:
+          subpath: media-drivers
+networks:
+  default:
+    internal: true
+volumes:
+  public: {}

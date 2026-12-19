@@ -1,3 +1,5 @@
+import { NETWORK_STORAGE_IDS } from "@streamer-ai/contracts";
+import { storageService } from "./network-storage.js";
 import { registerHellspyRoutes } from "./hellspy.js";
 import { registerWebshareRoutes } from "./webshare.js";
 import { WebshareExternalSubtitleService } from "./external-subtitle-service.js";
@@ -104,4 +106,8 @@ export const hellspyService: MediaServiceFactory = ({
   };
 };
 
-export const drivers = [webshareService, hellspyService];
+export const drivers = [
+  webshareService,
+  hellspyService,
+  ...NETWORK_STORAGE_IDS.map((id) => storageService(id)),
+];

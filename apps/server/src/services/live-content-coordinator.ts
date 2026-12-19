@@ -7,6 +7,7 @@ import {
   DiscoveryResponseSchema,
   HomeFeedSchema,
   MediaCandidateSchema,
+  NETWORK_STORAGE_IDS,
   MetadataCandidateSchema,
   ProviderDescriptorSchema,
   TitleSourceSchema,
@@ -88,6 +89,13 @@ const DIRECT_DETAIL_CONCURRENCY = 4;
 const DIRECT_FORMAT_TTL_MS = 6 * 60 * 60_000;
 const VERIFIED_SOURCE_TTL_MS = 6 * 60 * 60_000;
 const UNAVAILABLE_SOURCE_TTL_MS = 5 * 60_000;
+// These providers already cache their own index. Reconnecting to another
+// folder must also take effect for queries that hit the previous index.
+const indexedSources = new Set<string>([
+  "local-files",
+  "downloaded",
+  ...NETWORK_STORAGE_IDS,
+]);
 
 function hasMediaDetails(provider: MediaProvider): boolean {
   return provider.descriptor().capabilities?.includes("media-details") ?? false;
@@ -3047,7 +3055,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const provider = await this.#directProvider(profileId, providerId);
     const context = this.#directContext(profileId, query);
     const scope = this.scopedContext(providerId, context);
-    if (providerId === "local-files" || providerId === "downloaded")
+    if (indexedSources.has(providerId))
       return provider.searchText!({ query, offset, limit }, scope);
     return this.#mediaResults.load(
       this.providerCacheKey(providerId, scope, [
@@ -4478,7 +4486,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           try {
             const scope = this.scopedContext(id, context);
             const search = () => provider.search(request, scope);
-            const results = await (id === "local-files" || id === "downloaded"
+            const results = await (indexedSources.has(id)
               ? search()
               : this.#mediaResults.load(
                   this.providerCacheKey(id, scope, request),

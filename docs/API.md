@@ -35,6 +35,25 @@ Conflicts or revocations return 409. Invalid input returns 400, and catalog
 or package retrieval and verification failures return 502. An owner should
 refresh before retrying a stale selection. See [marketplace setup](MARKETPLACE_PLAN.md).
 
+## Network storage
+
+The owner installs `ftp`, `ftps`, `sftp` or `nas` with `install-bundled`
+before configuring the connection. For each installed service, use the
+following actions under `/api/v1/integrations/{id}`.
+
+| Method and suffix | Input |
+| --- | --- |
+| `POST /connect` | JSON with `host`, integer `port`, `username`, `password`, absolute folder `path` and optional `profileId`. FTP requires `allowInsecure: true`, SFTP requires the public `hostKey`, NAS requires `share` and accepts `domain`. |
+| `POST /recheck` | JSON with optional `profileId`. Refresh the index using saved credentials. |
+| `DELETE` | Optional `profileId` query parameter. Disconnect and cancel playback. |
+
+Each operation returns `configured`, `fileCount` and `checkedAt` (null on
+disconnect). Omitting the profile selects `default`. The profile identifies
+the owning account. The server never returns the saved connection details.
+Invalid input returns 400, an uninstalled service 404, concurrent changes
+409, a failed remote check 502 and a missing rclone executable 503.
+See [connection examples](INTEGRATIONS.md#network-storage).
+
 ## Request conventions
 
 The current API prefix is `/api/v1`. During local development Vite proxies this

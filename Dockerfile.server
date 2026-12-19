@@ -1,3 +1,4 @@
+FROM rclone/rclone:1.76.1@sha256:62dae32d3bf7a5d665b6bdb184ae8a154f94a4ef3481de0172d9f25768166134 AS network-storage
 FROM node:24.22.2-bookworm-slim AS build
 
 ENV PNPM_HOME=/pnpm
@@ -19,6 +20,7 @@ RUN node scripts/distribution/build-runtime.mjs /runtime \
 # a marketplace. Compose mounts only this directory into the server read-only.
 FROM node:24.22.2-bookworm-slim AS data-init
 COPY --from=build /media-drivers/ /media-drivers/
+COPY --from=network-storage /usr/local/bin/rclone /media-drivers/rclone
 
 # Managed Linux CUDA builds need glibc >= 2.38 and GLIBCXX_3.4.32.
 FROM node:24.22.2-trixie-slim AS runtime

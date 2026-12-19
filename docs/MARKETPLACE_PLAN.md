@@ -81,6 +81,11 @@ Shipped services use a local selection such as
 `/admin?tab=services&bundle=tmdb`. Cloud Sync opens Cloud settings directly.
 Older clients need an update to receive a selection from another tab.
 
+The optional **Network storage** cards use `bundle=ftp`, `bundle=ftps`,
+`bundle=sftp` and `bundle=nas`. They require a server build with the trusted
+storage drivers. The Marketplace only selects the service. Enter connection
+details in the home server's Installed tab. See [storage setup](INTEGRATIONS.md#network-storage).
+
 ### Offline verification across both repositories
 
 From the Streamer root in PowerShell, with the reviewed Marketplace checkout

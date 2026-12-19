@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import type { MediaProvider, PlaybackMediaInfo } from "@streamer-ai/contracts";
 import type { DiscoveryDiagnosticSink } from "../services/discovery-diagnostics.js";
 import type { PlaybackTicketInput } from "../services/playback-ticket-store.js";
@@ -31,6 +31,10 @@ export interface MediaServiceDependencies {
   secretStore: SecretStore;
   integrationStateStore: IntegrationStateStore;
   profileExists: (profileId: string) => boolean;
+  accountId?: (profileId: string) => string | undefined;
+  isOwner?: (request: FastifyRequest) => boolean;
+  revoke?: (id: string) => void;
+  onRevoke?: (listener: () => void) => (() => void) | undefined;
   externalSubtitleSource?: ExternalSubtitleSource;
   mediaSignal?: (id: string) => AbortSignal;
   searchLimit?: (id: string) => number;
