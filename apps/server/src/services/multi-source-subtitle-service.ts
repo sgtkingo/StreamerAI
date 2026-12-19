@@ -11,7 +11,11 @@ import {
   type SubtitleCandidate,
   type SubtitleProvider,
 } from "@streamer-ai/contracts";
-import type { ExternalSubtitleSource } from "../routes/playback.js";
+import {
+  legacyMediaPlayback,
+  type ExternalSubtitleSource,
+  type MediaPlaybackLookup,
+} from "../integrations/media-playback.js";
 import type { PlaybackTicketRecord } from "./playback-ticket-store.js";
 import { MAX_EXTERNAL_SUBTITLE_BYTES } from "./external-subtitle-service.js";
 
@@ -26,7 +30,11 @@ type TitleIdentity = {
 };
 
 type Selection =
-  | { kind: "legacy"; track: ExternalSubtitleTrack }
+  | {
+      kind: "sibling";
+      track: ExternalSubtitleTrack;
+      source: ExternalSubtitleSource;
+    }
   | {
       kind: "provider";
       track: ExternalSubtitleTrack;
@@ -35,7 +43,9 @@ type Selection =
     };
 
 export interface MultiSourceSubtitleOptions {
-  /** Existing Webshare sibling-file discovery remains a first-class source. */
+  /** Resolve sibling-file subtitles only for the provider that issued this grant. */
+  playbackFor?: MediaPlaybackLookup;
+  /** @deprecated Pass a provider-scoped playbackFor resolver. */
   legacy?: ExternalSubtitleSource;
   providers: ProviderRegistry<SubtitleProvider>;
   titleForTicket: (ticket: PlaybackTicketRecord) => TitleIdentity | null;
@@ -109,11 +119,14 @@ function episodeMatches(
  */
 export class MultiSourceExternalSubtitleService {
   readonly #options: MultiSourceSubtitleOptions;
+  readonly #playbackFor: MediaPlaybackLookup;
   readonly #now: () => Date;
   readonly #selections = new Map<string, Map<string, Selection>>();
 
   constructor(options: MultiSourceSubtitleOptions) {
     this.#options = options;
+    this.#playbackFor =
+      options.playbackFor ?? legacyMediaPlayback(options.legacy);
     this.#now = options.now ?? (() => new Date());
   }
 
@@ -129,13 +142,10 @@ export class MultiSourceExternalSubtitleService {
     const title = this.#options.titleForTicket(ticket);
     const searches: Promise<Selection[]>[] = [];
 
-    if (
-      this.#options.legacy &&
-      ticket.providerId === "webshare" &&
-      ticket.sourceFilename
-    ) {
+    const source = this.#playbackFor(ticket.providerId)?.siblingSubtitles;
+    if (source && ticket.sourceFilename) {
       searches.push(
-        this.#options.legacy
+        source
           .discover(
             ticket.variantId,
             ticket.sourceFilename,
@@ -146,7 +156,7 @@ export class MultiSourceExternalSubtitleService {
             tracks.flatMap((item) => {
               const parsed = ExternalSubtitleTrackSchema.safeParse(item);
               return parsed.success
-                ? [{ kind: "legacy" as const, track: parsed.data }]
+                ? [{ kind: "sibling" as const, track: parsed.data, source }]
                 : [];
             }),
           )
@@ -192,10 +202,13 @@ export class MultiSourceExternalSubtitleService {
     const selection = this.#selections.get(ticket.grantId)?.get(track.fileId);
     if (!selection || selection.track.filename !== track.filename)
       throw new Error("Subtitle track is not part of the playback grant.");
-    if (selection.kind === "legacy") {
-      if (!this.#options.legacy)
+    if (selection.kind === "sibling") {
+      if (
+        this.#playbackFor(ticket.providerId)?.siblingSubtitles !==
+        selection.source
+      )
         throw new Error("Subtitle source is unavailable.");
-      return this.#options.legacy.load(track.fileId, signal, ticket.profileId);
+      return selection.source.load(track.fileId, signal, ticket.profileId);
     }
 
     const { candidate, provider } = selection;

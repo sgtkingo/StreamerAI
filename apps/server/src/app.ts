@@ -28,13 +28,11 @@ import type { ProviderFetch } from "./integrations/tmdb-api-client.js";
 import { TmdbApiClient } from "./integrations/tmdb-api-client.js";
 import { TmdbMetadataProvider } from "./integrations/tmdb-metadata-provider.js";
 import { WikipediaSearchProvider } from "./integrations/wikipedia-search-provider.js";
-import { WebshareClient } from "./integrations/webshare-client.js";
-import { WebshareDownloadProvider } from "./integrations/webshare-download-provider.js";
+import {
+  createBundledMediaServices,
+  type MediaServiceFactory,
+} from "./integrations/bundled-media-services.js";
 import type { DownloadProvider } from "./integrations/download-provider.js";
-import { WebshareMediaProvider } from "./integrations/webshare-media-provider.js";
-import { HellspyClient } from "./integrations/hellspy-client.js";
-import { HellspyMediaProvider } from "./integrations/hellspy-media-provider.js";
-import { registerHellspyRoutes } from "./routes/hellspy.js";
 import { LocalMediaProvider } from "./integrations/local-media-provider.js";
 import { MediaSourcePreferenceStore } from "./services/media-source-preferences.js";
 import {
@@ -82,7 +80,6 @@ import {
   type ExternalSubtitleSource,
 } from "./routes/playback.js";
 import { registerTmdbRoutes } from "./routes/tmdb.js";
-import { registerWebshareRoutes } from "./routes/webshare.js";
 import { registerLocalFilesRoutes } from "./routes/local-files.js";
 import {
   registerDirectSearchRoutes,
@@ -97,7 +94,6 @@ import { EnvironmentWeatherService } from "./services/environment-weather.js";
 import { StreamerCore } from "./services/streamer-core.js";
 import { LocalMediaLibrary } from "./services/local-media-library.js";
 import { OfflineDownloadManager } from "./services/offline-download-manager.js";
-import { WebshareExternalSubtitleService } from "./services/external-subtitle-service.js";
 import { MultiSourceExternalSubtitleService } from "./services/multi-source-subtitle-service.js";
 import type { StreamerContentProvider } from "./services/content-provider.js";
 import {
@@ -186,6 +182,8 @@ export interface CreateAppOptions {
   contentProvider?: StreamerContentProvider;
   /** Fast Search backend; defaults to the live source coordinator. */
   directSearch?: DirectSearchBackend;
+  /** Replace the bundled remote media services at server startup. */
+  bundledMediaServices?: readonly MediaServiceFactory[];
   /** Additional trusted connector adapters. Their descriptors are registered for setup. */
   metadataProviders?: readonly MetadataProvider[];
   mediaProviders?: readonly MediaProvider[];
@@ -325,24 +323,25 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const playbackMediaEngine =
     options.playbackMediaEngine ?? new FfmpegPlaybackMediaEngine();
   const localMediaLibrary = new LocalMediaLibrary(database, now);
-  const webshareClient = new WebshareClient({
-    secretStore: stores.secretStore,
-    fetch: options.providerFetch ?? defaultProviderFetch(),
-    timeoutMs: 8_000,
-  });
+  const mediaServices = createBundledMediaServices(
+    {
+      secretStore: stores.secretStore,
+      integrationStateStore: stores.integrationStateStore,
+      profileExists: (profileId) => database.profiles.get(profileId) !== null,
+      fetch: options.providerFetch ?? defaultProviderFetch(),
+      now,
+      issuePlaybackTicket: (input) => playbackTicketStore.issue(input),
+      probeMedia: (url) => playbackMediaEngine.probe(url),
+      diagnostic: (event) => logDiscoveryEvent(app.log, event),
+      externalSubtitleSource: options.externalSubtitleSource,
+    },
+    options.bundledMediaServices,
+  );
   const offlineDownloads = new OfflineDownloadManager(
     database,
     localMediaLibrary,
-    [
-      new WebshareDownloadProvider(webshareClient),
-      ...(options.downloadProviders ?? []),
-    ],
+    [...mediaServices.downloads, ...(options.downloadProviders ?? [])],
   );
-  const hellspyClient = new HellspyClient({
-    secretStore: stores.secretStore,
-    fetch: options.providerFetch ?? defaultProviderFetch(),
-    now,
-  });
   const metadata = new AdapterRegistry("metadata", [
     new TmdbMetadataProvider({
       client: new TmdbApiClient({
@@ -355,19 +354,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     ...(options.metadataProviders ?? []),
   ]);
   const media = new AdapterRegistry("media", [
-    new WebshareMediaProvider({
-      client: webshareClient,
-      issuePlaybackTicket: (input) => playbackTicketStore.issue(input),
-      probeMedia: (directUrl) => playbackMediaEngine.probe(directUrl),
-      now,
-      diagnostic: (event) => logDiscoveryEvent(app.log, event),
-    }),
-    new HellspyMediaProvider({
-      client: hellspyClient,
-      issuePlaybackTicket: (input) => playbackTicketStore.issue(input),
-      probeMedia: (url) => playbackMediaEngine.probe(url),
-      now,
-    }),
+    ...mediaServices.providers,
     new LocalMediaProvider(
       localMediaLibrary,
       (input) => playbackTicketStore.issue(input),
@@ -1287,9 +1274,6 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localAccess.isOwner(request) ||
       (!localAccess.enabled && environment !== "production"),
   );
-  const externalSubtitleSource =
-    options.externalSubtitleSource ??
-    new WebshareExternalSubtitleService(webshareClient);
   registerPlaybackRoutes(
     app,
     playbackTicketStore,
@@ -1322,9 +1306,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         },
       );
     },
-    externalSubtitleSource,
+    mediaServices.playbackFor,
     new MultiSourceExternalSubtitleService({
-      legacy: externalSubtitleSource,
+      playbackFor: mediaServices.playbackFor,
       get providers() {
         return runtime.subtitles;
       },
@@ -1386,22 +1370,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     timeoutMs: options.tmdbTimeoutMs ?? 8_000,
     now,
   });
-  registerWebshareRoutes(app, {
-    fetch: options.providerFetch ?? defaultProviderFetch(),
-    secretStore: stores.secretStore,
-    integrationStateStore: stores.integrationStateStore,
-    profileExists: (profileId) => database.profiles.get(profileId) !== null,
-    timeoutMs: 8_000,
-    now,
-  });
-
-  registerHellspyRoutes(app, {
-    client: hellspyClient,
-    secretStore: stores.secretStore,
-    integrationStateStore: stores.integrationStateStore,
-    profileExists: (profileId) => database.profiles.get(profileId) !== null,
-    now,
-  });
+  mediaServices.registerRoutes(app);
 
   registerMediaSourcePreferenceRoutes(app, {
     database,

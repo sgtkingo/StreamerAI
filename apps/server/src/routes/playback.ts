@@ -17,20 +17,12 @@ import type {
 import { validatePlaybackSourceUrl } from "../services/playback-ticket-store.js";
 import type { StreamerCore } from "../services/streamer-core.js";
 import type { MultiSourceExternalSubtitleService } from "../services/multi-source-subtitle-service.js";
-
-export interface ExternalSubtitleSource {
-  discover(
-    mediaFileId: string,
-    mediaFilename?: string,
-    signal?: AbortSignal,
-    profileId?: string,
-  ): Promise<ExternalSubtitleTrack[]>;
-  load(
-    fileId: string,
-    signal?: AbortSignal,
-    profileId?: string,
-  ): Promise<{ filename: string; content: string }>;
-}
+import {
+  legacyMediaPlayback,
+  type ExternalSubtitleSource,
+  type MediaPlaybackLookup,
+} from "../integrations/media-playback.js";
+export type { ExternalSubtitleSource } from "../integrations/media-playback.js";
 
 function safeFailure(error: unknown) {
   return error instanceof PlaybackMediaError
@@ -44,9 +36,11 @@ export function registerPlaybackRoutes(
   core: StreamerCore,
   mediaEngine: PlaybackMediaEngine,
   refreshSource: (ticket: PlaybackTicketRecord) => Promise<string>,
-  externalSubtitleSource?: ExternalSubtitleSource,
+  playback?: MediaPlaybackLookup | ExternalSubtitleSource,
   multiSourceSubtitles?: MultiSourceExternalSubtitleService,
 ): void {
+  const playbackFor =
+    typeof playback === "function" ? playback : legacyMediaPlayback(playback);
   const mediaInfo = new Map<string, Promise<PlaybackMediaInfo>>();
   const thumbnails = new Map<string, Buffer>();
   const thumbnailJobs = new Map<string, Promise<Buffer>>();
@@ -84,7 +78,8 @@ export function registerPlaybackRoutes(
     // refresh method is called on each subsequent media request.
     sources.set(ticket.grantId, {
       url: engineSource,
-      validUntil: ticket.providerId === "webshare" ? Date.now() + 60_000 : 0,
+      validUntil:
+        Date.now() + (playbackFor(ticket.providerId)?.sourceCacheMs ?? 0),
     });
     return engineSource;
   };
@@ -95,11 +90,12 @@ export function registerPlaybackRoutes(
     subtitleService.close();
   });
   const externalFor = (ticket: PlaybackTicketRecord) => {
+    const externalSubtitleSource = playbackFor(
+      ticket.providerId,
+    )?.siblingSubtitles;
     if (
       !multiSourceSubtitles &&
-      (ticket.providerId !== "webshare" ||
-        !ticket.sourceFilename ||
-        !externalSubtitleSource)
+      (!ticket.sourceFilename || !externalSubtitleSource)
     )
       return Promise.resolve([]);
     const cached = externalTracks.get(ticket.grantId);
@@ -114,6 +110,8 @@ export function registerPlaybackRoutes(
         : externalSubtitleSource!.discover(
             ticket.variantId,
             ticket.sourceFilename!,
+            controller.signal,
+            ticket.profileId,
           )
     ).catch(() => {
       externalTracks.delete(ticket.grantId);
@@ -185,8 +183,9 @@ export function registerPlaybackRoutes(
           ...info,
           seekable: ticket.supportsHttpRange ?? null,
           sourceSizeBytes: ticket.sourceSizeBytes ?? null,
-          sourceVersion:
-            ticket.providerId === "webshare" ? ticket.variantId : null,
+          sourceVersion: playbackFor(ticket.providerId)?.variantIsSourceVersion
+            ? ticket.variantId
+            : null,
           externalSubtitleTracks: discovered,
         };
         request.log.info(
@@ -651,6 +650,8 @@ export function registerPlaybackRoutes(
         fileId: string;
       };
       const ticket = ticketStore.get(grantId);
+      const externalSubtitleSource =
+        ticket && playbackFor(ticket.providerId)?.siblingSubtitles;
       if (!ticket || (!externalSubtitleSource && !multiSourceSubtitles))
         return reply.code(404).send(expiredResponse);
       const { startMs, durationMs } = request.query as {
@@ -684,7 +685,11 @@ export function registerPlaybackRoutes(
           load: async (signal) => {
             const loaded = multiSourceSubtitles
               ? await multiSourceSubtitles.load(ticket, candidate, signal)
-              : await externalSubtitleSource!.load(fileId, signal);
+              : await externalSubtitleSource!.load(
+                  fileId,
+                  signal,
+                  ticket.profileId,
+                );
             if (loaded.filename !== candidate.filename) {
               throw new SubtitleServiceError("INVALID_SUBTITLE", 502);
             }
