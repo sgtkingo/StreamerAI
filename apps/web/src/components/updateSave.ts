@@ -42,7 +42,7 @@ export function hasUpdateSaves() {
 }
 
 export async function saveBeforeUpdate(signal?: AbortSignal) {
-  await waitForUpdateWrites();
+  await waitForUpdateWrites(signal);
   // Let completed save handlers publish their latest React state first.
   await new Promise((resolve) => setTimeout(resolve, 0));
   const started = Date.now();
@@ -61,6 +61,6 @@ export async function saveBeforeUpdate(signal?: AbortSignal) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
   }
-  await waitForUpdateWrites();
+  await waitForUpdateWrites(signal);
   signal?.throwIfAborted();
 }

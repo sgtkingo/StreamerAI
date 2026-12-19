@@ -14,6 +14,8 @@ export default defineConfig(({ mode }) => {
       react(),
       VitePWA({
         registerType: "prompt",
+        // UpdateNotice owns registration and reloads only after all tabs save.
+        injectRegister: false,
         includeAssets: ["icon.svg"],
         manifest: {
           name: "StreamerAI",

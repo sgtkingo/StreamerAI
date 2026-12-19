@@ -13,16 +13,17 @@ afterEach(() => {
 
 it("waits for real activation and retries messages while the worker is still waiting", async () => {
   const worker = new WaitingWorker();
-  vi.stubGlobal("navigator", {
-    serviceWorker: { getRegistration: async () => ({ waiting: worker }) },
-  });
-  const trigger = vi.fn(async () => undefined);
+  const registration = {
+    waiting: worker,
+  } as unknown as ServiceWorkerRegistration;
   let finished = false;
-  const operation = activateUpdate(trigger).then(() => {
+  const operation = activateUpdate(
+    registration,
+    new AbortController().signal,
+  ).then(() => {
     finished = true;
   });
   await vi.advanceTimersByTimeAsync(0);
-  expect(trigger).not.toHaveBeenCalled();
   expect(finished).toBe(false);
   expect(worker.postMessage).toHaveBeenCalledOnce();
   await vi.advanceTimersByTimeAsync(1000);
@@ -37,16 +38,33 @@ it("waits for real activation and retries messages while the worker is still wai
 
 it("reports a redundant worker and stops retries", async () => {
   const worker = new WaitingWorker();
-  vi.stubGlobal("navigator", {
-    serviceWorker: { getRegistration: async () => ({ waiting: worker }) },
-  });
-  const result = activateUpdate(async () => undefined).catch(
-    (error: Error) => error,
-  );
+  const registration = {
+    waiting: worker,
+  } as unknown as ServiceWorkerRegistration;
+  const result = activateUpdate(
+    registration,
+    new AbortController().signal,
+  ).catch((error: Error) => error);
   await vi.advanceTimersByTimeAsync(0);
   worker.state = "redundant";
   worker.dispatchEvent(new Event("statechange"));
   expect(((await result) as Error).message).toMatch(/could not be activated/);
   await vi.advanceTimersByTimeAsync(5000);
   expect(worker.postMessage).toHaveBeenCalledOnce();
+});
+
+it("stops posting SKIP_WAITING on cancellation and ignores late activation", async () => {
+  const worker = new WaitingWorker();
+  const controller = new AbortController();
+  const result = activateUpdate(
+    { waiting: worker } as unknown as ServiceWorkerRegistration,
+    controller.signal,
+  );
+  controller.abort();
+  await expect(result).rejects.toMatchObject({ name: "AbortError" });
+  worker.state = "activated";
+  worker.dispatchEvent(new Event("statechange"));
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(worker.postMessage).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
 });

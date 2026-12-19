@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- Windows, Android and browser clients reload after activating a web update.
+  If saving, activation or reloading stalls, the app unlocks and offers a retry
+  with an explanation of the failed step.
 
 ## v0.26.0 (2026-12-18)
 

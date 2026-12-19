@@ -1,20 +1,28 @@
 import { UpdateSaveError } from "./updateSave";
 
-/** Wait for the worker to activate before finishing the update. */
-export async function activateUpdate(trigger: () => Promise<void>) {
-  const registration = await navigator.serviceWorker?.getRegistration();
-  const worker = registration?.waiting;
-  if (!worker) return trigger();
-  await new Promise<void>((resolve, reject) => {
-    let retry: ReturnType<typeof setTimeout> | undefined;
+/** A waiting worker may already be activating by the time all tabs have saved. */
+export function activateUpdate(
+  registration: ServiceWorkerRegistration,
+  signal: AbortSignal,
+) {
+  const worker = registration.waiting ?? registration.active;
+  if (!worker)
+    throw new UpdateSaveError(
+      "The update is unavailable. Reopen StreamerAI and try again.",
+    );
+
+  return new Promise<void>((resolve, reject) => {
+    let retry: ReturnType<typeof setTimeout>;
     const cleanup = () => {
       clearTimeout(retry);
       worker.removeEventListener("statechange", changed);
+      signal.removeEventListener("abort", aborted);
     };
     const fail = (reason: unknown) => {
       cleanup();
       reject(reason);
     };
+    const aborted = () => fail(signal.reason);
     const changed = () => {
       if (worker.state === "activated") {
         cleanup();
@@ -22,7 +30,7 @@ export async function activateUpdate(trigger: () => Promise<void>) {
       } else if (worker.state === "redundant")
         fail(
           new UpdateSaveError(
-            "The new version could not be activated. Reload this page and try again.",
+            "The new version could not be activated. Try the update again.",
           ),
         );
     };
@@ -39,6 +47,8 @@ export async function activateUpdate(trigger: () => Promise<void>) {
       }
       retry = setTimeout(poke, 1000);
     };
+    if (signal.aborted) return aborted();
+    signal.addEventListener("abort", aborted);
     worker.addEventListener("statechange", changed);
     poke();
   });

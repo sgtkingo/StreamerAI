@@ -2,7 +2,14 @@ import { UpdateSaveError } from "./updateSave";
 
 type Connection = Pick<BroadcastChannel, "postMessage" | "close" | "onmessage">;
 type Message = {
-  kind: "query" | "status" | "leave" | "prepare" | "prepared" | "cancel";
+  kind:
+    | "query"
+    | "status"
+    | "leave"
+    | "prepare"
+    | "prepared"
+    | "cancel"
+    | "complete";
   id: string;
   protocol?: number;
   request?: string;
@@ -10,6 +17,21 @@ type Message = {
   ok?: boolean;
 };
 const TIMEOUT = 30_000;
+export type UpdatePhase = "saving" | "waiting" | "activating" | "reloading";
+
+async function within<T>(operation: Promise<T>, ms: number, message: string) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new UpdateSaveError(message)), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 /** Messages contain coordination metadata only, never form data or credentials. */
 export class UpdateCoordinator {
@@ -26,13 +48,15 @@ export class UpdateCoordinator {
   private disposed = false;
   private preparation: AbortController | null = null;
   private prepared = false;
+  private watchdog: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly options: {
       connection: Connection | null;
       prepare: (signal?: AbortSignal) => Promise<void>;
+      reload: () => void;
       busy: () => boolean;
-      onBusy: (busy: boolean) => void;
+      onPhase: (phase: UpdatePhase | null) => void;
       onError?: (reason: unknown) => void;
     },
   ) {
@@ -59,12 +83,42 @@ export class UpdateCoordinator {
   }
 
   private release() {
+    clearTimeout(this.watchdog);
     this.preparation?.abort();
     this.preparation = null;
     this.request = null;
     this.leader = null;
     this.prepared = false;
-    this.options.onBusy(false);
+    this.options.onPhase(null);
+  }
+
+  private prepare(signal: AbortSignal) {
+    return within(
+      this.options.prepare(signal),
+      TIMEOUT,
+      "Saving changes took too long. Check your connection and try updating again.",
+    );
+  }
+
+  private reload() {
+    // Keep edits locked during navigation, but recover if a WebView ignores reload().
+    this.options.onPhase("reloading");
+    clearTimeout(this.watchdog);
+    this.leader = null;
+    const failed = () => {
+      this.release();
+      this.options.onError?.(
+        new UpdateSaveError(
+          "The update is installed but the page did not reload. Retry or reopen StreamerAI.",
+        ),
+      );
+    };
+    this.watchdog = setTimeout(failed, 10_000);
+    try {
+      this.options.reload();
+    } catch {
+      failed();
+    }
   }
 
   private async receive(data: unknown) {
@@ -106,6 +160,13 @@ export class UpdateCoordinator {
     if (typeof message.request !== "string" || message.request.length > 100)
       return;
     if (
+      message.kind === "complete" &&
+      message.request === this.request &&
+      message.id === this.leader &&
+      this.prepared
+    )
+      this.reload();
+    if (
       message.kind === "cancel" &&
       message.request === this.request &&
       message.id === this.leader
@@ -131,11 +192,23 @@ export class UpdateCoordinator {
     this.leader = message.id;
     const preparation = new AbortController();
     this.preparation = preparation;
-    this.options.onBusy(true);
+    this.options.onPhase("saving");
     try {
-      await this.options.prepare(preparation.signal);
-      if (this.request === message.request) {
+      await this.prepare(preparation.signal);
+      if (this.preparation === preparation) {
         this.prepared = true;
+        this.options.onPhase("waiting");
+        // A suspended or killed leader may never send cancel, complete or leave.
+        // Allow both reply rounds, the local save and activation to finish first.
+        this.watchdog = setTimeout(() => {
+          this.send({ kind: "prepared", request: message.request, ok: false });
+          this.release();
+          this.options.onError?.(
+            new UpdateSaveError(
+              "The other StreamerAI tab did not finish updating. Try the update again.",
+            ),
+          );
+        }, 4 * TIMEOUT);
         this.send({ kind: "prepared", request: message.request, ok: true });
       }
     } catch (reason) {
@@ -178,16 +251,17 @@ export class UpdateCoordinator {
     });
   }
 
-  async apply(activate: () => Promise<void>) {
-    if (this.request) return;
+  async apply(activate: (signal: AbortSignal) => Promise<void>) {
+    if (this.request || this.disposed) return;
     const request = crypto.randomUUID();
     this.request = request;
     const preparation = new AbortController();
     this.preparation = preparation;
-    this.options.onBusy(true);
+    this.options.onPhase("saving");
     try {
       this.send({ kind: "query" });
       await new Promise((resolve) => setTimeout(resolve, 300));
+      if (this.disposed) return;
       if (
         [...this.peers.values()].some((peer) => peer.protocol < 2 && peer.busy)
       )
@@ -202,12 +276,24 @@ export class UpdateCoordinator {
       if (expected.length) this.send({ kind: "prepare", request });
       await this.waitForReplies();
       // Save the tab where Update was clicked last, so its edits take precedence.
-      await this.options.prepare(preparation.signal);
+      if (this.disposed) return;
+      await this.prepare(preparation.signal);
       if (this.disposed || this.request !== request) return;
       // A tab opened while local saves were running must also finish preparing.
       await this.waitForReplies();
-      await activate();
+      if (this.disposed) return;
+      this.replies = null;
+      this.options.onPhase("activating");
+      await within(
+        activate(preparation.signal),
+        20_000,
+        "Activation took too long. Check your connection and try the update again.",
+      );
+      if (this.disposed) return;
+      this.send({ kind: "complete", request });
+      this.reload();
     } catch (error) {
+      if (this.disposed) return;
       this.send({ kind: "cancel", request });
       this.release();
       throw error;
@@ -217,9 +303,12 @@ export class UpdateCoordinator {
   }
 
   dispose() {
+    if (this.disposed) return;
     this.send({ kind: "leave" });
-    this.preparation?.abort();
     this.disposed = true;
+    this.replies = null;
+    this.changed?.();
+    if (this.request) this.release();
     clearInterval(this.heartbeat);
     this.options.connection?.close();
   }

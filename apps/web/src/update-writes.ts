@@ -7,6 +7,9 @@ export function trackUpdateWrite<T>(operation: Promise<T>): Promise<T> {
   return tracked;
 }
 
-export async function waitForUpdateWrites() {
-  while (pending.size) await Promise.all([...pending]);
+export async function waitForUpdateWrites(signal?: AbortSignal) {
+  while (pending.size) {
+    signal?.throwIfAborted();
+    await Promise.all([...pending]);
+  }
 }
