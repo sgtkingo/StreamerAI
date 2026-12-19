@@ -68,6 +68,20 @@ export function publisherName(offer: PluginOffer | BundledService) {
   return offer.publisher === "official" ? "Official" : "Community";
 }
 
+export function isMediaAccountId(id: string) {
+  return id === "webshare" || id === "hellspy";
+}
+
+/** Only these catalog entries use StreamerAI's built-in account forms. */
+export function isAccountService(offer: PluginOffer) {
+  return (
+    offer.repo === "official" &&
+    offer.publisher === "community" &&
+    offer.manifest.category === "media" &&
+    isMediaAccountId(offer.manifest.id)
+  );
+}
+
 function isNewer(next: string, previous: string) {
   if (!release.test(next) || !release.test(previous)) return false;
   const current = previous.split(".").map(Number);

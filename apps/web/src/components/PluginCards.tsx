@@ -6,7 +6,7 @@ import type {
   PluginOffer,
 } from "../api/plugins";
 import { AdminNote, AdminStatus } from "./AdminUI";
-import { offerStatus, publisherName } from "./pluginCatalog";
+import { isAccountService, offerStatus, publisherName } from "./pluginCatalog";
 import { SourceIcon } from "./SourceIcon";
 
 export interface PluginControls {
@@ -25,7 +25,7 @@ type Service = PluginOffer | BundledService;
 type CardListProps = PluginControls & {
   items: Service[];
   installed: InstalledPlugin[];
-  openBundled: (id: string) => void;
+  openSetup: (id: string) => void;
 };
 
 function description(item: Service) {
@@ -86,10 +86,10 @@ function BundledCard({
   item,
   busy,
   perform,
-  openBundled,
+  openSetup,
 }: PluginControls & {
   item: BundledService;
-  openBundled: (id: string) => void;
+  openSetup: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const { name, id, version, installed, connected, preinstalled } = item;
@@ -158,7 +158,7 @@ function BundledCard({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => openBundled(id)}
+                onClick={() => openSetup(id)}
               >
                 {connected ? "Settings" : "Set up"}
               </button>
@@ -180,7 +180,29 @@ function BundledCard({
   );
 }
 
-function Permissions({ origins }: { origins: string[] }) {
+function Permissions({
+  item,
+  origins,
+}: {
+  item: PluginOffer;
+  origins: string[];
+}) {
+  if (isAccountService(item))
+    return (
+      <AdminNote tone="warning">
+        StreamerAI uses the {item.manifest.name} API to sign in, send searches
+        and stream selected files.
+        {item.manifest.id === "webshare" &&
+          " Webshare also supports downloads and matching subtitles."}
+        {origins.map((origin) => (
+          <code key={origin}>{origin}</code>
+        ))}
+        {item.legacyConnected && (
+          <p>Installing this version keeps existing profile connections.</p>
+        )}
+        <p>Manage account credentials in Installed.</p>
+      </AdminNote>
+    );
   if (!origins.length) return <p>No network access required.</p>;
   return (
     <AdminNote tone="warning">
@@ -200,9 +222,11 @@ function PluginCard({
   installed,
   busy,
   perform,
+  openSetup,
 }: PluginControls & {
   item: PluginOffer | InstalledPlugin;
   installed: InstalledPlugin[];
+  openSetup: (id: string) => void;
 }) {
   const { manifest, repo, artifact } = item;
   const { id, version, name } = manifest;
@@ -210,9 +234,12 @@ function PluginCard({
   const local = "enabled" in item ? item : undefined;
   const status = offerStatus(item, installed);
   const previous = installed.find((entry) => entry.manifest.id === id);
+  const account = isAccountService(item);
+  const canSetUp =
+    account && status === "Installed" && previous?.enabled && !previous.revoked;
   const identity = { id, version, sha256: artifact.sha256 };
   const confirm = async () => {
-    if (!review) return;
+    if (!review || (review === "Uninstall" && local?.connected)) return;
     let action: PluginAction;
     if (review === "Install" || review === "Update") {
       action = { action: "install", repo, ...identity };
@@ -237,7 +264,7 @@ function PluginCard({
         item={item}
         previous={status === "Update" ? previous?.manifest.version : undefined}
       />
-      {manifest.category === "media" && (
+      {manifest.category === "media" && !account && (
         <p>
           Direct streaming from external media add-ons is not available yet.
         </p>
@@ -257,6 +284,9 @@ function PluginCard({
           </AdminStatus>
         </p>
       )}
+      {local?.connected && (
+        <p>Disconnect this service from all profiles before uninstalling.</p>
+      )}
       {review ? (
         <div
           className="plugin-review"
@@ -272,6 +302,7 @@ function PluginCard({
             <p>This service will be removed for every profile.</p>
           ) : (
             <Permissions
+              item={item}
               origins={
                 review === "Roll back" && local
                   ? local.rollbackOrigins
@@ -292,7 +323,7 @@ function PluginCard({
             <button
               type="button"
               className="plugin-confirm"
-              disabled={busy}
+              disabled={busy || (review === "Uninstall" && local?.connected)}
               onClick={() => void confirm()}
             >
               Confirm {review.toLowerCase()}
@@ -308,6 +339,11 @@ function PluginCard({
         </div>
       ) : (
         <div className="integration-block__actions">
+          {canSetUp && (
+            <button type="button" disabled={busy} onClick={() => openSetup(id)}>
+              Connection settings
+            </button>
+          )}
           {local ? (
             <>
               {!local.revoked &&
@@ -342,7 +378,7 @@ function PluginCard({
               <button
                 type="button"
                 className="integration-block__remove"
-                disabled={busy}
+                disabled={busy || local.connected}
                 onClick={() => setReview("Uninstall")}
               >
                 Uninstall

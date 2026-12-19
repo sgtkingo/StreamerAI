@@ -1,4 +1,11 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StreamerApi } from "../api/client";
@@ -375,6 +382,276 @@ const localFolders: BundledService = {
   publisher: "official",
   preinstalled: true,
 };
+
+function mediaAccount(id: "webshare" | "hellspy") {
+  const name = id === "webshare" ? "Webshare" : "Hellspy";
+  const origin =
+    id === "webshare" ? "https://webshare.cz" : "https://api.hellspy.to";
+  const service: PluginOffer = {
+    ...offer,
+    manifest: {
+      ...offer.manifest,
+      id,
+      name,
+      category: "media",
+      description: "Video files",
+      permissions: { origins: [origin] },
+    },
+  };
+  const plugin = { ...local, ...service, connected: false };
+  const account = {
+    id,
+    name,
+    category: "media",
+    description: "Video files",
+    managed: true,
+    setup: { documentationUrl: null },
+    planned: false,
+    selected: false,
+    configured: false,
+  };
+  return { name, origin, service, plugin, account };
+}
+
+it.each(["webshare", "hellspy"] as const)(
+  "opens the existing %s account form only after installing the reviewed signed package",
+  async (id) => {
+    const { name, origin, service, plugin, account } = mediaAccount(id);
+    const initial = { ...catalog, available: [service] };
+    const getPlugins = vi.fn().mockResolvedValue(initial);
+    const getIntegrations = vi.fn().mockResolvedValue({ items: [] });
+    const connect = vi
+      .fn()
+      .mockResolvedValue({ ok: true, persistence: "secure-local" });
+    const { user, manage } = openServices(initial, {
+      getPlugins,
+      getIntegrations,
+      disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+      connectWebshare: id === "webshare" ? connect : vi.fn(),
+      connectHellspy: id === "hellspy" ? connect : vi.fn(),
+    });
+    await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    const review = screen.getByRole("group", { name: "Install " + name });
+    expect(review).toHaveTextContent(name + " API");
+    expect(review).toHaveTextContent("send searches and stream");
+    expect(review).toHaveTextContent(origin);
+    expect(
+      review.textContent?.includes("downloads and matching subtitles"),
+    ).toBe(id === "webshare");
+    expect(screen.queryByText(/Direct streaming from external/)).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(manage).not.toHaveBeenCalled();
+    getIntegrations.mockResolvedValue({ items: [account] });
+    manage.mockResolvedValueOnce({ ...initial, installed: [plugin] });
+    await user.click(screen.getByRole("button", { name: "Confirm install" }));
+    expect(manage).toHaveBeenCalledWith({
+      action: "install",
+      repo: "official",
+      id,
+      version: "1.0.0",
+      sha256: service.artifact.sha256,
+    });
+    const streams = within(
+      screen.getByRole("region", { name: "Stream sources" }),
+    );
+    const login = await streams.findByLabelText(
+      id === "webshare" ? "Username or email" : "Email",
+    );
+    expect(streams.getByText("Community")).toBeVisible();
+    expect(connect).not.toHaveBeenCalled();
+    await user.type(login, "viewer@example.org");
+    await user.type(streams.getByLabelText("Password"), "password");
+    let finishConnection!: (value: PluginCatalog) => void;
+    getPlugins.mockReturnValueOnce(
+      new Promise<PluginCatalog>((resolve) => {
+        finishConnection = resolve;
+      }),
+    );
+    await user.click(streams.getByRole("button", { name: "Connect " + name }));
+    expect(connect).toHaveBeenCalledWith(
+      "viewer@example.org",
+      "password",
+      "alex",
+    );
+    expect(manage).toHaveBeenCalledTimes(1);
+    expect(
+      await streams.findByRole("button", { name: "Disconnect" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeDisabled();
+    expect(
+      screen.getByText(/Disconnect this service from all profiles/),
+    ).toBeVisible();
+    getPlugins.mockResolvedValue({ ...initial, installed: [plugin] });
+    await user.click(streams.getByRole("button", { name: "Disconnect" }));
+    await user.click(streams.getByRole("button", { name: "Disconnect now" }));
+    // A slow response from before the disconnect must not restore a stale lock.
+    await act(async () => {
+      finishConnection({
+        ...initial,
+        installed: [{ ...plugin, connected: true }],
+      });
+    });
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+    expect(getPlugins).toHaveBeenCalledTimes(3);
+  },
+);
+
+it.each([false, true])(
+  "keeps only Disconnect for inactive accounts, checks all profiles before allowing uninstall (revoked %s)",
+  async (revoked) => {
+    const { account, plugin } = mediaAccount("hellspy");
+    const inactive = { ...plugin, enabled: false, connected: true, revoked };
+    const initial = { ...catalog, installed: [inactive] };
+    const getPlugins = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue({
+        ...initial,
+        installed: [{ ...inactive, connected: revoked }],
+      });
+    const disconnectIntegration = vi.fn().mockResolvedValue(undefined);
+    const { user, manage } = openServices(initial, {
+      getPlugins,
+      getIntegrations: vi.fn().mockResolvedValue({
+        items: [{ ...account, disabled: true, configured: true }],
+      }),
+      disconnectIntegration,
+    });
+    const streams = within(
+      screen.getByRole("region", { name: "Stream sources" }),
+    );
+    expect(await streams.findByText(/Inactive/)).toBeVisible();
+    expect(streams.queryByRole("button", { name: "Settings" })).toBeNull();
+    expect(streams.queryByRole("button", { name: /Drag Hellspy/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Connection settings" }),
+    ).toBeNull();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeDisabled();
+    await user.click(streams.getByRole("button", { name: "Disconnect" }));
+    await user.click(streams.getByRole("button", { name: "Disconnect now" }));
+    expect(disconnectIntegration).toHaveBeenCalledWith("hellspy", "alex");
+    expect(getPlugins).toHaveBeenCalledTimes(2);
+    expect(streams.queryByText("Hellspy")).toBeNull();
+    const uninstall = screen.getByRole("button", { name: "Uninstall" });
+    if (revoked) expect(uninstall).toBeDisabled();
+    else expect(uninstall).toBeEnabled();
+    expect(manage).not.toHaveBeenCalled();
+  },
+);
+
+it("clears the open setup on disable and reloads the provider when enabled", async () => {
+  const { account, plugin } = mediaAccount("webshare");
+  const initial = { ...catalog, installed: [plugin] };
+  const getIntegrations = vi.fn().mockResolvedValue({ items: [account] });
+  const { user, manage } = openServices(initial, { getIntegrations });
+  await user.click(
+    await screen.findByRole("button", { name: "Connection settings" }),
+  );
+  await user.type(await screen.findByLabelText("Password"), "temporary");
+  getIntegrations.mockClear().mockResolvedValue({ items: [] });
+  manage.mockResolvedValueOnce({
+    ...initial,
+    installed: [{ ...plugin, enabled: false }],
+  });
+  await user.click(screen.getByRole("button", { name: "Disable" }));
+  await waitFor(() => expect(getIntegrations).toHaveBeenCalled());
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Connection settings" }),
+  ).toBeNull();
+  getIntegrations.mockClear().mockResolvedValue({ items: [account] });
+  await user.click(screen.getByRole("button", { name: "Enable" }));
+  expect(screen.getByText(/Webshare API/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Confirm enable" }));
+  await waitFor(() => expect(getIntegrations).toHaveBeenCalled());
+  await user.click(screen.getByRole("button", { name: "Connection settings" }));
+  expect(await screen.findByLabelText("Password")).toHaveValue("");
+});
+
+it("reviews media account permissions on update and never offers a credential form for custom repositories", async () => {
+  const { account, plugin, service } = mediaAccount("webshare");
+  const custom = mediaAccount("hellspy");
+  const previous = {
+    ...plugin,
+    manifest: { ...plugin.manifest, version: "0.9.9" },
+  };
+  const { user, manage } = openServices(
+    {
+      ...catalog,
+      available: [service],
+      installed: [previous, { ...custom.plugin, repo: "third" }],
+    },
+    {
+      getIntegrations: vi.fn().mockResolvedValue({
+        items: [account, { ...custom.account, configured: true }],
+      }),
+    },
+  );
+  const card = within(await screen.findByRole("article", { name: "Hellspy" }));
+  expect(
+    card.queryByRole("button", { name: "Connection settings" }),
+  ).toBeNull();
+  expect(screen.getAllByText("Hellspy")).toHaveLength(1);
+  await user.click(screen.getByRole("tab", { name: /Updates/ }));
+  await user.click(screen.getByRole("button", { name: "Update" }));
+  expect(screen.getByText(/Webshare API/)).toHaveTextContent(
+    "downloads and matching subtitles",
+  );
+  expect(manage).not.toHaveBeenCalled();
+});
+
+it.each(["webshare", "hellspy"] as const)(
+  "does not migrate a legacy %s connection from an old bundle link",
+  async (id) => {
+    window.history.replaceState({}, "", "/admin?tab=services&bundle=" + id);
+    const { account, service } = mediaAccount(id);
+    const { user, manage } = openServices(
+      {
+        ...catalog,
+        available: [{ ...service, legacyConnected: true }],
+      },
+      {
+        getIntegrations: vi.fn().mockResolvedValue({
+          items: [{ ...account, managed: false, configured: true }],
+        }),
+      },
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("not included");
+    expect(screen.queryByRole("button", { name: "Install" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Show all services" }));
+    await user.click(screen.getByRole("button", { name: "Install" }));
+    expect(
+      screen.getByText(/keeps existing profile connections/),
+    ).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Installed" }));
+    expect(screen.getByRole("button", { name: "Disconnect" })).toBeVisible();
+    expect(manage).not.toHaveBeenCalled();
+  },
+);
+
+it("removes a disconnected legacy service from the picker when the catalog is offline", async () => {
+  const { account } = mediaAccount("webshare");
+  const offline = { ...catalog, available: [], bundled: [localFolders] };
+  const getPlugins = vi.fn().mockResolvedValue(offline);
+  const getIntegrations = vi.fn().mockResolvedValue({
+    items: [{ ...account, managed: false, configured: true }],
+  });
+  const { user, manage } = openServices(offline, {
+    getPlugins,
+    getIntegrations,
+    disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+  });
+  await user.click(await screen.findByRole("button", { name: "Disconnect" }));
+  getIntegrations.mockResolvedValue({ items: [] });
+  await user.click(screen.getByRole("button", { name: "Disconnect now" }));
+  await waitFor(() => expect(getPlugins).toHaveBeenCalledTimes(2));
+  await user.click(
+    screen.getByRole("button", { name: /Choose a stream source/ }),
+  );
+  expect(screen.queryByText("Webshare")).toBeNull();
+  expect(manage).not.toHaveBeenCalled();
+});
 
 it("filters bundled and signed services together and protects connected or fixed services", async () => {
   const { user, manage } = openServices({

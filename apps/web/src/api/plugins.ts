@@ -23,11 +23,13 @@ export interface PluginOffer {
   manifest: PluginManifest;
   publisher: "official" | "community";
   artifact: { url: string; sha256: string; bytes: number };
+  legacyConnected?: boolean;
 }
 
 export interface InstalledPlugin extends PluginOffer {
   enabled: boolean;
   revoked: boolean;
+  connected?: boolean;
   rollbackVersion: string | null;
   rollbackOrigins: string[];
 }

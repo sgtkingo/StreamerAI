@@ -8,8 +8,12 @@ import type {
   StreamerApi,
 } from "../api/client";
 import { safeErrorMessage } from "../api/client";
-import type { BundledService } from "../api/plugins";
-import { publisherName } from "./pluginCatalog";
+import type {
+  BundledService,
+  InstalledPlugin,
+  PluginOffer,
+} from "../api/plugins";
+import { isMediaAccountId, publisherName } from "./pluginCatalog";
 import { InfoTip } from "./InfoTip";
 import { SourceIcon } from "./SourceIcon";
 import { LocalFolderSettings } from "./LocalFolderSettings";
@@ -19,12 +23,16 @@ import { useToasts } from "./ToastProvider";
 
 type SourceCategory = IntegrationCatalogItem["category"];
 
-function BundledPublisher({ service }: { service?: BundledService }) {
+function ServicePublisher({
+  service,
+}: {
+  service?: BundledService | PluginOffer;
+}) {
   if (!service) return null;
   return (
     <span className="service-publisher">
       {publisherName(service)}
-      {service.preinstalled && " · Preinstalled"}
+      {"preinstalled" in service && service.preinstalled && " · Preinstalled"}
     </span>
   );
 }
@@ -127,6 +135,7 @@ interface IntegrationManagerProps {
   api: StreamerApi;
   managedIds?: readonly string[];
   bundled?: readonly BundledService[];
+  accounts?: ReadonlyMap<string, PluginOffer | InstalledPlugin>;
   setupRequest?: { id: string };
   context: "onboarding" | "settings";
   profileId?: string;
@@ -294,6 +303,7 @@ export function IntegrationManager({
   api,
   managedIds,
   bundled,
+  accounts,
   setupRequest,
   context,
   profileId = "default",
@@ -321,17 +331,38 @@ export function IntegrationManager({
         ],
   );
   const bundledById = new Map(bundled?.map((service) => [service.id, service]));
-  const installedVersion = bundled
-    ?.filter((service) => service.installed)
-    .map((service) => service.id)
-    .join(",");
-  const items = integrations.filter(
-    (item) =>
-      !item.managed &&
-      !managedIds?.includes(item.id) &&
-      bundledById.get(item.id)?.installed !== false,
-  );
+  const installedVersion = [
+    ...(bundled ?? [])
+      .filter((service) => service.installed)
+      .map((service) => service.id),
+    ...Array.from(accounts?.values() ?? [], (service) =>
+      "enabled" in service
+        ? [
+            service.manifest.id,
+            service.manifest.version,
+            service.enabled,
+            service.revoked,
+          ].join("/")
+        : service.manifest.id + "/legacy",
+    ),
+  ].join(",");
+  const items = integrations.flatMap((item) => {
+    const service = accounts?.get(item.id);
+    if (service && "enabled" in service) {
+      if (item.disabled || !service.enabled || service.revoked)
+        return item.configured ? [{ ...item, disabled: true }] : [];
+      return [item];
+    }
+    if (
+      item.managed ||
+      managedIds?.includes(item.id) ||
+      bundledById.get(item.id)?.installed === false
+    )
+      return [];
+    return [item];
+  });
   const [addedIds, setAddedIds] = useState<string[]>([]);
+  const [connectionRevision, setConnectionRevision] = useState(0);
   const [sourceOrder, setSourceOrder] = useState<string[]>([]);
   const [sourceMode, setSourceMode] = useState<"auto" | "by-order">("auto");
   const [requireSeeking, setRequireSeeking] = useState(false);
@@ -434,7 +465,7 @@ export function IntegrationManager({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("streamer:household-changed", onFocus);
     };
-  }, [api, discoveryRevision, profileId, installedVersion]);
+  }, [api, discoveryRevision, profileId, installedVersion, connectionRevision]);
 
   useEffect(() => {
     if (category === "agents" || !api.getAccount) return;
@@ -520,7 +551,9 @@ export function IntegrationManager({
   const orderedIds = resolveMediaSourceOrder(
     sourceOrder,
     items
-      .filter((item) => item.category === "media" && !item.planned)
+      .filter(
+        (item) => item.category === "media" && !item.planned && !item.disabled,
+      )
       .map((item) => item.id),
   );
   const sourceRank = (id: string) => {
@@ -604,13 +637,16 @@ export function IntegrationManager({
   }, []);
 
   const handled = useRef<typeof setupRequest>();
-  const uninstalled =
-    expandedId && bundledById.get(expandedId)?.installed === false;
-  const setupAvailable = items.some((item) => item.id === setupRequest?.id);
+  const setupUnavailable =
+    expandedId &&
+    !items.some((item) => item.id === expandedId && !item.disabled);
+  const setupAvailable = items.some(
+    (item) => item.id === setupRequest?.id && !item.disabled,
+  );
   const setupVisible = setupRequest && visibleIds.has(setupRequest.id);
   useEffect(() => {
-    if (uninstalled) openSetup(null);
-  }, [uninstalled, openSetup]);
+    if (setupUnavailable) openSetup(null);
+  }, [setupUnavailable, openSetup]);
 
   useEffect(() => {
     if (!setupRequest || !setupAvailable || setupRequest === handled.current)
@@ -624,10 +660,25 @@ export function IntegrationManager({
     }
     handled.current = setupRequest;
     setPicker(null);
-    // Keep an unfinished connection form intact when switching from Marketplace.
-    if (!expandedId) openSetup(id);
+    // Keep unfinished forms intact, but switch away from empty account forms.
+    if (
+      !expandedId ||
+      (expandedId !== id &&
+        isMediaAccountId(expandedId) &&
+        !username &&
+        !password)
+    )
+      openSetup(id);
     document.getElementById("service-card-" + id)?.focus();
-  }, [setupRequest, setupAvailable, setupVisible, expandedId, openSetup]);
+  }, [
+    setupRequest,
+    setupAvailable,
+    setupVisible,
+    expandedId,
+    openSetup,
+    username,
+    password,
+  ]);
 
   const openAgentSettings = () => {
     const opening = expandedId !== "ollama";
@@ -835,6 +886,16 @@ export function IntegrationManager({
       } else if (item.configured) {
         await api.disconnectIntegration(item.id, profileId);
         onConnectionChange?.(item.id, false);
+        // A legacy account may disappear after its last profile disconnects,
+        // even when an offline catalog has no corresponding offer.
+        if (
+          managedIds &&
+          isMediaAccountId(item.id) &&
+          !item.managed &&
+          !bundledById.has(item.id) &&
+          !accounts?.has(item.id)
+        )
+          setConnectionRevision((value) => value + 1);
       }
       setItems((current) =>
         current.map((entry) =>
@@ -1030,8 +1091,7 @@ export function IntegrationManager({
                 {groupItems.map((item, itemIndex) => {
                   const supported =
                     item.id === "tmdb" ||
-                    item.id === "webshare" ||
-                    item.id === "hellspy" ||
+                    isMediaAccountId(item.id) ||
                     item.id === "local-files";
                   const busy = workingId === item.id;
                   return (
@@ -1045,6 +1105,7 @@ export function IntegrationManager({
                         if (
                           draggedSource &&
                           item.category === "media" &&
+                          !item.disabled &&
                           !item.planned
                         ) {
                           event.preventDefault();
@@ -1064,6 +1125,7 @@ export function IntegrationManager({
                       <div className="integration-block__top">
                         <div className="integration-block__identity">
                           {group.id === "media" &&
+                            !item.disabled &&
                             !item.planned &&
                             context === "settings" && (
                               <div className="source-priority-controls">
@@ -1098,7 +1160,11 @@ export function IntegrationManager({
                                         itemIndex +
                                           (event.key === "ArrowUp" ? -1 : 1)
                                       ];
-                                    if (target && !target.planned)
+                                    if (
+                                      target &&
+                                      !target.planned &&
+                                      !target.disabled
+                                    )
                                       void moveSource(item.id, target.id);
                                   }}
                                 >
@@ -1150,6 +1216,7 @@ export function IntegrationManager({
                                       !orderReady ||
                                       savingOrder ||
                                       !groupItems[itemIndex + 1] ||
+                                      groupItems[itemIndex + 1]!.disabled ||
                                       groupItems[itemIndex + 1]!.planned
                                     }
                                     onClick={() =>
@@ -1175,6 +1242,7 @@ export function IntegrationManager({
                               className={
                                 "integration-block__status " +
                                 (item.configured &&
+                                !item.disabled &&
                                 !(
                                   item.id === "cloudflare-sync" &&
                                   profileSync?.paused
@@ -1186,26 +1254,31 @@ export function IntegrationManager({
                                     : "")
                               }
                             >
-                              {item.id === "cloudflare-sync" &&
-                              profileSync?.paused
-                                ? "Paused for this profile"
+                              {item.disabled
+                                ? "Inactive · Connection saved"
                                 : item.id === "cloudflare-sync" &&
-                                    item.status === "unavailable"
-                                  ? "Sync issue"
+                                    profileSync?.paused
+                                  ? "Paused for this profile"
                                   : item.id === "cloudflare-sync" &&
-                                      item.selected &&
-                                      !item.configured
-                                    ? "Paused"
-                                    : item.configured
-                                      ? item.id === "cloudflare-sync"
-                                        ? "Active"
-                                        : "Connected"
-                                      : item.planned
-                                        ? "Planned"
-                                        : "Ready to connect"}
+                                      item.status === "unavailable"
+                                    ? "Sync issue"
+                                    : item.id === "cloudflare-sync" &&
+                                        item.selected &&
+                                        !item.configured
+                                      ? "Paused"
+                                      : item.configured
+                                        ? item.id === "cloudflare-sync"
+                                          ? "Active"
+                                          : "Connected"
+                                        : item.planned
+                                          ? "Planned"
+                                          : "Ready to connect"}
                             </span>
-                            <BundledPublisher
-                              service={bundledById.get(item.id)}
+                            <ServicePublisher
+                              service={
+                                accounts?.get(item.id) ??
+                                bundledById.get(item.id)
+                              }
                             />
                           </div>
                         </div>
@@ -1285,7 +1358,7 @@ export function IntegrationManager({
                               {checkingAgent ? "Checking…" : "Check agent"}
                             </button>
                           )}
-                          {!item.planned && supported && (
+                          {!item.planned && !item.disabled && supported && (
                             <button
                               type="button"
                               onClick={() => openSetup(item.id)}
@@ -1459,6 +1532,7 @@ export function IntegrationManager({
                         </div>
                       )}
                       {expandedId === item.id &&
+                        !item.disabled &&
                         supported &&
                         item.id !== "local-files" && (
                           <div className="integration-block__form">
@@ -1643,8 +1717,11 @@ export function IntegrationManager({
                             <strong>{item.name}</strong>
                             <small>
                               {item.planned ? "Planned · " : ""}
-                              <BundledPublisher
-                                service={bundledById.get(item.id)}
+                              <ServicePublisher
+                                service={
+                                  accounts?.get(item.id) ??
+                                  bundledById.get(item.id)
+                                }
                               />
                               {item.description}
                             </small>

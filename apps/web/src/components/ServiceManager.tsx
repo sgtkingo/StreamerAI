@@ -1,10 +1,21 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
-import type { PluginAction, PluginCatalog } from "../api/plugins";
+import type {
+  InstalledPlugin,
+  PluginAction,
+  PluginCatalog,
+  PluginOffer,
+} from "../api/plugins";
 import { IntegrationManager } from "./IntegrationManager";
 import { AdminIcon, AdminNote } from "./AdminUI";
 import { MarketplaceLauncher } from "./MarketplaceLauncher";
-import { clearPluginLink, offerStatus, readPluginLink } from "./pluginCatalog";
+import {
+  clearPluginLink,
+  isAccountService,
+  isMediaAccountId,
+  offerStatus,
+  readPluginLink,
+} from "./pluginCatalog";
 import { BrowsePlugins, PluginCards } from "./PluginCards";
 import { PluginRepositories } from "./PluginRepositories";
 import { useUpdatePending } from "./updateSave";
@@ -46,13 +57,14 @@ export function ServiceManager({
   const [catalog, setCatalog] = useState<PluginCatalog>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState(0);
+  const [loadRequest, setLoadRequest] = useState(1);
+  const reload = () => setLoadRequest((current) => current + 1);
   const [setupRequest, setSetupRequest] = useState<{ id: string }>();
   const { showToast } = useToasts();
   useUpdatePending(busy);
 
   useEffect(() => {
-    if (!available) return;
+    if (!available || !loadRequest || busy) return;
     let active = true;
     setError("");
     void api.getPlugins!()
@@ -61,11 +73,25 @@ export function ServiceManager({
       })
       .catch((reason) => {
         if (active) setError(safeErrorMessage(reason));
+      })
+      .finally(() => {
+        if (active)
+          setLoadRequest((current) => (current === loadRequest ? 0 : current));
       });
     return () => {
       active = false;
     };
-  }, [api, available, retry]);
+  }, [api, available, busy, loadRequest]);
+
+  const installed = catalog?.installed ?? [];
+  const accounts = new Map<string, PluginOffer | InstalledPlugin>();
+  for (const offer of catalog?.available ?? []) {
+    if (offer.legacyConnected && isAccountService(offer))
+      accounts.set(offer.manifest.id, offer);
+  }
+  for (const plugin of installed) {
+    if (isAccountService(plugin)) accounts.set(plugin.manifest.id, plugin);
+  }
 
   const dismissLink = () => {
     if (!link) return;
@@ -82,7 +108,7 @@ export function ServiceManager({
     if (catalog) setError("");
   };
 
-  const openBundled = (id: string) => {
+  const openSetup = (id: string) => {
     if (id === "cloudflare-sync" && onCloud) {
       onCloud();
       return;
@@ -92,6 +118,26 @@ export function ServiceManager({
   };
 
   const connectionChanged = (id: string, connected: boolean) => {
+    if (
+      isMediaAccountId(id) &&
+      !catalog?.bundled?.some((service) => service.id === id)
+    ) {
+      if (connected) {
+        // Keep removal blocked even if the following snapshot cannot be read.
+        setCatalog(
+          (current) =>
+            current && {
+              ...current,
+              installed: current.installed.map((plugin) =>
+                plugin.manifest.id === id ? { ...plugin, connected } : plugin,
+              ),
+            },
+        );
+      }
+      // Another profile may still be connected after this one disconnects.
+      reload();
+      return;
+    }
     setCatalog((current) =>
       !current?.bundled
         ? current
@@ -105,7 +151,7 @@ export function ServiceManager({
   };
 
   const perform = async (action: PluginAction) => {
-    if (busy || !api.managePlugin) return false;
+    if (busy || loadRequest || !api.managePlugin) return false;
     setError("");
     setBusy(true);
     try {
@@ -117,8 +163,20 @@ export function ServiceManager({
         next.repositories.every((entry) => entry.status !== "unavailable")
       )
         showToast("Service catalog refreshed.", "success");
-      if (action.action === "install") selectTab("Installed");
-      if (action.action === "install-bundled") openBundled(action.id);
+      if (action.action === "install") {
+        const plugin = next.installed.find(
+          (entry) => entry.manifest.id === action.id,
+        );
+        if (
+          plugin?.enabled &&
+          !plugin.revoked &&
+          isAccountService(plugin) &&
+          !installed.some((entry) => entry.manifest.id === action.id)
+        )
+          openSetup(action.id);
+        else selectTab("Installed");
+      }
+      if (action.action === "install-bundled") openSetup(action.id);
       return true;
     } catch (reason) {
       const message = safeErrorMessage(reason);
@@ -130,7 +188,6 @@ export function ServiceManager({
     }
   };
 
-  const installed = catalog?.installed ?? [];
   const updates =
     catalog?.available.filter(
       (item) => offerStatus(item, installed) === "Update",
@@ -153,8 +210,8 @@ export function ServiceManager({
             item.id === link.id &&
             item.version === link.version;
     });
-  const controls = { busy, perform };
-  const cards = { ...controls, installed, openBundled };
+  const controls = { busy: busy || loadRequest !== 0, perform };
+  const cards = { ...controls, installed, openSetup };
   const canRefresh = catalog?.repositories.some(
     (repo) => repo.status !== "unconfigured",
   );
@@ -206,15 +263,14 @@ export function ServiceManager({
       {error && (
         <div role="alert" className="plugin-error">
           {error}
-          {!catalog && (
-            <button
-              className="button button--secondary"
-              type="button"
-              onClick={() => setRetry((value) => value + 1)}
-            >
-              Retry
-            </button>
-          )}
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={controls.busy}
+            onClick={reload}
+          >
+            Reload services
+          </button>
         </div>
       )}
       <div
@@ -232,6 +288,7 @@ export function ServiceManager({
             profileId={profileId}
             managedIds={installed.map((item) => item.manifest.id)}
             bundled={catalog?.bundled}
+            accounts={accounts}
             setupRequest={setupRequest}
             onConnectionChange={connectionChanged}
           />
@@ -260,7 +317,7 @@ export function ServiceManager({
               <div className="integration-block__actions">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={controls.busy}
                   onClick={() => void perform({ action: "refresh" })}
                 >
                   <AdminIcon name="updates" />
@@ -271,7 +328,7 @@ export function ServiceManager({
           </div>
           {tab === "Marketplace" && (
             <MarketplaceLauncher
-              busy={busy}
+              busy={controls.busy}
               onSelect={({ path, link: selection }) => {
                 if (selection === "cloud") {
                   onCloud?.();
@@ -282,7 +339,7 @@ export function ServiceManager({
               }}
             />
           )}
-          {((!catalog && !error) || busy) && (
+          {controls.busy && (
             <p role="status">
               {busy ? "Applying changes…" : "Loading services…"}
             </p>
