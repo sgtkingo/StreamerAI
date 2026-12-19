@@ -436,6 +436,10 @@ footer .brand {
   }
 }
 @media (min-width: 691px) and (max-width: 970px) {
+  header .bar,
+  nav {
+    gap: 14px;
+  }
   .hero:after {
     background:
       linear-gradient(to right, #060608ee, #060609ad 48%, transparent 71%),

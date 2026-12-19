@@ -19,6 +19,7 @@
 <p align="center">
   <a href="https://sgtkingo.github.io/StreamerAI/">Website</a> ·
   <a href="https://github.com/sgtkingo/StreamerAI/releases/latest">Downloads</a> ·
+  <a href="https://marketplace.streamer-ai.workers.dev/">Marketplace</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="#contributing">Contribute</a>
 </p>
