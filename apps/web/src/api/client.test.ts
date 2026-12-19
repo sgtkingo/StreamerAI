@@ -77,6 +77,7 @@ it("rechecks and disconnects network storage without resending the connection se
 });
 
 it.each([
+  ["NETWORK_STORAGE_BUSY", "in progress"],
   ["NETWORK_STORAGE_FAILED", "could not read"],
   ["NETWORK_STORAGE_INVALID", "storage address"],
   ["NETWORK_STORAGE_UNAVAILABLE", "rclone"],

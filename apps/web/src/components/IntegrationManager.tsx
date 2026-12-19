@@ -8,6 +8,11 @@ import type {
   StreamerApi,
 } from "../api/client";
 import { safeErrorMessage } from "../api/client";
+import {
+  isNetworkStorageId,
+  type NetworkStorageId,
+  type NetworkStorageSettings,
+} from "../api/networkStorage";
 import type {
   BundledService,
   InstalledPlugin,
@@ -17,6 +22,7 @@ import { isMediaAccountId, publisherName } from "./pluginCatalog";
 import { InfoTip } from "./InfoTip";
 import { SourceIcon } from "./SourceIcon";
 import { LocalFolderSettings } from "./LocalFolderSettings";
+import { NetworkStorageForm } from "./NetworkStorageForm";
 import { SourceFeedbackSettings } from "./SourceFeedback";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { useToasts } from "./ToastProvider";
@@ -855,6 +861,51 @@ export function IntegrationManager({
     }
   };
 
+  const checkStorage = async (
+    id: NetworkStorageId,
+    settings?: NetworkStorageSettings,
+  ) => {
+    if (workingId) return;
+    setWorkingId(id);
+    setMessage(null);
+    setConfirmId(null);
+    try {
+      const { configured, fileCount, checkedAt } = settings
+        ? await api.connectNetworkStorage(id, settings, profileId)
+        : await api.recheckNetworkStorage(id, profileId);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                configured,
+                status: configured ? "connected" : "not_configured",
+              }
+            : item,
+        ),
+      );
+      if (!configured)
+        setAddedIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+      else if (settings)
+        setExpandedId((current) => (current === id ? null : current));
+      const checked = checkedAt
+        ? " Checked " + new Date(checkedAt).toLocaleString() + "."
+        : "";
+      setMessage({
+        id,
+        text: configured
+          ? `Found ${fileCount} ${fileCount === 1 ? "file" : "files"}.${checked}`
+          : "Enter the connection settings to reconnect this storage.",
+        error: !configured,
+      });
+      onConnectionChange?.(id, configured);
+    } catch (error) {
+      setMessage({ id, text: safeErrorMessage(error), error: true });
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
   useUpdatePending(Boolean(workingId) || savingOrder || profileSyncBusy);
   useUpdateSave(
     (expandedId === "ollama" &&
@@ -1089,9 +1140,14 @@ export function IntegrationManager({
                   </button>
                 )}
                 {groupItems.map((item, itemIndex) => {
+                  const networkId =
+                    !item.planned && isNetworkStorageId(item.id)
+                      ? item.id
+                      : undefined;
                   const supported =
                     item.id === "tmdb" ||
                     isMediaAccountId(item.id) ||
+                    !!networkId ||
                     item.id === "local-files";
                   const busy = workingId === item.id;
                   return (
@@ -1370,6 +1426,16 @@ export function IntegrationManager({
                               {item.configured ? "Settings" : "Connect"}
                             </button>
                           )}
+                          {networkId && item.configured && !item.disabled && (
+                            <button
+                              type="button"
+                              disabled={workingId !== null}
+                              onClick={() => void checkStorage(networkId)}
+                            >
+                              <TargetIcon />
+                              {busy ? "Checking…" : "Recheck"}
+                            </button>
+                          )}
                           {(item.id !== "cloudflare-sync" || !item.selected) &&
                             (!item.configured || supported) && (
                               <button
@@ -1470,8 +1536,9 @@ export function IntegrationManager({
                       {confirmId === item.id && (
                         <div className="integration-block__confirm">
                           <p>
-                            Disconnect {item.name}? It will stop supplying new
-                            results.
+                            {networkId
+                              ? `Disconnect ${item.name} for all profiles on this account?`
+                              : `Disconnect ${item.name}? It will stop supplying new results.`}
                           </p>
                           <button
                             type="button"
@@ -1532,8 +1599,23 @@ export function IntegrationManager({
                         </div>
                       )}
                       {expandedId === item.id &&
+                        networkId &&
+                        !item.disabled && (
+                          <NetworkStorageForm
+                            key={profileId}
+                            id={networkId}
+                            name={item.name}
+                            configured={item.configured}
+                            busy={workingId !== null}
+                            onConnect={(settings) =>
+                              void checkStorage(networkId, settings)
+                            }
+                          />
+                        )}
+                      {expandedId === item.id &&
                         !item.disabled &&
                         supported &&
+                        !networkId &&
                         item.id !== "local-files" && (
                           <div className="integration-block__form">
                             {item.id === "tmdb" ? (

@@ -9,6 +9,7 @@ const sourceMarks: Record<string, { label: string; asset: string }> = {
   "local-files": { label: "Local files", asset: "local-files" },
   ftp: { label: "FTP", asset: "ftp" },
   ftps: { label: "FTPS", asset: "ftps" },
+  sftp: { label: "SFTP", asset: "sftp" },
   nas: { label: "NAS", asset: "nas" },
   opensubtitles: { label: "OpenSubtitles", asset: "opensubtitles" },
   "titulky-com": { label: "Titulky.com", asset: "titulky-com" },

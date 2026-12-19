@@ -918,6 +918,8 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  NETWORK_STORAGE_BUSY:
+    "A storage check is in progress. Wait for it to finish and try again.",
   NETWORK_STORAGE_UNAVAILABLE:
     "Network storage requires rclone on your StreamerAI server.",
   NETWORK_STORAGE_FAILED:

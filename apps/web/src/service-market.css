@@ -49,6 +49,30 @@
   font-size: 11px;
   line-height: 1.55;
 }
+.network-storage,
+.network-storage .field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.network-storage__server {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 12px;
+}
+.network-storage__warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: #e5bd80;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.network-storage [role="alert"] {
+  color: var(--error);
+  font-size: 13px;
+}
 .service-market {
   display: grid;
   gap: 20px;
