@@ -54,8 +54,8 @@ Record completed scope and any remaining release gates here.
 
 ## Implementation checkpoint
 
-- Steps 1–4 have a working v1 path. See the [CLI guide](../packages/cli/README.md)
-  and [SDK contract](../packages/sdk/README.md). Supported packages are
+- Steps 1–5 have a working v1 path. See the [CLI guide](../packages/cli/README.md)
+  and [SDK contract](../packages/sdk/README.md). Community authors can build
   offline SRT/VTT packs and remote HTTPS subtitle or metadata providers.
   The remote adapter receives whitelisted inputs for its operation, locale
   and the contract version. A credential grant, local file access, third-party
@@ -66,16 +66,23 @@ Record completed scope and any remaining release gates here.
   Revocation is sticky for the configured repository and prevents rollback
   to the withdrawn version. Budget limits are 1 MiB per package, eight
   additional repositories and 32 installed external packages.
-- Webshare and Hellspy have trusted server factories in
-  [bundled-media-services.ts](../apps/server/src/integrations/bundled-media-services.ts).
-  Direct Search and offline storage use registered download capabilities.
-  Shipped services remain installed on upgrade. Disconnect TMDB, Webshare or
-  Hellspy to remove them locally. Their distribution files stay in the
-  server image, allowing offline reinstallation. Local folders and Cloud Sync
-  stay installed. Users still control their connections and data access.
-- Remaining work in step 5 includes separately released media implementations,
-  generic credential setup and migrations. Step 6 requires an enforceable
-  network and playback boundary before accepting third-party media sources.
-  The SDK reserves the media category, but v1 publishing and installation
-  intentionally exclude external media packages. Search/enrichment, new
-  sync implementations and executable extensions remain future work.
+- With the official signing key configured, Webshare and Hellspy are
+  separately versioned community packages. They select one of two trusted
+  [media drivers](../apps/server/src/media-drivers/index.ts). Each installed
+  version retains its signed catalog proof for offline verification. Only
+  the official repository can supply these reserved IDs. See the
+  [media protocol limits](../packages/sdk/README.md#media-packages).
+- Compose mounts the drivers read-only from the matching data-init image.
+  Use a Docker Engine and Compose that support image mounts with a subpath.
+  A standalone server image without the mount still starts and omits the
+  drivers. Native builds include the compiled drivers. Servers without an
+  official key retain the legacy bundles until adoption. A previously
+  adopted service can never be re-enabled by removing the signing key.
+- Already connected profiles keep working until the owner accepts the
+  package. Credentials stay in the same local vault. Disabling or revoking a
+  package cancels provider operations and invalidates playback tickets.
+  Disconnect all profiles before uninstalling. Local folders and Cloud Sync
+  stay installed. TMDB remains a removable shipped service.
+- Step 6 includes additional media protocols, generic credential setup,
+  search and enrichment, and new sync implementations. Executable
+  extensions require a sandbox and resource limits.

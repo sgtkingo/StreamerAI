@@ -267,6 +267,13 @@ for an offline subtitle pack or a remote metadata or subtitle service.
 The installed server maps them into the provider registries. Additional
 implementation privileges require a reviewed server change.
 
+Webshare and Hellspy use [restricted media packages](../packages/sdk/README.md#media-packages).
+The official catalog signs the community releases. The package selects a
+trusted driver and a bounded search limit. The driver owns authentication,
+playback and any supported offline or subtitle operations. Keep secrets in
+the server vault. A custom repository cannot install a driver or request
+these permissions. See [migration and deployment](MODULAR_SERVICES_PLAN.md).
+
 ### Registering an adapter compiled into the server
 
 1. Choose one family and a stable lowercase provider ID. Implement its full

@@ -23,6 +23,14 @@ servers restrict management to loopback. AI providers are managed separately.
 | `rollback` | `id`, installed `version`, `sha256`, reviewed `rollbackVersion` |
 | `install-bundled`, `uninstall-bundled` | `id`, server `version` |
 
+Webshare and Hellspy use the ordinary package actions on servers configured
+with the official signing key. An offer with `legacyConnected: true` can
+adopt previously connected profiles. Installed media packages expose
+`connected` across profiles. An integration that is disabled but still
+connected for this profile has `managed: true` and `disabled: true`.
+The profile can disconnect with `DELETE /api/v1/integrations/{id}`.
+Uninstall requires every profile to be disconnected.
+
 Conflicts or revocations return 409. Invalid input returns 400, and catalog
 or package retrieval and verification failures return 502. An owner should
 refresh before retrying a stale selection. See [marketplace setup](MARKETPLACE_PLAN.md).

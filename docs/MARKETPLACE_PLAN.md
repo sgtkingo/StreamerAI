@@ -23,11 +23,10 @@ Decision record and implementation order, 2026-12-19. Related work lives in
    Use local search. No cloud account, device list or installed inventory is
    needed for catalog browsing. Prevent a custom publisher from taking over
    official IDs or another source's installations.
-5. Bind the website to a user-entered home server origin in that browser.
-   Open `/admin?tab=services&plugin=ID&version=VERSION&repo=official` for
-   review. Resolve the exact offer locally. Require administrator consent
-   before installation. Never accept a package URL, credential or key from
-   the link. Verify invalid, stale and missing links.
+5. Return the selection to the StreamerAI tab that opened the catalog.
+   Resolve the exact offer locally. Require administrator consent before
+   installation. Never accept a package URL, credential or key from a link.
+   Verify invalid, stale and missing links.
 6. Validate SDK → CLI → signed catalog → server → Installed in local tests.
    Before production rollout provision a signing key and Cloudflare deploy
    credentials, verify the release URLs and refresh schedule, and test
@@ -45,6 +44,13 @@ Tuesday. The Cloudflare Worker verifies the feed before serving it. The
 storefront is deployed separately with Wrangler until a dedicated deployment
 token is configured. The SDK and CLI remain available from the source checkout.
 
+The address-free storefront first went live as Cloudflare version
+`2ac8094f-e4e6-4e67-851b-32cfe0980024`. Its static files combine the
+`fb66438` catalog with `site/` and `scripts/build.js` from
+[the media release](https://github.com/sgtkingo/StreamerAI-Marketplace/pull/1).
+Publish the three-package storefront only after the release workflow has
+verified all three assets and the public feed lists the matching digests.
+
 The server always lists the services shipped with the app locally. To turn
 on the remote official feed, set `STREAMERAI_MARKETPLACE_PUBLIC_KEY` to the
 reviewed base64 SPKI DER public key, and optionally set
@@ -55,32 +61,45 @@ The host must be a public DNS name over HTTPS. Refresh runs shortly after
 server startup and daily. The owner can also refresh manually. Removing a
 source requires uninstalling its packages first.
 
-Open the public web catalog, choose **Set server**, and enter the base URL
-of the Streamer web interface. Saving it on that device is optional.
-The installation link opens the selected release in the owner's Services
-page. A missing or stale catalog requires a refresh, and the owner must
-review the source and permissions. A shipped service can open its own card
-with `/admin?tab=services&bundle=webshare`. The home server supplies its
-local version for setup or restore. Bundle links cannot select a download.
-Cloud Sync opens Cloud settings directly.
+### Selecting a service without entering a server address
+
+Choose **Services → Marketplace → Open public marketplace**. The public
+site opens with the fragment `#streamer`. The two tabs exchange a readiness
+message and bind the selection to the opening window. StreamerAI verifies
+the exact marketplace origin, window and relative path. The catalog closes
+after the app acknowledges the selection. No server address is saved or
+passed in a query parameter. Review the source and permissions locally and
+confirm installation. Refresh a stale or missing offer before retrying.
+
+Direct visitors can use **Open on this computer** for
+`http://localhost:8080`. On other devices use **Copy installation link**,
+then **Services → Marketplace → Open installation link** in StreamerAI.
+This also works if a browser blocks the popup or separates the two tabs.
+The link contains only a relative path such as
+`/admin?tab=services&plugin=caption-check&version=1.0.0&repo=official`.
+Shipped services use a local selection such as
+`/admin?tab=services&bundle=tmdb`. Cloud Sync opens Cloud settings directly.
+Older clients need an update to receive a selection from another tab.
 
 ### Offline verification across both repositories
 
 From the Streamer root in PowerShell, with the reviewed Marketplace checkout
 next to it and `docker compose build` completed, run the following check.
 It uses the real publication generator with a temporary key, substitutes
-local files for HTTPS, installs the package, restarts on a temporary SQLite
-database, reads the timed captions through a playback grant, and uninstalls
-the package. No production key or live account is required.
+local files for HTTPS, installs all three packages, restarts on a temporary
+SQLite database, reads the timed captions through a playback grant, checks
+the media setup screens' API, disables the media services and uninstalls
+the packages. No production key or live account is required.
 
 ```powershell
 $catalog = (Resolve-Path ../StreamerAI-Marketplace).Path
 $smoke = (Resolve-Path scripts/distribution/marketplace-smoke.mjs).Path
 docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64m `
   -e NODE_ENV=test -e STREAMERAI_DATA_DIR=/tmp/streamer `
+  --mount "type=image,source=streamer-ai-data-init:latest,target=/app/dist/media-drivers,readonly,image-subpath=media-drivers" `
   --mount "type=bind,source=$catalog,target=/catalog,readonly" `
   --mount "type=bind,source=$smoke,target=/app/marketplace-smoke.mjs,readonly" `
-  --entrypoint node streamer-ai-server:latest marketplace-smoke.mjs
+  --entrypoint node streamer-ai-server:latest marketplace-smoke.mjs --media
 ```
 
 ### Verify the live deployment
@@ -88,7 +107,8 @@ docker run --rm --network none --read-only --tmpfs /tmp:rw,noexec,nosuid,size=64
 Use the same isolated Docker command with network access by removing
 `--network none`. Pass `-e STREAMERAI_MARKETPLACE_PUBLIC_KEY` before the
 image name after setting the reviewed public pin in the shell. Append
-`--live` after `marketplace-smoke.mjs`. Only forward the public pin.
+`--live` after `--media` once the signed feed lists both media packages.
+Omit `--media` to check only Caption Check. Only forward the public pin.
 This tests the Cloudflare endpoint, the GitHub asset redirect and the
 package digest against the reviewed checkout. The restart and playback
 steps reject any further network requests. The production household and
