@@ -6,6 +6,7 @@ import { ToastProvider } from "./components/ToastProvider";
 import "./styles.css";
 import "./deployment.css";
 import "./admin.css";
+import "./service-market.css";
 import { UpdateNotice } from "./components/UpdateNotice";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(

@@ -441,6 +441,37 @@ it("retires an old pairing link once the server confirms no matching request exi
   );
 });
 
+it("preserves a service link through owner login and clears it on navigation", async () => {
+  const api = apiWith();
+  vi.mocked(api.getInstallationStatus!).mockResolvedValueOnce({
+    ...owner,
+    paired: false,
+    role: null,
+  });
+  api.authorizeInstallation = vi.fn().mockResolvedValue({});
+  api.getPlugins = vi.fn().mockResolvedValue({
+    repositories: [],
+    available: [],
+    installed: [],
+  });
+  api.managePlugin = vi.fn();
+  const link = "/admin?tab=services&plugin=sample&repo=official&version=1.0.0";
+  window.history.replaceState({}, "", link);
+  render(<AdminApp api={api} />);
+  const pin = await screen.findByLabelText("Household Master PIN");
+  expect(api.getPlugins).not.toHaveBeenCalled();
+  fireEvent.change(pin, { target: { value: "01234567" } });
+  fireEvent.click(screen.getByRole("button", { name: "Open administration" }));
+  expect(
+    await screen.findByRole("tab", { name: "Marketplace", selected: true }),
+  ).toBeVisible();
+  expect(await screen.findByText(/This release is missing/)).toBeVisible();
+  expect(window.location.pathname + window.location.search).toBe(link);
+  expect(api.managePlugin).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Cloud" }));
+  expect(window.location.search).toBe("?tab=cloud");
+});
+
 it("drops the pairing route when the owner navigates to another section", async () => {
   window.history.replaceState({}, "", "/admin/pair?code=123456");
   vi.stubGlobal(

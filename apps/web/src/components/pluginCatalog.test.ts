@@ -35,6 +35,9 @@ it("never labels an external repository official or offers cross-repository upda
   } as InstalledPlugin;
   expect(offerStatus(offer, [])).toBe("Install");
   expect(offerStatus(offer, [installed])).toBe("Update");
+  expect(offerStatus({ ...offer, publisher: "official" }, [installed])).toBe(
+    "Unavailable",
+  );
   expect(offerStatus(installed, [installed])).toBe("Installed");
   expect(offerStatus(installed, [offer as InstalledPlugin])).toBe(
     "Unavailable",

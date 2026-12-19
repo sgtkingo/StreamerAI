@@ -17,6 +17,18 @@ import { useToasts } from "./ToastProvider";
 
 type SourceCategory = IntegrationCatalogItem["category"];
 
+function BundledPublisher({ id }: { id: string }) {
+  const label =
+    id === "webshare" || id === "hellspy"
+      ? "Community"
+      : id === "local-files" || id === "cloudflare-sync"
+        ? "Official · Preinstalled"
+        : id === "tmdb"
+          ? "Official"
+          : null;
+  return label && <span className="service-publisher">{label}</span>;
+}
+
 const groups: {
   id: SourceCategory;
   title: string;
@@ -113,6 +125,7 @@ function connectionError(id: string, code: string): string {
 
 interface IntegrationManagerProps {
   api: StreamerApi;
+  managedIds?: readonly string[];
   context: "onboarding" | "settings";
   profileId?: string;
   category?: "services" | "agents" | "sync";
@@ -277,6 +290,7 @@ function ActionIcon({
 /** The same source catalogue and connection controls serve setup and Settings. */
 export function IntegrationManager({
   api,
+  managedIds,
   context,
   profileId = "default",
   category = "services",
@@ -294,10 +308,13 @@ export function IntegrationManager({
   discoveredAgentIds = null,
 }: IntegrationManagerProps) {
   const { showToast } = useToasts();
-  const [items, setItems] = useState<IntegrationCatalogItem[]>([
+  const [integrations, setItems] = useState<IntegrationCatalogItem[]>([
     coreIntegration("tmdb", initialTmdbState === "connected"),
     coreIntegration("webshare", initialWebshareState === "connected"),
   ]);
+  const items = integrations.filter(
+    (item) => !item.managed && !managedIds?.includes(item.id),
+  );
   const [addedIds, setAddedIds] = useState<string[]>([]);
   const [sourceOrder, setSourceOrder] = useState<string[]>([]);
   const [sourceMode, setSourceMode] = useState<"auto" | "by-order">("auto");
@@ -1142,6 +1159,7 @@ export function IntegrationManager({
                                         ? "Planned"
                                         : "Ready to connect"}
                             </span>
+                            {managedIds && <BundledPublisher id={item.id} />}
                           </div>
                         </div>
                         <div className="integration-block__actions">
@@ -1578,6 +1596,7 @@ export function IntegrationManager({
                             <strong>{item.name}</strong>
                             <small>
                               {item.planned ? "Planned · " : ""}
+                              {managedIds && <BundledPublisher id={item.id} />}
                               {item.description}
                             </small>
                           </span>

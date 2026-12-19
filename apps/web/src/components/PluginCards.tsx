@@ -1,0 +1,309 @@
+import { useState } from "react";
+import type {
+  InstalledPlugin,
+  PluginAction,
+  PluginOffer,
+} from "../api/plugins";
+import { AdminNote, AdminStatus } from "./AdminUI";
+import { offerStatus, publisherName } from "./pluginCatalog";
+import { SourceIcon } from "./SourceIcon";
+
+export interface PluginControls {
+  busy: boolean;
+  perform: (action: PluginAction) => Promise<boolean>;
+}
+
+const categories = {
+  metadata: "Movie databases",
+  media: "Stream sources",
+  subtitle: "Subtitle sources",
+};
+
+function Permissions({ origins }: { origins: string[] }) {
+  if (!origins.length) return <p>No network access required.</p>;
+  return (
+    <AdminNote tone="warning">
+      Search terms, selected titles, episode and language details may be sent to
+      the following destination. Account credentials stay on this server.
+      {origins.map((origin) => (
+        <code key={origin}>{origin}</code>
+      ))}
+    </AdminNote>
+  );
+}
+
+type Review = "Install" | "Update" | "Uninstall" | "Roll back" | "Enable";
+
+function PluginCard({
+  item,
+  installed,
+  busy,
+  perform,
+}: PluginControls & {
+  item: PluginOffer | InstalledPlugin;
+  installed: InstalledPlugin[];
+}) {
+  const { manifest, repo, artifact } = item;
+  const { id, version, name } = manifest;
+  const [review, setReview] = useState<Review | null>(null);
+  const local = "enabled" in item ? item : undefined;
+  const status = offerStatus(item, installed);
+  const previous = installed.find((entry) => entry.manifest.id === id);
+  const identity = { id, version, sha256: artifact.sha256 };
+  const confirm = async () => {
+    if (!review) return;
+    let action: PluginAction;
+    if (review === "Install" || review === "Update") {
+      action = { action: "install", repo, ...identity };
+    } else if (review === "Roll back") {
+      if (!local?.rollbackVersion) return;
+      action = {
+        action: "rollback",
+        rollbackVersion: local.rollbackVersion,
+        ...identity,
+      };
+    } else {
+      action = {
+        action: review === "Enable" ? "enable" : "uninstall",
+        ...identity,
+      };
+    }
+    if (await perform(action)) setReview(null);
+  };
+  return (
+    <article className="integration-block plugin-card" aria-label={name}>
+      <div className="integration-block__top">
+        <div className="integration-block__identity">
+          <SourceIcon providerId={id} />
+          <div>
+            <h4>
+              <bdi>{name}</bdi>
+            </h4>
+            <span className="integration-block__status">
+              {categories[manifest.category]} ·{" "}
+              {status === "Update" && previous && (
+                <>{previous.manifest.version} → </>
+              )}
+              {version}
+            </span>
+          </div>
+        </div>
+        <AdminStatus
+          tone={publisherName(item) === "Official" ? "success" : "neutral"}
+        >
+          {publisherName(item)}
+        </AdminStatus>
+      </div>
+      <p>
+        By <bdi>{manifest.author}</bdi> ·{" "}
+        <bdi>{repo === "official" ? "StreamerAI catalog" : repo}</bdi>
+      </p>
+      <p>
+        <bdi>{manifest.description}</bdi>
+      </p>
+      {manifest.category === "media" && (
+        <p>
+          Direct streaming from external media add-ons is not available yet.
+        </p>
+      )}
+      {local && (
+        <p>
+          <AdminStatus
+            tone={
+              local.revoked ? "danger" : local.enabled ? "success" : "neutral"
+            }
+          >
+            {local.revoked
+              ? "Withdrawn"
+              : local.enabled
+                ? "Enabled"
+                : "Disabled"}
+          </AdminStatus>
+        </p>
+      )}
+      {review ? (
+        <div
+          className="plugin-review"
+          role="group"
+          aria-label={review + " " + name}
+        >
+          <strong>{review} for the whole household?</strong>
+          <code>
+            {repo} / {id} ·{" "}
+            {review === "Roll back" ? local?.rollbackVersion : version}
+          </code>
+          {review === "Uninstall" ? (
+            <p>This service will be removed for every profile.</p>
+          ) : (
+            <Permissions
+              origins={
+                review === "Roll back" && local
+                  ? local.rollbackOrigins
+                  : manifest.permissions.origins
+              }
+            />
+          )}
+          {(review === "Install" || review === "Update") && (
+            <details>
+              <summary>Package details</summary>
+              <p>{artifact.bytes.toLocaleString()} bytes</p>
+              <code>{artifact.url}</code>
+              <p>SHA-256</p>
+              <code>{artifact.sha256}</code>
+            </details>
+          )}
+          <div className="integration-block__actions">
+            <button
+              type="button"
+              className="plugin-confirm"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              Confirm {review.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReview(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="integration-block__actions">
+          {local ? (
+            <>
+              {!local.revoked &&
+                (local.enabled ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform({ action: "disable", ...identity })
+                    }
+                  >
+                    Disable
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setReview("Enable")}
+                  >
+                    Enable
+                  </button>
+                ))}
+              {local.rollbackVersion && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setReview("Roll back")}
+                >
+                  Roll back
+                </button>
+              )}
+              <button
+                type="button"
+                className="integration-block__remove"
+                disabled={busy}
+                onClick={() => setReview("Uninstall")}
+              >
+                Uninstall
+              </button>
+            </>
+          ) : status === "Install" || status === "Update" ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReview(status)}
+            >
+              {status}
+            </button>
+          ) : (
+            <AdminStatus>{status}</AdminStatus>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function PluginCards({
+  items,
+  ...props
+}: PluginControls & {
+  items: PluginOffer[];
+  installed: InstalledPlugin[];
+}) {
+  return (
+    <div className="integration-group__cards">
+      {items.map((item) => (
+        <PluginCard
+          key={[item.repo, item.manifest.id, item.artifact.sha256].join("/")}
+          item={item}
+          {...props}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function BrowsePlugins({
+  items,
+  ...props
+}: PluginControls & {
+  items: PluginOffer[];
+  installed: InstalledPlugin[];
+}) {
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const choices = Object.entries(categories).filter(([id]) =>
+    items.some((item) => item.manifest.category === id),
+  );
+  const activeCategory = choices.some(([id]) => id === category)
+    ? category
+    : "";
+  const filtered = items.filter((item) => {
+    const { manifest } = item;
+    if (activeCategory && manifest.category !== activeCategory) return false;
+    return [
+      manifest.id,
+      manifest.name,
+      manifest.author,
+      manifest.description,
+      publisherName(item),
+      item.repo === "official" ? "StreamerAI catalog" : item.repo,
+    ].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
+  });
+  return (
+    <>
+      <div className="plugin-filters">
+        <input
+          aria-label="Search services"
+          type="search"
+          placeholder="Search services or publishers"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <select
+          aria-label="Category"
+          value={activeCategory}
+          onChange={(event) => setCategory(event.target.value)}
+        >
+          <option value="">All categories</option>
+          {choices.map(([id, label]) => (
+            <option value={id} key={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      {filtered.length ? (
+        <PluginCards items={filtered} {...props} />
+      ) : (
+        <p>No services match your search.</p>
+      )}
+    </>
+  );
+}

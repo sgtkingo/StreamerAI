@@ -220,6 +220,7 @@ export interface ServerConnectionInvite {
 
 export interface IntegrationCatalogItem {
   id: string;
+  managed?: boolean;
   name: string;
   description: string;
   category:

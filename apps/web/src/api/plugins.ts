@@ -49,4 +49,16 @@ export type PluginAction =
       version: string;
       sha256: string;
     }
-  | { action: "enable" | "disable" | "uninstall" | "rollback"; id: string };
+  | {
+      action: "enable" | "disable" | "uninstall";
+      id: string;
+      version: string;
+      sha256: string;
+    }
+  | {
+      action: "rollback";
+      id: string;
+      version: string;
+      sha256: string;
+      rollbackVersion: string;
+    };

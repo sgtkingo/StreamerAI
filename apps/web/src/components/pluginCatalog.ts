@@ -23,6 +23,7 @@ export function readPluginLink(search: string) {
 }
 
 export function clearPluginLink(url: URL) {
+  if (!url.searchParams.has("plugin")) return;
   for (const key of ["plugin", "repo", "version"]) url.searchParams.delete(key);
 }
 
@@ -46,6 +47,11 @@ export function offerStatus(offer: PluginOffer, installed: InstalledPlugin[]) {
   );
   if (!existing) return "Install";
   if (existing.repo !== offer.repo) return "Different repository";
+  if (
+    existing.manifest.category !== offer.manifest.category ||
+    existing.publisher !== offer.publisher
+  )
+    return "Unavailable";
   if (isNewer(offer.manifest.version, existing.manifest.version))
     return "Update";
   return existing.manifest.version === offer.manifest.version &&

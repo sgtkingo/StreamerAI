@@ -103,6 +103,45 @@ function apiWith(integrations: IntegrationCatalogItem[]) {
 }
 
 describe("integration manager", () => {
+  it("labels bundled services and keeps managed add-ons out of connection setup", async () => {
+    const connected = (
+      id: string,
+      name: string,
+      category: IntegrationCatalogItem["category"],
+    ) => ({ ...items[0], id, name, category, configured: true });
+    const api = apiWith([
+      ...items,
+      connected("local-files", "Local folders and data", "media"),
+      connected("cloudflare-sync", "Cloud sync", "sync"),
+      connected("hellspy", "Hellspy", "media"),
+      {
+        ...connected("managed-example", "Managed example", "subtitle"),
+        managed: true,
+      },
+      connected("other-example", "Other example", "metadata"),
+    ]);
+    render(
+      <IntegrationManager
+        api={api}
+        context="settings"
+        managedIds={["other-example"]}
+      />,
+    );
+    await screen.findByText("Cloud sync");
+    for (const name of ["Webshare", "Hellspy"]) {
+      expect(screen.getByText(name).closest("article")).toHaveTextContent(
+        "Community",
+      );
+    }
+    for (const name of ["Local folders and data", "Cloud sync"]) {
+      expect(screen.getByText(name).closest("article")).toHaveTextContent(
+        "Official · Preinstalled",
+      );
+    }
+    expect(screen.queryByText("Managed example")).toBeNull();
+    expect(screen.queryByText("Other example")).toBeNull();
+  });
+
   it.each(["services", "sync"] as const)(
     "pauses and resumes only the current profile from the Cloud sync card (%s)",
     async (category) => {
