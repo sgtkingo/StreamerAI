@@ -12,6 +12,7 @@ and approved future decisions remain authoritative in [`../instructions`](../ins
 - [`OFFLINE_BACKUP.md`](OFFLINE_BACKUP.md) - encrypted single-file offline backup and restore CLI.
 - [`ENCRYPTED_HOUSEHOLD.md`](ENCRYPTED_HOUSEHOLD.md) - portable encrypted profile/credential recovery and cloud checkpoint format.
 - [`ARCHITECTURE.md`](ARCHITECTURE.md) - boundaries, data flow and invariants.
+- [Modular services](MODULAR_SERVICES_PLAN.md) and [Marketplace](MARKETPLACE_PLAN.md) - package, distribution and installation plans.
 - [`API.md`](API.md) - currently implemented HTTP endpoints.
 - [`ACCOUNTS.md`](ACCOUNTS.md) - Google login, TV pairing, account/profile migration, PINs and sync.
 - [`ACCOUNT_MODES_PLAN.md`](ACCOUNT_MODES_PLAN.md) - implemented local/e-mail entry and optional cloud sync; remaining Google Drive design and acceptance checks.
