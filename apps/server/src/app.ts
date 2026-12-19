@@ -29,6 +29,8 @@ import { TmdbApiClient } from "./integrations/tmdb-api-client.js";
 import { TmdbMetadataProvider } from "./integrations/tmdb-metadata-provider.js";
 import { WikipediaSearchProvider } from "./integrations/wikipedia-search-provider.js";
 import { WebshareClient } from "./integrations/webshare-client.js";
+import { WebshareDownloadProvider } from "./integrations/webshare-download-provider.js";
+import type { DownloadProvider } from "./integrations/download-provider.js";
 import { WebshareMediaProvider } from "./integrations/webshare-media-provider.js";
 import { HellspyClient } from "./integrations/hellspy-client.js";
 import { HellspyMediaProvider } from "./integrations/hellspy-media-provider.js";
@@ -148,8 +150,17 @@ import { SERVER_VERSION } from "./version.js";
 import { ServerAiSetupService } from "./services/ollama-setup.js";
 import { SpeechService } from "./services/speech.js";
 import { registerSpeechRoutes } from "./routes/speech.js";
+import { registerPluginRoutes } from "./routes/plugins.js";
+import { PluginManager } from "./plugins/manager.js";
+import { PluginRuntime } from "./plugins/runtime.js";
+import { pluginTransport, type PluginTransport } from "./plugins/transport.js";
 
 export interface CreateAppOptions {
+  plugins?: {
+    officialKey?: string;
+    officialUrl?: string;
+    transport?: PluginTransport;
+  };
   /** Test seam: the stdio bridge command written into agent host configs. */
   mcpBridge?: McpBridgeCommand;
   /** Test seam: the user-side agent connector command. */
@@ -178,6 +189,7 @@ export interface CreateAppOptions {
   /** Additional trusted connector adapters. Their descriptors are registered for setup. */
   metadataProviders?: readonly MetadataProvider[];
   mediaProviders?: readonly MediaProvider[];
+  downloadProviders?: readonly DownloadProvider[];
   subtitleProviders?: ProviderRegistry<SubtitleProvider>;
   runtimeConfig?: RuntimeConfig;
   playbackTicketStore?: PlaybackTicketStore;
@@ -321,7 +333,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   const offlineDownloads = new OfflineDownloadManager(
     database,
     localMediaLibrary,
-    webshareClient,
+    [
+      new WebshareDownloadProvider(webshareClient),
+      ...(options.downloadProviders ?? []),
+    ],
   );
   const hellspyClient = new HellspyClient({
     secretStore: stores.secretStore,
@@ -706,6 +721,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       downloadLinks: offlineDownloads.sourceLinks(profileId, titleId, sources),
       localSourceGroups: localMediaLibrary.duplicateSourceGroups(sources),
     }),
+    (id) => offlineDownloads.supports(id),
   );
   const diagnosticLogs = createDiagnosticLogBuffer();
   const capturesLogs = options.logger === undefined;
@@ -801,6 +817,39 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     localAccess,
   });
   accountAuth.register(app);
+  const runtime = new PluginRuntime(
+    options.plugins?.transport ?? pluginTransport,
+    now,
+    subtitleProviders,
+    (active) => {
+      if (contentProvider instanceof LiveContentCoordinator)
+        contentProvider.replaceMetadataPlugins(metadata, active);
+    },
+  );
+  const plugins = new PluginManager({
+    now,
+    settings: database.settings,
+    reserved: providerIds,
+    officialKey:
+      options.plugins?.officialKey ??
+      process.env.STREAMERAI_MARKETPLACE_PUBLIC_KEY,
+    officialUrl:
+      options.plugins?.officialUrl ??
+      (process.env.STREAMERAI_MARKETPLACE_URL || undefined),
+    transport: options.plugins?.transport,
+    prepare: (packages) => runtime.prepare(packages),
+  });
+  registerPluginRoutes(
+    app,
+    plugins,
+    (request) =>
+      !request.headers["x-streamer-mcp-token"] &&
+      !request.headers["x-streamer-internal-token"] &&
+      (localAccess.enabled
+        ? localAccess.isOwner(request)
+        : environment !== "production" ||
+          ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip)),
+  );
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),
     requireOwner: (request, reply) => {
@@ -1193,7 +1242,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     integrationStateStore: stores.integrationStateStore,
     database,
     now,
-    providerDescriptors,
+    get providerDescriptors() {
+      return [...providerDescriptors, ...runtime.descriptors()];
+    },
+    isManaged: (id) => runtime.has(id),
   });
   registerContentRoutes(app, {
     core,
@@ -1222,6 +1274,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ? contentProvider
         : undefined),
     now,
+    (id) => offlineDownloads.supports(id),
   );
   registerLocalFilesRoutes(
     app,
@@ -1272,7 +1325,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     externalSubtitleSource,
     new MultiSourceExternalSubtitleService({
       legacy: externalSubtitleSource,
-      providers: subtitleProviders,
+      get providers() {
+        return runtime.subtitles;
+      },
       titleForTicket: (ticket) => {
         const title = database.titles.get(ticket.titleId);
         return title
@@ -1282,6 +1337,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localeForProfile: (profileId) =>
         database.profiles.get(profileId)?.locale ?? "en",
       isEnabled: async (providerId, profileId) =>
+        runtime.has(providerId) ||
         (await stores.integrationStateStore.get(providerId, profileId))
           ?.configured === true,
       secretRefForProvider: (providerId, ticket) =>
@@ -1364,6 +1420,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   });
 
   app.addHook("onClose", async () => {
+    runtime.close();
     await discoveryResponder?.close();
     if (localBackupTimer) clearInterval(localBackupTimer);
     if (accountSyncTimer) clearInterval(accountSyncTimer);

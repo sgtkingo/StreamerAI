@@ -25,6 +25,10 @@ export class ProviderResultCache<T> {
     this.entries.delete(key);
   }
 
+  clear(): void {
+    this.entries.clear();
+  }
+
   load(
     key: string,
     fetch: () => Promise<T>,

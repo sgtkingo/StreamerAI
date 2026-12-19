@@ -1004,7 +1004,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   readonly #wikipedia: SearchProvider | undefined;
   readonly #harnessForProfile: (profileId: string) => HarnessSettings;
   readonly #agentReady: ((profileId: string) => Promise<boolean>) | undefined;
-  readonly #metadataProviders: ReadonlyMap<string, MetadataProvider>;
+  #metadataProviders: ReadonlyMap<string, MetadataProvider>;
+  #managedMetadata = new Set<string>();
   readonly #mediaProviders: ReadonlyMap<string, MediaProvider>;
   readonly #mediaProviderOrder: (profileId: string) => readonly string[];
   readonly #mediaSourceMode: (profileId: string) => MediaSourceRankingMode;
@@ -1093,6 +1094,35 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     this.#diagnostic = options.diagnostic;
     this.#discoveryBudgetMsForProfile =
       options.discoveryBudgetMsForProfile ?? (() => 55_000);
+  }
+
+  /** Swap previously validated adapters after the owner commits a change. */
+  replaceMetadataPlugins(
+    base: ProviderRegistry<MetadataProvider>,
+    plugins: MetadataProvider[],
+  ) {
+    const active = new Map(
+      base.list().map((provider) => [provider.descriptor().id, provider]),
+    );
+    const managed = new Set<string>();
+    for (const plugin of plugins) {
+      const { id } = plugin.descriptor();
+      active.set(id, plugin);
+      managed.add(id);
+    }
+    if (
+      active.size === this.#metadataProviders.size &&
+      [...active].every(
+        ([id, item]) => this.#metadataProviders.get(id) === item,
+      )
+    )
+      return;
+    this.#managedMetadata = managed;
+    this.#metadataProviders = active;
+    this.#metadataResults.clear();
+    this.#titleMetadata.clear();
+    this.#titleRatings.clear();
+    this.#seriesStructures.clear();
   }
 
   bootstrapTitles(): readonly CatalogTitle[] {
@@ -4033,7 +4063,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const active = entries.filter(([id], index) =>
       id === "downloaded"
         ? this.#hasDownloads()
-        : states[index]?.configured === true,
+        : this.#managedMetadata.has(id) || states[index]?.configured === true,
     );
     if (providers !== this.#mediaProviders) return active;
     return orderMediaSources(

@@ -138,6 +138,7 @@ export class StreamerCore {
       titleId: string,
       sources: readonly TitleSource[],
     ) => Pick<TitleDetail, "downloadLinks" | "localSourceGroups">,
+    private readonly supportsDownload?: (providerId: string) => boolean,
   ) {
     this.preferredSources = new PreferredSourceStore(database);
     this.directPositions = new DirectPositionStore(database);
@@ -1414,12 +1415,18 @@ export class StreamerCore {
           )
         : title;
     if (!projected.sources) return projected;
+    const sources = this.supportsDownload
+      ? projected.sources.map((source) => ({
+          ...source,
+          downloadable: this.supportsDownload!(source.providerId),
+        }))
+      : projected.sources;
     return {
       ...projected,
       sources: selection
-        ? rankPlayableSources(projected.sources, selection)
+        ? rankPlayableSources(sources, selection)
         : rankMediaSources(
-            projected.sources,
+            sources,
             this.mediaSourceMode?.(profileId) ?? "auto",
             this.mediaProviderOrder?.(profileId) ??
               resolveMediaSourceOrder(

@@ -104,6 +104,8 @@ export const TitleSourceSchema = z
       .optional(),
     supportsHttpRange: z.boolean().optional(),
     directPlay: z.boolean().optional(),
+    /** Set by the serving installation for its current download adapters. */
+    downloadable: z.boolean().optional(),
   })
   .strict()
   .superRefine((source, context) => {

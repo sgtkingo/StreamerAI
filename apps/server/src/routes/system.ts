@@ -30,6 +30,7 @@ export interface SystemRouteDependencies {
     provider: string;
   }>;
   providerDescriptors?: readonly ProviderDescriptor[];
+  isManaged?: (id: string) => boolean;
   secretStore: SecretStore;
   integrationStateStore: IntegrationStateStore;
   database: StreamerDatabase;
@@ -172,7 +173,8 @@ export function registerSystemRoutes(
         (provider) =>
           provider.family === "metadata" &&
           provider.id !== "tmdb" &&
-          connectedIds.has(provider.id),
+          (connectedIds.has(provider.id) ||
+            dependencies.isManaged?.(provider.id)),
       );
     const playbackAvailable =
       webshare.configured ||
@@ -287,6 +289,10 @@ export function registerSystemRoutes(
       ]),
     );
     for (const provider of dependencies.providerDescriptors ?? []) {
+      if (dependencies.isManaged?.(provider.id)) {
+        descriptors.set(provider.id, providerIntegrationDescriptor(provider));
+        continue;
+      }
       const builtIn = descriptors.get(provider.id);
       descriptors.set(
         provider.id,
@@ -307,6 +313,12 @@ export function registerSystemRoutes(
           ? "memory"
           : "persistent",
       items: [...descriptors.values()].map((descriptor) => {
+        if (dependencies.isManaged?.(descriptor.id)) {
+          return {
+            ...integrationCatalogItem(descriptor, "connected", true),
+            managed: true,
+          };
+        }
         if (descriptor.id === "cloudflare-sync") {
           const configured = accountSync?.configured === true;
           const status =
