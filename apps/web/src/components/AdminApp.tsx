@@ -21,7 +21,8 @@ import {
   beginHouseholdSetup,
   type InstallationStatus,
 } from "./InstallationAccess";
-import { IntegrationManager } from "./IntegrationManager";
+import { ServiceManager } from "./ServiceManager";
+import { clearPluginLink, readPluginLink } from "./pluginCatalog";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { HarnessSettingsPanel } from "./HarnessSettingsPanel";
 import { SpeechSetup } from "./SpeechSetup";
@@ -125,6 +126,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   const selectSection = (next: AdminSection) => {
     setSection(next);
     const url = new URL(window.location.href);
+    if (next !== "services") clearPluginLink(url);
     if (/^\/admin\/pair\/?$/.test(url.pathname)) {
       url.pathname = "/admin";
       url.searchParams.delete("code");
@@ -382,7 +384,9 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             return;
           }
           setInstallation({ ...installation, adminOnboardingPending: false });
-          selectSection("household");
+          selectSection(
+            readPluginLink(window.location.search) ? "services" : "household",
+          );
         }}
       />
     );
@@ -617,22 +621,18 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
           )}
           {section === "services" &&
             (first ? (
-              <>
-                <section className="profile-page__section">
-                  <h2>Connected services</h2>
-                  <IntegrationManager
-                    api={api}
-                    context="settings"
-                    profileId={first.id}
-                  />
-                </section>
+              <ServiceManager
+                api={api}
+                profileId={first.id}
+                onCloud={() => selectSection("cloud")}
+              >
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
                   <AgentBackendSettings api={api} profileId={first.id} admin />
                   <HarnessSettingsPanel api={api} />
                 </section>
                 <SpeechSetup api={api} />
-              </>
+              </ServiceManager>
             ) : (
               <p>Create a profile before connecting services.</p>
             ))}

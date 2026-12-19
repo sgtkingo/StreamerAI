@@ -12,7 +12,7 @@ import {
   providerIntegrationDescriptor,
 } from "../integrations/catalog.js";
 import { TMDB_READ_TOKEN_SECRET_KEY } from "../integrations/tmdb-client.js";
-import { WEBSHARE_WST_SECRET_KEY } from "../integrations/webshare-client.js";
+import { WEBSHARE_WST_SECRET_KEY } from "../stores/account-integrations.js";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
 import type { SecretStore } from "../stores/secret-store.js";
 import { profileSecretKey } from "../stores/secret-store.js";
@@ -30,6 +30,12 @@ export interface SystemRouteDependencies {
     provider: string;
   }>;
   providerDescriptors?: readonly ProviderDescriptor[];
+  isManaged?: (id: string) => boolean;
+  isInstalled?: (id: string) => boolean;
+  managedMedia?: (
+    id: string,
+    profileId: string,
+  ) => "active" | "disabled" | undefined;
   secretStore: SecretStore;
   integrationStateStore: IntegrationStateStore;
   database: StreamerDatabase;
@@ -172,7 +178,8 @@ export function registerSystemRoutes(
         (provider) =>
           provider.family === "metadata" &&
           provider.id !== "tmdb" &&
-          connectedIds.has(provider.id),
+          (connectedIds.has(provider.id) ||
+            dependencies.isManaged?.(provider.id)),
       );
     const playbackAvailable =
       webshare.configured ||
@@ -196,8 +203,8 @@ export function registerSystemRoutes(
     const complete = completionRecorded;
     const requiredSteps = [
       ...(!complete ? ["complete_profile"] : []),
-      ...(!metadataAvailable ? ["connect_tmdb"] : []),
-      ...(!playbackAvailable ? ["connect_webshare"] : []),
+      ...(!metadataAvailable ? ["connect_metadata"] : []),
+      ...(!playbackAvailable ? ["connect_media"] : []),
       ...(localAiEnabled && !selectedAgent.configured
         ? ["configure_local_ai"]
         : []),
@@ -287,6 +294,10 @@ export function registerSystemRoutes(
       ]),
     );
     for (const provider of dependencies.providerDescriptors ?? []) {
+      if (dependencies.isManaged?.(provider.id)) {
+        descriptors.set(provider.id, providerIntegrationDescriptor(provider));
+        continue;
+      }
       const builtIn = descriptors.get(provider.id);
       descriptors.set(
         provider.id,
@@ -306,33 +317,54 @@ export function registerSystemRoutes(
         dependencies.integrationStateStore.persistence === "memory"
           ? "memory"
           : "persistent",
-      items: [...descriptors.values()].map((descriptor) => {
-        if (descriptor.id === "cloudflare-sync") {
-          const configured = accountSync?.configured === true;
+      items: [...descriptors.values()]
+        .filter(
+          (descriptor) =>
+            dependencies.isInstalled?.(descriptor.id) !== false ||
+            dependencies.managedMedia?.(descriptor.id, profileId) ===
+              "disabled",
+        )
+        .map((descriptor) => {
+          if (dependencies.isManaged?.(descriptor.id)) {
+            return {
+              ...integrationCatalogItem(descriptor, "connected", true),
+              managed: true,
+            };
+          }
+          if (descriptor.id === "cloudflare-sync") {
+            const configured = accountSync?.configured === true;
+            const status =
+              accountSync?.status === "error"
+                ? "unavailable"
+                : configured
+                  ? "connected"
+                  : accountSync?.linked
+                    ? "action_required"
+                    : "not_configured";
+            return {
+              ...integrationCatalogItem(descriptor, status, configured),
+              selected: accountSync?.linked === true,
+            };
+          }
+          const state = byId.get(descriptor.id);
+          const media = dependencies.managedMedia?.(descriptor.id, profileId);
+          if (media === "disabled")
+            return {
+              ...integrationCatalogItem(descriptor, "connected", true),
+              managed: true,
+              disabled: true,
+            };
           const status =
-            accountSync?.status === "error"
-              ? "unavailable"
-              : configured
-                ? "connected"
-                : accountSync?.linked
-                  ? "action_required"
-                  : "not_configured";
-          return {
-            ...integrationCatalogItem(descriptor, status, configured),
-            selected: accountSync?.linked === true,
-          };
-        }
-        const state = byId.get(descriptor.id);
-        const status =
-          descriptor.id === "tmdb"
-            ? tmdb.status
-            : (state?.status ?? "not_configured");
-        const configured =
-          descriptor.id === "tmdb"
-            ? tmdb.configured
-            : state?.configured === true;
-        return integrationCatalogItem(descriptor, status, configured);
-      }),
+            descriptor.id === "tmdb"
+              ? tmdb.status
+              : (state?.status ?? "not_configured");
+          const configured =
+            descriptor.id === "tmdb"
+              ? tmdb.configured
+              : state?.configured === true;
+          const item = integrationCatalogItem(descriptor, status, configured);
+          return media ? { ...item, managed: true } : item;
+        }),
     };
   });
 

@@ -1,4 +1,10 @@
 import { trackUpdateWrite } from "../update-writes";
+import type {
+  NetworkStorageId,
+  NetworkStorageSettings,
+  NetworkStorageStatus,
+} from "./networkStorage";
+import type { PluginAction, PluginCatalog } from "./plugins";
 import {
   connectionInterrupted,
   isGatewayFailure,
@@ -220,6 +226,8 @@ export interface ServerConnectionInvite {
 
 export interface IntegrationCatalogItem {
   id: string;
+  managed?: boolean;
+  disabled?: boolean;
   name: string;
   description: string;
   category:
@@ -446,6 +454,8 @@ export interface AccountConnections {
 }
 
 export interface StreamerApi {
+  getPlugins?(): Promise<PluginCatalog>;
+  managePlugin?(action: PluginAction): Promise<PluginCatalog>;
   getHarnessSettings?(): Promise<HarnessSettings>;
   getModelKeepAlive?(): Promise<ModelKeepAlive>;
   saveModelKeepAlive?(value: ModelKeepAlive): Promise<ModelKeepAlive>;
@@ -635,6 +645,15 @@ export interface StreamerApi {
     profileId?: string,
   ): Promise<IntegrationCatalogItem>;
   disconnectIntegration(id: string, profileId?: string): Promise<void>;
+  connectNetworkStorage(
+    id: NetworkStorageId,
+    settings: NetworkStorageSettings,
+    profileId?: string,
+  ): Promise<NetworkStorageStatus>;
+  recheckNetworkStorage(
+    id: NetworkStorageId,
+    profileId?: string,
+  ): Promise<NetworkStorageStatus>;
   getDownloadDestinations(): Promise<{ roots: { id: string; path: string }[] }>;
   getDownloadStorage(): Promise<DownloadStorageConfig>;
   configureDownloadStorage(
@@ -674,6 +693,7 @@ export interface StreamerApi {
     candidateId: string,
     rootId: string,
     replaceExisting?: boolean,
+    providerId?: string,
   ): Promise<OfflineDownload>;
   cancelOfflineDownload(profileId: string, downloadId: string): Promise<void>;
   deleteOfflineDownload?(profileId: string, downloadId: string): Promise<void>;
@@ -901,6 +921,24 @@ export class ApiError extends Error {
 export class ApiConnectionError extends ApiError {}
 
 const domainErrorMessages: Record<string, string> = {
+  NETWORK_STORAGE_BUSY:
+    "A storage check is in progress. Wait for it to finish and try again.",
+  NETWORK_STORAGE_UNAVAILABLE:
+    "Network storage requires rclone on your StreamerAI server.",
+  NETWORK_STORAGE_FAILED:
+    "The server could not read this folder. Check the connection, credentials and folder permissions.",
+  NETWORK_STORAGE_INVALID:
+    "Check the storage address, port and connection settings.",
+  PLUGIN_INVALID_REQUEST:
+    "Check the repository ID, HTTPS address and signing key.",
+  PLUGIN_CONFLICT:
+    "The service or repository has changed. Check for updates and try again.",
+  PLUGIN_UNAVAILABLE:
+    "The repository or service is unavailable. Try refreshing the catalog.",
+  PLUGIN_VERIFICATION_FAILED:
+    "StreamerAI could not verify this download. Check the repository and signing key.",
+  PLUGIN_REVOKED:
+    "This service version has been withdrawn. Choose a different version.",
   CONNECTION_CLOUD_REQUIRED:
     "Link this household to StreamerAI Cloud to create an invitation.",
   CONNECTION_ADDRESS_REQUIRED:
@@ -1140,6 +1178,26 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function readNetworkStorageStatus(value: unknown): NetworkStorageStatus {
+  if (
+    !isRecord(value) ||
+    typeof value.configured !== "boolean" ||
+    typeof value.fileCount !== "number" ||
+    !Number.isSafeInteger(value.fileCount) ||
+    value.fileCount < 0 ||
+    (value.checkedAt !== null &&
+      (typeof value.checkedAt !== "string" ||
+        !Number.isFinite(Date.parse(value.checkedAt))))
+  )
+    throw new ApiError("The home server returned an invalid storage status.");
+  return {
+    configured: value.configured,
+    fileCount: value.fileCount,
+    checkedAt:
+      value.checkedAt === null ? null : new Date(value.checkedAt).toISOString(),
+  };
+}
+
 const integrationErrors = new Set<PublicIntegrationErrorCode>([
   "CREDENTIAL_REQUIRED",
   "CREDENTIAL_REJECTED",
@@ -1331,6 +1389,12 @@ function readProfile(value: unknown): ProfileDraft | undefined {
 }
 
 export const apiClient: StreamerApi = {
+  getPlugins: () => request("/plugins"),
+  managePlugin: (action) =>
+    request("/plugins/actions", {
+      method: "POST",
+      body: JSON.stringify(action),
+    }),
   getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
   getModelKeepAlive: () =>
     request<ModelKeepAlive>("/admin/inference/keep-alive"),
@@ -1595,6 +1659,28 @@ export const apiClient: StreamerApi = {
         method: "DELETE",
       },
     ),
+  connectNetworkStorage: (id, settings, profileId = "default") =>
+    request<unknown>(`/integrations/${encodeURIComponent(id)}/connect`, {
+      method: "POST",
+      redirect: "error",
+      body: JSON.stringify({
+        profileId,
+        host: settings.host,
+        port: settings.port,
+        username: settings.username,
+        password: settings.password,
+        path: settings.path,
+        share: id === "nas" ? settings.share : undefined,
+        domain: id === "nas" ? settings.domain : undefined,
+        hostKey: id === "sftp" ? settings.hostKey : undefined,
+        allowInsecure: id === "ftp" ? settings.allowInsecure : undefined,
+      }),
+    }).then(readNetworkStorageStatus),
+  recheckNetworkStorage: (id, profileId = "default") =>
+    request<unknown>(`/integrations/${encodeURIComponent(id)}/recheck`, {
+      method: "POST",
+      body: JSON.stringify({ profileId }),
+    }).then(readNetworkStorageStatus),
   getDownloadDestinations: () =>
     request<{ roots: { id: string; path: string }[] }>(
       "/download-destinations",
@@ -1684,12 +1770,23 @@ export const apiClient: StreamerApi = {
         body: JSON.stringify({ titleId, sourceId, rootId, replaceExisting }),
       },
     ),
-  startDirectDownload: (profileId, candidateId, rootId, replaceExisting) =>
+  startDirectDownload: (
+    profileId,
+    candidateId,
+    rootId,
+    replaceExisting,
+    providerId,
+  ) =>
     request<OfflineDownload>(
       `/profiles/${encodeURIComponent(profileId)}/offline-downloads/direct`,
       {
         method: "POST",
-        body: JSON.stringify({ candidateId, rootId, replaceExisting }),
+        body: JSON.stringify({
+          candidateId,
+          rootId,
+          replaceExisting,
+          providerId,
+        }),
       },
     ),
   getDirectSearchProviders: (profileId) =>
@@ -1750,6 +1847,7 @@ export const apiClient: StreamerApi = {
       tmdbIntegration?.configured === true ||
       tmdbIntegration?.status === "connected" ||
       (tmdbIntegration === undefined &&
+        !status.requiredSteps.includes("connect_metadata") &&
         !status.requiredSteps.includes("connect_tmdb") &&
         complete);
     const localAi = status.integrations.localAi;

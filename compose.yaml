@@ -5,6 +5,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.server
+      target: data-init
     user: "0:0"
     restart: "no"
     entrypoint: ["/bin/sh", "-ec"]
@@ -36,6 +37,8 @@ services:
     environment:
       NODE_ENV: production
       STREAMERAI_LOG_LEVEL: ${STREAMERAI_LOG_LEVEL:-info}
+      STREAMERAI_MARKETPLACE_PUBLIC_KEY: ${STREAMERAI_MARKETPLACE_PUBLIC_KEY:-}
+      STREAMERAI_MARKETPLACE_URL: ${STREAMERAI_MARKETPLACE_URL:-}
       STREAMERAI_GITHUB_REPO: ${STREAMERAI_GITHUB_REPO:-}
       STREAMERAI_ISSUES_PAT: ${STREAMERAI_ISSUES_PAT:-}
       STREAMERAI_HOST: 0.0.0.0
@@ -62,6 +65,12 @@ services:
       - streamerai_master_key
     volumes:
       - streamerai_data:/app/data
+      - type: image
+        source: ${COMPOSE_PROJECT_NAME:-streamer-ai}-data-init:latest
+        target: /app/dist/media-drivers
+        read_only: true
+        image:
+          subpath: media-drivers
     ports:
       - "47777:47777/udp"
     healthcheck:

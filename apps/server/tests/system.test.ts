@@ -259,7 +259,11 @@ describe("system API", () => {
     });
     const integrationBody = integrations.json();
     expect(integrationBody.persistence).toBe("memory");
-    expect(integrationBody.items).toHaveLength(16);
+    expect(integrationBody.items).toHaveLength(13);
+    for (const id of ["ftp", "ftps", "sftp", "nas"])
+      expect(integrationBody.items).not.toContainEqual(
+        expect.objectContaining({ id }),
+      );
     expect(
       integrationBody.items.find((item: { id: string }) => item.id === "tmdb"),
     ).toMatchObject({ id: "tmdb", status: "action_required" });
@@ -322,6 +326,8 @@ describe("system API", () => {
     });
     expect(response.json().requiredSteps).not.toContain("connect_tmdb");
     expect(response.json().requiredSteps).not.toContain("connect_webshare");
+    expect(response.json().requiredSteps).not.toContain("connect_metadata");
+    expect(response.json().requiredSteps).not.toContain("connect_media");
   });
 
   it("saves planned source choices without marking adapters configured", async () => {

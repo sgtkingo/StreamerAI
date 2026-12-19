@@ -1,0 +1,44 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { PluginError, type PluginManager } from "../plugins/manager.js";
+import type { BundledServices } from "../plugins/bundled.js";
+
+export function registerPluginRoutes(
+  app: FastifyInstance,
+  manager: PluginManager,
+  canManage: (request: FastifyRequest) => boolean,
+  bundled: BundledServices,
+) {
+  const catalog = () => ({ ...manager.snapshot(), bundled: bundled.list() });
+  bundled.guard(app);
+  app.register(async (routes) => {
+    routes.addHook("preHandler", async (request, reply) => {
+      reply.header("cache-control", "no-store");
+      if (!canManage(request))
+        return reply.code(403).send({
+          error: {
+            code: "INSTALLATION_OWNER_REQUIRED",
+            message: "Open household administration as its owner.",
+          },
+        });
+    });
+    routes.get("/api/v1/plugins", async () => catalog());
+    routes.post("/api/v1/plugins/actions", async (request, reply) => {
+      try {
+        if (!bundled.apply(request.body)) await manager.act(request.body);
+        return catalog();
+      } catch (error) {
+        const { code, message } =
+          error instanceof PluginError
+            ? error
+            : new PluginError("PLUGIN_UNAVAILABLE");
+        const status =
+          code === "PLUGIN_INVALID_REQUEST"
+            ? 400
+            : code === "PLUGIN_CONFLICT" || code === "PLUGIN_REVOKED"
+              ? 409
+              : 502;
+        return reply.code(status).send({ error: { code, message } });
+      }
+    });
+  });
+}

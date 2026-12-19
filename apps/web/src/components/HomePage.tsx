@@ -832,6 +832,8 @@ export function HomePage({
     ...unavailableResults,
   ];
   const visibleCandidates = candidates.slice(0, visibleCandidateCount);
+  const showSleepTrail =
+    showSearchOrb && isSearching && isWakingAgent && !isStopping;
   const wakeMessage =
     locale === "cs"
       ? "Ouč, agent usnul. Musím ho vzbudit, počkej chvíli…"
@@ -1301,10 +1303,17 @@ export function HomePage({
                 onClick={() => setChatOpen(true)}
               >
                 <span
-                  className={`discovery-chat__mark${chatSearching || showSearchOrb ? " is-searching" : ""}`}
+                  className={`discovery-chat__mark${showSleepTrail ? " is-dozing" : chatSearching || showSearchOrb ? " is-searching" : ""}`}
                   aria-hidden="true"
                 >
                   <span className="discovery-chat__mark-star">✦</span>
+                  {showSleepTrail && (
+                    <span className="discovery-chat__sleep">
+                      <span>z</span>
+                      <span>z</span>
+                      <span>z</span>
+                    </span>
+                  )}
                   <span className="discovery-chat__orbit">
                     <i />
                     <i />

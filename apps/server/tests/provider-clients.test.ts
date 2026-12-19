@@ -8,8 +8,8 @@ import {
   WebshareClient,
   WebshareResponseError,
   WEBSHARE_WST_SECRET_KEY,
-} from "../src/integrations/webshare-client.js";
-import { WebshareMediaProvider } from "../src/integrations/webshare-media-provider.js";
+} from "../src/media-drivers/webshare-client.js";
+import { WebshareMediaProvider } from "../src/media-drivers/webshare-media-provider.js";
 import {
   NonPersistentMemorySecretStore,
   TMDB_READ_TOKEN_SECRET_KEY,

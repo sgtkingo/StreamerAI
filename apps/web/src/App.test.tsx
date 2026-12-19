@@ -100,6 +100,8 @@ function createApi(): StreamerApi {
         selected,
       })),
     disconnectIntegration: vi.fn().mockResolvedValue(undefined),
+    connectNetworkStorage: vi.fn(),
+    recheckNetworkStorage: vi.fn(),
     getDownloadDestinations: vi.fn().mockResolvedValue({ roots: [] }),
     getDownloadStorage: vi.fn(),
     configureDownloadStorage: vi.fn(),
@@ -2254,6 +2256,10 @@ describe("conversational Home", () => {
         selector: ".agent-wake-notice",
       }),
     ).toBeInTheDocument();
+    const orb = screen.getByRole("button", { name: "StreamerAI is searching" });
+    const sleep = orb.querySelector(".discovery-chat__sleep");
+    expect(sleep).toHaveTextContent("zzz");
+    expect(sleep?.closest('[aria-hidden="true"]')).toBeInTheDocument();
     expect(api.getInferenceResidency).toHaveBeenCalledWith(
       expect.any(AbortSignal),
       true,
@@ -2285,6 +2291,7 @@ describe("conversational Home", () => {
         selector: ".agent-wake-notice",
       }),
     ).not.toBeInTheDocument();
+    expect(sleep).not.toBeInTheDocument();
   });
 
   it("stops discovery and ignores a response that arrives after cancellation", async () => {
@@ -2317,6 +2324,7 @@ describe("conversational Home", () => {
     await user.click(screen.getByRole("button", { name: "Find something" }));
 
     const stop = screen.getByRole("button", { name: "Stop search" });
+    expect(document.querySelector(".discovery-chat__sleep")).toBeNull();
     expect(stop).toHaveClass("is-searching");
     expect(stop.querySelector(".composer-submit__gleam")).toBeInTheDocument();
     expect(stop).not.toHaveClass("is-launching");

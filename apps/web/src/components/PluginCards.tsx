@@ -1,0 +1,491 @@
+import { useState } from "react";
+import type {
+  BundledService,
+  InstalledPlugin,
+  PluginAction,
+  PluginOffer,
+} from "../api/plugins";
+import { AdminNote, AdminStatus } from "./AdminUI";
+import { isAccountService, offerStatus, publisherName } from "./pluginCatalog";
+import { SourceIcon } from "./SourceIcon";
+
+export interface PluginControls {
+  busy: boolean;
+  perform: (action: PluginAction) => Promise<boolean>;
+}
+
+const categories = {
+  metadata: "Movie databases",
+  media: "Stream sources",
+  subtitle: "Subtitle sources",
+  sync: "Sync services",
+};
+
+type Service = PluginOffer | BundledService;
+type CardListProps = PluginControls & {
+  items: Service[];
+  installed: InstalledPlugin[];
+  openSetup: (id: string) => void;
+};
+
+function description(item: Service) {
+  return "manifest" in item ? item.manifest : item;
+}
+
+function originLabel(item: Service) {
+  if ("preinstalled" in item) return "Included with StreamerAI";
+  return item.repo === "official" ? "StreamerAI catalog" : item.repo;
+}
+
+function Introduction({
+  item,
+  previous,
+}: {
+  item: Service;
+  previous?: string;
+}) {
+  const {
+    id,
+    name,
+    category,
+    version,
+    author,
+    description: summary,
+  } = description(item);
+  const publisher = publisherName(item);
+  return (
+    <>
+      <div className="integration-block__top">
+        <div className="integration-block__identity">
+          <SourceIcon providerId={id} />
+          <div>
+            <h4>
+              <bdi>{name}</bdi>
+            </h4>
+            <span className="integration-block__status">
+              {categories[category]} · {previous && <>{previous} → </>}
+              {version}
+            </span>
+          </div>
+        </div>
+        <AdminStatus tone={publisher === "Official" ? "success" : "neutral"}>
+          {publisher}
+        </AdminStatus>
+      </div>
+      <p>
+        By <bdi>{author}</bdi> · <bdi>{originLabel(item)}</bdi>
+      </p>
+      <p>
+        <bdi>{summary}</bdi>
+      </p>
+    </>
+  );
+}
+
+function BundledCard({
+  item,
+  busy,
+  perform,
+  openSetup,
+}: PluginControls & {
+  item: BundledService;
+  openSetup: (id: string) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const { name, id, version, installed, connected, preinstalled } = item;
+  const label = installed ? "Uninstall" : "Install";
+  const confirm = async () => {
+    if (
+      await perform({
+        action: installed ? "uninstall-bundled" : "install-bundled",
+        id,
+        version,
+      })
+    )
+      setConfirming(false);
+  };
+  return (
+    <article className="integration-block plugin-card" aria-label={name}>
+      <Introduction item={item} />
+      {installed && (
+        <p>
+          <AdminStatus tone={connected ? "success" : "neutral"}>
+            {preinstalled ? "Preinstalled" : "Installed"}
+            {connected && " · Connected"}
+          </AdminStatus>
+        </p>
+      )}
+      {confirming ? (
+        <div
+          className="plugin-review"
+          role="group"
+          aria-label={label + " " + name}
+        >
+          <strong>{label} for the whole household?</strong>
+          <code>
+            {id} · {version}
+          </code>
+          <p>
+            {installed
+              ? "You can reinstall this service from the local catalog."
+              : "Setup opens next. You can connect the service when ready."}
+          </p>
+          <div className="integration-block__actions">
+            <button
+              type="button"
+              className="plugin-confirm"
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              Confirm {label.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {connected && !preinstalled && (
+            <p>Disconnect in Installed before uninstalling.</p>
+          )}
+          <div className="integration-block__actions">
+            {installed && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => openSetup(id)}
+              >
+                {connected ? "Settings" : "Set up"}
+              </button>
+            )}
+            {!preinstalled && (
+              <button
+                type="button"
+                disabled={busy || connected}
+                className={installed ? "integration-block__remove" : undefined}
+                onClick={() => setConfirming(true)}
+              >
+                {label}
+              </button>
+            )}
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
+
+function Permissions({
+  item,
+  origins,
+}: {
+  item: PluginOffer;
+  origins: string[];
+}) {
+  if (isAccountService(item))
+    return (
+      <AdminNote tone="warning">
+        StreamerAI uses the {item.manifest.name} API to sign in, send searches
+        and stream selected files.
+        {item.manifest.id === "webshare" &&
+          " Webshare also supports downloads and matching subtitles."}
+        {origins.map((origin) => (
+          <code key={origin}>{origin}</code>
+        ))}
+        {item.legacyConnected && (
+          <p>Installing this version keeps existing profile connections.</p>
+        )}
+        <p>Manage account credentials in Installed.</p>
+      </AdminNote>
+    );
+  if (!origins.length) return <p>No network access required.</p>;
+  return (
+    <AdminNote tone="warning">
+      Search terms, selected titles, episode and language details may be sent to
+      the following destination. Account credentials stay on this server.
+      {origins.map((origin) => (
+        <code key={origin}>{origin}</code>
+      ))}
+    </AdminNote>
+  );
+}
+
+type Review = "Install" | "Update" | "Uninstall" | "Roll back" | "Enable";
+
+function PluginCard({
+  item,
+  installed,
+  busy,
+  perform,
+  openSetup,
+}: PluginControls & {
+  item: PluginOffer | InstalledPlugin;
+  installed: InstalledPlugin[];
+  openSetup: (id: string) => void;
+}) {
+  const { manifest, repo, artifact } = item;
+  const { id, version, name } = manifest;
+  const [review, setReview] = useState<Review | null>(null);
+  const local = "enabled" in item ? item : undefined;
+  const status = offerStatus(item, installed);
+  const previous = installed.find((entry) => entry.manifest.id === id);
+  const account = isAccountService(item);
+  const canSetUp =
+    account && status === "Installed" && previous?.enabled && !previous.revoked;
+  const identity = { id, version, sha256: artifact.sha256 };
+  const confirm = async () => {
+    if (!review || (review === "Uninstall" && local?.connected)) return;
+    let action: PluginAction;
+    if (review === "Install" || review === "Update") {
+      action = { action: "install", repo, ...identity };
+    } else if (review === "Roll back") {
+      if (!local?.rollbackVersion) return;
+      action = {
+        action: "rollback",
+        rollbackVersion: local.rollbackVersion,
+        ...identity,
+      };
+    } else {
+      action = {
+        action: review === "Enable" ? "enable" : "uninstall",
+        ...identity,
+      };
+    }
+    if (await perform(action)) setReview(null);
+  };
+  return (
+    <article className="integration-block plugin-card" aria-label={name}>
+      <Introduction
+        item={item}
+        previous={status === "Update" ? previous?.manifest.version : undefined}
+      />
+      {manifest.category === "media" && !account && (
+        <p>
+          Direct streaming from external media add-ons is not available yet.
+        </p>
+      )}
+      {local && (
+        <p>
+          <AdminStatus
+            tone={
+              local.revoked ? "danger" : local.enabled ? "success" : "neutral"
+            }
+          >
+            {local.revoked
+              ? "Withdrawn"
+              : local.enabled
+                ? "Enabled"
+                : "Disabled"}
+          </AdminStatus>
+        </p>
+      )}
+      {local?.connected && (
+        <p>Disconnect this service from all profiles before uninstalling.</p>
+      )}
+      {review ? (
+        <div
+          className="plugin-review"
+          role="group"
+          aria-label={review + " " + name}
+        >
+          <strong>{review} for the whole household?</strong>
+          <code>
+            {repo} / {id} ·{" "}
+            {review === "Roll back" ? local?.rollbackVersion : version}
+          </code>
+          {review === "Uninstall" ? (
+            <p>This service will be removed for every profile.</p>
+          ) : (
+            <Permissions
+              item={item}
+              origins={
+                review === "Roll back" && local
+                  ? local.rollbackOrigins
+                  : manifest.permissions.origins
+              }
+            />
+          )}
+          {(review === "Install" || review === "Update") && (
+            <details>
+              <summary>Package details</summary>
+              <p>{artifact.bytes.toLocaleString()} bytes</p>
+              <code>{artifact.url}</code>
+              <p>SHA-256</p>
+              <code>{artifact.sha256}</code>
+            </details>
+          )}
+          <div className="integration-block__actions">
+            <button
+              type="button"
+              className="plugin-confirm"
+              disabled={busy || (review === "Uninstall" && local?.connected)}
+              onClick={() => void confirm()}
+            >
+              Confirm {review.toLowerCase()}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReview(null)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="integration-block__actions">
+          {canSetUp && (
+            <button type="button" disabled={busy} onClick={() => openSetup(id)}>
+              Connection settings
+            </button>
+          )}
+          {local ? (
+            <>
+              {!local.revoked &&
+                (local.enabled ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      void perform({ action: "disable", ...identity })
+                    }
+                  >
+                    Disable
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => setReview("Enable")}
+                  >
+                    Enable
+                  </button>
+                ))}
+              {local.rollbackVersion && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setReview("Roll back")}
+                >
+                  Roll back
+                </button>
+              )}
+              <button
+                type="button"
+                className="integration-block__remove"
+                disabled={busy || local.connected}
+                onClick={() => setReview("Uninstall")}
+              >
+                Uninstall
+              </button>
+            </>
+          ) : status === "Install" || status === "Update" ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setReview(status)}
+            >
+              {status}
+            </button>
+          ) : (
+            <AdminStatus>{status}</AdminStatus>
+          )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+export function PluginCards({ items, ...props }: CardListProps) {
+  return (
+    <div className="integration-group__cards">
+      {items.map((item) =>
+        "preinstalled" in item ? (
+          <BundledCard
+            key={[item.id, item.version, item.installed, item.connected].join(
+              "/",
+            )}
+            item={item}
+            {...props}
+          />
+        ) : (
+          <PluginCard
+            key={[item.repo, item.manifest.id, item.artifact.sha256].join("/")}
+            item={item}
+            {...props}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+export function BrowsePlugins({ items, ...props }: CardListProps) {
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("");
+  const [publisher, setPublisher] = useState("");
+  const choices = Object.entries(categories).filter(([id]) =>
+    items.some((item) => description(item).category === id),
+  );
+  const activeCategory = choices.some(([id]) => id === category)
+    ? category
+    : "";
+  const filtered = items.filter((item) => {
+    const manifest = description(item);
+    if (publisher && publisherName(item) !== publisher) return false;
+    if (activeCategory && manifest.category !== activeCategory) return false;
+    return [
+      manifest.id,
+      manifest.name,
+      manifest.author,
+      manifest.description,
+      publisherName(item),
+      originLabel(item),
+    ].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
+  });
+  return (
+    <>
+      <div className="plugin-filters">
+        <input
+          aria-label="Search services"
+          type="search"
+          placeholder="Search services or publishers"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+        <select
+          aria-label="Category"
+          value={activeCategory}
+          onChange={(event) => setCategory(event.target.value)}
+        >
+          <option value="">All categories</option>
+          {choices.map(([id, label]) => (
+            <option value={id} key={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Publisher"
+          value={publisher}
+          onChange={(event) => setPublisher(event.target.value)}
+        >
+          <option value="">All publishers</option>
+          <option>Official</option>
+          <option>Community</option>
+          <option>Custom</option>
+        </select>
+      </div>
+      {filtered.length ? (
+        <PluginCards items={filtered} {...props} />
+      ) : (
+        <p>No services match your search.</p>
+      )}
+    </>
+  );
+}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
 import { resolveMediaSourceOrder } from "@streamer-ai/contracts";
 import type {
@@ -8,14 +8,40 @@ import type {
   StreamerApi,
 } from "../api/client";
 import { safeErrorMessage } from "../api/client";
+import {
+  isNetworkStorageId,
+  type NetworkStorageId,
+  type NetworkStorageSettings,
+} from "../api/networkStorage";
+import type {
+  BundledService,
+  InstalledPlugin,
+  PluginOffer,
+} from "../api/plugins";
+import { isMediaAccountId, publisherName } from "./pluginCatalog";
 import { InfoTip } from "./InfoTip";
 import { SourceIcon } from "./SourceIcon";
 import { LocalFolderSettings } from "./LocalFolderSettings";
+import { NetworkStorageForm } from "./NetworkStorageForm";
 import { SourceFeedbackSettings } from "./SourceFeedback";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { useToasts } from "./ToastProvider";
 
 type SourceCategory = IntegrationCatalogItem["category"];
+
+function ServicePublisher({
+  service,
+}: {
+  service?: BundledService | PluginOffer;
+}) {
+  if (!service) return null;
+  return (
+    <span className="service-publisher">
+      {publisherName(service)}
+      {"preinstalled" in service && service.preinstalled && " · Preinstalled"}
+    </span>
+  );
+}
 
 const groups: {
   id: SourceCategory;
@@ -113,6 +139,10 @@ function connectionError(id: string, code: string): string {
 
 interface IntegrationManagerProps {
   api: StreamerApi;
+  managedIds?: readonly string[];
+  bundled?: readonly BundledService[];
+  accounts?: ReadonlyMap<string, PluginOffer | InstalledPlugin>;
+  setupRequest?: { id: string };
   context: "onboarding" | "settings";
   profileId?: string;
   category?: "services" | "agents" | "sync";
@@ -277,6 +307,10 @@ function ActionIcon({
 /** The same source catalogue and connection controls serve setup and Settings. */
 export function IntegrationManager({
   api,
+  managedIds,
+  bundled,
+  accounts,
+  setupRequest,
   context,
   profileId = "default",
   category = "services",
@@ -294,11 +328,47 @@ export function IntegrationManager({
   discoveredAgentIds = null,
 }: IntegrationManagerProps) {
   const { showToast } = useToasts();
-  const [items, setItems] = useState<IntegrationCatalogItem[]>([
-    coreIntegration("tmdb", initialTmdbState === "connected"),
-    coreIntegration("webshare", initialWebshareState === "connected"),
-  ]);
+  const [integrations, setItems] = useState<IntegrationCatalogItem[]>(() =>
+    api.getPlugins
+      ? []
+      : [
+          coreIntegration("tmdb", initialTmdbState === "connected"),
+          coreIntegration("webshare", initialWebshareState === "connected"),
+        ],
+  );
+  const bundledById = new Map(bundled?.map((service) => [service.id, service]));
+  const installedVersion = [
+    ...(bundled ?? [])
+      .filter((service) => service.installed)
+      .map((service) => service.id),
+    ...Array.from(accounts?.values() ?? [], (service) =>
+      "enabled" in service
+        ? [
+            service.manifest.id,
+            service.manifest.version,
+            service.enabled,
+            service.revoked,
+          ].join("/")
+        : service.manifest.id + "/legacy",
+    ),
+  ].join(",");
+  const items = integrations.flatMap((item) => {
+    const service = accounts?.get(item.id);
+    if (service && "enabled" in service) {
+      if (item.disabled || !service.enabled || service.revoked)
+        return item.configured ? [{ ...item, disabled: true }] : [];
+      return [item];
+    }
+    if (
+      item.managed ||
+      managedIds?.includes(item.id) ||
+      bundledById.get(item.id)?.installed === false
+    )
+      return [];
+    return [item];
+  });
   const [addedIds, setAddedIds] = useState<string[]>([]);
+  const [connectionRevision, setConnectionRevision] = useState(0);
   const [sourceOrder, setSourceOrder] = useState<string[]>([]);
   const [sourceMode, setSourceMode] = useState<"auto" | "by-order">("auto");
   const [requireSeeking, setRequireSeeking] = useState(false);
@@ -367,7 +437,7 @@ export function IntegrationManager({
     return () => {
       active = false;
     };
-  }, [api, profileId]);
+  }, [api, profileId, installedVersion]);
 
   useEffect(() => {
     let active = true;
@@ -379,6 +449,7 @@ export function IntegrationManager({
         .then((response) => {
           if (!active || requestRevision !== revision) return;
           setItems((current) => {
+            if (api.getPlugins) return response.items;
             const byId = new Map(current.map((item) => [item.id, item]));
             for (const item of response.items) byId.set(item.id, item);
             return [...byId.values()];
@@ -400,7 +471,7 @@ export function IntegrationManager({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("streamer:household-changed", onFocus);
     };
-  }, [api, discoveryRevision, profileId]);
+  }, [api, discoveryRevision, profileId, installedVersion, connectionRevision]);
 
   useEffect(() => {
     if (category === "agents" || !api.getAccount) return;
@@ -486,7 +557,9 @@ export function IntegrationManager({
   const orderedIds = resolveMediaSourceOrder(
     sourceOrder,
     items
-      .filter((item) => item.category === "media" && !item.planned)
+      .filter(
+        (item) => item.category === "media" && !item.planned && !item.disabled,
+      )
       .map((item) => item.id),
   );
   const sourceRank = (id: string) => {
@@ -558,7 +631,7 @@ export function IntegrationManager({
         discoveredAgentIds.includes(item.id)),
   );
 
-  const openSetup = (id: string) => {
+  const openSetup = useCallback((id: string | null) => {
     setExpandedId((current) => (current === id ? null : id));
     setConfirmId(null);
     setMessage(null);
@@ -567,7 +640,51 @@ export function IntegrationManager({
     setPassword("");
     setShowToken(false);
     setShowPassword(false);
-  };
+  }, []);
+
+  const handled = useRef<typeof setupRequest>();
+  const setupUnavailable =
+    expandedId &&
+    !items.some((item) => item.id === expandedId && !item.disabled);
+  const setupAvailable = items.some(
+    (item) => item.id === setupRequest?.id && !item.disabled,
+  );
+  const setupVisible = setupRequest && visibleIds.has(setupRequest.id);
+  useEffect(() => {
+    if (setupUnavailable) openSetup(null);
+  }, [setupUnavailable, openSetup]);
+
+  useEffect(() => {
+    if (!setupRequest || !setupAvailable || setupRequest === handled.current)
+      return;
+    const { id } = setupRequest;
+    if (!setupVisible) {
+      setAddedIds((current) =>
+        current.includes(id) ? current : [...current, id],
+      );
+      return;
+    }
+    handled.current = setupRequest;
+    setPicker(null);
+    // Keep unfinished forms intact, but switch away from empty account forms.
+    if (
+      !expandedId ||
+      (expandedId !== id &&
+        isMediaAccountId(expandedId) &&
+        !username &&
+        !password)
+    )
+      openSetup(id);
+    document.getElementById("service-card-" + id)?.focus();
+  }, [
+    setupRequest,
+    setupAvailable,
+    setupVisible,
+    expandedId,
+    openSetup,
+    username,
+    password,
+  ]);
 
   const openAgentSettings = () => {
     const opening = expandedId !== "ollama";
@@ -744,6 +861,51 @@ export function IntegrationManager({
     }
   };
 
+  const checkStorage = async (
+    id: NetworkStorageId,
+    settings?: NetworkStorageSettings,
+  ) => {
+    if (workingId) return;
+    setWorkingId(id);
+    setMessage(null);
+    setConfirmId(null);
+    try {
+      const { configured, fileCount, checkedAt } = settings
+        ? await api.connectNetworkStorage(id, settings, profileId)
+        : await api.recheckNetworkStorage(id, profileId);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                configured,
+                status: configured ? "connected" : "not_configured",
+              }
+            : item,
+        ),
+      );
+      if (!configured)
+        setAddedIds((ids) => (ids.includes(id) ? ids : [...ids, id]));
+      else if (settings)
+        setExpandedId((current) => (current === id ? null : current));
+      const checked = checkedAt
+        ? " Checked " + new Date(checkedAt).toLocaleString() + "."
+        : "";
+      setMessage({
+        id,
+        text: configured
+          ? `Found ${fileCount} ${fileCount === 1 ? "file" : "files"}.${checked}`
+          : "Enter the connection settings to reconnect this storage.",
+        error: !configured,
+      });
+      onConnectionChange?.(id, configured);
+    } catch (error) {
+      setMessage({ id, text: safeErrorMessage(error), error: true });
+    } finally {
+      setWorkingId(null);
+    }
+  };
+
   useUpdatePending(Boolean(workingId) || savingOrder || profileSyncBusy);
   useUpdateSave(
     (expandedId === "ollama" &&
@@ -775,6 +937,16 @@ export function IntegrationManager({
       } else if (item.configured) {
         await api.disconnectIntegration(item.id, profileId);
         onConnectionChange?.(item.id, false);
+        // A legacy account may disappear after its last profile disconnects,
+        // even when an offline catalog has no corresponding offer.
+        if (
+          managedIds &&
+          isMediaAccountId(item.id) &&
+          !item.managed &&
+          !bundledById.has(item.id) &&
+          !accounts?.has(item.id)
+        )
+          setConnectionRevision((value) => value + 1);
       }
       setItems((current) =>
         current.map((entry) =>
@@ -968,10 +1140,14 @@ export function IntegrationManager({
                   </button>
                 )}
                 {groupItems.map((item, itemIndex) => {
+                  const networkId =
+                    !item.planned && isNetworkStorageId(item.id)
+                      ? item.id
+                      : undefined;
                   const supported =
                     item.id === "tmdb" ||
-                    item.id === "webshare" ||
-                    item.id === "hellspy" ||
+                    isMediaAccountId(item.id) ||
+                    !!networkId ||
                     item.id === "local-files";
                   const busy = workingId === item.id;
                   return (
@@ -979,10 +1155,13 @@ export function IntegrationManager({
                       className={`integration-block${item.id === "cloudflare-sync" ? " integration-block--cloud-sync" : ""}${dropTarget === item.id ? " integration-block--drop-target" : ""}${draggedSource === item.id ? " integration-block--dragging" : ""}`}
                       key={item.id}
                       data-source-id={item.id}
+                      id={managedIds ? "service-card-" + item.id : undefined}
+                      tabIndex={managedIds ? -1 : undefined}
                       onDragOver={(event) => {
                         if (
                           draggedSource &&
                           item.category === "media" &&
+                          !item.disabled &&
                           !item.planned
                         ) {
                           event.preventDefault();
@@ -1002,6 +1181,7 @@ export function IntegrationManager({
                       <div className="integration-block__top">
                         <div className="integration-block__identity">
                           {group.id === "media" &&
+                            !item.disabled &&
                             !item.planned &&
                             context === "settings" && (
                               <div className="source-priority-controls">
@@ -1036,7 +1216,11 @@ export function IntegrationManager({
                                         itemIndex +
                                           (event.key === "ArrowUp" ? -1 : 1)
                                       ];
-                                    if (target && !target.planned)
+                                    if (
+                                      target &&
+                                      !target.planned &&
+                                      !target.disabled
+                                    )
                                       void moveSource(item.id, target.id);
                                   }}
                                 >
@@ -1088,6 +1272,7 @@ export function IntegrationManager({
                                       !orderReady ||
                                       savingOrder ||
                                       !groupItems[itemIndex + 1] ||
+                                      groupItems[itemIndex + 1]!.disabled ||
                                       groupItems[itemIndex + 1]!.planned
                                     }
                                     onClick={() =>
@@ -1113,6 +1298,7 @@ export function IntegrationManager({
                               className={
                                 "integration-block__status " +
                                 (item.configured &&
+                                !item.disabled &&
                                 !(
                                   item.id === "cloudflare-sync" &&
                                   profileSync?.paused
@@ -1124,24 +1310,32 @@ export function IntegrationManager({
                                     : "")
                               }
                             >
-                              {item.id === "cloudflare-sync" &&
-                              profileSync?.paused
-                                ? "Paused for this profile"
+                              {item.disabled
+                                ? "Inactive · Connection saved"
                                 : item.id === "cloudflare-sync" &&
-                                    item.status === "unavailable"
-                                  ? "Sync issue"
+                                    profileSync?.paused
+                                  ? "Paused for this profile"
                                   : item.id === "cloudflare-sync" &&
-                                      item.selected &&
-                                      !item.configured
-                                    ? "Paused"
-                                    : item.configured
-                                      ? item.id === "cloudflare-sync"
-                                        ? "Active"
-                                        : "Connected"
-                                      : item.planned
-                                        ? "Planned"
-                                        : "Ready to connect"}
+                                      item.status === "unavailable"
+                                    ? "Sync issue"
+                                    : item.id === "cloudflare-sync" &&
+                                        item.selected &&
+                                        !item.configured
+                                      ? "Paused"
+                                      : item.configured
+                                        ? item.id === "cloudflare-sync"
+                                          ? "Active"
+                                          : "Connected"
+                                        : item.planned
+                                          ? "Planned"
+                                          : "Ready to connect"}
                             </span>
+                            <ServicePublisher
+                              service={
+                                accounts?.get(item.id) ??
+                                bundledById.get(item.id)
+                              }
+                            />
                           </div>
                         </div>
                         <div className="integration-block__actions">
@@ -1220,7 +1414,7 @@ export function IntegrationManager({
                               {checkingAgent ? "Checking…" : "Check agent"}
                             </button>
                           )}
-                          {!item.planned && supported && (
+                          {!item.planned && !item.disabled && supported && (
                             <button
                               type="button"
                               onClick={() => openSetup(item.id)}
@@ -1230,6 +1424,16 @@ export function IntegrationManager({
                                 kind={item.configured ? "settings" : "connect"}
                               />
                               {item.configured ? "Settings" : "Connect"}
+                            </button>
+                          )}
+                          {networkId && item.configured && !item.disabled && (
+                            <button
+                              type="button"
+                              disabled={workingId !== null}
+                              onClick={() => void checkStorage(networkId)}
+                            >
+                              <TargetIcon />
+                              {busy ? "Checking…" : "Recheck"}
                             </button>
                           )}
                           {(item.id !== "cloudflare-sync" || !item.selected) &&
@@ -1332,8 +1536,9 @@ export function IntegrationManager({
                       {confirmId === item.id && (
                         <div className="integration-block__confirm">
                           <p>
-                            Disconnect {item.name}? It will stop supplying new
-                            results.
+                            {networkId
+                              ? `Disconnect ${item.name} for all profiles on this account?`
+                              : `Disconnect ${item.name}? It will stop supplying new results.`}
                           </p>
                           <button
                             type="button"
@@ -1394,7 +1599,23 @@ export function IntegrationManager({
                         </div>
                       )}
                       {expandedId === item.id &&
+                        networkId &&
+                        !item.disabled && (
+                          <NetworkStorageForm
+                            key={profileId}
+                            id={networkId}
+                            name={item.name}
+                            configured={item.configured}
+                            busy={workingId !== null}
+                            onConnect={(settings) =>
+                              void checkStorage(networkId, settings)
+                            }
+                          />
+                        )}
+                      {expandedId === item.id &&
+                        !item.disabled &&
                         supported &&
+                        !networkId &&
                         item.id !== "local-files" && (
                           <div className="integration-block__form">
                             {item.id === "tmdb" ? (
@@ -1578,6 +1799,12 @@ export function IntegrationManager({
                             <strong>{item.name}</strong>
                             <small>
                               {item.planned ? "Planned · " : ""}
+                              <ServicePublisher
+                                service={
+                                  accounts?.get(item.id) ??
+                                  bundledById.get(item.id)
+                                }
+                              />
                               {item.description}
                             </small>
                           </span>

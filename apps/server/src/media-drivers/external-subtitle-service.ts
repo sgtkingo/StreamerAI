@@ -1,5 +1,6 @@
+import { MAX_EXTERNAL_SUBTITLE_BYTES } from "../integrations/media-playback.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
-import type { WebshareClient } from "../integrations/webshare-client.js";
+import type { WebshareClient } from "./webshare-client.js";
 
 export type ExternalSubtitleExtension = "srt" | "vtt" | "ass" | "ssa";
 export type ExternalSubtitleMatchType =
@@ -16,7 +17,7 @@ export interface ExternalSubtitleCandidate {
   matchType: ExternalSubtitleMatchType;
 }
 
-export const MAX_EXTERNAL_SUBTITLE_BYTES = 5 * 1024 * 1024;
+export { MAX_EXTERNAL_SUBTITLE_BYTES };
 
 type SubtitleClient = WebshareClient;
 

@@ -436,6 +436,7 @@ export function registerLocalFilesRoutes(
           required: ["candidateId", "rootId"],
           additionalProperties: false,
           properties: {
+            providerId: { type: "string", pattern: "^[a-z][a-z0-9-]{0,79}$" },
             candidateId: { type: "string", minLength: 1, maxLength: 240 },
             rootId: { type: "string", format: "uuid" },
             replaceExisting: { type: "boolean" },
@@ -448,6 +449,7 @@ export function registerLocalFilesRoutes(
         const job = await downloads.startDirect({
           profileId: (request.params as { profileId: string }).profileId,
           ...(request.body as {
+            providerId?: string;
             candidateId: string;
             rootId: string;
             replaceExisting?: boolean;

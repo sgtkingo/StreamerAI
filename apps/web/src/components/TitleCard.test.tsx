@@ -54,6 +54,37 @@ const movie: CatalogTitle = {
 };
 
 describe("TitleCard sources", () => {
+  it("uses explicit download capabilities and only falls back to legacy summaries when absent", () => {
+    const card = (item: CatalogTitle) => (
+      <TitleCard
+        item={item}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlay={vi.fn()}
+        onAdd={vi.fn()}
+      />
+    );
+    const { rerender } = render(card({ ...movie, sources: [] }));
+    const badge = () => screen.queryByRole("img", { name: "Downloadable" });
+    expect(badge()).toBeVisible();
+    rerender(
+      card({ ...movie, sources: [{ ...sources[0], downloadable: false }] }),
+    );
+    expect(badge()).toBeNull();
+    const example = {
+      ...sources[0],
+      providerId: "example",
+      downloadable: true,
+    };
+    rerender(
+      card({ ...movie, availabilityProvider: "example", sources: [example] }),
+    );
+    expect(badge()).toBeVisible();
+    rerender(
+      card({ ...movie, sources: [{ ...example, releaseName: "Example.txt" }] }),
+    );
+    expect(badge()).toBeNull();
+  });
+
   it("toggles the title's priority from the card", async () => {
     const user = userEvent.setup();
     const onPriority = vi.fn().mockResolvedValue("high");

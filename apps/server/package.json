@@ -23,6 +23,7 @@
     "@streamer-ai/contracts": "workspace:*",
     "@streamer-ai/database": "workspace:*",
     "@streamer-ai/discovery": "workspace:*",
+    "@streamer-ai/sdk": "workspace:*",
     "fastify": "^5.6.1",
     "pino": "^9.9.5",
     "qrcode": "1.5.4"

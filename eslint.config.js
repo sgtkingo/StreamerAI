@@ -35,7 +35,7 @@ export default tseslint.config(
   {
     files: [
       "apps/server/**/*.{ts,tsx}",
-      "packages/**/*.{ts,tsx}",
+      "packages/**/*.{ts,tsx,mjs}",
       "apps/client/src/{main,preload,settings,security}.ts",
       "apps/client/scripts/*.mjs",
     ],

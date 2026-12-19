@@ -52,7 +52,7 @@ export interface DirectSearchItem {
   >;
   episode: { seasonNumber: number; episodeNumber: number } | null;
   votes: { positive: number; negative: number } | null;
-  /** Webshare video files can be saved; local files are already on disk. */
+  /** The server has a download provider and supports the file extension. */
   downloadable: boolean;
 }
 
@@ -137,6 +137,7 @@ export function directSearchItems(
   query: string,
   candidates: MediaCandidate[],
   offset = 0,
+  supportsDownload: (providerId: string) => boolean = () => false,
 ): DirectSearchItem[] {
   return candidates.map((candidate, index) => {
     const format = formatFromReleaseName(candidate.releaseName);
@@ -157,7 +158,7 @@ export function directSearchItems(
       episode: episodeFromReleaseName(candidate.releaseName),
       votes: candidate.qualityVotes ?? null,
       downloadable:
-        candidate.ref.providerId === "webshare" &&
+        supportsDownload(candidate.ref.providerId) &&
         DOWNLOADABLE_EXTENSIONS.test(candidate.releaseName),
     };
   });

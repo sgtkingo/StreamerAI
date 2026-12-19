@@ -399,8 +399,8 @@ export function FastSearchPage({
       )}
       {!providersError && providers.length === 0 && (
         <p className="fast-search__notice">
-          Connect Webshare, Hellspy or a local folder in Settings to search your
-          sources directly.
+          Connect a stream source or local folder in Settings to search files
+          directly.
         </p>
       )}
 
@@ -741,7 +741,7 @@ export function FastSearchPage({
                                 item.providerId,
                               )
                               ? "This file is already on the home server."
-                              : "Saving offline is available for Webshare video files."
+                              : "This file is unavailable for offline saving."
                             : undefined
                         }
                       >

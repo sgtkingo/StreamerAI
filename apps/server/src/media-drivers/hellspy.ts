@@ -1,8 +1,5 @@
 import type { FastifyInstance, FastifyReply } from "fastify";
-import {
-  HellspyClient,
-  HELLSPY_SESSION_SECRET_KEY,
-} from "../integrations/hellspy-client.js";
+import { HellspyClient, HELLSPY_SESSION_SECRET_KEY } from "./hellspy-client.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
 import { profileSecretKey, type SecretStore } from "../stores/secret-store.js";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";

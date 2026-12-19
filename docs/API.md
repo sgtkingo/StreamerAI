@@ -1,5 +1,61 @@
 # HTTP API
 
+## Service packages
+
+Use the existing installation owner session. On a paired server, viewers
+cannot inspect or manage the plugin repositories. Trusted-local production
+servers restrict management to loopback. AI providers are managed separately.
+
+- `GET /api/v1/plugins` returns the local snapshot with `repositories`,
+  `available`, `installed`, and `bundled`. It never accepts a package location
+  from a link. The existing `GET /api/v1/integrations` includes active
+  external services marked `managed: true` and omits removed bundles.
+- `POST /api/v1/plugins/actions` requires JSON with an `action` and the
+  fields below. A successful response contains the updated snapshot.
+
+| Action | Additional fields |
+| --- | --- |
+| `refresh` | Optional `repo` slug |
+| `add-repository` | `repo`, `url`, `publicKey` |
+| `remove-repository` | `repo` |
+| `install` (including updates) | `repo`, `id`, `version`, `sha256` |
+| `enable`, `disable`, `uninstall` | `id`, installed `version`, `sha256` |
+| `rollback` | `id`, installed `version`, `sha256`, reviewed `rollbackVersion` |
+| `install-bundled`, `uninstall-bundled` | `id`, server `version` |
+
+Webshare and Hellspy use the ordinary package actions on servers configured
+with the official signing key. An offer with `legacyConnected: true` can
+adopt previously connected profiles. Installed media packages expose
+`connected` across profiles. An integration that is disabled but still
+connected for this profile has `managed: true` and `disabled: true`.
+The profile can disconnect with `DELETE /api/v1/integrations/{id}`.
+Uninstall requires every profile to be disconnected.
+
+Conflicts or revocations return 409. Invalid input returns 400, and catalog
+or package retrieval and verification failures return 502. An owner should
+refresh before retrying a stale selection. See [marketplace setup](MARKETPLACE_PLAN.md).
+
+## Network storage
+
+The owner installs `ftp`, `ftps`, `sftp` or `nas` with `install-bundled`
+before configuring the connection. For each installed service, use the
+following actions under `/api/v1/integrations/{id}`.
+
+| Method and suffix | Input |
+| --- | --- |
+| `POST /connect` | JSON with `host`, integer `port`, `username`, `password`, absolute folder `path` and optional `profileId`. FTP requires `allowInsecure: true`, SFTP requires the public `hostKey`, NAS requires `share` and accepts `domain`. |
+| `POST /recheck` | JSON with optional `profileId`. Refresh the index using saved credentials. |
+| `DELETE` | Optional `profileId` query parameter. Disconnect and cancel playback. |
+
+Each operation returns `configured`, `fileCount` and `checkedAt` (null on
+disconnect). Omitting the profile selects `default`. The profile identifies
+the owning account. The server never returns the saved connection details.
+Invalid input returns 400, an uninstalled service 404, concurrent changes
+409, a failed remote check 502 and a missing rclone executable 503.
+See [connection examples](INTEGRATIONS.md#network-storage).
+
+## Request conventions
+
 The current API prefix is `/api/v1`. During local development Vite proxies this
 prefix to the Fastify server. JSON requests with a body must send
 `Content-Type: application/json`; requests without a body should not send an
@@ -193,9 +249,14 @@ leaving them in "Found, not currently available". This does not rewrite the
 stored discovery response or canonical title. A pending check remains unknown.
 Stop cancels only the deep request; fast results already shown (or still in
 flight) remain usable.
-The floating result chat sends the current session's ID with each follow-up,
-so objections refine that shortlist without mixing unrelated searches. A
-still-pending initial Fast request is discarded when the user starts a chat
+The floating result chat sends the current session's ID and the optional
+`visibleTitleIds` array with each follow-up. Send up to 100 canonical IDs
+in display order, starting with the featured card if shown. The server
+checks the IDs against the preceding Fast and Deep results in this session.
+Unknown or repeated IDs prevent automatic selection. The ordering is part
+of the deep request's idempotency check. For a known exact selection, only
+the original active metadata provider is queried. A still-pending initial
+Fast request is discarded when the user starts a chat
 refinement, so its late response cannot replace newer conversation results. A fast
 reply is retained in the conversation for follow-up context; validated Fast
 matches can also inform Deep when timing permits, but correct merging never
@@ -214,6 +275,12 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
 
 - `GET /admin/inference` returns hardware, supported backends, download sizes,
   detected models, verification state, current job, loaded model and queue depth.
+- `GET /admin/inference/keep-alive` returns the household's local model idle
+  time. `PUT /admin/inference/keep-alive` accepts and returns an object such
+  as `{"minutes":15}`. Valid values are 1, 5, 10, 15, 30, 60, 120 and 240.
+  The default is 15. Invalid input returns 400. The built-in runtime applies
+  changes to the current idle interval. Ollama receives the value on the
+  next generation or model verification.
 - `POST /admin/inference/prepare` takes `{"model":"qwen3.5-4b","backend":"auto"}`.
   Supported choices depend on the host. A 202 starts one job, a 409 means
   another preparation is active and a 400 indicates an invalid choice. Poll
@@ -225,7 +292,7 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
   The optional `contextTokens` is 2048–32768, default 4096. Reasoning is off.
 
 `GET /admin/harness` and `PUT /admin/harness` read and replace the household's
-AI harness settings under **Administration → Services → AI agent → Harness**.
+AI harness settings under **Administration → Services → Installed → AI agent → Harness**.
 PUT requires all four booleans. Sending the following defaults restores just
 the harness without changing the model.
 

@@ -19,10 +19,12 @@ import {
   DIRECT_FOLDER,
   OfflineDownloadManager,
 } from "../src/services/offline-download-manager.js";
-import type { WebshareClient } from "../src/integrations/webshare-client.js";
+import type { WebshareClient } from "../src/media-drivers/webshare-client.js";
+import { WebshareDownloadProvider } from "../src/media-drivers/webshare-download-provider.js";
+import type { DownloadProvider } from "../src/integrations/download-provider.js";
 import type { DirectSearchBackend } from "../src/routes/direct-search.js";
 import { StreamerCore } from "../src/services/streamer-core.js";
-import { WebshareMediaProvider } from "../src/integrations/webshare-media-provider.js";
+import { WebshareMediaProvider } from "../src/media-drivers/webshare-media-provider.js";
 import { LocalMediaProvider } from "../src/integrations/local-media-provider.js";
 
 const tempRoot = realpathSync.native(tmpdir());
@@ -91,6 +93,7 @@ describe("Fast Search ranking", () => {
       "show",
       [candidate("webshare", "abc", "Show.S02E05.720p.mkv")],
       50,
+      (id) => id === "webshare",
     );
     expect(item).toMatchObject({
       providerRank: 50,
@@ -193,7 +196,10 @@ describe("provider text search", () => {
 });
 
 describe("Fast Search routes", () => {
-  function setup(backend: Partial<DirectSearchBackend> = {}) {
+  function setup(
+    backend: Partial<DirectSearchBackend> = {},
+    downloadProviders: DownloadProvider[] = [],
+  ) {
     const database = openStreamerDatabase({ filename: ":memory:" });
     database.profiles.create({ id: "p1", name: "Viewer", locale: "en" });
     const directSearch: DirectSearchBackend = {
@@ -226,6 +232,7 @@ describe("Fast Search routes", () => {
       logger: false,
       database,
       directSearch,
+      downloadProviders,
     });
     apps.push(app);
     return { app, database };
@@ -246,7 +253,41 @@ describe("Fast Search routes", () => {
     expect(page.json().items[0]).toMatchObject({
       candidateId: "file-50",
       providerRank: 50,
+      downloadable: true,
     });
+  });
+
+  it("uses the registered download provider for Fast Search and rejects unknown providers", async () => {
+    const inspect = vi.fn(async () => null);
+    const { app } = setup({}, [{ id: "studio", inspect, createLink: vi.fn() }]);
+    for (const [provider, downloadable] of [
+      ["studio", true],
+      ["other", false],
+    ]) {
+      const page = await app.inject({
+        url:
+          "/api/v1/profiles/p1/direct-search?provider=" + provider + "&q=movie",
+      });
+      expect(page.json().items[0].downloadable).toBe(downloadable);
+    }
+    const folder = await mkdtemp(join(tempRoot, "streamer-download-"));
+    temporary.push(folder);
+    const destination = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/storage/roots",
+      payload: { path: folder },
+    });
+    expect(destination.statusCode).toBe(200);
+    const rootId = destination.json().roots.at(-1).id;
+    for (const providerId of ["other", "studio"]) {
+      const response = await app.inject({
+        method: "POST",
+        url: "/api/v1/profiles/p1/offline-downloads/direct",
+        payload: { providerId, candidateId: "abc", rootId },
+      });
+      expect(response.statusCode).toBe(400);
+    }
+    expect(inspect).toHaveBeenCalledExactlyOnceWith("p1", "abc");
   });
 
   it("reports a provider failure without hiding the other providers", async () => {
@@ -298,6 +339,66 @@ describe("Fast Search routes", () => {
 });
 
 describe("Fast Search downloads", () => {
+  it("requires one unambiguous registration and never falls back from an explicit provider ID", async () => {
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    const local = new LocalMediaLibrary(db);
+    const first = {
+      id: "first",
+      legacyDirect: true,
+      inspect: vi.fn(),
+      createLink: vi.fn(),
+    };
+    try {
+      expect(
+        () => new OfflineDownloadManager(db, local, [first, first]),
+      ).toThrow(/Duplicate/);
+      expect(
+        () =>
+          new OfflineDownloadManager(db, local, [
+            first,
+            { ...first, id: "second" },
+          ]),
+      ).toThrow(/Ambiguous/);
+      db.profiles.create({ id: "p1", name: "Viewer", locale: "en" });
+      const downloads = new OfflineDownloadManager(db, local, [first]);
+      const folder = await mkdtemp(join(tempRoot, "streamer-first-"));
+      temporary.push(folder);
+      await downloads.storage.add(folder);
+      await expect(
+        downloads.startDirect({
+          profileId: "p1",
+          providerId: "missing",
+          candidateId: "abc",
+          rootId: downloads.storage.roots[0]!.id,
+        }),
+      ).rejects.toThrow(/supports offline/);
+      expect(first.inspect).not.toHaveBeenCalled();
+      first.inspect.mockRejectedValueOnce(new Error("provider secret"));
+      await expect(
+        downloads.startDirect({
+          profileId: "p1",
+          candidateId: "abc",
+          rootId: downloads.storage.roots[0]!.id,
+        }),
+      ).rejects.toThrow("The source could not verify this file.");
+    } finally {
+      await local.close();
+      db.close();
+    }
+  });
+
+  it("denies unavailable and password-protected Webshare files", async () => {
+    const fileInfo = vi
+      .fn()
+      .mockResolvedValueOnce({ downloadable: false })
+      .mockResolvedValueOnce({ downloadable: true, passwordProtected: true });
+    const provider = new WebshareDownloadProvider({
+      forProfile: () => ({ fileInfo }),
+    } as unknown as WebshareClient);
+    await expect(provider.inspect("p1", "missing")).resolves.toBeNull();
+    await expect(provider.inspect("p1", "locked")).resolves.toBeNull();
+  });
+
   it("saves a Webshare file under its own name in the Fast Search folder", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-direct-"));
     temporary.push(folder);
@@ -334,10 +435,15 @@ describe("Fast Search downloads", () => {
           headers: { "content-length": "5" },
         }),
     );
+    const studio = {
+      id: "studio",
+      inspect: vi.fn(async () => ({ name: "Studio.mkv", sizeBytes: 5 })),
+      createLink: vi.fn(async () => "https://studio.example/movie"),
+    };
     const downloads = new OfflineDownloadManager(
       db,
       local,
-      client,
+      [studio, new WebshareDownloadProvider(client)],
       fetchSource,
     );
     const wait = async () => {
@@ -392,6 +498,28 @@ describe("Fast Search downloads", () => {
     expect(await readdir(join(folder, DIRECT_FOLDER))).toEqual([
       "Some Film (2024) (2).mkv",
     ]);
+    const studioJob = await downloads.startDirect({
+      profileId: "p1",
+      providerId: "studio",
+      candidateId: "other",
+      rootId: root.id,
+    });
+    await wait();
+    expect(studioJob.titleId).toBe(
+      directTitleId({ providerId: "studio", candidateId: "other" }),
+    );
+    expect(studio.createLink).toHaveBeenCalledWith(
+      "p1",
+      "other",
+      expect.any(AbortSignal),
+    );
+    expect(fetchSource).toHaveBeenCalledWith(
+      "https://studio.example/movie",
+      expect.objectContaining({ redirect: "error" }),
+    );
+    expect(
+      await readFile(join(folder, DIRECT_FOLDER, "Studio.mkv"), "utf8"),
+    ).toBe("movie");
     db.close();
   });
 });

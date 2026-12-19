@@ -1,0 +1,414 @@
+import { useEffect, useState, type ReactNode } from "react";
+import { safeErrorMessage, type StreamerApi } from "../api/client";
+import type {
+  InstalledPlugin,
+  PluginAction,
+  PluginCatalog,
+  PluginOffer,
+} from "../api/plugins";
+import { IntegrationManager } from "./IntegrationManager";
+import { AdminIcon, AdminNote } from "./AdminUI";
+import { MarketplaceLauncher } from "./MarketplaceLauncher";
+import {
+  clearPluginLink,
+  isAccountService,
+  isMediaAccountId,
+  offerStatus,
+  readPluginLink,
+} from "./pluginCatalog";
+import { BrowsePlugins, PluginCards } from "./PluginCards";
+import { PluginRepositories } from "./PluginRepositories";
+import { useUpdatePending } from "./updateSave";
+import { useToasts } from "./ToastProvider";
+
+const tabs = ["Installed", "Marketplace", "Updates"] as const;
+type Tab = (typeof tabs)[number];
+
+const results = {
+  install: "Service installed.",
+  "install-bundled": "Service installed.",
+  "uninstall-bundled": "Service uninstalled.",
+  uninstall: "Service uninstalled.",
+  enable: "Service enabled.",
+  disable: "Service disabled.",
+  rollback: "Previous service version restored.",
+  "add-repository": "Repository added.",
+  "remove-repository": "Repository removed.",
+};
+
+export function ServiceManager({
+  api,
+  profileId,
+  onCloud,
+  children,
+}: {
+  api: StreamerApi;
+  profileId: string;
+  onCloud?: () => void;
+  children: ReactNode;
+}) {
+  const available = !!api.getPlugins && !!api.managePlugin;
+  const [link, setLink] = useState(() =>
+    readPluginLink(window.location.search),
+  );
+  const [tab, setTab] = useState<Tab>(
+    available && link ? "Marketplace" : "Installed",
+  );
+  const [catalog, setCatalog] = useState<PluginCatalog>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [loadRequest, setLoadRequest] = useState(1);
+  const reload = () => setLoadRequest((current) => current + 1);
+  const [setupRequest, setSetupRequest] = useState<{ id: string }>();
+  const { showToast } = useToasts();
+  useUpdatePending(busy);
+
+  useEffect(() => {
+    if (!available || !loadRequest || busy) return;
+    let active = true;
+    setError("");
+    void api.getPlugins!()
+      .then((next) => {
+        if (active) setCatalog(next);
+      })
+      .catch((reason) => {
+        if (active) setError(safeErrorMessage(reason));
+      })
+      .finally(() => {
+        if (active)
+          setLoadRequest((current) => (current === loadRequest ? 0 : current));
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, available, busy, loadRequest]);
+
+  const installed = catalog?.installed ?? [];
+  const accounts = new Map<string, PluginOffer | InstalledPlugin>();
+  for (const offer of catalog?.available ?? []) {
+    if (offer.legacyConnected && isAccountService(offer))
+      accounts.set(offer.manifest.id, offer);
+  }
+  for (const plugin of installed) {
+    if (isAccountService(plugin)) accounts.set(plugin.manifest.id, plugin);
+  }
+
+  const dismissLink = () => {
+    if (!link) return;
+    setLink(undefined);
+    const url = new URL(window.location.href);
+    clearPluginLink(url);
+    window.history.replaceState(window.history.state, "", url);
+  };
+
+  const selectTab = (next: Tab) => {
+    if (tab === next) return;
+    dismissLink();
+    setTab(next);
+    if (catalog) setError("");
+  };
+
+  const openSetup = (id: string) => {
+    if (id === "cloudflare-sync" && onCloud) {
+      onCloud();
+      return;
+    }
+    setSetupRequest({ id });
+    selectTab("Installed");
+  };
+
+  const connectionChanged = (id: string, connected: boolean) => {
+    if (
+      isMediaAccountId(id) &&
+      !catalog?.bundled?.some((service) => service.id === id)
+    ) {
+      if (connected) {
+        // Keep removal blocked even if the following snapshot cannot be read.
+        setCatalog(
+          (current) =>
+            current && {
+              ...current,
+              installed: current.installed.map((plugin) =>
+                plugin.manifest.id === id ? { ...plugin, connected } : plugin,
+              ),
+            },
+        );
+      }
+      // Another profile may still be connected after this one disconnects.
+      reload();
+      return;
+    }
+    setCatalog((current) =>
+      !current?.bundled
+        ? current
+        : {
+            ...current,
+            bundled: current.bundled.map((service) =>
+              service.id === id ? { ...service, connected } : service,
+            ),
+          },
+    );
+  };
+
+  const perform = async (action: PluginAction) => {
+    if (busy || loadRequest || !api.managePlugin) return false;
+    setError("");
+    setBusy(true);
+    try {
+      const next = await api.managePlugin(action);
+      setCatalog(next);
+      if (action.action !== "refresh")
+        showToast(results[action.action], "success");
+      else if (
+        next.repositories.every((entry) => entry.status !== "unavailable")
+      )
+        showToast("Service catalog refreshed.", "success");
+      if (action.action === "install") {
+        const plugin = next.installed.find(
+          (entry) => entry.manifest.id === action.id,
+        );
+        if (
+          plugin?.enabled &&
+          !plugin.revoked &&
+          isAccountService(plugin) &&
+          !installed.some((entry) => entry.manifest.id === action.id)
+        )
+          openSetup(action.id);
+        else selectTab("Installed");
+      }
+      if (action.action === "install-bundled") openSetup(action.id);
+      return true;
+    } catch (reason) {
+      const message = safeErrorMessage(reason);
+      setError(message);
+      showToast(message, "error");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updates =
+    catalog?.available.filter(
+      (item) => offerStatus(item, installed) === "Update",
+    ) ?? [];
+  const marketplace = [
+    ...(catalog?.bundled ?? []),
+    ...(catalog?.available ?? []),
+  ];
+  const requested =
+    link &&
+    link !== "invalid" &&
+    marketplace.find((item) => {
+      if ("bundle" in link)
+        return !("manifest" in item) && item.id === link.bundle;
+      return "manifest" in item
+        ? item.repo === link.repo &&
+            item.manifest.id === link.id &&
+            item.manifest.version === link.version
+        : link.repo === "official" &&
+            item.id === link.id &&
+            item.version === link.version;
+    });
+  const controls = { busy: busy || loadRequest !== 0, perform };
+  const cards = { ...controls, installed, openSetup };
+  const canRefresh = catalog?.repositories.some(
+    (repo) => repo.status !== "unconfigured",
+  );
+  const disconnected = catalog?.repositories.filter(
+    (repo) => repo.status === "expired" || repo.status === "unavailable",
+  );
+
+  return (
+    <>
+      {available && (
+        <div role="tablist" aria-label="Services" className="service-tabs">
+          {tabs.map((name, index) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              id={"services-" + name}
+              aria-controls={
+                tab === name ? "services-panel-" + name : undefined
+              }
+              aria-selected={tab === name}
+              tabIndex={tab === name ? 0 : -1}
+              onClick={() => selectTab(name)}
+              onKeyDown={(event) => {
+                const next =
+                  event.key === "ArrowRight"
+                    ? (index + 1) % tabs.length
+                    : event.key === "ArrowLeft"
+                      ? (index + tabs.length - 1) % tabs.length
+                      : event.key === "Home"
+                        ? 0
+                        : event.key === "End"
+                          ? tabs.length - 1
+                          : null;
+                if (next === null) return;
+                event.preventDefault();
+                selectTab(tabs[next]);
+                document.getElementById("services-" + tabs[next])?.focus();
+              }}
+            >
+              {name}
+              {name === "Updates" && updates.length > 0 && (
+                <span>{updates.length}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="plugin-error">
+          {error}
+          <button
+            className="button button--secondary"
+            type="button"
+            disabled={controls.busy}
+            onClick={reload}
+          >
+            Reload services
+          </button>
+        </div>
+      )}
+      <div
+        role={available ? "tabpanel" : undefined}
+        aria-labelledby={available ? "services-Installed" : undefined}
+        id="services-panel-Installed"
+        hidden={tab !== "Installed"}
+        className="services-installed"
+      >
+        <section className="profile-page__section">
+          <h2>Connected services</h2>
+          <IntegrationManager
+            api={api}
+            context="settings"
+            profileId={profileId}
+            managedIds={installed.map((item) => item.manifest.id)}
+            bundled={catalog?.bundled}
+            accounts={accounts}
+            setupRequest={setupRequest}
+            onConnectionChange={connectionChanged}
+          />
+          {installed.length > 0 && (
+            <section
+              className="integration-group"
+              aria-label="Installed add-ons"
+            >
+              <h3>Installed add-ons</h3>
+              <PluginCards items={installed} {...cards} />
+            </section>
+          )}
+        </section>
+        {children}
+      </div>
+      {tab !== "Installed" && (
+        <section
+          className="profile-page__section service-market"
+          role="tabpanel"
+          aria-labelledby={"services-" + tab}
+          id={"services-panel-" + tab}
+        >
+          <div className="integration-block__top">
+            <h2>{tab === "Updates" ? "Service updates" : "Marketplace"}</h2>
+            {canRefresh && (
+              <div className="integration-block__actions">
+                <button
+                  type="button"
+                  disabled={controls.busy}
+                  onClick={() => void perform({ action: "refresh" })}
+                >
+                  <AdminIcon name="updates" />
+                  Refresh catalog
+                </button>
+              </div>
+            )}
+          </div>
+          {tab === "Marketplace" && (
+            <MarketplaceLauncher
+              busy={controls.busy}
+              onSelect={({ path, link: selection }) => {
+                if (selection === "cloud") {
+                  onCloud?.();
+                  return;
+                }
+                window.history.replaceState(window.history.state, "", path);
+                setLink(selection);
+              }}
+            />
+          )}
+          {controls.busy && (
+            <p role="status">
+              {busy ? "Applying changes…" : "Loading services…"}
+            </p>
+          )}
+          {catalog && (
+            <>
+              {disconnected?.length ? (
+                <AdminNote tone="warning">
+                  Could not refresh{" "}
+                  {disconnected.map((repo) => repo.id).join(", ")}. Updates may
+                  be incomplete.
+                </AdminNote>
+              ) : null}
+              {tab === "Updates" ? (
+                updates.length ? (
+                  <PluginCards items={updates} {...cards} />
+                ) : (
+                  <p>No service updates in the local catalog.</p>
+                )
+              ) : (
+                <>
+                  {link ? (
+                    <>
+                      {requested ? (
+                        <PluginCards items={[requested]} {...cards} />
+                      ) : (
+                        <p role="alert">
+                          {link === "invalid"
+                            ? "This installation link is invalid."
+                            : "bundle" in link
+                              ? "This service is not included with your server."
+                              : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
+                        </p>
+                      )}
+                      <div className="integration-block__actions">
+                        <button type="button" onClick={dismissLink}>
+                          Show all services
+                        </button>
+                      </div>
+                    </>
+                  ) : marketplace.length ? (
+                    <BrowsePlugins items={marketplace} {...cards} />
+                  ) : (
+                    <p>
+                      {canRefresh
+                        ? "Refresh the catalog to check for available services."
+                        : "Add a trusted repository to browse services."}
+                    </p>
+                  )}
+                  {catalog.repositories.some(
+                    (repo) =>
+                      repo.id === "official" && repo.status === "unconfigured",
+                  ) && (
+                    <AdminNote>
+                      The official catalog requires a signing key on this
+                      server. Installed services remain available.
+                    </AdminNote>
+                  )}
+                  <PluginRepositories
+                    repositories={catalog.repositories}
+                    installed={installed}
+                    {...controls}
+                  />
+                </>
+              )}
+            </>
+          )}
+        </section>
+      )}
+    </>
+  );
+}

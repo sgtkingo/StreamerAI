@@ -7,7 +7,7 @@ Volba patří správci domácnosti. Aplikace sama nemigruje existující modely.
 
 ## Zapnutí a návrat k Ollamě
 
-1. V **Administration → Services → AI agent → Local provider** vyberte
+1. V **Administration → Services → Installed → AI agent → Local provider** vyberte
    **StreamerAI Inference (llama.cpp)**. Na nové instalaci bez nastavené
    Ollamy se tento panel nabídne rovnou.
 2. Vyberte model a výpočetní zařízení. **Auto** použije CUDA, pokud
@@ -43,22 +43,19 @@ nepřeposílá. Oprava roku, změna filmu na seriál nebo hledání pokračován
 může vyžadovat nový titul a využívá dostupné zdroje metadat.
 
 Na devíti známých dotazech v češtině, angličtině a němčině se Qwen3.5 4B
-Q4_K_M na CUDA zlepšil z 5/9 na 9/9. V pěti opakováních na načteném modelu
-byl medián generování 1,51–1,83 s oproti původním 3,31 s. Měření nezahrnuje
-živé katalogy ani kontrolu přehrávání. Ve 12 dalších případech se simulovaným
+Q4_K_M na CUDA zlepšil z 5/9 na 9/9. Ve 12 dalších případech se simulovaným
 katalogem prošlo 11/12. Model může u filmových sérií přeskočit druhý díl.
+Podrobnosti uvádí [měření konverzací](MINI_OPTIMAL_EXPERIMENT.md#navazující-experiment-s-historií-konverzace).
 
 ### Jak dlouho zůstane model v paměti
 
-V **Administration → Services → AI agent → Local Agent** nastavte posuvník
+V **Administration → Services → Installed → AI agent → Local Agent** nastavte posuvník
 **Keep model loaded** a zvolte **Save idle time**. Správce nastavuje jednu
 hodnotu pro celou domácnost. Na výběr je 1, 5, 10, 15, 30, 60, 120 nebo
 240 minut. **Restore default** obnoví a uloží výchozích **15 minut**.
 Delší interval šetří čas při dalším dotazu, po tuto dobu ale model zabírá
 RAM nebo VRAM. Historie konverzace se ukládá samostatně a uvolněním paměti
 se nesmaže.
-
-Pokud má správa služeb záložky, je nastavení agenta v **Installed**.
 
 - StreamerAI Inference spustí časovač po dokončení poslední úlohy ve
   frontě. Změna platí i pro už načtený model. Při zkrácení pod dobu,

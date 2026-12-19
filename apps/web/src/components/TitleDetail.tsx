@@ -28,6 +28,7 @@ import { playCardHoverTick } from "./TitleCard";
 import { ComposingDots } from "./ComposingLabel";
 import { DownloadButton } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
+import { isDownloadableSource } from "./download-capability";
 import { useSourceFeedback } from "./SourceFeedback";
 import { TitleLanguageSettings } from "./TitleLanguageSettings";
 
@@ -50,10 +51,6 @@ interface Props {
   onAdded: () => void;
   onPriorityChanged?: () => void;
 }
-
-const isDownloadableSource = (source: TitleSource) =>
-  source.providerId === "webshare" &&
-  /\.(mkv|avi|mp4|m4v|mov|webm|mpg|mpeg|ts|m2ts)$/i.test(source.releaseName);
 
 const seriesDownloadLocks = new Map<string, Promise<void>>();
 

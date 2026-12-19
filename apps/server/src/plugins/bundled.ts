@@ -1,0 +1,273 @@
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import {
+  INTEGRATION_DESCRIPTORS,
+  NETWORK_STORAGE_IDS,
+} from "@streamer-ai/contracts";
+import type { StreamerDatabase } from "@streamer-ai/database";
+import type { MediaServiceAdapter } from "@streamer-ai/sdk";
+import type { IntegrationStateStore } from "../stores/integration-state-store.js";
+import { SERVER_VERSION } from "../version.js";
+import { PluginError } from "./manager.js";
+
+const key = "server.plugins.removed-bundles.v1";
+const networkKey = "server.plugins.installed-network.v1";
+const networkIds = new Set<string>(NETWORK_STORAGE_IDS);
+const mediaIds = new Set(["webshare", "hellspy"]);
+const definitions = [
+  {
+    id: "local-files",
+    publisher: "official",
+    preinstalled: true,
+    name: "Local folders and data",
+  },
+  {
+    id: "cloudflare-sync",
+    publisher: "official",
+    preinstalled: true,
+    name: "Cloud Sync",
+  },
+  { id: "tmdb", publisher: "official", preinstalled: false, name: "TMDB" },
+  ...NETWORK_STORAGE_IDS.map((id) => ({
+    id,
+    publisher: "official" as const,
+    preinstalled: false as const,
+    name: INTEGRATION_DESCRIPTORS[id].name.en,
+  })),
+  {
+    id: "webshare",
+    publisher: "community",
+    preinstalled: false,
+    name: "Webshare",
+  },
+  {
+    id: "hellspy",
+    publisher: "community",
+    preinstalled: false,
+    name: "Hellspy",
+  },
+] as const;
+
+/** Trusted adapters delivered with the server. Existing installations retain
+ * every connection. Removal retires routes and source participation, leaving
+ * the server's signed distribution intact for offline reinstallation. */
+export class BundledServices {
+  private removed = new Set<string>();
+  private inFlight = new Map<FastifyRequest, string>();
+  private readonly legacy = new Set<string>();
+  private readonly retired = new Set<string>();
+  private media = new Map<string, MediaServiceAdapter | null>();
+  private readonly lifetimes = new Map<string, AbortController>();
+  private readonly bundles: ReadonlyArray<(typeof definitions)[number]>;
+  constructor(
+    private readonly db: StreamerDatabase,
+    private readonly state: IntegrationStateStore,
+    private readonly providers: ReadonlySet<string>,
+    private readonly cloudConnected: () => boolean,
+    private readonly signedMedia = false,
+    private readonly stopMedia?: (id: string) => void,
+  ) {
+    this.bundles = definitions.filter(
+      (service) => service.preinstalled || providers.has(service.id),
+    );
+    const saved = db.settings.get<string[]>(key);
+    const installed = db.settings.get<string[]>(networkKey);
+    for (const service of this.bundles) {
+      if (networkIds.has(service.id)) {
+        if (!Array.isArray(installed) || !installed.includes(service.id))
+          this.removed.add(service.id);
+        continue;
+      }
+      if (
+        !service.preinstalled &&
+        Array.isArray(saved) &&
+        saved.includes(service.id)
+      )
+        this.removed.add(service.id);
+    }
+    // Keep an existing account usable offline until the owner explicitly
+    // adopts its signed package. Never resurrect disabled or corrupt installs.
+    for (const id of mediaIds) {
+      if (this.supportsMedia(id) && !this.removed.has(id) && this.connected(id))
+        this.legacy.add(id);
+    }
+  }
+  retireLegacy(ids: Iterable<string>) {
+    for (const id of ids) {
+      this.retired.add(id);
+      this.legacy.delete(id);
+    }
+  }
+  supportsMedia(id: string) {
+    return this.signedMedia && mediaIds.has(id) && this.providers.has(id);
+  }
+  legacyConnected(id: string) {
+    return this.legacy.has(id) && this.connected(id);
+  }
+  managedMedia(id: string, profileId: string) {
+    if (!this.providers.has(id) || !this.media.has(id)) return;
+    if (this.media.get(id)) return "active" as const;
+    if (this.state.isConfigured(id, profileId)) return "disabled" as const;
+  }
+  setMedia(next: Map<string, MediaServiceAdapter | null>) {
+    const previous = this.media;
+    this.media = next;
+    for (const id of mediaIds) {
+      if (previous.get(id) && !next.get(id)) this.stop(id);
+    }
+  }
+  private stop(id: string) {
+    this.lifetimes.get(id)?.abort();
+    this.lifetimes.delete(id);
+    this.stopMedia?.(id);
+  }
+  lifetime(id: string): AbortSignal {
+    if (!this.available(id)) throw new PluginError("PLUGIN_UNAVAILABLE");
+    let active = this.lifetimes.get(id);
+    if (!active) {
+      active = new AbortController();
+      this.lifetimes.set(id, active);
+    }
+    return active.signal;
+  }
+  searchLimit(id: string) {
+    return this.media.get(id)?.searchLimit ?? 100;
+  }
+  downloads(id: string) {
+    return this.available(id) && (this.media.get(id)?.downloads ?? true);
+  }
+  siblingSubtitles(id: string) {
+    return this.available(id) && (this.media.get(id)?.siblingSubtitles ?? true);
+  }
+  available(id: string) {
+    if ((mediaIds.has(id) || networkIds.has(id)) && !this.providers.has(id))
+      return false;
+    if (this.supportsMedia(id) || this.retired.has(id))
+      return !!this.media.get(id) || this.legacyConnected(id);
+    return !this.removed.has(id);
+  }
+  busy(id: string) {
+    return [...this.inFlight.values()].includes(id);
+  }
+  connected(id: string) {
+    if (id === "cloudflare-sync") return this.cloudConnected();
+    return this.db.profiles
+      .list()
+      .some((profile) => this.state.isConfigured(id, profile.id));
+  }
+  list() {
+    return this.bundles
+      .filter(
+        (service) =>
+          !this.supportsMedia(service.id) && !this.retired.has(service.id),
+      )
+      .map((service) => ({
+        ...service,
+        version: SERVER_VERSION,
+        description: INTEGRATION_DESCRIPTORS[service.id].description.en,
+        category: INTEGRATION_DESCRIPTORS[service.id].kind,
+        author:
+          service.publisher === "official"
+            ? "StreamerAI"
+            : "StreamerAI community",
+        installed: this.available(service.id),
+        connected: this.connected(service.id),
+      }));
+  }
+  apply(value: unknown) {
+    if (!value || typeof value !== "object") return false;
+    const { action, id, version } = value as Record<string, unknown>;
+    if (action !== "install-bundled" && action !== "uninstall-bundled")
+      return false;
+    const service = this.bundles.find((item) => item.id === id);
+    if (
+      !service ||
+      service.preinstalled ||
+      this.supportsMedia(service.id) ||
+      this.retired.has(service.id) ||
+      version !== SERVER_VERSION
+    )
+      throw new PluginError("PLUGIN_CONFLICT");
+    const install = action === "install-bundled";
+    if (
+      this.available(service.id) === install ||
+      (!install && (this.connected(service.id) || this.busy(service.id)))
+    )
+      throw new PluginError("PLUGIN_CONFLICT");
+    const next = new Set(this.removed);
+    if (install) next.delete(service.id);
+    else next.add(service.id);
+    if (networkIds.has(service.id))
+      this.db.settings.set(
+        networkKey,
+        NETWORK_STORAGE_IDS.filter(
+          (id) => this.providers.has(id) && !next.has(id),
+        ),
+      );
+    else
+      this.db.settings.set(
+        key,
+        [...next].filter((id) => !networkIds.has(id)),
+      );
+    this.removed = next;
+    if (!install && (mediaIds.has(service.id) || networkIds.has(service.id)))
+      this.stop(service.id);
+    return true;
+  }
+  guard(app: FastifyInstance) {
+    app.addHook("preHandler", async (request, reply) => {
+      const id = /^\/api\/v1\/integrations\/([a-z0-9-]+)(?:\/|$)/.exec(
+        request.routeOptions.url ?? "",
+      )?.[1];
+      if (
+        !id ||
+        !this.bundles.some((item) => !item.preinstalled && item.id === id)
+      )
+        return;
+      const disconnect = request.method === "DELETE" && this.media.has(id);
+      if (!disconnect && !this.available(id)) {
+        return reply.code(404).send({
+          error: {
+            code: "INTEGRATION_NOT_INSTALLED",
+            message: "Install this service in Marketplace first.",
+          },
+        });
+      }
+      this.inFlight.set(request, id);
+    });
+    app.addHook("onResponse", async (request) => {
+      const id = this.inFlight.get(request);
+      if (
+        id &&
+        request.method === "DELETE" &&
+        this.legacy.has(id) &&
+        !this.connected(id)
+      ) {
+        this.legacy.delete(id);
+        this.stop(id);
+      }
+      this.inFlight.delete(request);
+    });
+    app.addHook("onRequestAbort", async (request) => {
+      this.inFlight.delete(request);
+    });
+  }
+  /** Even restored credentials cannot activate a removed service. */
+  activeStore(): IntegrationStateStore {
+    const delegate = this.state;
+    return {
+      persistence: delegate.persistence,
+      isPersistent: delegate.isPersistent,
+      isReady: () => delegate.isReady(),
+      get: async (id, profile) =>
+        this.available(id) ? delegate.get(id, profile) : undefined,
+      isConfigured: (id, profile) =>
+        this.available(id) && delegate.isConfigured(id, profile),
+      list: async (profile) =>
+        (await delegate.list(profile)).filter((item) =>
+          this.available(item.integrationId),
+        ),
+      set: (state, profile) => delegate.set(state, profile),
+      delete: (id, profile) => delegate.delete(id, profile),
+    };
+  }
+}

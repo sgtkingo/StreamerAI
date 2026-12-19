@@ -1,0 +1,194 @@
+.service-tabs {
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 3vw, 32px);
+  border-bottom: 1px solid #323236;
+  overflow: auto;
+}
+.service-tabs button {
+  padding: 12px 0;
+  min-height: 44px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  font: inherit;
+  font-size: clamp(12px, 3.5vw, 14px);
+  font-weight: 550;
+  color: var(--slate);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.service-tabs button[aria-selected="true"] {
+  border-color: #df3442;
+  color: var(--white);
+}
+.service-tabs button:hover {
+  color: var(--white);
+}
+.service-tabs button:focus-visible {
+  outline: 2px solid var(--slate);
+  outline-offset: -2px;
+}
+.service-tabs button span {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #39393e;
+  color: var(--white);
+  font-size: 11px;
+}
+.services-installed:not([hidden]) {
+  display: grid;
+  min-width: 0;
+  gap: 20px;
+}
+.service-publisher {
+  display: block;
+  color: var(--slate);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.network-storage,
+.network-storage .field {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.network-storage__server {
+  display: grid;
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) 100px;
+  gap: 12px;
+}
+.network-storage__warning {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: #e5bd80;
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.network-storage [role="alert"] {
+  color: var(--error);
+  font-size: 13px;
+}
+.service-market {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.service-market h2,
+.service-market > p {
+  margin: 0;
+}
+.plugin-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.plugin-filters input {
+  flex: 1 1 270px;
+}
+.plugin-filters select {
+  flex: 1 0 auto;
+}
+.plugin-filters input,
+.plugin-filters select,
+.plugin-repository textarea,
+.plugin-repository input:not([type="checkbox"]) {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 10px 12px;
+  background: #0b0b0c;
+  border: 1px solid #414149;
+  border-radius: 7px;
+  color: var(--white);
+  font-size: 13px;
+}
+.plugin-repository textarea {
+  font: inherit;
+  resize: vertical;
+}
+.plugin-error,
+.service-market [role="alert"] {
+  color: var(--error);
+  font-size: 13px;
+}
+.plugin-error button {
+  margin-left: 12px;
+}
+.plugin-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.plugin-card > .integration-block__actions {
+  margin-top: auto;
+  padding-top: 16px;
+}
+.plugin-card .integration-block__actions button,
+.service-market .integration-block__actions button {
+  font-size: 12px;
+  min-height: 34px;
+  padding-inline: 12px;
+}
+.plugin-card .integration-block__actions button:disabled,
+.service-market .integration-block__actions button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.plugin-review,
+.plugin-repository,
+.plugin-repositories {
+  border-top: 1px solid #34343c;
+  padding-top: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.plugin-review,
+.plugin-repository {
+  display: grid;
+  gap: 12px;
+  margin-top: 16px;
+  overflow-wrap: anywhere;
+  grid-template-columns: minmax(0, 1fr);
+}
+.plugin-review summary,
+.plugin-repositories summary {
+  color: var(--slate);
+  cursor: pointer;
+  line-height: 1.7;
+}
+.plugin-review code,
+.plugin-repository code {
+  display: block;
+  margin-block: 6px;
+  color: #e4e6eb;
+  font-size: 12px;
+  white-space: normal;
+}
+.plugin-review .integration-block__actions .plugin-confirm {
+  background: var(--accent);
+  color: var(--black);
+}
+.plugin-review .integration-block__actions .plugin-confirm:hover {
+  background: var(--accent-hover);
+}
+.plugin-repository label {
+  display: grid;
+  gap: 6px;
+}
+.plugin-repository label.plugin-trust {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+@media (pointer: coarse) {
+  .plugin-card .integration-block__actions button,
+  .service-market .integration-block__actions button {
+    min-height: 44px;
+  }
+}

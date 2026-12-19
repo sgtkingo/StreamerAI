@@ -1,7 +1,7 @@
 import type { ProviderContext } from "@streamer-ai/contracts";
 import { describe, expect, it, vi } from "vitest";
-import { WebshareMediaProvider } from "../src/integrations/webshare-media-provider.js";
-import type { WebshareClient } from "../src/integrations/webshare-client.js";
+import { WebshareMediaProvider } from "../src/media-drivers/webshare-media-provider.js";
+import type { WebshareClient } from "../src/media-drivers/webshare-client.js";
 import { discoveryFailure } from "../src/services/discovery-diagnostics.js";
 import { ProviderRequestError } from "../src/integrations/provider-http.js";
 
