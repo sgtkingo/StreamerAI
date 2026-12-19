@@ -24,8 +24,8 @@ import {
 } from "../src/services/playback-ticket-store.js";
 import { createApp } from "../src/app.js";
 import { OfflineDownloadManager } from "../src/services/offline-download-manager.js";
-import type { WebshareClient } from "../src/integrations/webshare-client.js";
-import { WebshareDownloadProvider } from "../src/integrations/webshare-download-provider.js";
+import type { WebshareClient } from "../src/media-drivers/webshare-client.js";
+import { WebshareDownloadProvider } from "../src/media-drivers/webshare-download-provider.js";
 import type { AgentProvider, MetadataProvider } from "@streamer-ai/contracts";
 import { LiveContentCoordinator } from "../src/services/live-content-coordinator.js";
 import { StreamerCore } from "../src/services/streamer-core.js";

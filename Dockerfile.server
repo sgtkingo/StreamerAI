@@ -12,7 +12,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends git cmake build
     && /speech/whisper-cli --help > /dev/null \
     && rm -rf /var/lib/apt/lists/*
 
-RUN node scripts/distribution/build-runtime.mjs /runtime
+RUN node scripts/distribution/build-runtime.mjs /runtime \
+    && mv /runtime/dist/media-drivers /media-drivers
+
+# These are trusted server-side protocol implementations, never fetched from
+# a marketplace. Compose mounts only this directory into the server read-only.
+FROM node:24.22.2-bookworm-slim AS data-init
+COPY --from=build /media-drivers/ /media-drivers/
 
 # Managed Linux CUDA builds need glibc >= 2.38 and GLIBCXX_3.4.32.
 FROM node:24.22.2-trixie-slim AS runtime
@@ -26,6 +32,7 @@ COPY --from=build --chown=node:node /runtime/ ./
 COPY --from=build /speech/ /opt/streamerai-speech/
 ENV STREAMERAI_WHISPER_PATH=/opt/streamerai-speech/whisper-cli
 ENV NODE_ENV=production
+ENV STREAMERAI_SEPARATE_MEDIA=1
 ENV STREAMERAI_DATA_DIR=/app/data
 USER node
 EXPOSE 4400

@@ -21,8 +21,8 @@ import {
   type ProviderHealth,
 } from "@streamer-ai/contracts";
 import { randomUUID } from "node:crypto";
-import { ProviderRequestError } from "./provider-http.js";
-import { formatFromMeasuredMedia } from "./release-name.js";
+import { ProviderRequestError } from "../integrations/provider-http.js";
+import { formatFromMeasuredMedia } from "../integrations/release-name.js";
 import {
   WebshareClient,
   type WebshareFileInfo,

@@ -47,21 +47,21 @@ export {
   type WebshareClientOptions,
   type WebshareFileInfo,
   type WebshareSearchItem,
-} from "./integrations/webshare-client.js";
-export { md5Crypt } from "./integrations/md5-crypt.js";
+} from "./media-drivers/webshare-client.js";
+export { md5Crypt } from "./media-drivers/md5-crypt.js";
 export {
   HellspyClient,
   HELLSPY_SESSION_SECRET_KEY,
   type HellspyClientOptions,
-} from "./integrations/hellspy-client.js";
+} from "./media-drivers/hellspy-client.js";
 export {
   HellspyMediaProvider,
   type HellspyMediaProviderOptions,
-} from "./integrations/hellspy-media-provider.js";
+} from "./media-drivers/hellspy-media-provider.js";
 export {
   WebshareMediaProvider,
   type WebshareMediaProviderOptions,
-} from "./integrations/webshare-media-provider.js";
+} from "./media-drivers/webshare-media-provider.js";
 export {
   ProviderRequestError,
   type ProviderFailureKind,

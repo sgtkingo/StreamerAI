@@ -4,13 +4,13 @@ import {
   WEBSHARE_WST_SECRET_KEY,
   type WebshareFileInfo,
   type WebshareSimilarSubtitleItem,
-} from "../src/integrations/webshare-client.js";
+} from "../src/media-drivers/webshare-client.js";
 import { NonPersistentMemorySecretStore } from "../src/stores/secret-store.js";
 import {
   matchExternalSubtitleFilename,
   MAX_EXTERNAL_SUBTITLE_BYTES,
   WebshareExternalSubtitleService,
-} from "../src/services/external-subtitle-service.js";
+} from "../src/media-drivers/external-subtitle-service.js";
 
 const movie = "Interstellar.2014.1080p.BluRay.x264.mkv";
 

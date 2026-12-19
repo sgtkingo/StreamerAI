@@ -12,7 +12,7 @@ import {
   providerIntegrationDescriptor,
 } from "../integrations/catalog.js";
 import { TMDB_READ_TOKEN_SECRET_KEY } from "../integrations/tmdb-client.js";
-import { WEBSHARE_WST_SECRET_KEY } from "../integrations/webshare-client.js";
+import { WEBSHARE_WST_SECRET_KEY } from "../stores/account-integrations.js";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
 import type { SecretStore } from "../stores/secret-store.js";
 import { profileSecretKey } from "../stores/secret-store.js";

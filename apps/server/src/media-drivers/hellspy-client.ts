@@ -1,16 +1,17 @@
+import { HELLSPY_SESSION_SECRET_KEY } from "../stores/account-integrations.js";
 import type { SecretStore } from "../stores/secret-store.js";
 import { profileSecretKey } from "../stores/secret-store.js";
 import type {
   ProviderFetch,
   ProviderFetchResponse,
-} from "./tmdb-api-client.js";
+} from "../integrations/tmdb-api-client.js";
 import {
   isAbortFailure,
   ProviderRequestError,
   providerFailureForStatus,
-} from "./provider-http.js";
+} from "../integrations/provider-http.js";
 
-export const HELLSPY_SESSION_SECRET_KEY = "integration.hellspy.session";
+export { HELLSPY_SESSION_SECRET_KEY };
 const API = "https://api.hellspy.to";
 const MAX_BYTES = 2 * 1024 * 1024;
 

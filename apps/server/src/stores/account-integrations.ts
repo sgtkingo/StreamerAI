@@ -6,11 +6,14 @@ import {
   type StorePersistence,
 } from "./secret-store.js";
 
+export const WEBSHARE_WST_SECRET_KEY = "integration.webshare.wst";
+export const HELLSPY_SESSION_SECRET_KEY = "integration.hellspy.session";
+
 /** Only recoverable provider credentials are migrated; installation/cloud secrets stay untouched. */
 export const ACCOUNT_PROVIDER_SECRET_KEYS = [
   "integration.tmdb.read-token",
-  "integration.webshare.wst",
-  "integration.hellspy.session",
+  WEBSHARE_WST_SECRET_KEY,
+  HELLSPY_SESSION_SECRET_KEY,
   "inference.api.openai",
   "inference.api.anthropic",
   "inference.api.gemini",

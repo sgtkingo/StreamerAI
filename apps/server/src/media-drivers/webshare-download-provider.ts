@@ -1,4 +1,4 @@
-import type { DownloadProvider } from "./download-provider.js";
+import type { DownloadProvider } from "../integrations/download-provider.js";
 import type { WebshareClient } from "./webshare-client.js";
 
 export class WebshareDownloadProvider implements DownloadProvider {

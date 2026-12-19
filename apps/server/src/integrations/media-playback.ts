@@ -1,5 +1,7 @@
 import type { ExternalSubtitleTrack } from "@streamer-ai/contracts";
 
+export const MAX_EXTERNAL_SUBTITLE_BYTES = 5 * 1024 * 1024;
+
 export interface ExternalSubtitleSource {
   discover(
     mediaFileId: string,

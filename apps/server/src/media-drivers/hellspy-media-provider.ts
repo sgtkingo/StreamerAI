@@ -26,7 +26,7 @@ import {
   hellspyCandidateId,
   type HellspyVideoDetail,
 } from "./hellspy-client.js";
-import { ProviderRequestError } from "./provider-http.js";
+import { ProviderRequestError } from "../integrations/provider-http.js";
 import type { PlaybackTicketInput } from "../services/playback-ticket-store.js";
 
 const VERSION = "0.1.0";

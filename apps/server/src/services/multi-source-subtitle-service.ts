@@ -13,11 +13,11 @@ import {
 } from "@streamer-ai/contracts";
 import {
   legacyMediaPlayback,
+  MAX_EXTERNAL_SUBTITLE_BYTES,
   type ExternalSubtitleSource,
   type MediaPlaybackLookup,
 } from "../integrations/media-playback.js";
 import type { PlaybackTicketRecord } from "./playback-ticket-store.js";
-import { MAX_EXTERNAL_SUBTITLE_BYTES } from "./external-subtitle-service.js";
 
 const SEARCH_DEADLINE_MS = 8_000;
 const FETCH_DEADLINE_MS = 20_000;

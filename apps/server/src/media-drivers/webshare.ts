@@ -3,7 +3,7 @@ import {
   WebshareClient,
   WebshareResponseError,
   WEBSHARE_WST_SECRET_KEY,
-} from "../integrations/webshare-client.js";
+} from "./webshare-client.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
 import type { ProviderFetch } from "../integrations/tmdb-api-client.js";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";

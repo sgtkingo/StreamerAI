@@ -19,12 +19,12 @@ import {
   DIRECT_FOLDER,
   OfflineDownloadManager,
 } from "../src/services/offline-download-manager.js";
-import type { WebshareClient } from "../src/integrations/webshare-client.js";
-import { WebshareDownloadProvider } from "../src/integrations/webshare-download-provider.js";
+import type { WebshareClient } from "../src/media-drivers/webshare-client.js";
+import { WebshareDownloadProvider } from "../src/media-drivers/webshare-download-provider.js";
 import type { DownloadProvider } from "../src/integrations/download-provider.js";
 import type { DirectSearchBackend } from "../src/routes/direct-search.js";
 import { StreamerCore } from "../src/services/streamer-core.js";
-import { WebshareMediaProvider } from "../src/integrations/webshare-media-provider.js";
+import { WebshareMediaProvider } from "../src/media-drivers/webshare-media-provider.js";
 import { LocalMediaProvider } from "../src/integrations/local-media-provider.js";
 
 const tempRoot = realpathSync.native(tmpdir());
