@@ -277,10 +277,15 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
 - `GET /admin/inference` returns hardware, supported backends, download sizes,
   detected models, verification state, current job, loaded model and queue depth.
   The optional `auto` field reports the automatic setup stage, provider, model and message.
-- `POST /admin/inference/auto` with `{"profileId":"default"}` starts hardware detection, download, verification and activation.
+- `POST /admin/inference/auto` with `{"profileId":"default"}` starts hardware detection and setup.
   To require a specific local family, also pass `provider` and `model`, e.g. `"builtin"` and `"qwen3.5-2b"`.
   A 202 starts a job. Poll `GET /admin/inference` until `auto.stage` is `ready`, `failed` or `cancelled`.
   Use `DELETE /admin/inference/prepare` to cancel. Concurrent starts and selection changes return 409.
+- When `auto.stage` is `confirmation`, display the steps in `auto.confirmation.downloads`.
+  Each has an `action`, a byte count (`bytes`) and an optional `estimated` flag.
+  Send the user's decision to `POST /admin/inference/auto/confirm` with `{"id":"…","accepted":true}`
+  using the current `auto.confirmation.id`. A refusal or five minutes without a response cancels setup.
+  Each approval is single-use. A stale ID returns 409. A fallback can require a new decision.
 - `POST /admin/inference/recommend` accepts `{"provider":"codex"}` or `{"provider":"claude"}`.
   The CLI's default model recommends a model and effort. A valid catalog entry that passes a test turn returns
   `{"model":"…","reasoningEffort":"low"}`. The client applies the result with `PUT /inference/selection` and `mode` set to `local`.
@@ -291,8 +296,9 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
   changes to the current idle interval. Ollama receives the value on the
   next generation or model verification.
 - `POST /admin/inference/prepare` takes `{"model":"qwen3.5-4b","backend":"auto"}`.
+  The UI includes `approvedBytes` to cap the download, using zero for verification only.
   Supported choices depend on the host. A 202 starts one job, a 409 means
-  another preparation is active and a 400 indicates an invalid choice. Poll
+  another preparation is active or the download exceeds the cap and a 400 indicates an invalid choice. Poll
   the status until `ready`, `failed` or `cancelled`. Use
   `DELETE /admin/inference/prepare` to cancel.
 - `GET /inference/models?provider=builtin` returns verified models.

@@ -250,13 +250,17 @@ export class BuiltinInference {
       input.backend === "auto" ? model.recommendedBackend : input.backend;
     if (!backends.includes(backend)) throw Error("Unsupported platform");
     if (this.closed || this.installation) throw Error("Busy");
+    const total =
+      (model.local ? 0 : model.bytes) + status.runtimeBytes[backend]!;
+    if (input.approvedBytes !== undefined && total > input.approvedBytes)
+      throw Error("Download changed");
     const job = (this.job = {
       model: model.id,
       backend,
       stage: "downloading",
       message: "",
       received: 0,
-      total: (model.local ? 0 : model.bytes) + status.runtimeBytes[backend]!,
+      total,
     });
     const controller = (this.controller = new AbortController());
     this.installation = this.install(job, controller.signal).finally(() => {

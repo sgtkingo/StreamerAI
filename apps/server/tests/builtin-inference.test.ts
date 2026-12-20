@@ -219,6 +219,63 @@ describe.runIf(!!runtimes.cpu)("managed inference", () => {
       },
     };
   }
+  it("waits for consent before installing and refuses expired or changed downloads", async () => {
+    const f = fixture();
+    const post = (path: string, payload: object) =>
+      f.app.inject({
+        url: "/api/v1/admin/inference/" + path,
+        method: "POST",
+        payload,
+      });
+    try {
+      const model = "qwen3.5-2b";
+      expect(
+        (await f.prepare({ model, backend: "cpu", approvedBytes: 0 }))
+          .statusCode,
+      ).toBe(409);
+      expect(
+        (
+          await post("auto", {
+            profileId: "default",
+            provider: "builtin",
+            model,
+          })
+        ).statusCode,
+      ).toBe(202);
+      await vi.waitFor(
+        async () => expect((await f.status()).auto.stage).toBe("confirmation"),
+        { timeout: 5000 },
+      );
+      const { job, auto } = await f.status();
+      expect(job).toBeNull();
+      expect(auto.confirmation.downloads).toEqual([
+        {
+          action: expect.stringMatching(/Install llama.cpp/),
+          bytes: expect.any(Number),
+        },
+        {
+          action: expect.stringMatching(/Download/),
+          bytes: expect.any(Number),
+        },
+      ]);
+      const { id } = auto.confirmation;
+      expect(
+        (await post("auto/confirm", { id, accepted: "yes" })).statusCode,
+      ).toBe(400);
+      expect(
+        (await post("auto/confirm", { id, accepted: false })).statusCode,
+      ).toBe(200);
+      expect(
+        (await post("auto/confirm", { id, accepted: true })).statusCode,
+      ).toBe(409);
+      expect(await f.status()).toMatchObject({
+        job: null,
+        auto: { stage: "cancelled" },
+      });
+    } finally {
+      await f.close();
+    }
+  });
   it("rejects unknown profiles, model downloads outside the pinned catalog and non-CLI recommendations", async () => {
     const f = fixture();
     const post = (path: string, payload: object) =>

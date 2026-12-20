@@ -18,6 +18,7 @@ export function useLocalSetup(
 ) {
   const [status, setStatus] = useState<BuiltinInferenceStatus | null>(null);
   const [pending, setPending] = useState(false);
+  const [answering, setAnswering] = useState(false);
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const latest = useRef(onReady);
@@ -39,7 +40,10 @@ export function useLocalSetup(
         if (!live || starting.current) return;
         setStatus(result);
         const job = result.auto;
-        if (job && (job.stage === "preparing" || job.stage === "checking")) {
+        if (
+          job &&
+          ["preparing", "confirmation", "checking"].includes(job.stage)
+        ) {
           watching.current = true;
           setPending(true);
           timer = window.setTimeout(() => void poll(), 1200);
@@ -88,6 +92,25 @@ export function useLocalSetup(
       starting.current = false;
     }
   }
+  const confirmation = status?.auto?.confirmation;
+  async function respond(accepted: boolean) {
+    if (!confirmation || !api.confirmAutoAgent || starting.current) return;
+    starting.current = true;
+    setAnswering(true);
+    setError("");
+    // A disconnected server must never trap the user in a modal on refusal.
+    if (!accepted) setStatus((old) => (old ? { ...old, auto: null } : null));
+    try {
+      await api.confirmAutoAgent({ id: confirmation.id, accepted });
+      if (accepted) setStatus((old) => (old ? { ...old, auto: null } : null));
+    } catch (cause) {
+      setError(safeErrorMessage(cause));
+    } finally {
+      starting.current = false;
+      setAnswering(false);
+      setRevision((n) => n + 1);
+    }
+  }
   async function cancel() {
     try {
       await api.cancelInference?.();
@@ -98,6 +121,9 @@ export function useLocalSetup(
   return {
     status,
     pending,
+    confirmation,
+    answering,
+    respond,
     error,
     start,
     cancel,

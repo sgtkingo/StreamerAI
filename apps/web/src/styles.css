@@ -3666,6 +3666,68 @@ textarea:not(:disabled):hover {
 .agent-backend__shared .agent-backend__notice {
   color: #8fdbb6;
 }
+.agent-download-dialog {
+  width: min(460px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(18px, 4vw, 26px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #414149;
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--white);
+  font-size: 15px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  box-shadow: 0 24px 80px #0009;
+}
+.agent-download-dialog::backdrop {
+  background: rgb(0 0 0 / 70%);
+  backdrop-filter: blur(3px);
+}
+.agent-download-dialog h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.agent-download-dialog p {
+  margin: 12px 0;
+  color: var(--slate);
+}
+.agent-download-dialog p[role="alert"] {
+  color: var(--error);
+}
+.agent-download-dialog ul {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+.agent-download-dialog li,
+.agent-download-dialog__total,
+.agent-download-dialog__actions {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+.agent-download-dialog li + li {
+  margin-top: 8px;
+}
+.agent-download-dialog strong {
+  flex-shrink: 0;
+}
+.agent-download-dialog__total {
+  padding-top: 12px;
+  border-top: 1px solid #414149;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.agent-download-dialog__actions {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  margin-top: 22px;
+}
+
 .agent-backend__guide-button {
   display: flex;
   align-items: center;

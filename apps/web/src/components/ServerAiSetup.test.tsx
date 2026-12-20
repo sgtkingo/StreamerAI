@@ -61,19 +61,21 @@ describe("server AI preparation", () => {
     const download = await screen.findByRole("button", {
       name: "Download local model",
     });
-    expect(download).toBeDisabled();
+    expect(download).toBeEnabled();
     expect(
       screen.getByText(
         /Free space in Ollama's model folder could not be verified/,
       ),
     ).toBeInTheDocument();
     const user = userEvent.setup();
-    await user.click(
-      screen.getByRole("checkbox", {
-        name: "Download the recommended model on this server.",
-      }),
+    await user.click(download);
+    expect(screen.getByRole("dialog")).toHaveTextContent("3.60 GB");
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(fetcher.mock.calls.some(([, init]) => init?.method === "POST")).toBe(
+      false,
     );
     await user.click(download);
+    await user.click(screen.getByRole("button", { name: "Allow download" }));
     await waitFor(() =>
       expect(
         fetcher.mock.calls.some(([, init]) => init?.method === "POST"),

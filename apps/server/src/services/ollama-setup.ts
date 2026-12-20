@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, statfsSync } from "node:fs";
 import { totalmem } from "node:os";
 import { delimiter, join, resolve } from "node:path";
+import { OLLAMA_MODEL_BYTES } from "@streamer-ai/contracts";
 
 export const SERVER_OLLAMA_ORIGIN = "http://127.0.0.1:11434";
 export const RECOMMENDED_LOCAL_MODEL = "qwen3.5:4b";
@@ -100,7 +101,7 @@ export class ServerAiSetupService {
         freeDiskBytes,
       }),
       recommendedMemoryBytes: 8 * GIB,
-      estimatedModelBytes: 3_600_000_000,
+      estimatedModelBytes: OLLAMA_MODEL_BYTES[RECOMMENDED_LOCAL_MODEL],
       recommendedFreeDiskBytes: 8 * GIB,
       diskSpaceScope:
         this.options.resources || freeDiskBytes !== null

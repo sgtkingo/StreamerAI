@@ -8,9 +8,16 @@ Volba patří správci domácnosti. Aplikace sama nemigruje existující modely.
 ## Automatické nastavení
 
 V **Configuration → Agent** zobrazí **Discover** hardware serveru a dostupné
-modely. **Auto** je také v průvodci. Stáhne model, ověří odpověď a nastaví
-kontext 4 096 tokenů s vypnutým přemýšlením. Zavření stránky stahování
-nepřeruší. Úlohu lze zrušit pomocí **Cancel setup**.
+modely. **Auto** je také v průvodci. Před instalací služby nebo stažením modelu
+se zobrazí seznam chybějících souborů a celková velikost stahování. U Ollamy
+jde o odhad. U vlastních modelů nemusí být velikost známá. **Allow download**
+povolí jen zobrazené kroky. Další stahování, například při přechodu na Ollamu,
+vyžaduje nový souhlas. **Decline** nebo Esc úlohu zastaví. Bez odpovědi se
+automatické nastavení po pěti minutách čekání zruší.
+
+Pokud už jsou soubory na serveru, **Auto** rovnou ověří odpověď a nastaví
+kontext 4 096 tokenů s vypnutým přemýšlením. Zavření stránky schválené
+stahování nepřeruší. Úlohu lze zrušit pomocí **Cancel setup**.
 
 | Rodina | llama.cpp Q4_K_M | Ollama | Kdy ji Auto zvolí |
 | --- | --- | --- | --- |

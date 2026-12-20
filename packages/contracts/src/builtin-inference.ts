@@ -11,9 +11,63 @@ export function agentFamily(id: string) {
   return AGENT_FAMILIES.find((f) => f.builtin === model || f.ollama === model);
 }
 
+export interface AgentDownload {
+  action: string;
+  bytes: number | null;
+  estimated?: boolean;
+}
+
+// Ollama library manifest sizes. Mutable tags and shared layers make these estimates.
+export const OLLAMA_MODEL_BYTES: Record<AgentFamily["ollama"], number> = {
+  "qwen3:8b": 5225388164,
+  "qwen3.5:4b": 3324173934,
+  "qwen3.5:2b": 2683396812,
+};
+export function ollamaModelDownload(model: string): AgentDownload {
+  const family = AGENT_FAMILIES.find((f) => f.ollama === model.toLowerCase());
+  return {
+    action: "Download " + model + " with Ollama",
+    bytes: family ? OLLAMA_MODEL_BYTES[family.ollama] : null,
+    estimated: true,
+  };
+}
+
+export function builtinDownloads(
+  status: BuiltinInferenceStatus,
+  model: string,
+  backend: InferenceBackend,
+): AgentDownload[] {
+  const selected = status.models.find((m) => m.id === model);
+  const runtime = status.runtimeBytes[backend];
+  const downloads: AgentDownload[] = [];
+  if (runtime)
+    downloads.push({
+      action:
+        "Install llama.cpp " +
+        status.build +
+        " (" +
+        backend.toUpperCase() +
+        ")",
+      bytes: runtime,
+    });
+  if (selected && !selected.local)
+    downloads.push({
+      action: "Download " + selected.label,
+      bytes: selected.bytes,
+    });
+  return downloads;
+}
+
 export interface AutoAgentJob {
   model: string;
-  stage: "preparing" | "checking" | "ready" | "failed" | "cancelled";
+  stage:
+    | "preparing"
+    | "confirmation"
+    | "checking"
+    | "ready"
+    | "failed"
+    | "cancelled";
+  confirmation?: { id: string; downloads: AgentDownload[] };
   provider: "builtin" | "ollama" | "custom";
   message: string;
 }
@@ -41,6 +95,7 @@ export type InferenceBackend = z.infer<typeof InferenceBackendSchema>;
 export const PrepareInferenceSchema = z.strictObject({
   model: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{0,140}$/),
   backend: z.enum(["auto", "cpu", "cuda", "vulkan"]),
+  approvedBytes: z.number().int().nonnegative().optional(),
 });
 export type PrepareInference = z.infer<typeof PrepareInferenceSchema>;
 export interface BuiltinInferenceStatus {

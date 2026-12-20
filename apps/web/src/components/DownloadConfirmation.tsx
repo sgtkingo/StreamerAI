@@ -1,0 +1,103 @@
+import { useId, useLayoutEffect, useRef } from "react";
+import { createPortal } from "react-dom";
+import type { AgentDownload } from "@streamer-ai/contracts";
+
+function size(bytes: number) {
+  return bytes >= 1e9
+    ? (bytes / 1e9).toFixed(2) + " GB"
+    : (bytes / 1e6).toFixed(1) + " MB";
+}
+
+export function DownloadConfirmation({
+  downloads,
+  onDecision,
+  busy = false,
+  note,
+  error,
+}: {
+  downloads: AgentDownload[];
+  onDecision: (accepted: boolean) => void;
+  busy?: boolean;
+  note: string;
+  error?: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const description = useId();
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute("open", "");
+    return () => dialog.close?.();
+  }, []);
+  const estimated = downloads.some((d) => d.estimated);
+  const unknown = downloads.some((d) => d.bytes === null);
+  const total = downloads.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
+  return createPortal(
+    <dialog
+      ref={ref}
+      className="agent-download-dialog"
+      aria-labelledby={title}
+      aria-describedby={description}
+      aria-modal="true"
+      onKeyDown={(event) => {
+        event.stopPropagation();
+        if (event.key === "Escape") {
+          event.preventDefault();
+          if (!busy) onDecision(false);
+        }
+      }}
+      onClick={(event) => event.stopPropagation()}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!busy) onDecision(false);
+      }}
+    >
+      <h2 id={title}>Allow this download?</h2>
+      <div id={description}>
+        <p>
+          To continue, your server needs to complete{" "}
+          {downloads.length === 1 ? "this step" : "these steps"}.
+        </p>
+        <ul>
+          {downloads.map((d) => (
+            <li key={d.action}>
+              <span>{d.action}</span>
+              {downloads.length > 1 && d.bytes !== null && (
+                <strong>
+                  {d.estimated ? "≈ " : ""}
+                  {size(d.bytes)}
+                </strong>
+              )}
+            </li>
+          ))}
+        </ul>
+        <div className="agent-download-dialog__total">
+          <span>{estimated ? "Estimated download" : "Total download"}</span>
+          <strong>{unknown ? "Size unavailable" : size(total)}</strong>
+        </div>
+        <p>{note}</p>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <div className="agent-download-dialog__actions">
+        <button
+          type="button"
+          className="button button--secondary"
+          disabled={busy}
+          onClick={() => onDecision(false)}
+        >
+          Decline
+        </button>
+        <button
+          type="button"
+          className="button button--primary"
+          disabled={busy}
+          onClick={() => onDecision(true)}
+        >
+          Allow download
+        </button>
+      </div>
+    </dialog>,
+    document.body,
+  );
+}

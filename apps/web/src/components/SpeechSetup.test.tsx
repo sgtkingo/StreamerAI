@@ -83,6 +83,10 @@ it("offers retry after an interrupted download", async () => {
   await act(async () =>
     fireEvent.click(screen.getByRole("button", { name: "Try download again" })),
   );
+  expect(prepareSpeech).not.toHaveBeenCalled();
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Allow download" })),
+  );
   expect(prepareSpeech).toHaveBeenCalledOnce();
   expect(screen.getByRole("progressbar")).toBeVisible();
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -107,6 +111,13 @@ it("downloads only on click, polls during preparation, and stops polling when re
     fireEvent.click(
       screen.getByRole("button", { name: "Enable voice search" }),
     ),
+  );
+  expect(screen.getByRole("dialog")).toHaveTextContent("190.1 MB");
+  fireEvent.click(screen.getByRole("button", { name: "Decline" }));
+  expect(prepareSpeech).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Enable voice search" }));
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Allow download" })),
   );
   expect(
     screen.getByRole("progressbar", { name: "Speech model download" }),

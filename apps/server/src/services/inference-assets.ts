@@ -198,6 +198,8 @@ export async function installAssets(
       const unpack = join(stage, "runtime");
       await mkdir(unpack);
       for (const [index, asset] of packages.entries()) {
+        if (job.received + asset.bytes > job.total)
+          throw Error("Download changed");
         const path = join(stage, String(index));
         await download(asset, path, job, signal);
         job.stage = "installing";
@@ -220,6 +222,8 @@ export async function installAssets(
       await rename(unpack, runtimeDir(root, job.backend));
     }
     if (model && !regular(file)) {
+      if (job.received + model.bytes > job.total)
+        throw Error("Download changed");
       const path = join(stage, "model");
       await download(model, path, job, signal);
       signal.throwIfAborted();

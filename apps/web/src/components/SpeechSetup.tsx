@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 import { AdminIcon, AdminStatus } from "./AdminUI";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 
 const megabytes = (bytes: number) => `${(bytes / 1_000_000).toFixed(1)} MB`;
 const remainingTime = (seconds: number) =>
@@ -15,6 +16,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const [fetchError, setFetchError] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const generation = useRef(0),
     mounted = useRef(false);
   const action = useRef(0);
@@ -218,12 +220,27 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                   "The download could not finish. Check the server's internet connection and free disk space, then try again."}
               </p>
             )}
+            {confirming && (
+              <DownloadConfirmation
+                downloads={[
+                  {
+                    action: "Download the multilingual speech model",
+                    bytes: total,
+                  },
+                ]}
+                note="All paired devices will be able to use voice search on this server."
+                onDecision={(accepted) => {
+                  setConfirming(false);
+                  if (accepted) enable();
+                }}
+              />
+            )}
             <button
               type="button"
               className="button button--secondary"
               disabled={!status?.runtime || busy}
               title="Download a multilingual speech model on the server for local transcription."
-              onClick={enable}
+              onClick={() => setConfirming(true)}
             >
               <AdminIcon name="download" />
               {failed ? "Try download again" : "Enable voice search"}

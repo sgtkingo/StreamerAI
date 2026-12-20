@@ -22,7 +22,12 @@ import {
 import { useToasts } from "./ToastProvider";
 import { BuiltinSetup } from "./BuiltinSetup";
 import { ModelKeepAliveSettings } from "./ModelKeepAliveSettings";
-import { AGENT_FAMILIES, agentFamily } from "@streamer-ai/contracts";
+import {
+  AGENT_FAMILIES,
+  agentFamily,
+  ollamaModelDownload,
+} from "@streamer-ai/contracts";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 import { useLocalSetup } from "./useLocalSetup";
 import { HarnessSwitch, type useHarnessSettings } from "./HarnessSettingsPanel";
 
@@ -298,6 +303,7 @@ export function AgentBackendSettings({
   const [customUrl, setCustomUrl] = useState("");
   const [customModel, setCustomModel] = useState("");
   const [guideOpen, setGuideOpen] = useState(false);
+  const [confirmGuideDownload, setConfirmGuideDownload] = useState(false);
   const [guideStep, setGuideStep] = useState(0);
   const [guideSide, setGuideSide] = useState<Side>("local");
   const [guideTransport, setGuideTransport] = useState<Transport>("api");
@@ -1260,7 +1266,10 @@ export function AgentBackendSettings({
       "Downloading the configured Ollama model. This can take a few minutes…",
     );
     try {
-      const result = await api.pullLocalAgentModel(profileId);
+      const result = await api.pullLocalAgentModel(
+        profileId,
+        ollamaModel || "qwen3.5:4b",
+      );
       if (run !== guideScanRunRef.current) return;
       if (!result.ok)
         throw new Error("Ollama did not finish the model download.");
@@ -1778,6 +1787,30 @@ export function AgentBackendSettings({
       }}
     >
       {guideAtTop && guideButton}
+      {setup.confirmation && (
+        <DownloadConfirmation
+          key={setup.confirmation.id}
+          downloads={setup.confirmation.downloads}
+          busy={setup.answering}
+          error={setup.error}
+          onDecision={setup.respond}
+          note={
+            "Setup will verify " +
+            setup.status?.auto?.model +
+            " before activating it. Any further downloads will need your approval."
+          }
+        />
+      )}
+      {guideOpen && confirmGuideDownload && (
+        <DownloadConfirmation
+          downloads={[ollamaModelDownload(ollamaModel || "qwen3.5:4b")]}
+          note="Ollama can reuse existing files. StreamerAI will test the model after the download."
+          onDecision={(accepted) => {
+            setConfirmGuideDownload(false);
+            if (accepted) void downloadGuideModel();
+          }}
+        />
+      )}
       <div className="agent-backend__cards">
         <article
           className={`integration-block agent-backend__card ${activeLocal ? "is-active" : ""}`}
@@ -1972,7 +2005,7 @@ export function AgentBackendSettings({
             <p className="settings-note" role="status">
               {setup.pending
                 ? (setup.status?.auto?.message ?? "Checking the server…")
-                : "Auto downloads and activates a model on this server. It can install a private copy of Ollama if llama.cpp fails."}
+                : "Auto asks before downloading a model or installing software. It can try Ollama if llama.cpp fails."}
               {setup.pending && (
                 <button
                   type="button"
@@ -1996,7 +2029,9 @@ export function AgentBackendSettings({
                 value={setup.status.job.received}
               />
             )}
-          {setup.error && <p role="alert">{setup.error}</p>}
+          {setup.error && !setup.confirmation && (
+            <p role="alert">{setup.error}</p>
+          )}
           {capabilities && setup.status && (
             <p>
               llama.cpp {setup.status.build} ·{" "}
@@ -2719,7 +2754,7 @@ export function AgentBackendSettings({
                         <button
                           className="button button--secondary"
                           type="button"
-                          onClick={() => void downloadGuideModel()}
+                          onClick={() => setConfirmGuideDownload(true)}
                         >
                           ↓ Download model with Ollama
                         </button>

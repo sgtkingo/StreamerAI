@@ -4,6 +4,8 @@ import type {
   PrepareInference,
 } from "@streamer-ai/contracts";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
+import { builtinDownloads } from "@streamer-ai/contracts";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 
 function size(bytes: number) {
   return bytes >= 1073741824
@@ -28,6 +30,7 @@ export function BuiltinSetup({
   );
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const job = status?.job;
   const working =
     !!job && ["downloading", "installing", "checking"].includes(job.stage);
@@ -70,7 +73,11 @@ export function BuiltinSetup({
     setError("");
     try {
       const result = await (action === "prepare"
-        ? api.prepareInference!({ model, backend })
+        ? api.prepareInference!({
+            model,
+            backend: target ?? backend,
+            approvedBytes: bytes,
+          })
         : action === "cancel"
           ? api.cancelInference!()
           : api.getBuiltinInference!());
@@ -81,12 +88,22 @@ export function BuiltinSetup({
       setPending(false);
     }
   };
-  const bytes =
-    (target ? (status?.runtimeBytes[target] ?? 0) : 0) +
-    (selected && !selected.local ? selected.bytes : 0);
+  const downloads =
+    status && target ? builtinDownloads(status, model, target) : [];
+  const bytes = downloads.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
   return (
     <div className="agent-backend__settings">
       <strong>StreamerAI Inference</strong>
+      {confirming && (
+        <DownloadConfirmation
+          downloads={downloads}
+          note="The server will verify the model after downloading. This may briefly interrupt local AI."
+          onDecision={(accepted) => {
+            setConfirming(false);
+            if (accepted) void request("prepare");
+          }}
+        />
+      )}
       {error && <p role="alert">{error}</p>}
       {status && (
         <>
@@ -208,7 +225,11 @@ export function BuiltinSetup({
                     className="button button--secondary"
                     title="Download missing files and verify that the server can generate a structured answer."
                     disabled={pending || !selected || !api.prepareInference}
-                    onClick={() => void request("prepare")}
+                    onClick={() =>
+                      downloads.length
+                        ? setConfirming(true)
+                        : void request("prepare")
+                    }
                   >
                     {ready
                       ? "Verify again"

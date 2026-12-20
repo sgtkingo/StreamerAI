@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import {
   agentFamily,
+  builtinDownloads,
+  type AgentDownload,
   type AgentFamily,
   type AutoAgentJob,
 } from "@streamer-ai/contracts";
@@ -26,6 +29,7 @@ export class AutoAgentSetup {
   private controller?: AbortController;
   private pending?: Promise<void>;
   private closed = false;
+  private answer?: (accepted: boolean) => void;
   constructor(private readonly deps: AutoSetupDependencies) {}
   get status() {
     return this.job;
@@ -35,6 +39,40 @@ export class AutoAgentSetup {
   }
   cancel() {
     this.controller?.abort();
+  }
+  respond(id: string, accepted: boolean) {
+    if (!this.answer || this.job?.confirmation?.id !== id) return false;
+    this.answer(accepted);
+    return true;
+  }
+  private async confirm(
+    job: AutoAgentJob,
+    signal: AbortSignal,
+    downloads: AgentDownload[],
+  ) {
+    signal.throwIfAborted();
+    if (!downloads.length) return;
+    const previous = job.message;
+    job.stage = "confirmation";
+    job.message = "Waiting for download approval…";
+    job.confirmation = { id: randomUUID(), downloads };
+    await new Promise<void>((resolve) => {
+      const abort = () => finish(false);
+      const timer = setTimeout(abort, 5 * 60_000);
+      const finish = (accepted: boolean) => {
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        this.answer = undefined;
+        delete job.confirmation;
+        if (!accepted) this.cancel();
+        resolve();
+      };
+      this.answer = finish;
+      signal.addEventListener("abort", abort, { once: true });
+    });
+    signal.throwIfAborted();
+    job.stage = "preparing";
+    job.message = previous;
   }
   async close() {
     this.closed = true;
@@ -89,10 +127,22 @@ export class AutoAgentSetup {
       job.model = family.builtin;
       job.message =
         "Preparing and verifying " + family.name + " with llama.cpp…";
+      const model = status.models.find((m) => m.id === family.builtin);
+      if (!model) throw Error("Missing model information");
+      const backend = model.recommendedBackend;
+      const downloads = builtinDownloads(status, model.id, backend);
+      await this.confirm(job, signal, downloads);
       let verified = false;
       try {
         verified = await this.deps.builtin.verify(
-          { model: family.builtin, backend: "auto" },
+          {
+            model: family.builtin,
+            backend,
+            approvedBytes: downloads.reduce(
+              (sum, d) => sum + (d.bytes ?? 0),
+              0,
+            ),
+          },
           signal,
         );
       } catch {
@@ -107,9 +157,14 @@ export class AutoAgentSetup {
     job.message = "Checking Ollama on this server…";
     let ok = false;
     try {
-      await this.deps.ollama.prepare(family.ollama, signal, (message) => {
-        job.message = message;
-      });
+      await this.deps.ollama.prepare(
+        family.ollama,
+        signal,
+        (message) => {
+          job.message = message;
+        },
+        (downloads) => this.confirm(job, signal, downloads),
+      );
       signal.throwIfAborted();
       job.stage = "checking";
       job.message = "Testing " + family.ollama + " with Ollama…";

@@ -1,12 +1,16 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process";
-import { createReadStream, createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { createZstdDecompress } from "node:zlib";
-import type { AgentFamily } from "@streamer-ai/contracts";
+import {
+  ollamaModelDownload,
+  type AgentDownload,
+  type AgentFamily,
+} from "@streamer-ai/contracts";
 import { download, regular } from "./inference-assets.js";
 import { SERVER_OLLAMA_ORIGIN } from "./ollama-setup.js";
 
@@ -39,13 +43,28 @@ export class ManagedOllama {
     this.dir = join(root, "ollama-" + version);
     this.binary = join(this.dir, windows ? "ollama.exe" : "bin/ollama");
   }
-  private async install(signal: AbortSignal) {
+  private async install(
+    signal: AbortSignal,
+    model: AgentFamily["ollama"],
+    confirm: (downloads: AgentDownload[]) => Promise<void>,
+  ) {
     if (
       process.arch !== "x64" ||
       !["linux", "win32"].includes(process.platform)
     )
       throw Error("Unsupported platform");
-    if (regular(this.binary)) return;
+    if (regular(this.binary)) return false;
+    // A fresh private store needs both downloads. Check existing stores via
+    // /api/tags after startup before asking for a missing model.
+    const newStore = !existsSync(join(this.root, "ollama-models"));
+    await confirm([
+      {
+        action: "Install and start a private Ollama " + version + " service",
+        bytes: archive.bytes,
+      },
+      ...(newStore ? [ollamaModelDownload(model)] : []),
+    ]);
+    signal.throwIfAborted();
     await mkdir(this.root, { recursive: true, mode: 0o700 });
     const stage = await mkdtemp(join(this.root, ".ollama-"));
     try {
@@ -84,6 +103,7 @@ export class ManagedOllama {
         throw Error("Missing Ollama");
       signal.throwIfAborted();
       await rename(dest, this.dir);
+      return newStore;
     } finally {
       await rm(stage, { recursive: true, force: true, maxRetries: 3 });
     }
@@ -144,11 +164,13 @@ export class ManagedOllama {
     model: AgentFamily["ollama"],
     signal: AbortSignal,
     notify: (message: string) => void,
+    confirm: (downloads: AgentDownload[]) => Promise<void>,
   ) {
     let models = await this.models(signal);
+    let modelApproved = false;
     if (!models) {
       notify("Preparing the private Ollama runtime on this server…");
-      await this.install(signal);
+      modelApproved = await this.install(signal, model, confirm);
       signal.throwIfAborted();
       this.start();
       for (let i = 0; i < 60 && !models && this.child; i++) {
@@ -158,6 +180,8 @@ export class ManagedOllama {
     }
     if (!models) throw Error("Ollama unavailable");
     if (!models.includes(model)) {
+      if (!modelApproved) await confirm([ollamaModelDownload(model)]);
+      signal.throwIfAborted();
       notify("Downloading " + model + " in Ollama…");
       const response = await fetch(SERVER_OLLAMA_ORIGIN + "/api/pull", {
         method: "POST",

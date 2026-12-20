@@ -34,6 +34,13 @@ describe("guide Ollama model download", () => {
       baseUrl: "http://127.0.0.1:11434",
     });
 
+    const stale = await app.inject({
+      method: "POST",
+      url: "/api/v1/inference/agent/pull",
+      payload: { profileId: "default", expectedModel: "qwen3.5:2b" },
+    });
+    expect(stale.statusCode).toBe(409);
+    expect(fetcher).not.toHaveBeenCalled();
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/inference/agent/pull",

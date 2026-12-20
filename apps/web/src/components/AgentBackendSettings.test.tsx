@@ -169,6 +169,7 @@ describe("AgentBackendSettings", () => {
       message: "Setup",
     };
     let finished = false;
+    let started = false;
     vi.mocked(api.getAgentSelection).mockImplementation(async () =>
       finished ? selected : initial,
     );
@@ -177,6 +178,17 @@ describe("AgentBackendSettings", () => {
       provider: "builtin" as const,
       model: "qwen3.5-2b",
       message: "Ready",
+    };
+    const waiting = {
+      ...ready,
+      stage: "confirmation" as const,
+      confirmation: {
+        id: "request-1",
+        downloads: [
+          { action: "Install llama.cpp (CUDA)", bytes: 500000000 },
+          { action: "Download Mini", bytes: 1500000000 },
+        ],
+      },
     };
     api.getBuiltinInference = vi.fn().mockImplementation(async () => ({
       build: "test",
@@ -195,13 +207,17 @@ describe("AgentBackendSettings", () => {
       ],
       runtimeBytes: { cuda: 0 },
       job: null,
-      auto: finished ? ready : null,
+      auto: finished ? ready : started ? waiting : null,
       running: null,
       pending: 0,
     }));
     api.startAutoAgent = vi.fn().mockImplementation(async () => {
+      started = true;
+      return waiting;
+    });
+    api.confirmAutoAgent = vi.fn().mockImplementation(async () => {
       finished = true;
-      return ready;
+      return { ok: true };
     });
     const onChanged = vi.fn();
     render(
@@ -244,6 +260,20 @@ describe("AgentBackendSettings", () => {
       await screen.findByRole("button", { name: /Auto · Set up/ }),
     );
     expect(api.startAutoAgent).toHaveBeenCalledWith({ profileId: "default" });
+    const dialog = await screen.findByRole("dialog", {
+      name: "Allow this download?",
+    });
+    expect(dialog).toHaveTextContent("Install llama.cpp (CUDA)");
+    expect(dialog).toHaveTextContent("Download Mini");
+    expect(dialog).toHaveTextContent("2.00 GB");
+    expect(onChanged).not.toHaveBeenCalledWith(true);
+    await user.click(
+      within(dialog).getByRole("button", { name: "Allow download" }),
+    );
+    expect(api.confirmAutoAgent).toHaveBeenCalledWith({
+      id: "request-1",
+      accepted: true,
+    });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
     expect(local.getByLabelText("Model family")).toHaveValue("qwen3.5-2b");
     expect(api.setAgentSelection).not.toHaveBeenCalled();
@@ -342,7 +372,7 @@ describe("AgentBackendSettings", () => {
       backends: ["cpu" as const, "cuda" as const],
       recommendedModel: model.id,
       models: [model],
-      runtimeBytes: { cpu: 0, cuda: 0 },
+      runtimeBytes: { cpu: 0, cuda: 400000000 },
       job: null,
       running: null,
       pending: 0,
@@ -356,11 +386,19 @@ describe("AgentBackendSettings", () => {
     expect(await screen.findByLabelText("GGUF model")).toHaveValue(model.id);
     const save = screen.getByRole("button", { name: "Save agent preference" });
     expect(save).toBeDisabled();
+    await user.click(
+      screen.getByRole("button", { name: "Download and verify" }),
+    );
+    expect(screen.getByRole("dialog")).toHaveTextContent("400.0 MB");
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("Download Test");
+    await user.click(screen.getByRole("button", { name: "Decline" }));
+    expect(api.prepareInference).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByLabelText("Compute backend"), "cpu");
     await user.click(screen.getByRole("button", { name: "Verify model" }));
     expect(api.prepareInference).toHaveBeenCalledWith({
       model: model.id,
       backend: "cpu",
+      approvedBytes: 0,
     });
     expect(api.setAgentSelection).not.toHaveBeenCalled();
     await waitFor(() => expect(save).toBeEnabled());
@@ -1377,8 +1415,20 @@ describe("AgentBackendSettings", () => {
     await user.click(
       screen.getByRole("button", { name: /Download model with Ollama/ }),
     );
+    const dialog = screen.getByRole("dialog", { name: "Allow this download?" });
+    expect(dialog).toHaveTextContent("Estimated download");
+    expect(dialog).toHaveTextContent("3.32 GB");
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    expect(api.pullLocalAgentModel).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: /Download model with Ollama/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "Allow download" }));
     expect(await screen.findByText("Agent confirmed")).toBeInTheDocument();
-    expect(api.pullLocalAgentModel).toHaveBeenCalledWith("viewer-2");
+    expect(api.pullLocalAgentModel).toHaveBeenCalledWith(
+      "viewer-2",
+      "qwen3.5:4b",
+    );
     expect(api.verifyOllamaModel).toHaveBeenCalledWith({
       profileId: "viewer-2",
       model: "qwen3.5:4b",

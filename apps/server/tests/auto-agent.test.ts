@@ -10,6 +10,7 @@ import {
   type AutoSetupDependencies,
 } from "../src/services/auto-agent.js";
 import { recommendedFamily } from "../src/services/builtin-inference.js";
+import { ManagedOllama } from "../src/services/managed-ollama.js";
 import {
   recommendCliModel,
   codexSchema,
@@ -26,10 +27,17 @@ function fixture() {
   const status: BuiltinInferenceStatus = {
     build: "test",
     backends: ["cpu", "cuda"],
-    runtimeBytes: {},
+    runtimeBytes: { cuda: 0 },
     hardware: { gpu: "GPU", vramMiB: 8000, ramMiB: 16000 },
     recommendedModel: "qwen3-8b",
-    models: [],
+    models: AGENT_FAMILIES.map((f) => ({
+      id: f.builtin,
+      label: f.name,
+      bytes: 4000000000,
+      local: true,
+      backend: null,
+      recommendedBackend: "cuda",
+    })),
     pending: 0,
     job: null,
     running: null,
@@ -40,7 +48,12 @@ function fixture() {
       verify: vi.fn(async () => true),
       busy: false,
     },
-    ollama: { prepare: vi.fn(async () => {}), close: vi.fn() },
+    ollama: {
+      prepare: vi.fn<AutoSetupDependencies["ollama"]["prepare"]>(
+        async () => {},
+      ),
+      close: vi.fn(),
+    },
     activate: vi.fn(async () => {}),
     checkOllama: vi.fn(async () => true),
     checkCustom: vi.fn(async (): Promise<string | null> => "user-model"),
@@ -51,7 +64,7 @@ function fixture() {
     await setup.close();
     return setup.status;
   };
-  return { deps, setup, finish };
+  return { deps, setup, finish, status };
 }
 describe("Automatic local setup", () => {
   it.each([
@@ -87,6 +100,121 @@ describe("Automatic local setup", () => {
     expect(deps.activate).toHaveBeenCalledWith("viewer", "builtin", "qwen3-8b");
     expect(deps.ollama.prepare).not.toHaveBeenCalled();
   });
+  it("uses a separate, single-use approval for fallback and stops on refusal", async () => {
+    const { deps, setup, finish, status } = fixture();
+    status.models[0]!.local = false;
+    deps.builtin.verify.mockResolvedValue(false);
+    deps.ollama.prepare.mockImplementation(
+      async (_model, _signal, _notify, confirm) => {
+        await confirm([{ action: "Download in Ollama", bytes: 5000000000 }]);
+      },
+    );
+    const job = setup.start("viewer");
+    await vi.waitFor(() => expect(job.stage).toBe("confirmation"));
+    expect(job.confirmation?.downloads).toEqual([
+      { action: "Download Large", bytes: 4000000000 },
+    ]);
+    expect(deps.builtin.verify).not.toHaveBeenCalled();
+    const id = job.confirmation!.id;
+    expect(setup.respond(id, true)).toBe(true);
+    expect(setup.respond(id, true)).toBe(false);
+    await vi.waitFor(() =>
+      expect(job.confirmation?.downloads[0]?.action).toBe("Download in Ollama"),
+    );
+    expect(setup.respond(id, true)).toBe(false);
+    expect(setup.respond(job.confirmation!.id, false)).toBe(true);
+    expect((await finish())?.stage).toBe("cancelled");
+    expect(deps.checkOllama).not.toHaveBeenCalled();
+    expect(deps.checkCustom).not.toHaveBeenCalled();
+    expect(deps.activate).not.toHaveBeenCalled();
+  });
+  it("cancels unanswered prompts after five minutes", async () => {
+    const { deps, setup, status } = fixture();
+    status.runtimeBytes.cuda = 1000000000;
+    vi.useFakeTimers();
+    try {
+      const job = setup.start("viewer");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(job.stage).toBe("confirmation");
+      await vi.advanceTimersByTimeAsync(300000);
+      expect(job.stage).toBe("cancelled");
+      expect(job.confirmation).toBeUndefined();
+      expect(deps.builtin.verify).not.toHaveBeenCalled();
+      expect(deps.ollama.prepare).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+      await setup.close();
+    }
+  });
+  it.runIf(
+    process.arch === "x64" && ["win32", "linux"].includes(process.platform),
+  )(
+    "lists the private service and model together before a fresh Ollama installation",
+    async () => {
+      const fetcher = vi
+        .spyOn(globalThis, "fetch")
+        .mockRejectedValue(Error("offline"));
+      try {
+        const ollama = new ManagedOllama("missing-ollama-store");
+        const confirm = vi.fn().mockRejectedValue(Error("declined"));
+        await expect(
+          ollama.prepare(
+            "qwen3.5:4b",
+            new AbortController().signal,
+            vi.fn(),
+            confirm,
+          ),
+        ).rejects.toThrow("declined");
+        expect(confirm).toHaveBeenCalledWith([
+          {
+            action: expect.stringMatching(/Install.*Ollama/),
+            bytes: expect.any(Number),
+          },
+          {
+            action: "Download qwen3.5:4b with Ollama",
+            bytes: 3324173934,
+            estimated: true,
+          },
+        ]);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+      } finally {
+        fetcher.mockRestore();
+      }
+    },
+  );
+  it.each([true, false])(
+    "asks only for a missing model on a running Ollama server (present: %s)",
+    async (present) => {
+      const model = "qwen3.5:2b";
+      const fetcher = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(
+          Response.json({ models: present ? [{ name: model }] : [] }),
+        )
+        .mockResolvedValueOnce(Response.json({ status: "success" }));
+      try {
+        const ollama = new ManagedOllama("missing-ollama-store");
+        const confirm = vi.fn(async () => {
+          expect(fetcher).toHaveBeenCalledTimes(1);
+        });
+        await ollama.prepare(
+          model,
+          new AbortController().signal,
+          vi.fn(),
+          confirm,
+        );
+        expect(confirm).toHaveBeenCalledTimes(present ? 0 : 1);
+        expect(fetcher).toHaveBeenCalledTimes(present ? 1 : 2);
+        if (!present)
+          expect(fetcher).toHaveBeenLastCalledWith(
+            expect.stringMatching(/api\/pull$/),
+            expect.objectContaining({ method: "POST" }),
+          );
+      } finally {
+        fetcher.mockRestore();
+      }
+    },
+  );
   it("prepares and tests Ollama when the runtime fails", async () => {
     const { deps, setup, finish } = fixture();
     deps.builtin.verify.mockRejectedValue(Error("unsupported"));
@@ -98,6 +226,7 @@ describe("Automatic local setup", () => {
     expect(deps.ollama.prepare).toHaveBeenCalledWith(
       "qwen3:8b",
       expect.any(AbortSignal),
+      expect.any(Function),
       expect.any(Function),
     );
     expect(deps.checkOllama).toHaveBeenCalledWith(

@@ -165,6 +165,25 @@ export function registerInferenceRoutes(
       });
     }
   });
+  app.post("/api/v1/admin/inference/auto/confirm", async (request, reply) => {
+    const body = request.body as
+      { id?: unknown; accepted?: unknown } | undefined;
+    if (typeof body?.id !== "string" || typeof body.accepted !== "boolean")
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_CONFIRMATION",
+          message: "Choose whether to allow this download.",
+        },
+      });
+    if (!automatic.respond(body.id, body.accepted))
+      return reply.code(409).send({
+        error: {
+          code: "CONFIRMATION_EXPIRED",
+          message: "This confirmation is no longer active. Check setup status.",
+        },
+      });
+    return { ok: true };
+  });
   let recommending = false;
   app.post("/api/v1/admin/inference/recommend", async (request, reply) => {
     const provider = (request.body as { provider?: unknown } | undefined)
@@ -238,6 +257,14 @@ export function registerInferenceRoutes(
         .send(await dependencies.builtin.prepare(parsed.data));
     } catch (error) {
       const busy = error instanceof Error && error.message === "Busy";
+      if (error instanceof Error && error.message === "Download changed")
+        return reply.code(409).send({
+          error: {
+            code: "DOWNLOAD_CHANGED",
+            message:
+              "Required downloads changed. Refresh the model list and try again.",
+          },
+        });
       return reply.code(busy ? 409 : 400).send({
         error: {
           code: busy ? "INFERENCE_BUSY" : "INVALID_INFERENCE",
@@ -814,6 +841,17 @@ export function registerInferenceRoutes(
     // or make the server send a request to an arbitrary address.
     const config =
       dependencies.configForProfile?.(profileId) ?? dependencies.config;
+    const expectedModel = (
+      request.body as { expectedModel?: unknown } | undefined
+    )?.expectedModel;
+    if (expectedModel !== undefined && expectedModel !== config.model)
+      return reply.code(409).send({
+        error: {
+          code: "DOWNLOAD_CHANGED",
+          message:
+            "The configured Ollama model changed. Scan again before downloading.",
+        },
+      });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10 * 60_000);
     try {

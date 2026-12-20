@@ -467,6 +467,10 @@ export interface StreamerApi {
     provider?: "builtin" | "ollama";
     model?: string;
   }): Promise<AutoAgentJob>;
+  confirmAutoAgent?(input: {
+    id: string;
+    accepted: boolean;
+  }): Promise<{ ok: boolean }>;
   recommendCli?(provider: "codex" | "claude"): Promise<CliRecommendation>;
   prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
   cancelInference?(): Promise<BuiltinInferenceStatus>;
@@ -818,6 +822,7 @@ export interface StreamerApi {
   }): Promise<{ ok: boolean; model: string; message: string }>;
   pullLocalAgentModel(
     profileId?: string,
+    expectedModel?: string,
   ): Promise<{ ok: boolean; model: string }>;
   discoverLocalAgents(profileId?: string): Promise<LocalAgentDiscovery>;
   getInferenceResidency(
@@ -1423,6 +1428,11 @@ export const apiClient: StreamerApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  confirmAutoAgent: (input) =>
+    request<{ ok: boolean }>("/admin/inference/auto/confirm", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   recommendCli: (provider) =>
     request<CliRecommendation>("/admin/inference/recommend", {
       method: "POST",
@@ -2000,10 +2010,10 @@ export const apiClient: StreamerApi = {
       "/inference/agent/verify",
       { method: "POST", body: JSON.stringify(input) },
     ),
-  pullLocalAgentModel: (profileId = "default") =>
+  pullLocalAgentModel: (profileId = "default", expectedModel) =>
     request<{ ok: boolean; model: string }>("/inference/agent/pull", {
       method: "POST",
-      body: JSON.stringify({ profileId }),
+      body: JSON.stringify({ profileId, expectedModel }),
     }),
   discoverLocalAgents: (profileId = "default") =>
     request<LocalAgentDiscovery>("/inference/discover", {

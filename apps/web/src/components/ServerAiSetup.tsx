@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useToasts } from "./ToastProvider";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 
 interface AiSetupStatus {
   runtime: "ready" | "installed-not-running" | "missing" | "unavailable";
@@ -47,7 +48,7 @@ export function ServerAiSetup({
   onUseLocalModel?: (model: string) => Promise<void>;
 }) {
   const [status, setStatus] = useState<AiSetupStatus | null>(null);
-  const [consent, setConsent] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const [showInstall, setShowInstall] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -215,27 +216,38 @@ export function ServerAiSetup({
                 installing.
               </p>
             )}
-            <label>
-              <input
-                type="checkbox"
-                checked={consent}
-                onChange={(event) => setConsent(event.target.checked)}
-              />{" "}
-              Download the recommended model on this server.
-            </label>
+            {confirming && (
+              <DownloadConfirmation
+                downloads={[
+                  {
+                    action: "Download " + status.model.name + " with Ollama",
+                    bytes: status.resources.estimatedModelBytes,
+                    estimated: true,
+                  },
+                ]}
+                note={
+                  "Keep at least " +
+                  gib(status.resources.recommendedFreeDiskBytes) +
+                  " GiB free on the server for local AI setup."
+                }
+                onDecision={(accepted) => {
+                  setConfirming(false);
+                  if (accepted)
+                    void act(async () => {
+                      await request("/model", {
+                        confirm: "download-recommended-local-model",
+                      });
+                      await refresh();
+                    });
+                }}
+              />
+            )}
             <div className="deployment-actions">
               <button
                 className="button button--secondary"
-                disabled={busy || !consent}
+                disabled={busy}
                 type="button"
-                onClick={() =>
-                  void act(async () => {
-                    await request("/model", {
-                      confirm: "download-recommended-local-model",
-                    });
-                    await refresh();
-                  })
-                }
+                onClick={() => setConfirming(true)}
               >
                 {busy ? "Preparing…" : "Download local model"}
               </button>
