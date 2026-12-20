@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.28.1 (2026-12-20)
+
 ### Improved
 
 - Profile and household settings now explain what each option does, who it
