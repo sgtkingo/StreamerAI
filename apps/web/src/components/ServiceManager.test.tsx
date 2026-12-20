@@ -92,6 +92,44 @@ function openServices(
   return { user, manage, onCloud };
 }
 
+it("keeps Marketplace action names accessible alongside distinct icons", async () => {
+  const { user } = openServices({
+    ...catalog,
+    planned: [plan],
+    bundled: [
+      localFolders,
+      {
+        ...localFolders,
+        id: "ftp",
+        name: "FTP",
+        installed: false,
+        preinstalled: false,
+      },
+    ],
+  });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const panel = within(
+    await screen.findByRole("tabpanel", { name: "Marketplace" }),
+  );
+  const icons = new Set<string>();
+  for (const [service, action] of [
+    [offer.manifest.name, "Install"],
+    ["FTP", "Install"],
+    [plan.name, "Reserve"],
+    [localFolders.name, localFolders.connected ? "Settings" : "Set up"],
+  ] as const) {
+    const button = within(
+      await panel.findByRole("article", { name: service }),
+    ).getByRole("button", { name: action });
+    const path = button
+      .querySelector('svg[aria-hidden="true"] path')
+      ?.getAttribute("d");
+    expect(path).toBeTruthy();
+    icons.add(path!);
+  }
+  expect(icons.size).toBe(4);
+});
+
 it("filters planned services in Marketplace and reserves only with owner confirmation", async () => {
   const { user, manage } = openServices({ ...catalog, planned: [plan] });
   await user.click(screen.getByRole("tab", { name: "Marketplace" }));

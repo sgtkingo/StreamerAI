@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { InstalledPlugin, PluginRepository } from "../api/plugins";
 import type { PluginControls } from "./PluginCards";
-import { AdminNote, AdminStatus } from "./AdminUI";
+import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 
 const labels = {
   unconfigured: "Signing key missing",
@@ -73,6 +73,7 @@ export function PluginRepositories({
                   void perform({ action: "refresh", repo: entry.id })
                 }
               >
+                <AdminIcon name="updates" />
                 Refresh {entry.id}
               </button>
             )}
@@ -96,6 +97,7 @@ export function PluginRepositories({
                         setRemoving("");
                     }}
                   >
+                    <AdminIcon name="trash" />
                     Confirm removal
                   </button>
                   <button
@@ -103,6 +105,7 @@ export function PluginRepositories({
                     disabled={busy}
                     onClick={() => setRemoving("")}
                   >
+                    <AdminIcon name="close" />
                     Cancel
                   </button>
                 </>
@@ -112,6 +115,7 @@ export function PluginRepositories({
                   disabled={busy}
                   onClick={() => setRemoving(entry.id)}
                 >
+                  <AdminIcon name="trash" />
                   Remove {entry.id}
                 </button>
               ))}
@@ -194,6 +198,7 @@ export function PluginRepositories({
               !trust || busy || !repo.trim() || !url.trim() || !publicKey.trim()
             }
           >
+            <AdminIcon name="install" />
             Add repository
           </button>
         </div>

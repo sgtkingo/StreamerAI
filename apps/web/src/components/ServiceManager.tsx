@@ -410,6 +410,7 @@ export function ServiceManager({
                       )}
                       <div className="integration-block__actions">
                         <button type="button" onClick={dismissLink}>
+                          <AdminIcon name="back" />
                           Show all services
                         </button>
                       </div>

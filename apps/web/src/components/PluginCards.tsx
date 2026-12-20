@@ -6,7 +6,7 @@ import type {
   PluginAction,
   PluginOffer,
 } from "../api/plugins";
-import { AdminNote, AdminStatus } from "./AdminUI";
+import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 import {
   isAccountService,
   isOfficialRelease,
@@ -69,6 +69,7 @@ function Reservation({
             disabled={busy}
             onClick={() => void perform({ action: "cancel-reservation", id })}
           >
+            <AdminIcon name="close" />
             Cancel reservation
           </button>
         </div>
@@ -82,6 +83,7 @@ function Reservation({
           disabled={busy}
           onClick={() => setConfirming(true)}
         >
+          <AdminIcon name="reserve" />
           Reserve
         </button>
       </div>
@@ -107,6 +109,7 @@ function Reservation({
             if (await perform({ action: "reserve", id })) setConfirming(false);
           }}
         >
+          <AdminIcon name="check" />
           Confirm reservation
         </button>
         <button
@@ -114,6 +117,7 @@ function Reservation({
           disabled={busy}
           onClick={() => setConfirming(false)}
         >
+          <AdminIcon name="close" />
           Cancel
         </button>
       </div>
@@ -269,6 +273,7 @@ function BundledCard({
               disabled={busy}
               onClick={() => void confirm()}
             >
+              <AdminIcon name={installed ? "trash" : "check"} />
               Confirm {label.toLowerCase()}
             </button>
             <button
@@ -276,6 +281,7 @@ function BundledCard({
               disabled={busy}
               onClick={() => setConfirming(false)}
             >
+              <AdminIcon name="close" />
               Cancel
             </button>
           </div>
@@ -284,6 +290,7 @@ function BundledCard({
         <div className="integration-block__actions">
           {installed && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
+              <AdminIcon name="settings" />
               {connected ? "Settings" : "Set up"}
             </button>
           )}
@@ -294,6 +301,7 @@ function BundledCard({
               className={installed ? "integration-block__remove" : undefined}
               onClick={() => setConfirming(true)}
             >
+              <AdminIcon name={installed ? "trash" : "install"} />
               {label}
             </button>
           )}
@@ -460,6 +468,7 @@ function PluginCard({
               disabled={busy}
               onClick={() => void confirm()}
             >
+              <AdminIcon name={review === "Uninstall" ? "trash" : "check"} />
               Confirm {review.toLowerCase()}
             </button>
             <button
@@ -467,6 +476,7 @@ function PluginCard({
               disabled={busy}
               onClick={() => setReview(null)}
             >
+              <AdminIcon name="close" />
               Cancel
             </button>
           </div>
@@ -475,6 +485,7 @@ function PluginCard({
         <div className="integration-block__actions">
           {canSetUp && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
+              <AdminIcon name="settings" />
               Connection settings
             </button>
           )}
@@ -489,6 +500,7 @@ function PluginCard({
                       void perform({ action: "disable", ...identity })
                     }
                   >
+                    <AdminIcon name="pause" />
                     Disable
                   </button>
                 ) : (
@@ -497,6 +509,7 @@ function PluginCard({
                     disabled={busy}
                     onClick={() => setReview("Enable")}
                   >
+                    <AdminIcon name="power" />
                     Enable
                   </button>
                 ))}
@@ -506,6 +519,7 @@ function PluginCard({
                   disabled={busy}
                   onClick={() => setReview("Roll back")}
                 >
+                  <AdminIcon name="backups" />
                   Roll back
                 </button>
               )}
@@ -515,6 +529,7 @@ function PluginCard({
                 disabled={busy}
                 onClick={() => setReview("Uninstall")}
               >
+                <AdminIcon name="trash" />
                 Uninstall
               </button>
             </>
@@ -524,6 +539,7 @@ function PluginCard({
               disabled={busy}
               onClick={() => setReview(status)}
             >
+              <AdminIcon name={status === "Install" ? "download" : "updates"} />
               {status}
             </button>
           ) : (

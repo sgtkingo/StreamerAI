@@ -93,6 +93,7 @@ export function MarketplaceLauncher({
             setPaste(!paste);
           }}
         >
+          <AdminIcon name="link" />
           Open installation link
         </button>
       </div>
@@ -140,6 +141,7 @@ export function MarketplaceLauncher({
           )}
           <div className="integration-block__actions">
             <button type="submit" disabled={busy}>
+              <AdminIcon name="check" />
               Review link
             </button>
           </div>
