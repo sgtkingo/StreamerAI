@@ -205,3 +205,209 @@ describe("owner-installed packages", () => {
     });
   });
 });
+
+describe("official service reservations", () => {
+  const reserve = { action: "reserve", id: "opensubtitles" };
+  const pending = { id: reserve.id, reserved: true, released: false };
+
+  it("fulfills trusted server bundles once when a new server version ships them", async () => {
+    const { manager, restart, transport } = setup();
+    await manager.act({ action: "reserve", id: "google-drive" });
+    const bundle = {
+      id: "google-drive",
+      category: "sync",
+      publisher: "community",
+      version: "2.0.0",
+      installed: false,
+    };
+    const bundles = { list: () => [bundle], apply: vi.fn(() => true) };
+    restart().reconcileBundles(bundles);
+    expect(bundles.apply).not.toHaveBeenCalled();
+    bundle.publisher = "official";
+    restart().reconcileBundles(bundles);
+    restart().reconcileBundles(bundles);
+    expect(bundles.apply).toHaveBeenCalledExactlyOnceWith({
+      action: "install-bundled",
+      id: "google-drive",
+      version: "2.0.0",
+    });
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it("only accepts known, unreleased plans and persists cancellation without a download", async () => {
+    const { manager, restart, transport, options } = setup();
+    expect(manager.snapshot().planned.map((item) => item.id)).toEqual([
+      "imdb",
+      "csfd",
+      "opensubtitles",
+      "titulky-com",
+      "brave-search",
+      "google-search",
+      "google-drive",
+    ]);
+    await expect(manager.act({ ...reserve, id: "ftp" })).rejects.toMatchObject({
+      code: "PLUGIN_INVALID_REQUEST",
+    });
+    await expect(manager.act({ ...reserve, repo: "other" })).rejects.toThrow();
+    await manager.act(reserve);
+    await expect(manager.act(reserve)).rejects.toThrow();
+    expect(restart().snapshot().planned).toContainEqual(
+      expect.objectContaining(pending),
+    );
+    await restart().act({ action: "cancel-reservation", id: reserve.id });
+    expect(
+      restart()
+        .snapshot()
+        .planned.some((item) => item.reserved),
+    ).toBe(false);
+    expect(transport).not.toHaveBeenCalled();
+    options.officialKey = undefined;
+    await expect(restart().act(reserve)).rejects.toMatchObject({
+      code: "PLUGIN_UNAVAILABLE",
+    });
+  });
+
+  it("installs the first matching signed release once, then leaves updates and removal to the owner", async () => {
+    vi.useFakeTimers();
+    const { manager, restart, transport, pkg, entry, envelope, catalog } =
+      setup();
+    pkg.manifest.id = reserve.id;
+    await manager.act(reserve);
+    const live = restart();
+    const release = () =>
+      transport.mockResolvedValueOnce(
+        Buffer.from(
+          JSON.stringify(envelope([{ ...entry(), publisher: "official" }])),
+        ),
+      );
+    try {
+      live.start();
+      await vi.advanceTimersByTimeAsync(3001);
+      expect(live.snapshot().installed).toEqual([]);
+      expect(live.snapshot().available).toEqual([]);
+      catalog.revision++;
+      release();
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+      expect(live.snapshot().installed[0]).toMatchObject({
+        publisher: "official",
+        enabled: true,
+      });
+      expect(
+        restart()
+          .snapshot()
+          .planned.some((item) => item.id === reserve.id),
+      ).toBe(false);
+      expect(transport).toHaveBeenCalledTimes(3);
+      await vi.advanceTimersByTimeAsync(15 * 60 * 1000);
+      expect(transport).toHaveBeenCalledTimes(3);
+      pkg.manifest.version = "2.0.0";
+      catalog.revision++;
+      release();
+      await live.act(refresh);
+      expect(live.snapshot().installed[0]?.manifest.version).toBe("1.0.0");
+      await live.act(change(live, "uninstall"));
+      release();
+      await live.act(refresh);
+      expect(live.snapshot().installed).toEqual([]);
+      await expect(live.act(reserve)).rejects.toThrow();
+    } finally {
+      live.close();
+      vi.useRealTimers();
+    }
+  });
+
+  it("retries corrupted downloads, preserving the last successful refresh time and requiring consent for network access", async () => {
+    const {
+      manager,
+      restart,
+      pkg,
+      entry,
+      envelope,
+      transport,
+      now,
+      options,
+      activate,
+    } = setup();
+    pkg.manifest.id = "imdb";
+    pkg.manifest.category = "metadata";
+    pkg.manifest.permissions.origins = ["https://service.example"];
+    pkg.adapter = {
+      type: "http-json",
+      endpoint: "https://service.example/api",
+    };
+    await manager.act({ action: "reserve", id: "imdb" });
+    const signed = Buffer.from(
+      JSON.stringify(envelope([{ ...entry(), publisher: "official" }])),
+    );
+    transport
+      .mockResolvedValueOnce(signed)
+      .mockResolvedValueOnce(Buffer.from("{}"));
+    const failed = await manager.act(refresh);
+    expect(failed.planned).toContainEqual(
+      expect.objectContaining({ id: "imdb", reserved: true, released: true }),
+    );
+    expect(failed.installed).toEqual([]);
+    const next = restart();
+    const later = new Date(now().getTime() + 60000);
+    options.now = () => later;
+    transport.mockRejectedValueOnce(new Error("offline"));
+    await expect(next.act(refresh)).rejects.toThrow();
+    expect(next.snapshot().repositories[0]?.lastRefreshedAt).toBe(
+      now().toISOString(),
+    );
+    transport.mockResolvedValueOnce(signed);
+    const result = await next.act(refresh);
+    expect(result.repositories[0]?.lastRefreshedAt).toBe(later.toISOString());
+    expect(result.installed[0]).toMatchObject({ enabled: false });
+    expect(activate).toHaveBeenLastCalledWith([]);
+    await next.act(change(next, "enable"));
+    expect(activate).toHaveBeenLastCalledWith(["1.0.0"]);
+  });
+
+  it("never fulfills a reservation from another repository, wrong category, withdrawn release or a changed trust key", async () => {
+    const {
+      manager,
+      transport,
+      restart,
+      options,
+      pkg,
+      catalog,
+      entry,
+      envelope,
+      officialKey,
+    } = setup();
+    await manager.act(reserve);
+    pkg.manifest.id = reserve.id;
+    const sign = () =>
+      transport.mockResolvedValueOnce(
+        Buffer.from(
+          JSON.stringify(envelope([{ ...entry(), publisher: "official" }])),
+        ),
+      );
+    sign();
+    await manager.act({
+      action: "add-repository",
+      repo: "other",
+      url: "https://other.example/index.json",
+      publicKey: officialKey,
+    });
+    await manager.act({ action: "reserve", id: "imdb" });
+    pkg.manifest.id = "imdb";
+    sign();
+    await manager.act({ action: "refresh", repo: "official" });
+    pkg.manifest.id = reserve.id;
+    catalog.revision++;
+    catalog.revoked.push({ id: reserve.id, version: pkg.manifest.version });
+    sign();
+    await manager.act({ action: "refresh", repo: "official" });
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(manager.snapshot().installed).toEqual([]);
+    expect(manager.snapshot().available).toEqual([]);
+    options.officialKey = pluginFixture().officialKey;
+    expect(
+      restart()
+        .snapshot()
+        .planned.some((item) => item.reserved),
+    ).toBe(false);
+  });
+});

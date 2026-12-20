@@ -9,6 +9,13 @@ export function registerPluginRoutes(
   bundled: BundledServices,
 ) {
   const catalog = () => ({ ...manager.snapshot(), bundled: bundled.list() });
+  try {
+    manager.reconcileBundles(bundled);
+  } catch {
+    app.log.warn(
+      "Could not complete bundled service reservations during startup.",
+    );
+  }
   bundled.guard(app);
   app.register(async (routes) => {
     routes.addHook("preHandler", async (request, reply) => {

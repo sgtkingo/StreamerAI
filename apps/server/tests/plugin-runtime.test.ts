@@ -151,6 +151,12 @@ it("requires the paired owner and rejects cross-site changes before any download
         })
       ).statusCode,
     ).toBe(403);
+    const reserve = { action: "reserve", id: "imdb" };
+    expect((await post(actions, reserve, viewer)).statusCode).toBe(403);
+    const reserved = await post(actions, reserve, owner);
+    expect(reserved.json().planned).toContainEqual(
+      expect.objectContaining({ id: "imdb", reserved: true }),
+    );
     expect(network).not.toHaveBeenCalled();
     const refreshed = await post(actions, { action: "refresh" }, owner);
     expect(refreshed.statusCode).toBe(200);

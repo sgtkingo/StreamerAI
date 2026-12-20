@@ -61,6 +61,34 @@ The host must be a public DNS name over HTTPS. Refresh runs shortly after
 server startup and daily. The owner can also refresh manually. Removing a
 source requires uninstalling its packages first.
 
+### Planned services and reservations
+
+The public site lists work in progress in `catalog/planned.json`. Keep the IDs
+and categories aligned with the planned integration descriptors in StreamerAI.
+A link such as `/admin?tab=services&reserve=imdb` opens a review. Only the
+household owner can confirm or cancel a reservation. The server stores it
+locally with the official repository and its signing key. Changing the pinned
+source invalidates prior reservations.
+
+While reservations are pending, the server checks the official catalog every
+15 minutes. A manual refresh also checks for releases. The first compatible
+official package with the same ID and category goes through the normal
+signature, withdrawal, version and package verification checks. Installation
+and removal of the reservation share a single settings write. A failed
+download leaves the reservation in place for another attempt. Network access
+requires an explicit **Enable** review in **Installed**. Later updates need
+owner approval. Removing an installed service does not reserve it again.
+
+The current SDK supports downloadable metadata and subtitle services.
+Search and sync integrations need a compatible server release. A matching
+official bundle can fulfill a reservation when the upgraded server starts.
+Keep the original ID and category when promoting a planned service.
+
+The green time beside **Refresh catalog** records the last successful
+official check on this server. Each repository retains its own timestamp.
+**Update available** on a local Marketplace card and the **Updates** tab
+use the same version comparison. The public website has no household inventory.
+
 ### Selecting a service without entering a server address
 
 Choose **Services → Marketplace → Open public marketplace**. The public

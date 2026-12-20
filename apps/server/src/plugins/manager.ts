@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
+import { INTEGRATION_DESCRIPTORS } from "@streamer-ai/contracts";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import {
   assertPublicUrl,
@@ -20,6 +21,22 @@ import {
   type PluginTransport,
 } from "./transport.js";
 
+// Keep IDs in this registry after release so a server upgrade can consume
+// earlier reservations even when the descriptor is no longer marked planned.
+const reservationIds = new Set([
+  "imdb",
+  "csfd",
+  "opensubtitles",
+  "titulky-com",
+  "brave-search",
+  "google-search",
+  "google-drive",
+]);
+const plans = new Map(
+  Object.values(INTEGRATION_DESCRIPTORS)
+    .filter((item) => item.planned || reservationIds.has(item.id))
+    .map((item) => [item.id, item] as const),
+);
 const STORAGE = "server.plugins.v1";
 export const OFFICIAL_CATALOG =
   "https://marketplace.streamer-ai.workers.dev/v1/catalog.json";
@@ -79,6 +96,8 @@ interface SavedRepo {
   publicKey: string;
   envelope?: unknown;
   withdrawn: string[];
+  lastRefreshedAt?: string;
+  reservations?: string[];
 }
 interface Repository extends SavedRepo {
   catalog?: PluginCatalog;
@@ -156,6 +175,7 @@ export class PluginManager {
   private busy = false;
   private readonly transport: PluginTransport;
   private readonly closing = new AbortController();
+  private reservationTimer?: NodeJS.Timeout;
   private refreshTimer?: NodeJS.Timeout;
 
   constructor(private readonly options: PluginManagerOptions) {
@@ -199,6 +219,16 @@ export class PluginManager {
           envelope,
           catalog,
           withdrawn,
+          lastRefreshedAt:
+            catalog &&
+            typeof entry.lastRefreshedAt === "string" &&
+            Number.isFinite(Date.parse(entry.lastRefreshedAt))
+              ? entry.lastRefreshedAt
+              : undefined,
+          reservations:
+            id === "official" && Array.isArray(entry.reservations)
+              ? [...new Set(entry.reservations.filter((key) => plans.has(key)))]
+              : undefined,
         });
       } catch {
         /* Ignore corrupted sources without blocking offline startup. */
@@ -251,6 +281,15 @@ export class PluginManager {
   }
   private supports(entry: CatalogEntry, repo: Repository, restoring = false) {
     const { id, category } = entry.manifest;
+    const plan = plans.get(id);
+    if (
+      plan &&
+      !restoring &&
+      (repo.id !== "official" ||
+        entry.publisher !== "official" ||
+        category !== plan.kind)
+    )
+      return false;
     if (category === "media") {
       // Only a reviewed protocol driver may use the host's credential vault
       // and playback broker. A custom index cannot impersonate these IDs.
@@ -273,7 +312,7 @@ export class PluginManager {
   private find(id: string) {
     return this.installed.find((i) => i.current.entry.manifest.id === id);
   }
-  /** Refresh signed metadata only. An update still requires owner review. */
+  /** Only the first release of a reserved service may install unattended. */
   start() {
     if (this.refreshTimer || this.closing.signal.aborted) return;
     const refresh = async () => {
@@ -289,8 +328,22 @@ export class PluginManager {
       }
     };
     this.refreshTimer = setTimeout(refresh, 3000).unref();
+    // Pending reservations never increase traffic to custom repositories.
+    this.reservationTimer = setInterval(
+      () => {
+        if (
+          !this.busy &&
+          this.repositories.get("official")?.reservations?.length
+        )
+          void this.act({ action: "refresh", repo: "official" }).catch(() => {
+            // Keep the reservation and retry on the next check.
+          });
+      },
+      15 * 60 * 1000,
+    ).unref();
   }
   close() {
+    clearInterval(this.reservationTimer);
     clearTimeout(this.refreshTimer);
     this.closing.abort();
   }
@@ -327,12 +380,22 @@ export class PluginManager {
         adoptedMedia.add(current.entry.manifest.id);
     const saved: SavedState = {
       repositories: [...repositories.values()].map(
-        ({ id, url, publicKey, envelope, withdrawn }) => ({
+        ({
           id,
           url,
           publicKey,
           envelope,
           withdrawn,
+          lastRefreshedAt,
+          reservations,
+        }) => ({
+          id,
+          url,
+          publicKey,
+          envelope,
+          withdrawn,
+          lastRefreshedAt,
+          reservations,
         }),
       ),
       installed,
@@ -347,14 +410,85 @@ export class PluginManager {
     activate?.();
   }
 
+  /** Search and sync providers can ship with a server upgrade. Only the
+   * server's own bundle registry may satisfy those reservations. */
+  reconcileBundles(bundles: {
+    list(): {
+      id: string;
+      category: string;
+      publisher: string;
+      installed: boolean;
+      version: string;
+    }[];
+    apply(value: unknown): boolean;
+  }) {
+    const official = this.repositories.get("official")!;
+    if (!official.reservations?.length) return;
+    const pending = new Set(official.reservations);
+    for (const {
+      id,
+      category,
+      publisher,
+      installed,
+      version,
+    } of bundles.list()) {
+      if (
+        !pending.has(id) ||
+        publisher !== "official" ||
+        plans.get(id)?.kind !== category ||
+        this.find(id)
+      )
+        continue;
+      if (
+        installed ||
+        bundles.apply({ action: "install-bundled", id, version })
+      )
+        pending.delete(id);
+    }
+    if (pending.size !== official.reservations.length)
+      this.save(
+        new Map(this.repositories).set("official", {
+          ...official,
+          reservations: [...pending],
+        }),
+        this.installed,
+      );
+  }
+
+  private planned() {
+    const repo = this.repositories.get("official")!;
+    return [...plans.values()].flatMap(
+      ({ id, name, description, kind, planned }) => {
+        if (this.find(id) || this.options.reserved?.has(id)) return [];
+        const reserved = repo.reservations?.includes(id) ?? false;
+        const released = !!repo.catalog?.plugins.some(
+          (offer) => offer.manifest.id === id && this.supports(offer, repo),
+        );
+        if ((!planned || released) && !reserved) return [];
+        return [
+          {
+            id,
+            name: name.en,
+            description: description.en,
+            category: kind,
+            reserved,
+            released,
+          },
+        ];
+      },
+    );
+  }
+
   snapshot() {
     const repos = [...this.repositories.values()];
     return {
+      planned: this.planned(),
       repositories: repos.map((r) => ({
         id: r.id,
         url: r.url,
         publicKey: r.publicKey,
         revision: r.catalog?.revision ?? null,
+        lastRefreshedAt: r.lastRefreshedAt ?? null,
         status: !r.publicKey
           ? "unconfigured"
           : r.failed
@@ -455,6 +589,7 @@ export class PluginManager {
       envelope,
       catalog,
       failed: false,
+      lastRefreshedAt: this.options.now().toISOString(),
       withdrawn: [...withdrawnVersions],
     };
     const repos = new Map(this.repositories).set(repo.id, updated);
@@ -466,8 +601,31 @@ export class PluginManager {
       return { ...i, enabled: false };
     });
     this.save(repos, disabled ? installed : this.installed);
+    if (repo.id !== "official") return;
+    for (const id of updated.reservations ?? []) {
+      const offer = catalog.plugins.find((item) => item.manifest.id === id);
+      if (!offer || this.find(id) || !this.supports(offer, updated)) continue;
+      try {
+        await this.install(
+          this.repositories.get("official")!,
+          {
+            id,
+            version: offer.manifest.version,
+            sha256: offer.artifact.sha256,
+          },
+          true,
+        );
+      } catch {
+        // A bad or unavailable package must not discard the verified refresh
+        // or prevent other reservations from being fulfilled.
+      }
+    }
   }
-  private async install(repo: Repository, params: Record<string, unknown>) {
+  private async install(
+    repo: Repository,
+    params: Record<string, unknown>,
+    automatic = false,
+  ) {
     const entry = repo.catalog?.plugins.find(
       (item) => item.manifest.id === params.id,
     );
@@ -507,12 +665,21 @@ export class PluginManager {
       repo: repo.id,
       current,
       previous: old?.current,
-      enabled: old?.enabled ?? true,
+      // A reservation does not grant network access to unknown future origins.
+      enabled:
+        old?.enabled ??
+        (!automatic || manifest.permissions.origins.length === 0),
     };
     const installed = old
       ? this.installed.map((i) => (i === old ? replacement : i))
       : [...this.installed, replacement];
-    this.save(new Map(this.repositories), installed);
+    const repos = new Map(this.repositories);
+    if (repo.reservations?.includes(manifest.id))
+      repos.set(repo.id, {
+        ...repo,
+        reservations: repo.reservations.filter((id) => id !== manifest.id),
+      });
+    this.save(repos, installed);
   }
 
   /** Updates, refreshes and removals share a lock including network I/O. */
@@ -539,6 +706,24 @@ export class PluginManager {
             if (source || targets.length === 1) throw error;
           }
         }
+      } else if (action === "reserve" || action === "cancel-reservation") {
+        requireValue(
+          typeof id === "string" && plans.has(id) && repo === undefined,
+        );
+        const official = repos.get("official")!;
+        const reservations = new Set(official.reservations);
+        if (action === "reserve") {
+          requireValue(official.publicKey, "PLUGIN_UNAVAILABLE");
+          requireValue(
+            this.planned().some(
+              (item) => item.id === id && !item.reserved && !item.released,
+            ),
+            "PLUGIN_CONFLICT",
+          );
+          reservations.add(id);
+        } else requireValue(reservations.delete(id), "PLUGIN_CONFLICT");
+        repos.set("official", { ...official, reservations: [...reservations] });
+        this.save(repos, this.installed);
       } else if (action === "add-repository") {
         requireValue(
           typeof repo === "string" &&
