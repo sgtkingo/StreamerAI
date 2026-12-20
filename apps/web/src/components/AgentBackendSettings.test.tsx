@@ -12,7 +12,6 @@ import { AgentBackendSettings } from "./AgentBackendSettings";
 import { mcpConnectorLauncher } from "./McpHostSetup";
 import { ToastProvider } from "./ToastProvider";
 import { DEFAULT_HARNESS_SETTINGS } from "@streamer-ai/contracts";
-import { useHarnessSettings } from "./HarnessSettingsPanel";
 
 function createApi(mode: "api" | "mcp" | "disabled" = "api") {
   const selection = {
@@ -149,11 +148,67 @@ function useBinaryLocalModels(api: StreamerApi) {
 }
 
 describe("AgentBackendSettings", () => {
+  it("saves household harness switches and restores only their defaults", async () => {
+    const user = userEvent.setup();
+    const api = createApi();
+    const defaults = {
+      wikipedia: true,
+      parseFilters: true,
+      retrySuggestions: true,
+      playbackFallback: true,
+    };
+    api.getHarnessSettings = vi
+      .fn()
+      .mockResolvedValue({ ...defaults, parseFilters: false });
+    api.saveHarnessSettings = vi.fn(async (value) => value);
+    render(<AgentBackendSettings admin api={api} profileId="default" />);
+    const panel = within(
+      await screen.findByRole("region", { name: "Harness" }),
+    );
+    const wiki = await panel.findByRole("checkbox", {
+      name: /Search Wikipedia/,
+    });
+    expect(wiki).toBeChecked();
+    expect(
+      panel.getByRole("checkbox", { name: /Interpret search filters/ }),
+    ).not.toBeChecked();
+    await user.click(wiki);
+    expect(api.saveHarnessSettings).toHaveBeenCalledWith({
+      ...defaults,
+      parseFilters: false,
+      wikipedia: false,
+    });
+    expect(wiki).not.toBeChecked();
+    const reset = panel.getByRole("button", { name: "Restore defaults" });
+    vi.mocked(api.saveHarnessSettings).mockRejectedValueOnce(
+      new Error("offline"),
+    );
+    await user.click(reset);
+    expect(await panel.findByRole("alert")).toBeVisible();
+    expect(wiki).not.toBeChecked();
+    await user.click(reset);
+    expect(api.saveHarnessSettings).toHaveBeenLastCalledWith(defaults);
+    expect(await panel.findByText("Harness defaults restored.")).toBeVisible();
+    expect(panel.getAllByRole("checkbox", { checked: true })).toHaveLength(5);
+    const master = panel.getByRole("checkbox", { name: /Using our harness/ });
+    await user.click(wiki);
+    await user.click(master);
+    expect(master).toBeEnabled();
+    for (const item of panel.getAllByRole("checkbox").slice(1)) {
+      expect(item).not.toBeChecked();
+      expect(item).toBeDisabled();
+    }
+    await user.click(master);
+    expect(wiki).toBeEnabled();
+    expect(wiki).not.toBeChecked();
+    expect(panel.getAllByRole("checkbox", { checked: true })).toHaveLength(4);
+  });
   it("offers a single automatic setup in the guide and adopts the verified local family", async () => {
     const api = createApi();
     const user = userEvent.setup();
     const selected = {
       provider: "builtin" as const,
+      automatic: true,
       mode: "api" as const,
       model: "qwen3.5-2b",
       effectiveModel: "qwen3.5-2b",
@@ -251,14 +306,23 @@ describe("AgentBackendSettings", () => {
       expect.arrayContaining(["Large · 8B", "Optimal · 4B", "Mini · 2B"]),
     );
     await user.click(local.getByRole("button", { name: "Discover" }));
-    await local.findByText(/llama.cpp test/);
+    const results = within(
+      await local.findByRole("region", { name: "Discovery results" }),
+    );
+    expect(results.getByText("Mini · 2B")).toBeVisible();
+    expect(results.getByText("NVIDIA")).toBeVisible();
     expect(api.startAutoAgent).not.toHaveBeenCalled();
     await user.click(
       screen.getByRole("button", { name: /A Guide to Choosing an Agent/ }),
     );
-    await user.click(
-      await screen.findByRole("button", { name: /Auto · Set up/ }),
+    const guide = within(
+      await screen.findByRole("dialog", { name: "Agent choice guide" }),
     );
+    expect(guide.queryByText(/Set up StreamerAI Inference/)).toBeNull();
+    const auto = guide.getByRole("button", { name: "Auto" });
+    await user.click(auto);
+    expect(auto).toHaveAttribute("aria-busy", "true");
+    expect(guide.queryByRole("button", { name: /Next/ })).toBeNull();
     expect(api.startAutoAgent).toHaveBeenCalledWith({ profileId: "default" });
     const dialog = await screen.findByRole("dialog", {
       name: "Allow this download?",
@@ -276,7 +340,75 @@ describe("AgentBackendSettings", () => {
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
     expect(local.getByLabelText("Model family")).toHaveValue("qwen3.5-2b");
+    expect(local.getByLabelText("Local provider")).toHaveDisplayValue(
+      "Auto (llama.cpp)",
+    );
+    expect(local.getByLabelText("Model family")).toHaveDisplayValue(
+      "Auto (Mini · 2B)",
+    );
+    await user.click(local.getByRole("button", { name: "Settings" }));
+    expect(local.getByLabelText("Local provider")).toBeEnabled();
+    expect(local.getByLabelText("Model family")).toHaveDisplayValue(
+      "Mini · 2B",
+    );
     expect(api.setAgentSelection).not.toHaveBeenCalled();
+  });
+  it("shows download progress for the active Auto job and can cancel it", async () => {
+    const api = createApi();
+    const model = "qwen3.5-4b";
+    api.getBuiltinInference = vi.fn().mockResolvedValue({
+      recommendedModel: model,
+      models: [],
+      auto: {
+        provider: "builtin",
+        stage: "preparing",
+        model,
+        message: "Preparing…",
+      },
+      job: { stage: "downloading", model, total: 500, received: 125 },
+    });
+    api.startAutoAgent = vi.fn();
+    api.cancelInference = vi.fn();
+    render(<AgentBackendSettings api={api} profileId="default" />);
+    expect(
+      await screen.findByText(/Downloading files for qwen3\.5-4b · 25%/),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("progressbar", { name: "Model download" }),
+    ).toHaveAttribute("value", "125");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel setup" }));
+    expect(api.cancelInference).toHaveBeenCalledOnce();
+    expect(api.startAutoAgent).not.toHaveBeenCalled();
+  });
+  it("uses Save agent preference for the sleep timer and its reset, retrying failed writes", async () => {
+    const user = userEvent.setup();
+    const api = createApi();
+    api.getModelKeepAlive = vi.fn().mockResolvedValue({ minutes: 15 });
+    api.saveModelKeepAlive = vi.fn(async (value) => value);
+    render(<AgentBackendSettings api={api} profileId="default" admin />);
+    const timer = await screen.findByLabelText("Sleep timer");
+    const save = screen.getByRole("button", { name: "Save agent preference" });
+    await waitFor(() => expect(timer).toBeEnabled());
+    expect(screen.queryByText("Save idle time")).toBeNull();
+    fireEvent.change(timer, { target: { value: "4" } });
+    expect(api.saveModelKeepAlive).not.toHaveBeenCalled();
+    await user.click(save);
+    expect(api.saveModelKeepAlive).toHaveBeenCalledWith({ minutes: 30 });
+    expect(api.setAgentSelection).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Restore default" }));
+    expect(api.saveModelKeepAlive).toHaveBeenCalledTimes(1);
+    fireEvent.change(screen.getByLabelText("Context window (tokens)"), {
+      target: { value: "8192" },
+    });
+    vi.mocked(api.saveModelKeepAlive).mockRejectedValueOnce(Error("offline"));
+    await user.click(save);
+    expect(api.setAgentSelection).toHaveBeenCalledWith(
+      expect.objectContaining({ contextTokens: 8192 }),
+    );
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await user.click(save);
+    expect(api.saveModelKeepAlive).toHaveBeenLastCalledWith({ minutes: 15 });
+    expect(screen.queryByText("Unsaved sleep timer")).toBeNull();
   });
   it("saves the harness switch, discovers the signed-in CLI and applies its verified recommendation", async () => {
     const api = createApi();
@@ -303,24 +435,15 @@ describe("AgentBackendSettings", () => {
     api.recommendCli = vi
       .fn()
       .mockResolvedValue({ model: "fixed-model", reasoningEffort: "none" });
-    function Panel() {
-      const harness = useHarnessSettings(api, true);
-      return (
-        <AgentBackendSettings
-          admin
-          api={api}
-          profileId="default"
-          harness={harness}
-        />
-      );
-    }
-    render(<Panel />);
+    render(<AgentBackendSettings admin api={api} profileId="default" />);
     const local = within(
       screen.getByRole("heading", { name: "Local Agent" }).closest("article")!,
     );
-    await user.click(local.getByRole("button", { name: "Settings" }));
+    expect(
+      local.queryByRole("checkbox", { name: /Using our harness/ }),
+    ).toBeNull();
     await user.click(
-      await local.findByRole("checkbox", { name: /Using our harness/ }),
+      await screen.findByRole("checkbox", { name: /Using our harness/ }),
     );
     expect(api.saveHarnessSettings).toHaveBeenCalledWith({
       ...DEFAULT_HARNESS_SETTINGS,
@@ -1198,9 +1321,11 @@ describe("AgentBackendSettings", () => {
       .closest("article")!;
     await user.click(within(local).getByRole("button", { name: "Discover" }));
     expect(
-      await within(local).findByText("Ollama models (2)"),
+      await within(local).findByRole("list", { name: "Ollama models" }),
     ).toBeInTheDocument();
-    expect(within(local).getByText("Custom models (2)")).toBeInTheDocument();
+    expect(
+      within(local).getByRole("list", { name: "Custom models" }),
+    ).toBeInTheDocument();
     expect(within(local).getByText("ollama-two")).toBeInTheDocument();
     expect(within(local).getByText("local-quality")).toBeInTheDocument();
     await user.selectOptions(
@@ -1208,6 +1333,9 @@ describe("AgentBackendSettings", () => {
       "custom",
     );
     await user.click(within(local).getByRole("button", { name: "Settings" }));
+    expect(
+      within(local).queryByRole("region", { name: "Discovery results" }),
+    ).toBeNull();
     await user.type(
       within(local).getByLabelText("API URL"),
       "http://127.0.0.1:1234/v1",

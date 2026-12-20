@@ -22,6 +22,7 @@ export interface AutoSetupDependencies {
     profile: string,
     provider: AutoAgentJob["provider"],
     model: string,
+    automatic: boolean,
   ) => Promise<void>;
 }
 export class AutoAgentSetup {
@@ -118,7 +119,7 @@ export class AutoAgentSetup {
       signal.throwIfAborted();
       job.stage = "checking";
       job.message = "Activating " + job.model + "…";
-      await this.deps.activate(profile, job.provider, job.model);
+      await this.deps.activate(profile, job.provider, job.model, !choice);
       job.stage = "ready";
       job.message = "Active model · " + job.model;
     };

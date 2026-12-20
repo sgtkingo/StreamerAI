@@ -24,10 +24,6 @@ import {
 import { ServiceManager } from "./ServiceManager";
 import { clearPluginLink, readPluginLink } from "./pluginCatalog";
 import { AgentBackendSettings } from "./AgentBackendSettings";
-import {
-  HarnessSettingsPanel,
-  useHarnessSettings,
-} from "./HarnessSettingsPanel";
 import { SpeechSetup } from "./SpeechSetup";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SupportPanel } from "./SupportPanel";
@@ -99,26 +95,6 @@ function sectionLabel(item: AdminSection) {
       : item[0]!.toUpperCase() + item.slice(1);
 }
 
-function HouseholdAgent({
-  api,
-  profileId,
-}: {
-  api: StreamerApi;
-  profileId: string;
-}) {
-  const harness = useHarnessSettings(api, true);
-  return (
-    <>
-      <AgentBackendSettings
-        api={api}
-        profileId={profileId}
-        admin
-        harness={harness}
-      />
-      <HarnessSettingsPanel controller={harness} />
-    </>
-  );
-}
 export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   const setupSession = useRef<Promise<unknown> | null>(null);
   const [installation, setInstallation] = useState<InstallationStatus | null>(
@@ -659,7 +635,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               {first ? (
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
-                  <HouseholdAgent api={api} profileId={first.id} />
+                  <AgentBackendSettings api={api} profileId={first.id} admin />
                 </section>
               ) : (
                 <p>Create a profile before choosing an agent.</p>

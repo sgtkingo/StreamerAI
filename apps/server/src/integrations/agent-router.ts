@@ -79,6 +79,12 @@ export function parseAgentSelection(value: unknown): AgentSelection {
   )
     throw new Error("Invalid model ID.");
   const options = {
+    ...(input.automatic === true &&
+    input.mode === "api" &&
+    model &&
+    ["builtin", "ollama", "custom"].includes(String(input.provider))
+      ? { automatic: true }
+      : {}),
     ...(contextTokens !== undefined ? { contextTokens } : {}),
     ...(model ? { model } : {}),
     reasoningEffort: reasoningEffort as ReasoningEffort,

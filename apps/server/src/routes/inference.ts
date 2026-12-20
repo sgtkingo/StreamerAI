@@ -94,7 +94,7 @@ export function registerInferenceRoutes(
       router && (await router.verifyCustom(profile))
         ? (router.customConfig(profile)?.model ?? null)
         : null,
-    activate: async (profile, provider, model) => {
+    activate: async (profile, provider, model, automatic) => {
       if (!router || dependencies.profileExists?.(profile) === false)
         throw Error("Profile unavailable");
       if (provider === "ollama") {
@@ -117,6 +117,7 @@ export function registerInferenceRoutes(
       }
       await router.select(profile, {
         mode: "api",
+        automatic,
         provider,
         model,
         reasoningEffort: "none",
@@ -574,6 +575,7 @@ export function registerInferenceRoutes(
           model?: unknown;
           reasoningEffort?: unknown;
           contextTokens?: unknown;
+          automatic?: unknown;
         }
       | undefined;
     const profileId = requestProfileId(input?.profileId);

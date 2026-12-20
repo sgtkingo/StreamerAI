@@ -126,6 +126,7 @@ export interface AgentModelCatalog {
   message: string;
 }
 export interface AgentSelection {
+  automatic?: boolean;
   contextTokens?: number;
   effectiveContextTokens?: number;
   mode: "api" | "local" | "mcp" | "disabled";
@@ -777,6 +778,7 @@ export interface StreamerApi {
     refresh?: boolean,
   ): Promise<AgentModelCatalog>;
   setAgentSelection(input: {
+    automatic?: boolean;
     contextTokens?: number;
     profileId?: string;
     mode: AgentSelection["mode"];

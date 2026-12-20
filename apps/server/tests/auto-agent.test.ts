@@ -97,7 +97,12 @@ describe("Automatic local setup", () => {
       model: "qwen3-8b",
     });
     expect(deps.builtin.status).toHaveBeenCalledWith(true);
-    expect(deps.activate).toHaveBeenCalledWith("viewer", "builtin", "qwen3-8b");
+    expect(deps.activate).toHaveBeenCalledWith(
+      "viewer",
+      "builtin",
+      "qwen3-8b",
+      true,
+    );
     expect(deps.ollama.prepare).not.toHaveBeenCalled();
   });
   it("uses a separate, single-use approval for fallback and stops on refusal", async () => {
@@ -234,7 +239,12 @@ describe("Automatic local setup", () => {
       "qwen3:8b",
       expect.any(AbortSignal),
     );
-    expect(deps.activate).toHaveBeenCalledWith("viewer", "ollama", "qwen3:8b");
+    expect(deps.activate).toHaveBeenCalledWith(
+      "viewer",
+      "ollama",
+      "qwen3:8b",
+      true,
+    );
     expect(deps.checkCustom).not.toHaveBeenCalled();
   });
   it.each([true, false])(
@@ -251,10 +261,22 @@ describe("Automatic local setup", () => {
           "viewer",
           "custom",
           "user-model",
+          true,
         );
       else expect(deps.activate).not.toHaveBeenCalled();
     },
   );
+  it("keeps explicitly selected model families in manual mode", async () => {
+    const { setup, deps, finish } = fixture();
+    setup.start("viewer", { provider: "builtin", family: AGENT_FAMILIES[2] });
+    await finish();
+    expect(deps.activate).toHaveBeenCalledWith(
+      "viewer",
+      "builtin",
+      "qwen3.5-2b",
+      false,
+    );
+  });
   it("keeps an explicit family and provider on failure", async () => {
     const { deps, setup, finish } = fixture();
     deps.builtin.verify.mockResolvedValue(false);

@@ -281,6 +281,8 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
   To require a specific local family, also pass `provider` and `model`, e.g. `"builtin"` and `"qwen3.5-2b"`.
   A 202 starts a job. Poll `GET /admin/inference` until `auto.stage` is `ready`, `failed` or `cancelled`.
   Use `DELETE /admin/inference/prepare` to cancel. Concurrent starts and selection changes return 409.
+  When Auto chooses the provider and model, `GET /inference/selection` includes `automatic: true`.
+  Preserve that flag when saving other preferences for the same selection. Omit it for a manual model choice.
 - When `auto.stage` is `confirmation`, display the steps in `auto.confirmation.downloads`.
   Each has an `action`, a byte count (`bytes`) and an optional `estimated` flag.
   Send the user's decision to `POST /admin/inference/auto/confirm` with `{"id":"…","accepted":true}`

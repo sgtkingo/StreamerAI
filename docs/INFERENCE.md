@@ -32,10 +32,15 @@ Spustí místní službu, doplní model a vyzkouší odpověď. Poslední možno
 je už nastavený a funkční **Custom**. Výběrem konkrétního poskytovatele
 a rodiny přes **Download & activate** přechod na jiného poskytovatele vypnete.
 
-**Settings → Using our harness** ovládá pravidla pro všechny poskytovatele.
+Po dokončení **Auto** je v závorkách vidět vybraný poskytovatel i rodina
+modelu. Přes **Settings** je můžete změnit ručně. Tím se také skryjí
+výsledky posledního **Discover**.
+
+**Harness → Using our harness** ve společném nastavení ovládá pravidla pro všechny poskytovatele.
 Po vypnutí model dostane zprávu, stručnou historii a povinný formát odpovědi.
 Kontrola katalogu zůstává aktivní. Vyhledávání na Wikipedii, automatické
-doplňování výsledků i volba zdroje pomocí AI se vypnou. **Harness → Restore defaults**
+doplňování výsledků i volba zdroje pomocí AI se vypnou. Po opětovném zapnutí
+se zachovají předchozí volby. **Harness → Restore defaults**
 zapne i původní volby pro vyhledávání a přehrávání.
 
 ### Měření z 20. prosince 2026
@@ -105,9 +110,10 @@ Podrobnosti uvádí [měření konverzací](MINI_OPTIMAL_EXPERIMENT.md#navazují
 ### Jak dlouho zůstane model v paměti
 
 V **Configuration → Agent** nastavte pod úrovní přemýšlení posuvník
-**Sleep timer** a zvolte **Save idle time**. Správce nastavuje jednu
+**Sleep timer** a zvolte **Save agent preference**. Správce nastavuje jednu
 hodnotu pro celou domácnost. Na výběr je 1, 5, 10, 15, 30, 60, 120 nebo
-240 minut. **Restore default** obnoví a uloží výchozích **15 minut**.
+240 minut. **Restore default** nastaví posuvník na výchozích **15 minut**.
+Změnu uložíte stejným tlačítkem **Save agent preference**.
 Delší interval šetří čas při dalším dotazu, po tuto dobu ale model zabírá
 RAM nebo VRAM. Historie konverzace se ukládá samostatně a uvolněním paměti
 se nesmaže.

@@ -70,6 +70,25 @@ describe("agent context configuration", () => {
     },
   );
 
+  it("remembers automatic setup until the profile chooses a manual model", async () => {
+    const { app } = instance();
+    const url = "/api/v1/inference/selection";
+    const selection = {
+      mode: "api",
+      provider: "ollama",
+      model: runtimeConfig.inference.model,
+      reasoningEffort: "none",
+    };
+    for (const automatic of [true, undefined]) {
+      const saved = await app.inject({
+        method: "PUT",
+        url,
+        payload: { ...selection, automatic },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect((await app.inject({ url })).json().automatic).toBe(automatic);
+    }
+  });
   it("persists the limit, returns it on GET, and sends it to Ollama without restarting", async () => {
     const { app, posted } = instance();
     const selected = await app.inject({

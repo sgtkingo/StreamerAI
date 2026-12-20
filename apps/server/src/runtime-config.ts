@@ -43,6 +43,7 @@ export interface RuntimeConfig {
     readonly reasoningEffort?: "none" | "low" | "medium" | "high";
   };
   readonly agent: {
+    readonly automatic?: boolean;
     /** Application context budget; Ollama also receives this as num_ctx. */
     readonly contextTokens?: number;
     readonly mode: "api" | "local" | "mcp" | "disabled";

@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { StreamerApi } from "../../api/client";
 import { AgentBackendSettings } from "../AgentBackendSettings";
-import { useHarnessSettings } from "../HarnessSettingsPanel";
 import { ServerAiSetup } from "../ServerAiSetup";
 
 interface LocalAiStepProps {
@@ -24,7 +23,6 @@ export function LocalAiStep({
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [agentRevision, setAgentRevision] = useState(0);
   const [showOllama, setShowOllama] = useState(false);
-  const harness = useHarnessSettings(api, household);
   useEffect(() => {
     let mounted = true;
     if (!showOllama || !api.getOllamaConfig) return;
@@ -77,7 +75,6 @@ export function LocalAiStep({
         profileId={profileId}
         onChanged={onEnabledChange}
         admin={household}
-        harness={household ? harness : undefined}
         guideAtTop
       />
       <details

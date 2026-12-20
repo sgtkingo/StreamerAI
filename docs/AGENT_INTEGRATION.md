@@ -135,7 +135,7 @@ choose an appropriately authorized API account.
 the default model. StreamerAI accepts only a JSON model ID and effort present
 in that catalog, then sends a readiness probe to that model before activating it.
 The app uses the same search harness and catalog checks across providers.
-**Settings → Using our harness** switches off prompt enrichment, Wikipedia,
+Turning off **Harness → Using our harness** disables prompt enrichment, Wikipedia,
 follow-up shortcuts and AI file selection. The structured response format is
 still required. An external MCP host can use a separate skill to choose its
 tools. External host skills are not automatically loaded by CLI mode.

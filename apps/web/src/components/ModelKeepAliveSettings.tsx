@@ -4,6 +4,7 @@ import {
   MODEL_KEEP_ALIVE_MINUTES,
   type ModelKeepAlive,
 } from "@streamer-ai/contracts";
+import { RestoreIcon } from "./RestoreIcon";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 
 function duration(minutes: number) {
@@ -11,25 +12,17 @@ function duration(minutes: number) {
   return minutes === 1 ? "1 minute" : `${minutes} minutes`;
 }
 
-export function ModelKeepAliveSettings({
-  api,
-  provider,
-}: {
-  api: StreamerApi;
-  provider: "builtin" | "ollama" | null;
-}) {
-  const id = useId();
+export function useModelKeepAlive(api: StreamerApi, enabled: boolean) {
   const [saved, setSaved] = useState<ModelKeepAlive | null>(null);
   const [minutes, setMinutes] = useState<ModelKeepAlive["minutes"]>(
     DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!api.getModelKeepAlive) return;
+    if (!enabled || !api.getModelKeepAlive) return;
     let active = true;
     setError("");
     void api.getModelKeepAlive().then(
@@ -45,27 +38,57 @@ export function ModelKeepAliveSettings({
     return () => {
       active = false;
     };
-  }, [api, attempt]);
+  }, [api, attempt, enabled]);
 
-  if (!api.getModelKeepAlive || !api.saveModelKeepAlive) return null;
+  const dirty = enabled && !!saved && saved.minutes !== minutes;
 
-  async function save(value: ModelKeepAlive["minutes"]) {
-    if (!saved || busy || !api.saveModelKeepAlive) return;
+  async function save() {
+    if (!dirty) return true;
+    if (busy || !api.saveModelKeepAlive) return false;
     setBusy(true);
     setError("");
-    setNotice("");
     try {
-      const result = await api.saveModelKeepAlive({ minutes: value });
+      const result = await api.saveModelKeepAlive({ minutes });
       setSaved(result);
       setMinutes(result.minutes);
-      setNotice("Idle time saved.");
+      return true;
     } catch (reason) {
       setError(safeErrorMessage(reason));
+      return false;
     } finally {
       setBusy(false);
     }
   }
 
+  return {
+    visible: enabled && !!api.getModelKeepAlive && !!api.saveModelKeepAlive,
+    saved,
+    minutes,
+    dirty,
+    busy,
+    error,
+    save,
+    retry: () => setAttempt((n) => n + 1),
+    change: (value: ModelKeepAlive["minutes"]) => {
+      setMinutes(value);
+      setError("");
+    },
+  };
+}
+
+export function ModelKeepAliveSettings({
+  timer,
+  provider,
+  disabled,
+}: {
+  timer: ReturnType<typeof useModelKeepAlive>;
+  provider: "builtin" | "ollama" | null;
+  disabled: boolean;
+}) {
+  const id = useId();
+  const { saved, minutes, error, change } = timer;
+  const busy = timer.busy || disabled;
+  if (!timer.visible) return null;
   return (
     <div
       className="agent-backend__effort agent-backend__keep-alive"
@@ -88,9 +111,7 @@ export function ModelKeepAliveSettings({
         aria-describedby={id + "-description"}
         disabled={!provider || !saved || busy}
         onChange={(event) => {
-          setMinutes(MODEL_KEEP_ALIVE_MINUTES[Number(event.target.value)]!);
-          setNotice("");
-          setError("");
+          change(MODEL_KEEP_ALIVE_MINUTES[Number(event.target.value)]!);
         }}
       />
       <div className="agent-backend__range-labels">
@@ -99,7 +120,7 @@ export function ModelKeepAliveSettings({
       </div>
       <p id={id + "-description"}>
         {provider
-          ? "Keep model loaded for faster follow-ups. This reserves memory on the server."
+          ? "Keep the model in memory for faster follow-ups. Applies to all local profiles."
           : "Only llama.cpp and Ollama support the sleep timer."}
         {provider === "ollama" &&
           " Ollama applies changes on the next request."}
@@ -107,45 +128,37 @@ export function ModelKeepAliveSettings({
       <div className="agent-backend__card-actions">
         <button
           type="button"
-          className="button button--ghost"
-          title="Apply this idle time to all local profiles."
-          disabled={!provider || !saved || busy || saved.minutes === minutes}
-          onClick={() => void save(minutes)}
-        >
-          Save idle time
-        </button>
-        <button
-          type="button"
-          className="text-button"
+          className="text-button agent-restore"
           title="Keep the model loaded for 15 minutes after the last request."
           disabled={
             !provider ||
             !saved ||
             busy ||
-            (saved.minutes === DEFAULT_MODEL_KEEP_ALIVE_MINUTES &&
-              minutes === saved.minutes)
+            minutes === DEFAULT_MODEL_KEEP_ALIVE_MINUTES
           }
-          onClick={() => void save(DEFAULT_MODEL_KEEP_ALIVE_MINUTES)}
+          onClick={() => change(DEFAULT_MODEL_KEEP_ALIVE_MINUTES)}
         >
-          Restore default
+          <RestoreIcon /> Restore default
         </button>
       </div>
       {error && (
         <p role="alert">
           {error}{" "}
           {!saved && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => setAttempt((n) => n + 1)}
-            >
+            <button type="button" className="text-button" onClick={timer.retry}>
               Try again
             </button>
           )}
         </p>
       )}
       <span className="settings-note" role="status">
-        {busy ? "Saving…" : !saved && !error ? "Loading idle time…" : notice}
+        {timer.busy
+          ? "Saving…"
+          : !saved && !error
+            ? "Loading idle time…"
+            : timer.dirty && provider
+              ? "Unsaved sleep timer"
+              : ""}
       </span>
     </div>
   );
