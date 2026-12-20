@@ -64,7 +64,7 @@ export function AdminStatus({
   tone = "neutral",
 }: {
   children: ReactNode;
-  tone?: "success" | "warning" | "danger" | "neutral";
+  tone?: "success" | "warning" | "danger" | "neutral" | "official";
 }) {
   return (
     <span className={`admin-status admin-status--${tone}`}>

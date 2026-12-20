@@ -142,7 +142,7 @@ function PlannedCard({
             </span>
           </div>
         </div>
-        <AdminStatus tone="success">Official</AdminStatus>
+        <AdminStatus tone="official">Official</AdminStatus>
       </div>
       {!item.released && (
         <p>
@@ -191,7 +191,7 @@ function Introduction({
             </span>
           </div>
         </div>
-        <AdminStatus tone={publisher === "Official" ? "success" : "neutral"}>
+        <AdminStatus tone={publisher === "Official" ? "official" : "neutral"}>
           {publisher}
         </AdminStatus>
       </div>

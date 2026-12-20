@@ -1066,6 +1066,11 @@ header .connection-icon {
   background: #60b9870c;
   border-color: #60b98730;
 }
+.admin-status--official {
+  color: #d3b5ff;
+  background: #ad78f21a;
+  border-color: #ad78f255;
+}
 .admin-status--warning {
   color: #e5bc7d;
   background: #e5b5670d;
