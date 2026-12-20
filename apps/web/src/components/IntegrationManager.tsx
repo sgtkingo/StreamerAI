@@ -352,7 +352,9 @@ export function IntegrationManager({
         : service.manifest.id + "/legacy",
     ),
   ].join(",");
+  const installedServices = context === "settings" && category === "services";
   const items = integrations.flatMap((item) => {
+    if (installedServices && item.planned) return [];
     const service = accounts?.get(item.id);
     if (service && "enabled" in service) {
       if (item.disabled || !service.enabled || service.revoked)
@@ -994,11 +996,16 @@ export function IntegrationManager({
             .sort((a, b) =>
               group.id === "media" ? sourceRank(a.id) - sourceRank(b.id) : 0,
             );
-          if (
-            groupItems.length === 0 &&
-            !["metadata", "media", "subtitle"].includes(group.id) &&
-            !items.some((item) => item.category === group.id)
-          ) {
+          const canAdd = items.some(
+            (item) => item.category === group.id && !visibleIds.has(item.id),
+          );
+          const showPicker = !installedServices || canAdd;
+          // Source ordering and playback preferences remain available even
+          // when no stream source is currently connected.
+          const keepEmptyGroup = installedServices
+            ? group.id === "media"
+            : ["metadata", "media", "subtitle"].includes(group.id);
+          if (!groupItems.length && !keepEmptyGroup && !canAdd) {
             return null;
           }
           return (
@@ -1128,7 +1135,7 @@ export function IntegrationManager({
                 </div>
               )}
               <div className="integration-group__cards">
-                {groupItems.length === 0 && (
+                {groupItems.length === 0 && showPicker && (
                   <button
                     className="integration-empty"
                     type="button"
@@ -1748,20 +1755,22 @@ export function IntegrationManager({
                   );
                 })}
               </div>
-              <button
-                className="integration-add-more"
-                type="button"
-                aria-expanded={picker === group.id}
-                aria-controls={"integration-picker-" + group.id}
-                onClick={() =>
-                  setPicker((current) =>
-                    current === group.id ? null : group.id,
-                  )
-                }
-              >
-                + Add more
-              </button>
-              {picker === group.id && (
+              {(!installedServices || (canAdd && groupItems.length > 0)) && (
+                <button
+                  className="integration-add-more"
+                  type="button"
+                  aria-expanded={picker === group.id}
+                  aria-controls={"integration-picker-" + group.id}
+                  onClick={() =>
+                    setPicker((current) =>
+                      current === group.id ? null : group.id,
+                    )
+                  }
+                >
+                  + Add more
+                </button>
+              )}
+              {picker === group.id && showPicker && (
                 <section
                   className="integration-picker"
                   id={"integration-picker-" + group.id}

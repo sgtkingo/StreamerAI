@@ -103,6 +103,41 @@ function apiWith(integrations: IntegrationCatalogItem[]) {
 }
 
 describe("integration manager", () => {
+  it("hides planned selections and empty add controls in Installed", async () => {
+    const user = userEvent.setup();
+    const api = apiWith([
+      ...items,
+      { ...items[2], id: "imdb", name: "IMDb", category: "metadata" },
+      {
+        ...items[2],
+        id: "csfd",
+        name: "ČSFD",
+        category: "metadata",
+        selected: true,
+      },
+      { ...items[2], id: "future", name: "Future source", category: "media" },
+    ]);
+    render(<IntegrationManager api={api} context="settings" />);
+
+    await screen.findByRole("heading", { name: "TMDB" });
+    const databases = within(
+      screen.getByRole("region", { name: "Movie databases" }),
+    );
+    expect(databases.queryByRole("button", { name: /add more/i })).toBeNull();
+    expect(
+      screen.queryByRole("region", { name: "Subtitle sources" }),
+    ).toBeNull();
+    expect(screen.queryByText("ČSFD")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: /add more/i }));
+    expect(
+      screen.getByRole("button", { name: /Local folder or drive/ }),
+    ).toBeVisible();
+    expect(screen.queryByText("Future source")).toBeNull();
+    expect(screen.queryByText(/Planned/)).toBeNull();
+    expect(api.setIntegrationSelected).not.toHaveBeenCalled();
+  });
+
   it("labels bundled services and keeps managed add-ons out of connection setup", async () => {
     const connected = (
       id: string,

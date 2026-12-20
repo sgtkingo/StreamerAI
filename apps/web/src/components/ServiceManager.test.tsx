@@ -646,9 +646,9 @@ it("removes a disconnected legacy service from the picker when the catalog is of
   getIntegrations.mockResolvedValue({ items: [] });
   await user.click(screen.getByRole("button", { name: "Disconnect now" }));
   await waitFor(() => expect(getPlugins).toHaveBeenCalledTimes(2));
-  await user.click(
-    screen.getByRole("button", { name: /Choose a stream source/ }),
-  );
+  expect(
+    screen.queryByRole("button", { name: /Choose a stream source/ }),
+  ).toBeNull();
   expect(screen.queryByText("Webshare")).toBeNull();
   expect(manage).not.toHaveBeenCalled();
 });
@@ -723,9 +723,9 @@ it("removes a disconnected built-in from the picker and restores its setup witho
   const streams = within(
     screen.getByRole("region", { name: "Stream sources" }),
   );
-  await user.click(
-    streams.getByRole("button", { name: /Choose a stream source/ }),
-  );
+  expect(
+    streams.queryByRole("button", { name: /Choose a stream source/ }),
+  ).toBeNull();
   expect(streams.queryByText("Webshare")).toBeNull();
   await user.click(screen.getByRole("tab", { name: "Marketplace" }));
   const restored = within(
