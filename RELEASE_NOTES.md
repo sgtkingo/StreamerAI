@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.28.0 (2026-12-20)
+
 ### Added
 
 - Choose **Auto** in the setup guide or **Configuration → Agent** to set up
