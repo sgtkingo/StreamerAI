@@ -724,7 +724,17 @@ describe("profile navigation", () => {
     await waitFor(() =>
       expect(api.getLocalAgentCapabilities).toHaveBeenCalledWith("default"),
     );
-    expect(within(section).getByText("Ready")).toBeInTheDocument();
+    const discovery = await within(local).findByRole("region", {
+      name: "Discovery results",
+    });
+    const ollama = within(discovery).getByText("Ollama");
+    expect(ollama.parentElement).toHaveTextContent("Ready");
+    expect(
+      within(discovery).getByRole("list", { name: "Ollama models" }),
+    ).toHaveTextContent("qwen3.5:4b");
+    expect(within(local).queryByLabelText("Ollama URL")).toBeNull();
+    await user.click(within(local).getByRole("button", { name: "Settings" }));
+    expect(discovery).not.toBeInTheDocument();
     expect(within(local).getByLabelText("Ollama URL")).toHaveValue(
       "http://127.0.0.1:11434",
     );

@@ -6,7 +6,31 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Choose **Auto** in the setup guide or **Configuration → Agent** to set up
+  a local agent. StreamerAI checks server memory and GPU availability, picks
+  Mini (2B), Optimal (4B) or Large (8B), then tests the model before activating
+  it. Auto tries llama.cpp first, then Ollama and a configured custom endpoint.
+- Use an installed, signed-in Codex or Claude Code CLI as an external agent.
+  CLI Auto checks the available models and tests the recommended choice.
+- Reserve upcoming official services in Marketplace. The server checks for
+  the first compatible release and verifies it before installation. You can
+  cancel a reservation before the service arrives.
+
+### Improved
+
+- Agent setup and voice search show the required downloads and their size
+  before asking for approval. Ollama sizes are estimates. Declining stops
+  setup and keeps your current agent.
+- **Discover** groups installed models by provider and shows the recommended
+  model family. Open **Settings** to adjust the automatic selection.
+  **Save agent preference** now saves the sleep timer too.
+- Manage search and playback rules under **Harness**. Turning off
+  **Using our harness** pauses those rules and preserves your preferences.
+- Marketplace shows available updates, the last catalog check and a purple
+  **Official** badge. Removing a connected service asks for confirmation,
+  disconnects its accounts and clears their saved credentials.
 
 ## v0.27.0 (2026-12-19)
 
