@@ -109,13 +109,13 @@ export function WeatherLocationCard({
     : !location
       ? "Choose a city to see local weather."
       : cinematic
-        ? "Weather requests are paused in Cinematic."
+        ? "The Cinematic theme doesn’t check the weather."
         : status === "loading"
           ? "Checking local weather…"
           : !usableObservation || status === "unavailable"
             ? "Current weather is unavailable."
             : stale
-              ? "Showing an older observation. Refresh for the latest weather."
+              ? "This weather report is out of date. Refresh to check again."
               : "Local weather is up to date.";
   return (
     <article

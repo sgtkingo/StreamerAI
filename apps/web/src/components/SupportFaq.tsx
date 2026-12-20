@@ -5,47 +5,47 @@ const questions = [
   {
     question: "How do I connect another device?",
     answer:
-      "Open the StreamerAI client on the device and select your home server. Approve its pairing request in Devices, or enter the household Master PIN on the device.",
+      "Open StreamerAI on the new device and choose your home server. Approve the request in Administration → Devices, or enter your household’s Master PIN on the new device.",
   },
   {
-    question: "Why can't my client find the home server?",
+    question: "Why can’t my device find my home server?",
     answer:
-      "Check that the server is running and both devices can reach each other on the network. VPNs, network isolation and Docker can block discovery; enter the server's network address manually in the client.",
+      "Check that your server is running and both devices can reach each other. Try entering the server’s network address in the app. A VPN, network isolation or Docker can prevent the app from finding it automatically.",
   },
   {
     question: "What is the Master PIN?",
     answer:
-      "The eight-digit Master PIN protects household administration and encrypted household backups. It can also authorize a device or unlock a profile. Keep it safe: backup files require the PIN that was used when they were created.",
+      "Your 8-digit Master PIN opens household administration and unlocks any profile. You can also use it to approve a device. Keep it safe. It encrypts your backups, and each backup needs the PIN you used when you made it.",
   },
   {
     question: "I forgot my Master PIN. What can I do?",
     answer:
-      "If this household is connected to a cloud account, use Forgot PIN on the administration sign-in screen and confirm ownership through that account. Without cloud access, changing the PIN requires the current PIN. Existing backups still require their original PIN.",
+      "If you’ve connected a cloud account, choose Forgot PIN when signing in to administration. Sign in to that account to confirm you own the household. Without cloud access, you’ll need your current PIN to change it. Older backups still need their original PIN.",
   },
   {
     question: "How do I change a profile PIN?",
     answer:
-      "Open the player, choose the profile and use Profile privacy. The household owner can also reset a profile PIN in Profiles in this administration interface.",
+      "Choose your profile in the player and open Profile privacy. The household owner can also reset your PIN in Administration → Profiles.",
   },
   {
     question: "Does my household work without the cloud?",
     answer:
-      "Yes. Your home server stores the household locally and clients connect to it. Cloud management, synchronization and cloud backups require a connected account and an internet connection.",
+      "Yes. Your devices connect directly to your home server. You’ll only need a connected account and internet access for cloud features like remote management, sync and cloud backups.",
   },
   {
     question: "How do I connect or disconnect the cloud?",
     answer:
-      "Open Cloud in household administration. Connecting or disconnecting cloud services leaves your local household and profiles on the server.",
+      "Go to Administration → Cloud. Your household and profiles stay on this server whether you connect or disconnect.",
   },
   {
     question: "How do I back up or restore a household?",
     answer:
-      "Use Backups to create an encrypted household backup and configure automatic backups. To restore on a new server, choose import or cloud restore during household setup and enter the Master PIN used for that backup.",
+      "Go to Backups to download an encrypted copy or schedule automatic backups. When setting up a new server, import the file or restore from the cloud. Enter the Master PIN you used when you made the backup.",
   },
   {
-    question: "Where are my streaming services configured?",
+    question: "Where do I manage my streaming services?",
     answer:
-      "Open Services in household administration to manage the services shared by your household's profiles.",
+      "Go to Administration → Services. Everyone in your household shares these services.",
   },
 ];
 

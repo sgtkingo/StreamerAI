@@ -85,7 +85,7 @@ export function ReportsAdmin() {
       action === "delete" &&
       !window.confirm(
         report.issue
-          ? "Delete the local report? The linked GitHub issue will stay on GitHub."
+          ? "Delete this report from the server? The linked issue will stay on GitHub."
           : "Delete this report and its screenshot from the server?",
       )
     )
@@ -142,8 +142,8 @@ export function ReportsAdmin() {
           {data.githubConfigured ? (
             <p className="reports__meta">
               {data.mode === "review"
-                ? "New reports wait here until you choose to publish them."
-                : "New reports are sent to GitHub and saved on this server."}
+                ? "You decide which reports to publish on GitHub. Until then, they stay on this server."
+                : "We’ll publish new reports on GitHub automatically and keep a copy on this server."}
             </p>
           ) : (
             <AdminNote tone="warning">
@@ -213,7 +213,7 @@ export function ReportsAdmin() {
           <p className="reports__empty">
             {data.reports.length
               ? "No reports with this status."
-              : "No reports yet. Submitted bug reports will appear here."}
+              : "When someone reports a problem, you’ll see it here."}
           </p>
         )}
         <div className="reports__list">

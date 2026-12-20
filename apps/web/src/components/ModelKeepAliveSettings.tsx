@@ -93,7 +93,7 @@ export function ModelKeepAliveSettings({
     <div
       className="agent-backend__effort agent-backend__keep-alive"
       aria-disabled={!provider}
-      title="Time before llama.cpp or Ollama frees model memory after the last request."
+      title="Choose how long llama.cpp or Ollama keeps the model in memory after the last request."
     >
       <label htmlFor={id}>
         Sleep timer{" "}
@@ -120,10 +120,10 @@ export function ModelKeepAliveSettings({
       </div>
       <p id={id + "-description"}>
         {provider
-          ? "Keep the model in memory for faster follow-ups. Applies to all local profiles."
-          : "Only llama.cpp and Ollama support the sleep timer."}
+          ? "A longer timer makes follow-up questions faster but keeps memory in use for longer. This applies to all local profiles."
+          : "The sleep timer works with llama.cpp and Ollama only."}
         {provider === "ollama" &&
-          " Ollama applies changes on the next request."}
+          " Ollama uses the new timer from your next request."}
       </p>
       <div className="agent-backend__card-actions">
         <button
@@ -155,7 +155,7 @@ export function ModelKeepAliveSettings({
         {timer.busy
           ? "Saving…"
           : !saved && !error
-            ? "Loading idle time…"
+            ? "Loading sleep timer…"
             : timer.dirty && provider
               ? "Unsaved sleep timer"
               : ""}

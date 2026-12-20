@@ -9,7 +9,7 @@ it("filters questions and answers immediately and handles no results", () => {
   });
   fireEvent.change(search, { target: { value: "VPN" } });
   expect(
-    screen.getByText("Why can't my client find the home server?"),
+    screen.getByText("Why can’t my device find my home server?"),
   ).toBeVisible();
   expect(
     screen.queryByText("How do I change a profile PIN?"),

@@ -112,7 +112,7 @@ export function ClientPairing({
           return;
         }
         setPollError(
-          "The server could not be reached. We will keep checking until this code expires.",
+          "We can’t reach the server yet. We’ll keep trying until the code expires.",
         );
       }
       if (active) timer = setTimeout(() => void poll(), interval);
@@ -139,9 +139,7 @@ export function ClientPairing({
         !/^\d{6}$/.test(next.code) ||
         !Number.isFinite(Date.parse(next.expiresAt))
       )
-        throw new Error(
-          "A pairing code could not be prepared. Please try again.",
-        );
+        throw new Error("We couldn’t create a pairing code. Please try again.");
       setRequest(next);
       savePairingSession(status.serverId, name.trim(), next);
       setRemaining(
@@ -159,7 +157,7 @@ export function ClientPairing({
       setError(
         reason instanceof Error
           ? reason.message
-          : "A pairing code could not be prepared. Please try again.",
+          : "We couldn’t create a pairing code. Please try again.",
       );
     } finally {
       running.current = false;
@@ -407,8 +405,8 @@ export function ClientPairing({
                       <div>
                         <strong>Wait for approval</strong>
                         <p>
-                          The owner enters the code in Administration → Devices.
-                          This screen updates automatically.
+                          Ask the owner to enter your code in Administration →
+                          Devices. This page updates automatically.
                         </p>
                       </div>
                     </li>
@@ -492,8 +490,8 @@ export function ClientPairing({
                       {minutes}:{seconds}
                     </strong>
                     <AdminHelp label="About the pairing code">
-                      Use this code to approve only this device. The server code
-                      used to find the server is different.
+                      Use this code to approve this device only. A server code
+                      helps you find the server.
                     </AdminHelp>
                   </p>
                   <button
@@ -522,7 +520,7 @@ export function ClientPairing({
                 </h2>
                 <p>
                   {phase === "expired"
-                    ? "Codes are valid for five minutes. Get a new code when your approved device is ready."
+                    ? "Codes last five minutes. Get a new one when the owner is ready to approve this device."
                     : phase === "denied"
                       ? "The household owner did not approve this request. Check with them before trying again."
                       : phase === "unavailable"

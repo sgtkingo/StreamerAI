@@ -677,7 +677,7 @@ describe("profile navigation", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Preferences" }));
     await user.type(
-      screen.getByLabelText("Your taste prompt"),
+      screen.getByLabelText("What do you like to watch?"),
       "Quiet autumn mysteries.",
     );
     await user.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -791,7 +791,7 @@ describe("profile navigation", () => {
     );
     await user.click(screen.getByRole("menuitem", { name: "Settings" }));
     await user.click(
-      screen.getByRole("button", { name: "Run onboarding again" }),
+      screen.getByRole("button", { name: "Run the setup guide again" }),
     );
     await user.click(screen.getByRole("button", { name: /start setup/i }));
     expect(screen.getByLabelText("Display name")).toHaveValue("Alex");

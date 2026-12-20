@@ -90,7 +90,9 @@ describe("weather location card", () => {
     renderCard({
       weather: { ...weather, observedAt: "2026-10-21T11:40:00.000Z" },
     });
-    expect(screen.getByRole("status")).toHaveTextContent("older observation");
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "weather report is out of date",
+    );
     expect(screen.getByText(/Stale · Observed 20 min ago/)).toBeInTheDocument();
   });
 
@@ -116,7 +118,7 @@ describe("weather location card", () => {
     {
       cinematic: true,
       status: "disabled" as const,
-      text: "paused in Cinematic",
+      text: "Cinematic theme doesn’t check the weather",
     },
     {
       weather: null,

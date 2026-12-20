@@ -183,7 +183,7 @@ export function ConnectionSettings({
     } catch {
       setPendingStop(id);
       setError(
-        "Could not confirm cancellation. Retry to remove the invitation from the cloud.",
+        "We couldn’t confirm that the cloud invitation was cancelled. Try cancelling it again.",
       );
     } finally {
       inviteAction.current = false;
@@ -207,9 +207,9 @@ export function ConnectionSettings({
   const blocked =
     settings &&
     (!settings.cloudAvailable
-      ? "Configure StreamerAI Cloud to create pairing invitations."
+      ? "Set up StreamerAI Cloud to invite a device."
       : !settings.cloudLinked
-        ? "Link your household to StreamerAI Cloud to create an invitation."
+        ? "Connect this household to StreamerAI Cloud to invite a device."
         : !settings.invitationOrigin
           ? settings.requiresWarp
             ? "Set the private HTTPS address in the WARP settings or turn off WARP for auto-connect."
@@ -234,8 +234,8 @@ export function ConnectionSettings({
               <div>
                 <h2 id="cloud-pairing-title">Pair a device</h2>
                 <p>
-                  Both devices need internet access. The new device must be able
-                  to reach this server.
+                  Both devices need internet access. Check that the new device
+                  can reach this server too.
                 </p>
               </div>
               {displayed && (
@@ -302,8 +302,8 @@ export function ConnectionSettings({
                         alt="Scan to open the server pairing invitation"
                       />
                       <p>
-                        Use your camera for direct access. Only show this QR
-                        code to someone you trust.
+                        Scan with your camera to connect directly. Only show
+                        this QR code to someone you trust.
                       </p>
                     </div>
                     <span className="connection-or">or</span>
@@ -324,8 +324,8 @@ export function ConnectionSettings({
                       </p>
                       <p className="connection-next">
                         <AdminIcon name="security" />
-                        Enter the device’s confirmation code in the request that
-                        appears below.
+                        Next, look for a confirmation code on the new device.
+                        Enter it in the request below.
                       </p>
                     </div>
                   </div>
@@ -335,7 +335,7 @@ export function ConnectionSettings({
                       ? "Cancellation pending."
                       : invite
                         ? "The code expired. Waiting for a new invitation."
-                        : "Use a QR code for direct access or a six-digit server code with your approval. Codes refresh every five minutes while this page is open."}
+                        : "Scan the QR code to connect directly, or enter the six-digit server code and wait for approval. Both codes refresh every five minutes while this page is open."}
                   </p>
                 )}
                 <div className="connection-actions">
@@ -392,8 +392,8 @@ export function ConnectionSettings({
                 </span>
                 <span id="lan-hint">
                   {settings && !settings.lanAvailable
-                    ? "Discovery is disabled in this server’s configuration."
-                    : "Let nearby apps find this server automatically. Connecting by address still works when discovery is off."}
+                    ? "This server’s settings prevent nearby apps from finding it automatically."
+                    : "Let nearby apps find this server. If you turn this off, you can still connect by entering its address."}
                 </span>
               </span>
               <input

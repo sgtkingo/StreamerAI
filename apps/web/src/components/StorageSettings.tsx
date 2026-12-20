@@ -116,13 +116,13 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
           </button>
         </div>
         <p>
-          New downloads use the default folder. With multiple folders you can
-          choose a different one when saving. Saved downloads are available
-          without a folder scan.
+          Downloads go to the default folder unless you choose another one when
+          saving. You can play them as soon as they finish, without scanning the
+          folder.
         </p>
         <div className="local-folder-settings">
           {!config.roots.length && (
-            <p>No destination yet. Add a writable folder on this server.</p>
+            <p>Add a folder where this server can save downloads.</p>
           )}
           {config.roots.map((root, index) => (
             <div className="storage-root" key={root.id}>
@@ -152,8 +152,8 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
               {!root.writable && (
                 <p role="alert">
                   {root.freeBytes === null
-                    ? "Folder unavailable. Check the drive or mount."
-                    : "Read-only folder. Choose a writable destination."}
+                    ? "We can’t reach this folder. Check that the drive is connected or mounted."
+                    : "This folder is read-only. Choose one the server can write to."}
                 </p>
               )}
               <div className="storage-heading">
@@ -246,12 +246,12 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
             />
           )}
           <p>
-            Movies, TV Shows and Fast Search each have a subfolder. In Docker,
-            enter the path inside the container.
+            Movies, TV Shows and Fast Search each get their own subfolder. If
+            you use Docker, enter the path inside the container.
           </p>
           <p>
-            Manage saved files and stop transfers in Downloads. A destination
-            can be removed once it has no saved or active downloads.
+            Use Downloads to manage files and stop transfers. Before removing a
+            folder here, clear its saved and active downloads.
           </p>
         </div>
       </section>
@@ -307,8 +307,9 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
           </button>
         </form>
         <p>
-          Leave the limit blank for unlimited storage. Lowering it keeps
-          existing files. Extra transfers wait in the queue.
+          Leave the limit blank for unlimited storage. Lowering the limit keeps
+          your files. If all download slots are busy, extra downloads wait their
+          turn.
         </p>
       </section>
       {error && <p role="alert">{error}</p>}

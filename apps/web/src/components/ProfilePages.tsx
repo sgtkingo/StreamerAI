@@ -119,10 +119,12 @@ export function ProfilePages({
     async () => {
       if (photoBusy || saving)
         throw new UpdateSaveError(
-          "Your profile is still being saved. Wait for it to finish, then try updating again.",
+          "We’re still saving your profile. Give it a moment, then try again.",
         );
       if (!name.trim())
-        throw new UpdateSaveError("Enter a profile name before updating.");
+        throw new UpdateSaveError(
+          "Name your profile before starting the update.",
+        );
       await save(updatePatch, false, true);
     },
   );
@@ -165,8 +167,8 @@ export function ProfilePages({
               </select>
             </label>
             <p className="settings-note">
-              This preference is saved per profile. Full interface translation
-              is coming later.
+              We’ll remember your choice for this profile. Some parts of the app
+              are still in English.
             </p>
           </section>
           <AppearanceSettings api={api} locale={profile.locale} />
@@ -188,16 +190,15 @@ export function ProfilePages({
           </section>
           <section className="profile-page__section" id="settings-subtitles">
             <p className="eyebrow">03 / Subtitles</p>
-            <h2>Subtitle sources &amp; appearance</h2>
+            <h2>Subtitle languages and appearance</h2>
             <PlaybackLanguageFields
               value={playback}
               onChange={setPlayback}
               section="subtitles"
             />
             <p>
-              Embedded subtitles and manual subtitle-file loading are available
-              in the player. External subtitle sources will be configurable
-              here.
+              You can switch subtitles or open a subtitle file in the player
+              while you watch.
             </p>
           </section>
           <section className="profile-page__section" id="settings-player">
@@ -255,8 +256,8 @@ export function ProfilePages({
               <span>Automatically play the next episode</span>
             </label>
             <p className="settings-note">
-              Starting volume applies when opening a player. You can still
-              adjust it during playback.
+              Each video starts at this volume. You can change it while you
+              watch.
             </p>
           </section>
           <div className="profile-page__actions">
@@ -265,7 +266,7 @@ export function ProfilePages({
               type="button"
               onClick={onRerunOnboarding}
             >
-              Run onboarding again
+              Run the setup guide again
             </button>
             <button
               className="button button--primary"
@@ -304,21 +305,21 @@ export function ProfilePages({
             </div>
           </section>
           <section className="profile-page__section">
-            <p className="eyebrow">Virtual profile</p>
+            <p className="eyebrow">Personal preferences</p>
             <h2>Describe your taste</h2>
             <label className="field">
-              <span>Your taste prompt</span>
+              <span>What do you like to watch?</span>
               <textarea
                 maxLength={3000}
                 rows={7}
-                placeholder="I love thoughtful science fiction, clever mysteries and warm autumn films…"
+                placeholder="I love clever mysteries and gentle comedies…"
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
               />
             </label>
             <p className="settings-note">
-              Saved per profile. Using this text directly in agent
-              recommendations is planned.
+              We’ll save this with your profile. The agent doesn’t use it for
+              recommendations yet.
             </p>
           </section>
           <div className="profile-page__actions">
@@ -440,12 +441,12 @@ export function ProfilePages({
       {page === "statistics" && (
         <div className="profile-page__sections">
           <section className="profile-page__section">
-            <p className="eyebrow">Viewing insights · planned</p>
+            <p className="eyebrow">Coming soon</p>
             <h2>Your statistics</h2>
             <p>
-              Placeholder: films and series watched, hours spent, favourite
-              genres and viewing trends. No estimates are shown until these
-              metrics are calculated from real watch data.
+              Once your viewing stats are available, you’ll see what you’ve
+              watched, how long you’ve spent watching and which genres you enjoy
+              most.
             </p>
             <div className="statistics-placeholders">
               <span>

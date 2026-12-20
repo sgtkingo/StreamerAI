@@ -54,25 +54,26 @@ type AdminSection =
   | "support";
 
 const sectionCopy: Record<AdminSection, string> = {
-  household: "The home for your profiles, preferences and shared services.",
-  cloud:
-    "Connect your household, check synchronization and manage your online account.",
-  profiles: "Manage personal spaces, profile access and viewing data.",
+  household:
+    "Manage the profiles, settings and services your household shares.",
+  cloud: "Connect your cloud account and check when your profiles last synced.",
+  profiles:
+    "Add profiles, reset PINs or delete a profile and its viewing history.",
   devices: "Approve new connections and manage who can use this home server.",
   connection: "Connect a new device or change how devices find this server.",
   storage:
-    "Choose where this server saves downloads for all profiles. Manage folders to scan separately in Services.",
+    "Choose where to save downloads for everyone. To scan folders you already have, go to Services.",
   services: "Manage shared services and browse the Marketplace.",
-  agent:
-    "Choose an assistant, configure search and set up voice input for all profiles.",
+  agent: "Choose an agent and set up search and voice input for everyone.",
   backups:
-    "Keep an encrypted copy of your household and choose when it is saved.",
+    "Choose how often to back up your household and where to keep the encrypted copies.",
   updates:
-    "Keep this server current. Releases are signed and verified, and a failed update is rolled back automatically.",
+    "The server checks each update’s signature before installing it. If the update fails, the server restores the previous version.",
   security:
-    "Protect administration, profile access and your household backups.",
-  support: "Find an answer, collect diagnostics or report a problem.",
-  reports: "Review reports from this server and manage GitHub publishing.",
+    "Manage the Master PIN that unlocks administration, profiles and backups.",
+  support: "Find answers, check what went wrong or report a problem.",
+  reports:
+    "Review reports from this server and choose which ones to publish on GitHub.",
 };
 const navGroups: { label: string; items: AdminSection[] }[] = [
   {
@@ -228,8 +229,8 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
       <main className="installation-screen admin-state">
         <h1>Master PIN recovery</h1>
         <p>
-          This household has no connected cloud account. Its Master PIN can be
-          changed only with the current PIN.
+          This household isn’t connected to a cloud account. You’ll need the
+          current Master PIN to change it.
         </p>
         <a href="/admin">Back to administration</a>
       </main>
@@ -239,7 +240,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
       <main className="installation-screen admin-state">
         <MasterPinSetup
           title="Reset your household Master PIN"
-          description="Your cloud account has confirmed household ownership. Choose a new Master PIN for this server. Existing backup files keep their original PIN."
+          description="We’ve confirmed you own this household. Choose a new Master PIN for this server. You’ll still need the original PIN to open older backups."
           onSave={async (pin) => {
             await api.resetMasterPin!(pin, pin);
             window.location.assign("/admin");
@@ -592,9 +593,9 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 </section>
               )}
               <AdminNote>
-                <strong>Your household lives here.</strong> Profiles, settings
-                and services stay on this server. Paired clients can keep using
-                it when the cloud is unavailable.
+                <strong>Your household lives here.</strong> Your profiles,
+                settings and services stay on this server. Devices you’ve
+                already paired can still connect if the cloud is down.
               </AdminNote>
             </>
           )}
@@ -686,7 +687,9 @@ function HouseholdName({
   const { showToast } = useToasts();
   const save = async (forUpdate = false) => {
     if (!api.renameHousehold || pending || !value.trim())
-      throw new UpdateSaveError("Enter a household name before updating.");
+      throw new UpdateSaveError(
+        "Name your household before starting the update.",
+      );
     setPending(true);
     setError("");
     try {
@@ -707,9 +710,7 @@ function HouseholdName({
   return (
     <section className="profile-page__section">
       <h2>Household name</h2>
-      <p>
-        Use a name that distinguishes this server from your other households.
-      </p>
+      <p>Pick a name you’ll recognise if you use more than one server.</p>
       <form
         className="form-stack"
         data-update-autosave
@@ -738,7 +739,7 @@ function HouseholdName({
             {pending ? "Saving name…" : "Save household name"}
           </button>
           <span className="settings-note">
-            Visible to your household and connected cloud account.
+            Your household and the connected cloud account can see this name.
           </span>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -915,8 +916,8 @@ function AdminProfiles({
                     : "No profile PIN"}
                 </AdminStatus>
                 <InfoTip label={`Profile access for ${profile.name}`}>
-                  A profile PIN protects this person's viewing space. The
-                  household Master PIN can also unlock it.
+                  A profile PIN limits who can open this profile. The household
+                  Master PIN can always unlock it too.
                 </InfoTip>
               </div>
             </div>
@@ -1015,7 +1016,7 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
       schedule.intervalMinutes > 10080
     )
       throw new UpdateSaveError(
-        "Choose a backup interval between 15 minutes and 7 days before updating.",
+        "Choose how often to back up your household, from every 15 minutes to once a week.",
       );
     setPending(true);
     setError("");
@@ -1051,9 +1052,8 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
         <h2>
           Automatic backup schedule{" "}
           <InfoTip label="About automatic backups">
-            Local and cloud copies use your household's Master PIN. The interval
-            applies to automatic saves; you can also download a copy at any
-            time.
+            Your Master PIN protects both local and cloud backups. You can
+            download a copy any time between automatic backups.
           </InfoTip>
         </h2>
         <AdminStatus
@@ -1067,8 +1067,8 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
         </AdminStatus>
       </div>
       <p>
-        Encrypted local backups run on this server. Cloud copies are sent when
-        the household has a connected online account.
+        This server saves encrypted backups locally. Connect a cloud account to
+        keep a copy online too.
       </p>
       <form
         className="form-stack"
@@ -1100,7 +1100,7 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
             <span>
               <strong>Create automatic local backups</strong>
               <small>
-                Save encrypted files on this server at the interval below.
+                Save a backup on this server as often as you choose below.
               </small>
             </span>
           </label>
@@ -1137,9 +1137,9 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
               }
             />{" "}
             <span>
-              <strong>Keep an automatic cloud copy when connected</strong>
+              <strong>Keep a copy in the cloud</strong>
               <small>
-                Requires a connected cloud account and internet access.
+                You’ll need a connected cloud account and internet access.
               </small>
             </span>
           </label>

@@ -32,7 +32,7 @@ export function AccountSecurity({
       newPin !== confirmation
     )
       throw new UpdateSaveError(
-        "Complete the current Master PIN and matching new PINs, or close the PIN form, before updating.",
+        "Enter your current Master PIN and type the new PIN twice, or close the form to keep your current PIN.",
       );
     setPending(true);
     setError("");
@@ -95,9 +95,9 @@ export function AccountSecurity({
           <AdminIcon name="lock" />
           Master PIN{" "}
           <InfoTip label="What your Master PIN protects">
-            This eight-digit code authorizes household administration, can
-            unlock profiles and encrypts portable backups. Individual profile
-            PINs are managed in Profiles.
+            Your 8-digit Master PIN opens household administration, unlocks any
+            profile and encrypts backup files. You can set a separate PIN for
+            each person in Profiles.
           </InfoTip>
         </h3>
         <p>
@@ -132,9 +132,9 @@ export function AccountSecurity({
                 <span>
                   <a href="/admin/recover">Forgot PIN?</a>{" "}
                   <InfoTip label="How to recover your Master PIN">
-                    Sign in with the cloud account connected to this household
-                    to reset its Master PIN on this server. Existing backups
-                    still require their original PIN.
+                    Sign in to this household’s cloud account to reset the
+                    Master PIN on this server. You’ll still need the original
+                    PIN to open older backups.
                   </InfoTip>
                 </span>
               )}
@@ -197,8 +197,8 @@ export function AccountSecurity({
           <div className="admin-note admin-note--warning">
             <AdminIcon name="security" />
             <p>
-              If you forget the Master PIN for a local account, it cannot be
-              recovered.
+              Keep your Master PIN somewhere safe. We can’t recover it for a
+              local account.
             </p>
           </div>
         )}

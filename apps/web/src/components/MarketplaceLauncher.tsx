@@ -117,8 +117,8 @@ export function MarketplaceLauncher({
         >
           {blocked && (
             <span role="status">
-              The marketplace window was blocked. Allow pop-ups or paste an
-              installation link below.
+              Your browser blocked the Marketplace window. Allow pop-ups or
+              paste an installation link below.
             </span>
           )}
           <label>
@@ -136,7 +136,8 @@ export function MarketplaceLauncher({
           </label>
           {invalid && (
             <span role="alert" id="marketplace-link-error">
-              Paste the relative /admin link copied from the marketplace.
+              Paste the link you copied from the Marketplace. It should start
+              with /admin.
             </span>
           )}
           <div className="integration-block__actions">

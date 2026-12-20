@@ -89,10 +89,7 @@ export function AccountSettings({
                   <AdminIcon name="services" />
                   <div>
                     <strong>Shared services</strong>
-                    <p>
-                      Connections are available to every profile in this
-                      household.
-                    </p>
+                    <p>Everyone in this household can use these connections.</p>
                   </div>
                 </div>
                 <div>
@@ -100,7 +97,8 @@ export function AccountSettings({
                   <div>
                     <strong>Personal viewing spaces</strong>
                     <p>
-                      History, preferences and progress stay with each profile.
+                      Each profile keeps its own history, preferences and place
+                      in a video.
                     </p>
                   </div>
                 </div>
@@ -153,10 +151,9 @@ export function AccountSettings({
               <h3 id="cloud-connection-title">
                 <AdminIcon name="cloud" />
                 Cloud connection{" "}
-                <InfoTip label="What connecting to cloud changes">
-                  Cloud management connects this existing household to your
-                  online account. It does not create a new local household or
-                  replace its Master PIN.
+                <InfoTip label="What changes when I connect a cloud account?">
+                  You’ll link this household to your online account. Your
+                  household and Master PIN stay the same.
                 </InfoTip>
               </h3>
               <AdminStatus
@@ -170,9 +167,9 @@ export function AccountSettings({
               </AdminStatus>
             </div>
             <p>
-              Your household, profiles and Master PIN stay on this server. Cloud
-              services add remote management, synchronization and automatic
-              backups.
+              Connect to the cloud to manage your household remotely, sync
+              profiles and back up automatically. Your household, profiles and
+              Master PIN stay on this server.
             </p>
             {overview.account.cloudLinked ? (
               <>
@@ -208,7 +205,8 @@ export function AccountSettings({
                       Disconnect cloud
                     </button>
                     <span className="settings-note">
-                      Your local household and paired devices stay available.
+                      You can still use this household and the devices you’ve
+                      paired.
                     </span>
                   </div>
                 )}
@@ -242,8 +240,8 @@ export function AccountSettings({
             {overview.cloudConfigured === false &&
               !overview.account.cloudLinked && (
                 <AdminNote>
-                  Cloud services are not configured on this server. Your local
-                  household remains available.
+                  Cloud services aren’t set up on this server. You can still use
+                  your household locally.
                 </AdminNote>
               )}
           </section>
@@ -257,9 +255,8 @@ export function AccountSettings({
                   <AdminIcon name="backups" />
                   Profile synchronization{" "}
                   <InfoTip label="Synchronization and backups">
-                    Synchronization keeps profiles and viewing changes in step.
-                    Encrypted household backups are separate and can be managed
-                    in Backups.
+                    Sync keeps your profiles and viewing progress up to date. To
+                    manage encrypted copies of your household, go to Backups.
                   </InfoTip>
                 </h3>
                 <AdminStatus
@@ -286,18 +283,18 @@ export function AccountSettings({
                 </AdminStatus>
               </div>
               <p>
-                Profiles, library and viewing progress synchronize with this
-                household's cloud copy.
+                This server syncs profiles, your library and viewing progress
+                with your cloud account.
               </p>
               <p className="settings-note">
                 {overview.sync.lastSyncedAt
                   ? `Last synchronized ${new Date(overview.sync.lastSyncedAt).toLocaleString()}.`
-                  : "Waiting for the first successful synchronization."}
+                  : "Waiting for the first sync to finish."}
               </p>
               {overview.sync.error && (
                 <AdminNote tone="warning">
-                  Synchronization needs attention. Your local viewing data
-                  remains on this server.
+                  Sync hasn’t finished. Your viewing data is still on this
+                  server.
                 </AdminNote>
               )}
             </section>
@@ -310,17 +307,17 @@ export function AccountSettings({
               <h3 id="cloud-portal-title">
                 <AdminIcon name="household" />
                 Manage your households{" "}
-                <InfoTip label="What is managed in the account portal?">
-                  The account portal manages cloud ownership, sign-in methods
-                  and transfers. Profiles, devices and service connections on
-                  this server are managed here.
+                <InfoTip label="When should I use the account portal?">
+                  Use the portal to manage ownership, sign-in options and
+                  transfers. Stay here to manage profiles, devices and services
+                  on this server.
                 </InfoTip>
               </h3>
               <p>
-                Manage household ownership, profile transfers between households
-                and merge requests in the cloud account portal. The receiving
-                owner confirms each transfer. Local service credentials stay on
-                this server.
+                In the portal you can transfer profiles, manage household
+                ownership and review merge requests. The owner receiving a
+                profile must approve the transfer. Your local service sign-in
+                details stay on this server.
               </p>
               <div className="deployment-actions">
                 <a

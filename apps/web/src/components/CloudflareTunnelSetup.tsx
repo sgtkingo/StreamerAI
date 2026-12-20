@@ -140,7 +140,7 @@ export function CloudflareTunnelSetup({
       if (detected) {
         setTeam(detected);
         setRouteMessage(
-          "Review the team from this device and choose Save team to share it.",
+          "Check the team name we found on this device. Choose Save team to share it.",
         );
       } else {
         setRouteMessage(
@@ -183,7 +183,7 @@ export function CloudflareTunnelSetup({
       setTeam(warpTeam === null ? "" : undefined);
       onChanged?.();
       setRouteMessage(
-        "Saved. Show a new QR and server code to share this route.",
+        "Saved. Show a new QR code and server code to share this connection.",
       );
     } catch (reason) {
       setRouteError(safeErrorMessage(reason));
@@ -272,8 +272,8 @@ export function CloudflareTunnelSetup({
                 >
                   {validTeam
                     ? suggestion && draft === undefined
-                      ? "Suggested from Cloudflare One on the server. Confirm with Save team to include it in new invitations. Anyone with the QR or code can see it. Saving ends the current invitation."
-                      : "Include your Cloudflare Zero Trust team name to prefill sign-in. Anyone with the QR or code can see it. Leave blank for manual setup. Saving ends the current invitation."
+                      ? "We found this team name in Cloudflare One on the server. Choose Save team to include it in new invitations. Anyone with a QR code or server code can see it. Saving ends the current invitation."
+                      : "Enter your Cloudflare Zero Trust team name to fill it in at sign-in, or leave it blank for manual setup. Anyone with a QR code or server code can see the name. Saving ends the current invitation."
                     : "Enter only the short team name (1–63 letters, digits or internal hyphens)."}
                 </span>
                 {importTeam && !status.warpTeam && !team && (
@@ -332,8 +332,8 @@ export function CloudflareTunnelSetup({
             (address ? (
               <>
                 <p>
-                  Check that the advertised address resolves to your private IP
-                  over WARP before sharing it.
+                  Before sharing, connect through WARP and check that this
+                  address points to your private IP.
                 </p>
                 <ConnectionValue
                   label="Advertised HTTPS address"
@@ -350,8 +350,8 @@ export function CloudflareTunnelSetup({
                   />
                 )}
                 <p>
-                  The link includes the server identity. Each new device still
-                  needs household approval.
+                  The link identifies your server. You’ll still need to approve
+                  each new device.
                 </p>
               </>
             ) : (
@@ -373,8 +373,8 @@ export function CloudflareTunnelSetup({
               </>
             ))}
           <p className="cloudflare-tunnel__muted">
-            Manage routes and DNS in Cloudflare. A connected WARP client alone
-            does not confirm that this private address is reachable.
+            Manage routes and DNS in Cloudflare. Even when WARP is connected,
+            you’ll need to check that you can open this private address.
           </p>
           {error && (
             <p className="cloudflare-tunnel__error" role="alert">

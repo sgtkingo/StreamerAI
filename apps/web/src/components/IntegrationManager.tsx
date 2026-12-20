@@ -59,7 +59,7 @@ const groups: {
     id: "media",
     title: "Stream sources",
     emptyLabel: "Choose a stream source",
-    description: "Places where StreamerAI can find playable video.",
+    description: "Choose where StreamerAI looks for videos.",
   },
   {
     id: "subtitle",
@@ -227,8 +227,8 @@ function AgentConnectionForm({
         />
       </label>
       <p className="integration-block__hint">
-        Verification checks the model and its capabilities. Choose Ollama above
-        to make it the active agent.
+        We’ll check what the model can do. To use it as your agent, choose
+        Ollama above.
       </p>
       {error && (
         <p className="integration-agent-form__error" role="alert">
@@ -454,7 +454,7 @@ export function IntegrationManager({
       .catch(() => {
         if (active) {
           setOrderMessage(
-            "Could not load source priority. Reopen Settings to try again.",
+            "We couldn’t load your service order. Reopen Settings to try again.",
           );
           setOrderError(true);
         }
@@ -633,7 +633,7 @@ export function IntegrationManager({
       setRequireDirectPlay(previousDirectPlay);
       setOrderError(true);
       setOrderMessage(
-        "Could not save source preference. Your previous selection is still active.",
+        "We couldn’t save your source preferences. Your previous choices still apply.",
       );
     } finally {
       setSavingOrder(false);
@@ -724,7 +724,7 @@ export function IntegrationManager({
   const configureAgent = async (forUpdate = false) => {
     if (forUpdate && (!agentFormBaseUrl.trim() || !agentFormModel.trim()))
       throw new UpdateSaveError(
-        "Complete the local agent address and model before updating.",
+        "Enter the local agent’s address and model before updating.",
       );
     setWorkingId("ollama");
     setAgentFormError("");
@@ -740,7 +740,7 @@ export function IntegrationManager({
         );
         if (forUpdate)
           throw new UpdateSaveError(
-            "The local agent connection could not be saved. Check its settings before updating.",
+            "We couldn’t save the local agent connection. Check the address and model, then try again.",
           );
         return;
       }
@@ -825,7 +825,7 @@ export function IntegrationManager({
       });
       if (forUpdate)
         throw new UpdateSaveError(
-          "Complete the service username and password, or close its setup, before updating.",
+          "Enter the username and password for this service or close its setup before updating.",
         );
       return;
     }
@@ -848,7 +848,7 @@ export function IntegrationManager({
         });
         if (forUpdate)
           throw new UpdateSaveError(
-            "The service did not accept these credentials. Check its setup before updating.",
+            "The service didn’t recognise those sign-in details. Check them and try again.",
           );
         return;
       }
@@ -941,7 +941,7 @@ export function IntegrationManager({
     async () => {
       if (workingId)
         throw new UpdateSaveError(
-          "A service connection is still being saved. Wait for it to finish, then try updating again.",
+          "We’re still saving a service connection. Give it a moment, then try again.",
         );
       if (expandedId === "ollama") await configureAgent(true);
       else if (
@@ -1042,7 +1042,7 @@ export function IntegrationManager({
                   <h3>{group.title}</h3>
                   <p>
                     {group.id === "media" && context === "settings"
-                      ? "Drag services to change the order in source lists. Downloads appear with local files. Choose how to recommend a source for playback below."
+                      ? "Drag services into the order you want to see them. Downloads appear with local files. Choose how StreamerAI recommends what to play."
                       : group.description}
                   </p>
                   {group.id === "media" && context === "settings" && (
@@ -1053,12 +1053,12 @@ export function IntegrationManager({
                       <legend>
                         Recommended source
                         <InfoTip label="About recommended source">
-                          <strong>Auto</strong> picks the best match using your
-                          preferred audio language, title match, file rating and
-                          device resolution. <strong>By Order</strong>{" "}
-                          prioritizes sources by the order below, then compares
-                          their matches. Both modes show sources in the service
-                          order below.
+                          <strong>Auto</strong> compares all services using your
+                          preferred audio language, how closely the title
+                          matches, the file rating and your screen resolution.{" "}
+                          <strong>By Order</strong> looks at your preferred
+                          services first, then compares matches. Both options
+                          keep the list in the order you set below.
                         </InfoTip>
                       </legend>
                       <label>
@@ -1096,7 +1096,7 @@ export function IntegrationManager({
                       <label>
                         <input
                           type="checkbox"
-                          aria-label="Require seeking"
+                          aria-label="Only videos I can skip through"
                           checked={requireSeeking}
                           onChange={(event) =>
                             void saveSourcePreferences(
@@ -1107,18 +1107,18 @@ export function IntegrationManager({
                           }
                         />
                         <span>
-                          Require seeking{" "}
-                          <InfoTip label="About requiring seeking">
-                            Only use sources with confirmed seeking support.
-                            Sources without verified seeking are excluded when
-                            this is enabled.
+                          Only videos I can skip through{" "}
+                          <InfoTip label="About skipping through videos">
+                            Show a source only if we know you can jump to
+                            another point in the video. This hides untested
+                            sources too.
                           </InfoTip>
                         </span>
                       </label>
                       <label>
                         <input
                           type="checkbox"
-                          aria-label="Require direct play"
+                          aria-label="Only videos that play directly"
                           checked={requireDirectPlay}
                           onChange={(event) =>
                             void saveSourcePreferences(
@@ -1130,11 +1130,11 @@ export function IntegrationManager({
                           }
                         />
                         <span>
-                          Require direct play{" "}
-                          <InfoTip label="About requiring direct play">
-                            Only use sources confirmed to support direct
-                            playback. Sources without verified direct playback
-                            are excluded when this is enabled.
+                          Only videos that play directly{" "}
+                          <InfoTip label="About direct play">
+                            Show a source only if we know it supports playback
+                            without converting the video. This hides untested
+                            sources too.
                           </InfoTip>
                         </span>
                       </label>
@@ -1496,7 +1496,7 @@ export function IntegrationManager({
                       )}
                       {item.planned && (
                         <p className="integration-block__hint">
-                          Saved for later. This adapter cannot connect yet.
+                          Saved for later. This service can’t connect yet.
                         </p>
                       )}
                       {item.id === "cloudflare-sync" && (
@@ -1506,9 +1506,9 @@ export function IntegrationManager({
                             "CLOUD_ACCOUNT_MERGE_CONFLICT"
                               ? "The merged account is already connected to another local account on this installation. Sign out, sign in to the surviving account and sync to access its profiles."
                               : item.status === "unavailable"
-                                ? "Synchronization needs attention. Your changes remain on this home server."
+                                ? "Sync needs attention. Your changes are safe on this home server."
                                 : item.selected && !item.configured
-                                  ? "Synchronization is paused. You can enable it in Account settings."
+                                  ? "Sync is paused. You can turn it back on in Account settings."
                                   : item.configured
                                     ? "Profiles, library and watch progress synchronize with your StreamerAI account."
                                     : "Sign in to a StreamerAI account to enable cloud synchronization."}
@@ -1532,9 +1532,9 @@ export function IntegrationManager({
                           )}
                           {profileSync?.paused && (
                             <p className="integration-block__hint">
-                              This home server queues changes for this profile
-                              and applies incoming changes after you resume.
-                              Other profiles continue syncing.
+                              While sync is paused, your changes stay on this
+                              server. When you resume, we’ll sync changes in
+                              both directions. Other profiles keep syncing.
                             </p>
                           )}
                           {profileSyncError && (
@@ -1550,8 +1550,8 @@ export function IntegrationManager({
                         item.id !== "cloudflare-sync" && (
                           <p className="integration-block__hint">
                             {item.configured
-                              ? "This connection is managed in its own setup flow."
-                              : "This connector needs its own setup flow before it can be configured here."}
+                              ? "Open this service’s setup to manage its connection."
+                              : "This service needs a separate setup before you can manage it here."}
                           </p>
                         )}
                       {item.setup.documentationUrl && (
@@ -1690,7 +1690,7 @@ export function IntegrationManager({
                             ) : (
                               <>
                                 <p className="integration-block__hint">
-                                  Your password is used only to obtain a session
+                                  We only use your password to request a session
                                   token.
                                 </p>
                                 <label className="field">
@@ -1815,7 +1815,7 @@ export function IntegrationManager({
                     >
                       {category === "agents"
                         ? "Sorry, no more agents found."
-                        : "All listed services in this group are already added."}
+                        : "You’ve already added every service in this group."}
                     </p>
                   ) : (
                     <div className="integration-picker__options">

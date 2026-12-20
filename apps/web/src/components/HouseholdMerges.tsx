@@ -57,8 +57,8 @@ export function HouseholdMerges({
         </AdminStatus>
       </div>
       <p>
-        Finish a cloud merge on this destination server using the source
-        household's Master PIN.
+        To finish merging on this server, enter the Master PIN of the household
+        you’re bringing in.
       </p>
       {requests.map((request) => (
         <HouseholdMerge
@@ -95,7 +95,7 @@ function HouseholdMerge({
   useUpdatePending(pending);
   useUpdateSave(Boolean(pin), async () => {
     throw new UpdateSaveError(
-      "Finish or cancel the household merge before updating. Households will not be merged automatically.",
+      "Finish or cancel the merge before updating. We won’t merge the households automatically.",
     );
   });
   const review = async () => {
@@ -173,13 +173,12 @@ function HouseholdMerge({
             ))}
           </ul>
           <p>
-            This household keeps its current Master PIN and existing shared
-            service credentials.
+            This household keeps its Master PIN and sign-in details for shared
+            services.
           </p>
           <p>
-            The source household's cloud connection is removed after the
-            combined cloud backup is confirmed. Its local data stays on the
-            source server.
+            Once we confirm the combined cloud backup, we’ll disconnect the
+            other household from the cloud. Its data stays on its own server.
           </p>
           {preview.limitations.length > 0 && (
             <ul>

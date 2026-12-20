@@ -22,7 +22,7 @@ it("validates and saves a complete Master PIN change during an update", async ()
   fireEvent.change(screen.getByLabelText("New Master PIN"), {
     target: { value: "87654321" },
   });
-  await expect(saveBeforeUpdate()).rejects.toThrow(/matching new PINs/);
+  await expect(saveBeforeUpdate()).rejects.toThrow(/type the new PIN twice/);
   expect(changeMasterPin).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Confirm new Master PIN"), {
     target: { value: "87654321" },

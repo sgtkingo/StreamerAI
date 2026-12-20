@@ -45,8 +45,8 @@ export function PlaybackLanguageFields({
             <span>
               Primary audio language{" "}
               <InfoTip label="About primary audio language">
-                The player picks an available audio track in this language
-                first.
+                If there’s an audio track in this language, the player will use
+                it first.
               </InfoTip>
             </span>
             <select
@@ -72,8 +72,8 @@ export function PlaybackLanguageFields({
             <span>
               Secondary audio language{" "}
               <InfoTip label="About secondary audio language">
-                Used if no track matches your primary language. If neither is
-                available, the player uses the first audio track.
+                The player tries this language if your first choice is missing.
+                If neither is available, it plays the first audio track.
               </InfoTip>
             </span>
             <select
@@ -104,16 +104,15 @@ export function PlaybackLanguageFields({
             <span>
               Automatically find subtitles{" "}
               <InfoTip label="About automatically finding subtitles">
-                The player can select matching subtitles already inside the
-                video. Searching external subtitle services is not available
-                yet.
+                The player looks for matching subtitles in the video itself. It
+                won’t search online.
               </InfoTip>
             </span>
           </label>
           <p className="settings-note">
-            Embedded subtitle tracks can be selected automatically. External
-            subtitle lookup is planned; this switch saves your preference for
-            it.
+            Choose which subtitles to show for each audio language. For example,
+            you can leave subtitles off for your first language and turn them on
+            for your second.
           </p>
           <div className="settings-field-grid">
             <label className="field field--compact">

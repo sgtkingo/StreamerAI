@@ -10,22 +10,22 @@ const controls = [
   [
     "wikipedia",
     "Search Wikipedia",
-    "For plot descriptions and new releases, send English keywords from the search to Wikipedia. Keywords can include names and years.",
+    "When you describe a plot or look for a new release, StreamerAI sends English keywords from your search to Wikipedia. These can include names and years.",
   ],
   [
     "parseFilters",
-    "Interpret search filters",
-    "Ask the agent to identify genres, exclusions, dates and people in complex requests.",
+    "Find filters in my search",
+    "The agent picks out genres, dates, people and anything you want to leave out. Try “comedies from the 90s without romance”.",
   ],
   [
     "retrySuggestions",
-    "Retry unmatched suggestions",
-    "Ask for different titles once if the catalog cannot confirm any of the first suggestions.",
+    "Try again if no titles match",
+    "If none of the suggestions are in the catalog, ask the agent for a different list once.",
   ],
   [
     "playbackFallback",
-    "Choose a replacement with AI",
-    "If a selected source fails, ask the agent to pick another. When off, playback follows the ranked list. Manual AI pick stays available.",
+    "Let AI pick another source",
+    "If a source fails, the agent picks another. Turn this off to follow the ranked list instead. You can still ask AI to choose manually.",
   ],
 ] as const;
 
@@ -84,7 +84,7 @@ function HarnessSwitch({ controller }: { controller: Controller }) {
   return (
     <label
       className="admin-toggle harness-settings__master"
-      title="Use StreamerAI's prompts and search rules. Disable for a model with its own instructions."
+      title="Give the agent StreamerAI’s search and playback instructions. Turn this off if your model has its own instructions."
     >
       <input
         type="checkbox"
@@ -101,8 +101,8 @@ function HarnessSwitch({ controller }: { controller: Controller }) {
       <span>
         <strong>Using our harness</strong>
         <small>
-          Apply StreamerAI search and playback rules to all providers. Changes
-          save automatically for all profiles.
+          Guide how the agent searches and picks what to play, whichever
+          provider you use. Changes save automatically for all profiles.
         </small>
       </span>
     </label>
@@ -120,7 +120,7 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
         <button
           type="button"
           className="text-button agent-restore"
-          title="Turn on the harness and restore all four search and playback preferences."
+          title="Turn the harness back on and reset all four options to their defaults."
           disabled={!settings || busy}
           onClick={() =>
             void save(DEFAULT_HARNESS_SETTINGS, "Harness defaults restored.")
@@ -132,9 +132,9 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
       <HarnessSwitch controller={controller} />
       {settings?.enabled === false && (
         <p className="settings-note">
-          Only the conversation and required JSON format are sent. Catalog
-          validation stays on. Enable the harness to resume your previous
-          settings.
+          The agent only receives the conversation and the required reply format
+          (JSON). StreamerAI still checks titles against the catalog. Turn the
+          harness back on to use your previous settings.
         </p>
       )}
       <div

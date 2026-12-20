@@ -361,10 +361,10 @@ describe("integration manager", () => {
       <IntegrationManager api={api} context="settings" profileId="viewer" />,
     );
     const seeking = await screen.findByRole("checkbox", {
-      name: "Require seeking",
+      name: "Only videos I can skip through",
     });
     const direct = screen.getByRole("checkbox", {
-      name: "Require direct play",
+      name: "Only videos that play directly",
     });
     await waitFor(() => expect(seeking).toBeEnabled());
     await user.click(seeking);
@@ -458,7 +458,7 @@ describe("integration manager", () => {
     grip.focus();
     await user.keyboard("{ArrowUp}");
     expect(
-      await screen.findByText(/Your previous selection is still active/),
+      await screen.findByText(/Your previous choices still apply/),
     ).toBeInTheDocument();
     const region = screen.getByRole("region", { name: "Stream sources" });
     expect(
@@ -729,7 +729,7 @@ describe("integration manager", () => {
       })
     ).closest("article")!;
     expect(within(card).getByText("Planned")).toBeInTheDocument();
-    expect(within(card).getByText(/cannot connect yet/i)).toBeInTheDocument();
+    expect(within(card).getByText(/can’t connect yet/i)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Remove" }));
     await waitFor(() =>
       expect(api.setIntegrationSelected).toHaveBeenCalledWith(

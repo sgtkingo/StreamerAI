@@ -67,7 +67,9 @@ it("explains the Cloud sign-in requirement and links the owner to Cloud settings
   );
   render(<SupportPanel scope="chooser" />);
   expect(
-    screen.getByText(/household owner must sign in to StreamerAI Cloud/i),
+    screen.getByText(
+      /household owner first needs to sign in to StreamerAI Cloud/i,
+    ),
   ).toBeVisible();
   expect(
     await screen.findByRole("link", { name: "Connect StreamerAI Cloud" }),

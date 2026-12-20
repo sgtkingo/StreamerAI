@@ -150,7 +150,9 @@ it("shows automatic cloud backup status without recovery-key actions", async () 
     }),
   );
   render(<EncryptedRecovery />);
-  expect(await screen.findByText(/Encrypted backup is current/)).toBeVisible();
+  expect(
+    await screen.findByText(/✓ Your encrypted backup is up to date/),
+  ).toBeVisible();
   expect(screen.queryByText(/recovery key/i)).not.toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Upload current household" }),

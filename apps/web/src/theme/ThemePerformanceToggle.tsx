@@ -6,21 +6,21 @@ import "./settings.css";
 const labels = {
   cs: {
     title: "Optimalizace pro rychlost a plynulost",
-    hint: "Vypne jen animace motivu a počasí. Vyhledávání, agent i ukazatele průběhu zůstanou animované.",
+    hint: "Vypne animace počasí a ročních období. Vyhledávání, agent i načítání zůstanou animované.",
     reduced:
-      "Na tomto zařízení je kvůli omezení pohybu optimalizace ve výchozím nastavení zapnutá.",
+      "Na tomto zařízení máte zapnuté omezení pohybu, proto jsme animace motivu ve výchozím nastavení vypnuli.",
   },
   en: {
     title: "Optimize for speed and smoothness",
     hint: "Turns off weather and seasonal animations. Search, agent and progress indicators stay animated.",
     reduced:
-      "Optimization is on by default because this device requests reduced motion.",
+      "This is on by default because you’ve set this device to reduce motion.",
   },
   de: {
     title: "Für eine schnelle und flüssige Darstellung optimieren",
     hint: "Schaltet Wetter- und Jahreszeitenanimationen aus. Suche, Agent und Fortschrittsanzeigen bleiben animiert.",
     reduced:
-      "Die Optimierung ist standardmäßig aktiv, weil dieses Gerät Bewegungen reduziert.",
+      "Diese Option ist standardmäßig aktiviert, weil auf diesem Gerät die Einstellung für reduzierte Bewegung aktiv ist.",
   },
 };
 

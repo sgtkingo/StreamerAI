@@ -133,7 +133,7 @@ export function AppearanceSettings({
   const applyTime = () => {
     setTimeError("");
     if (!isValidTimeZone(zoneDraft)) {
-      setTimeError("Choose a valid IANA timezone, for example Europe/Prague.");
+      setTimeError("Enter a time zone like Europe/Prague.");
       return false;
     }
     if (!wallDirty) {
@@ -147,7 +147,7 @@ export function AppearanceSettings({
     ) {
       setTimeError(
         resolution.status === "nonexistent"
-          ? "This local time does not exist because the clocks move forward. Choose another time."
+          ? "The clocks jump forward past this time. Pick a time before or after the change."
           : "Enter a valid local date and time.",
       );
       return false;
@@ -157,7 +157,9 @@ export function AppearanceSettings({
         ? resolution.candidates.find((item) => item.instant === offsetChoice)
         : resolution.candidates[0];
     if (!candidate) {
-      setTimeError("This time occurs twice. Choose the UTC offset below.");
+      setTimeError(
+        "The clocks go back on this date. Choose which of the two times you mean below.",
+      );
       return false;
     }
     const saved = updateEnvironment({
@@ -171,7 +173,7 @@ export function AppearanceSettings({
   useUpdateSave(zoneDraft !== timeZone || wallDirty, async () => {
     if (!applyTime())
       throw new UpdateSaveError(
-        "Time settings could not be saved. Check the timezone and local time before updating.",
+        "We couldn’t save the time. Check the time zone, date and time, then try again.",
       );
   });
 
@@ -358,9 +360,8 @@ export function AppearanceSettings({
               <span>
                 Use current theme as fixed{" "}
                 <InfoTip label="About fixing the current theme">
-                  Keeps the current season, weather and lighting in place
-                  instead of changing them automatically. Turn it off to resume
-                  automatic appearance settings.
+                  Keep the season, weather and lighting you see now. Turn this
+                  off to let the theme change automatically again.
                 </InfoTip>
               </span>
             </label>
@@ -383,8 +384,9 @@ export function AppearanceSettings({
             }}
           />
           <p className="settings-note">
-            Seasonal blends the season, local time and optional weather.
-            Cinematic keeps the original black, white and red.
+            Seasonal follows the seasons and the time of day. It can also match
+            your weather. Cinematic uses the classic black, white and red
+            colours.
           </p>
           <div className="theme-detail-grid">
             <ThemeSelect
@@ -419,9 +421,9 @@ export function AppearanceSettings({
             />
           </div>
           <p className="settings-note">
-            Choose a season to pin its base. Manual weather and lighting preview
-            instantly without a location and do not change your actual weather
-            data.
+            Pick a season to keep it year-round. Try different weather and
+            lighting without sharing your location or changing the local
+            forecast.
           </p>
           <div className="theme-fix-actions">
             <button
@@ -441,7 +443,7 @@ export function AppearanceSettings({
           </div>
           {fixed && (
             <p className="settings-note" role="status">
-              Appearance fixed: season, weather and lighting stay as selected.
+              Your season, weather and lighting will stay as you chose them.
             </p>
           )}
           {!cinematic && (
@@ -456,13 +458,13 @@ export function AppearanceSettings({
           {!cinematic &&
             ["christmas", "new-year"].includes(theme.resolvedTheme.id) && (
               <p className="settings-note">
-                Holiday themes include decorative snow. Christmas adds colorful
-                lights; New Year adds background fireworks.
+                Both holiday themes add snow. Christmas adds colourful lights
+                and New Year adds fireworks.
               </p>
             )}
           <p className="settings-note theme-muted-note theme-saved-note">
-            Theme preferences are saved per profile. Motion pauses during
-            playback.
+            We save your theme with this profile. Animations pause while you
+            watch.
           </p>
           {theme.saving && <p role="status">Saving appearance…</p>}
           {theme.appearanceError && (
@@ -520,7 +522,7 @@ export function AppearanceSettings({
             <span>{autoLabel}</span>
           </label>
           <p className="settings-note">
-            Use this device's clock and timezone automatically.
+            Use this device’s clock and time zone.
           </p>
           {!environment.autoDetectTime && (
             <div className="form-stack theme-time-fields">
@@ -587,8 +589,8 @@ export function AppearanceSettings({
           {timeError && <p role="alert">{timeError}</p>}
           {theme.resolvedTheme.approximateDaylight && (
             <p className="settings-note theme-muted-note">
-              Daylight is approximate: 07:00–19:00. Select a weather location
-              for sunrise and sunset.
+              The theme uses daylight from 07:00 to 19:00. Choose a city to
+              follow its sunrise and sunset instead.
             </p>
           )}
         </section>
@@ -598,7 +600,7 @@ export function AppearanceSettings({
           aria-labelledby={`${headingId}-weather`}
         >
           <p className="eyebrow">Weather / This device</p>
-          <h2 id={`${headingId}-weather`}>Weather atmosphere</h2>
+          <h2 id={`${headingId}-weather`}>Weather in your theme</h2>
           <label className="theme-checkbox">
             <input
               type="checkbox"
@@ -614,9 +616,8 @@ export function AppearanceSettings({
             <span>
               Use local weather{" "}
               <InfoTip label="About using local weather">
-                Weather in your selected city changes the atmosphere of the
-                seasonal theme. Turning this off also removes the selected
-                weather location.
+                Let the Seasonal theme follow the weather in your city. Turning
+                this off also clears your saved weather location.
               </InfoTip>
             </span>
           </label>
@@ -633,9 +634,9 @@ export function AppearanceSettings({
             error={theme.weatherError}
           />
           <p className="settings-note theme-saved-note">
-            Your approximate location is sent through your home server to
-            Open-Meteo. You can choose a city without sharing your device's
-            location.
+            If you use your location, your home server sends your approximate
+            location to Open-Meteo. To keep your device’s location private,
+            search for a city instead.
           </p>
           {environment.weatherEnabled && (
             <div className="form-stack">

@@ -49,7 +49,7 @@ const states: Record<
   unchecked: {
     label: "WARP not checked",
     tone: "neutral",
-    hint: "Check whether this browser’s test request goes through WARP. This contacts Cloudflare.",
+    hint: "Check whether this browser connects through WARP. The test sends a request to Cloudflare.",
   },
   detected: {
     label: "WARP detected",
@@ -59,12 +59,12 @@ const states: Record<
   notDetected: {
     label: "WARP not detected",
     tone: "warning",
-    hint: "The test bypassed WARP. Check Cloudflare One and your split tunnel settings.",
+    hint: "The test request went outside WARP. Check Cloudflare One and your split tunnel settings.",
   },
   unknown: {
     label: "WARP status unknown",
     tone: "warning",
-    hint: "Could not check the connection. Check the Cloudflare One app on this device.",
+    hint: "We couldn’t check the connection. Open Cloudflare One on this device and check its status.",
   },
 };
 

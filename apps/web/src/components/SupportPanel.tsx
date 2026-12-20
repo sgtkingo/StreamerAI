@@ -95,7 +95,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
         throw Error(
           res.status === 429
             ? "Too many reports. Try again in a minute."
-            : "Could not send the report. Check the description and attachment, then retry.",
+            : "We couldn’t send your report. Check the description and attachment, then try again.",
         );
       setDescription("");
       setFile(null);
@@ -129,10 +129,9 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       <h2>Report a bug</h2>
       {(publishing?.destination === "cloud-sign-in" || !publishing) && (
         <p>
-          Help improve StreamerAI by sending bug reports to the project on
-          GitHub. To send reports to the project, the household owner must sign
-          in to StreamerAI Cloud and connect this server. You can save a local
-          report in the meantime.
+          You can save a report on this server now. To share it with the
+          StreamerAI project on GitHub, the household owner first needs to sign
+          in to StreamerAI Cloud and connect this server.
           {publishing?.canConnectCloud && (
             <>
               {" "}
@@ -143,14 +142,14 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       )}
       {publishing?.destination === "cloud" && (
         <p>
-          This household is connected to StreamerAI Cloud. Reports can be sent
-          to the StreamerAI project on GitHub.
+          Your household is connected to StreamerAI Cloud, so you can share
+          reports with the StreamerAI project on GitHub.
         </p>
       )}
       {publishing?.destination === "local" && (
         <p>
-          Reports are saved on this server. Your household administrator can
-          configure GitHub publishing for this build.
+          This server saves your reports locally. Your household administrator
+          can set up GitHub publishing.
         </p>
       )}
       <form
@@ -207,9 +206,9 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
             </div>
           )}
           <p>
-            Recent diagnostic events are attached automatically. Your report is
-            saved in household administration. The description and diagnostics
-            may be published on GitHub. Screenshots stay on your server.
+            We attach recent diagnostic events and save your report on this
+            server. Your description and diagnostics may become public on
+            GitHub. Screenshots stay on your server.
           </p>
           <button
             className="button button--primary"

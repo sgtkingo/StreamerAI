@@ -170,7 +170,7 @@ describe("AgentBackendSettings", () => {
     });
     expect(wiki).toBeChecked();
     expect(
-      panel.getByRole("checkbox", { name: /Interpret search filters/ }),
+      panel.getByRole("checkbox", { name: /Find filters in my search/ }),
     ).not.toBeChecked();
     await user.click(wiki);
     expect(api.saveHarnessSettings).toHaveBeenCalledWith({
@@ -1619,7 +1619,7 @@ describe("AgentBackendSettings", () => {
     );
     await user.click(screen.getByRole("button", { name: /Next/ }));
     expect(
-      await screen.findByText(/could not complete a test request/),
+      await screen.findByText(/didn’t answer our test/),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Next/ })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: /Check again/ }));

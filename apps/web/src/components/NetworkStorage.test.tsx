@@ -242,7 +242,9 @@ it("validates folders, clears rejected passwords and resets unfinished fields fo
   await user.type(path, "Films");
   const connect = screen.getByRole("button", { name: "Connect FTPS" });
   await user.click(connect);
-  expect(screen.getByRole("alert")).toHaveTextContent("absolute folder path");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "full path to the folder",
+  );
   expect(connectNetworkStorage).not.toHaveBeenCalled();
   await user.clear(path);
   await user.type(path, "/Films");

@@ -33,7 +33,7 @@ async function request<T>(path: string, input?: unknown): Promise<T> {
     throw new Error(
       response.status === 403 || response.status === 404
         ? "SETUP_NOT_AVAILABLE"
-        : "Local AI setup could not complete. Check free disk space and the Ollama service, then try again.",
+        : "We couldn’t finish setting up local AI. Check that the server has enough disk space and Ollama is running, then try again.",
     );
   return response.json() as Promise<T>;
 }
@@ -76,7 +76,7 @@ export function ServerAiSetup({
     const timer = setInterval(() => {
       void refresh().catch(() =>
         setError(
-          "The model status cannot be checked right now. The server may still be downloading.",
+          "We can’t check the model right now. The download may still be running on the server.",
         ),
       );
     }, 2500);
@@ -122,14 +122,14 @@ export function ServerAiSetup({
       <p className="eyebrow">Local AI on your server</p>
       <h2 id="server-ai-setup-title">Prepare Ollama and a local model</h2>
       <p>
-        Your other devices only need a browser. Ollama and the model run on the
-        StreamerAI server.
+        Ollama and the model run on your StreamerAI server. All you need on
+        other devices is a browser.
       </p>
       <p role="status">
         {status.runtime === "ready"
           ? `Ollama ${status.runtimeVersion ?? ""} is running.`
           : status.runtime === "installed-not-running"
-            ? "Ollama was found, but its local service is not reachable."
+            ? "We found Ollama but couldn’t reach it. Check that it’s running."
             : status.runtime === "unavailable"
               ? "The local Ollama service needs attention."
               : "Ollama was not found on the server."}{" "}
@@ -176,8 +176,8 @@ export function ServerAiSetup({
                 and confirm the model download there.
               </p>
               <p>
-                Then return here and choose Check again. No terminal commands
-                are needed, and nothing is installed on this browser's device.
+                Come back here and choose Check again. You won’t need a terminal
+                or have to install anything on the device you’re browsing from.
               </p>
             </div>
           )}
@@ -256,8 +256,8 @@ export function ServerAiSetup({
         )}
       {status.download.state === "downloading" && (
         <p role="status">
-          Downloading the model on the server… This may take several minutes.
-          You can continue without AI and return later.
+          Downloading the model on your server… This can take a few minutes. You
+          can continue without AI and come back later.
         </p>
       )}
       {status.download.state === "error" && (
@@ -304,8 +304,8 @@ export function ServerAiSetup({
         )}
       </div>
       <p className="settings-note">
-        You can finish setup without AI. Existing installations and models are
-        reused; no runtime or model is downloaded without confirmation.
+        You can finish setup without AI. We’ll use any compatible software and
+        models already installed and ask before downloading anything.
       </p>
       {error && <p role="alert">{error}</p>}
     </section>

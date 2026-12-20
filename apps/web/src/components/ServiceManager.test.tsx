@@ -146,7 +146,7 @@ it("filters planned services in Marketplace and reserves only with owner confirm
   expect(card.queryByRole("button", { name: "Install" })).toBeNull();
   await user.click(card.getByRole("button", { name: "Reserve" }));
   expect(card.getByText(/every 15 minutes/)).toBeVisible();
-  expect(card.getByText(/network access stay disabled/)).toBeVisible();
+  expect(card.getByText(/needs network access, it stays off/)).toBeVisible();
   expect(manage).not.toHaveBeenCalled();
   manage.mockResolvedValueOnce({
     ...catalog,
@@ -191,7 +191,11 @@ it("shows a pending retry on the released service without duplicating its card",
     ],
   });
   await user.click(screen.getByRole("tab", { name: "Marketplace" }));
-  expect(await screen.findByText(/Installation will retry/)).toBeVisible();
+  expect(
+    await screen.findByText(
+      /try installing it again at the next catalog check/,
+    ),
+  ).toBeVisible();
   expect(screen.getAllByRole("article", { name: plan.name })).toHaveLength(1);
   expect(
     screen.getByRole("button", { name: "Cancel reservation" }),
@@ -287,7 +291,7 @@ it("supports pasted selections when pop-ups are blocked and rejects absolute lin
   await user.click(
     screen.getByRole("button", { name: "Open public marketplace" }),
   );
-  expect(screen.getByText(/window was blocked/)).toBeVisible();
+  expect(screen.getByText(/blocked the Marketplace window/)).toBeVisible();
   const input = screen.getByRole("textbox", { name: "Installation link" });
   expect(input).toHaveFocus();
   await user.paste("https://example.org/admin?tab=cloud");
@@ -430,7 +434,11 @@ it("handles an unavailable official catalog and resets trust after any repositor
     ],
   });
   await user.click(screen.getByRole("tab", { name: "Marketplace" }));
-  expect(await screen.findByText(/official catalog requires/)).toBeVisible();
+  expect(
+    await screen.findByText(
+      /needs a signing key to check the official catalog/,
+    ),
+  ).toBeVisible();
   await user.click(screen.getByText(/Manage repositories/));
   await user.type(screen.getByLabelText("Repository ID"), "example");
   await user.type(
@@ -701,8 +709,8 @@ it("removes a connected service in one confirmed action and starts fresh on rein
   await user.type(await screen.findByLabelText("Password"), "draft");
   await user.click(screen.getByRole("button", { name: "Uninstall" }));
   const review = screen.getByRole("group", { name: "Uninstall Webshare" });
-  expect(review).toHaveTextContent(/disconnect all profiles/);
-  expect(review).toHaveTextContent(/remove its saved credentials/);
+  expect(review).toHaveTextContent(/disconnect every profile/);
+  expect(review).toHaveTextContent(/delete the saved sign-in details/);
   await user.click(within(review).getByRole("button", { name: "Cancel" }));
   expect(screen.getByLabelText("Password")).toHaveValue("draft");
   expect(manage).not.toHaveBeenCalled();
@@ -856,8 +864,8 @@ it("filters bundled and signed services together and protects preinstalled servi
     screen.getByRole("article", { name: webshare.name }),
   );
   await user.click(communityCard.getByRole("button", { name: "Uninstall" }));
-  expect(communityCard.getByText(/disconnect all profiles/)).toHaveTextContent(
-    /remove its saved credentials/,
+  expect(communityCard.getByText(/disconnect every profile/)).toHaveTextContent(
+    /delete the saved sign-in details/,
   );
   await user.click(communityCard.getByRole("button", { name: "Cancel" }));
   const filter = screen.getByRole("combobox", { name: "Publisher" });

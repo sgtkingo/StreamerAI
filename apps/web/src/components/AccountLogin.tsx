@@ -232,9 +232,9 @@ export function AccountLogin({
           {purpose
             ? "Sign in to the StreamerAI account that owns this profile to remove its PIN. You can then choose a new PIN."
             : adminLogin
-              ? "Sign in to the cloud account connected to this household to authorize this administration browser."
+              ? "Sign in with this household’s cloud account to manage the server from this browser."
               : adoptLocalAccount
-                ? "Connect your household to your online account for remote management, synchronization and cloud backups. Your profiles and Master PIN stay with this household."
+                ? "Connect your online account to manage this household remotely, sync profiles and back up to the cloud. Your profiles and Master PIN stay with this household."
                 : allowCloud
                   ? "Create a household on this server, import a backup, or sign in to bring your household from the cloud."
                   : "Create a household on this server or import an encrypted backup."}
@@ -257,7 +257,7 @@ export function AccountLogin({
               {error ||
                 message ||
                 (outcome === "denied"
-                  ? "This request was declined on the confirmation screen. This device has not been connected. Create a new code when you are ready to try again."
+                  ? "The request was declined, so this device hasn’t been connected. Create a new code when you’re ready to try again."
                   : "This code is no longer valid. Create a new code to connect this device.")}
             </p>
           </div>
@@ -355,8 +355,8 @@ export function AccountLogin({
         {allowCloud && (
           <p className="settings-note">
             {purpose
-              ? "Approve only the PIN reset you requested. The verification must use this profile's account owner."
-              : "Sign in with Google or an e-mail code on your phone when using a TV. Confirm only devices you recognize."}
+              ? "Only approve a PIN reset you requested. Sign in with the account that owns this profile."
+              : "On a TV, use your phone to sign in with Google or an email code. Only approve devices you recognise."}
           </p>
         )}
         {!purpose &&

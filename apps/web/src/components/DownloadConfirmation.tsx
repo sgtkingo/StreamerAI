@@ -55,10 +55,7 @@ export function DownloadConfirmation({
     >
       <h2 id={title}>Allow this download?</h2>
       <div id={description}>
-        <p>
-          To continue, your server needs to complete{" "}
-          {downloads.length === 1 ? "this step" : "these steps"}.
-        </p>
+        <p>Here’s what your server needs to do to finish setup.</p>
         <ul>
           {downloads.map((d) => (
             <li key={d.action}>

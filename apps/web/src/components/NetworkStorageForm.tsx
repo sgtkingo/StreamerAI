@@ -37,7 +37,7 @@ export function NetworkStorageForm({
     };
     if (!settings.host || /[\s/@\\]/.test(settings.host))
       return setError(
-        "Enter a host name or IP address without a protocol or path.",
+        "Enter just the host name or IP address. Leave out the protocol and folder path.",
       );
     if (
       !Number.isInteger(settings.port) ||
@@ -51,7 +51,9 @@ export function NetworkStorageForm({
       !settings.path.startsWith("/") ||
       /[\\:]|\/\/|(?:^|\/)\.+(?:\/|$)/.test(settings.path)
     )
-      return setError("Enter an absolute folder path such as /Movies.");
+      return setError(
+        "Enter the full path to the folder, such as /Movies. Start with a slash.",
+      );
     if (id === "nas") {
       const share = text("share");
       if (!share || /[\\/:]|^\.+$/.test(share))
@@ -92,7 +94,7 @@ export function NetworkStorageForm({
       <p className="integration-block__hint">
         All profiles on this account share this connection.
         {configured &&
-          " Enter the address and credentials again to replace it."}
+          "To replace this connection, enter the address and sign-in details again."}
         {id === "ftps" && " FTPS uses explicit TLS."}
         {id === "nas" && " NAS connects over SMB."}
       </p>
@@ -170,8 +172,9 @@ export function NetworkStorageForm({
             />
           </label>
           <small id={keyHint} className="integration-block__hint">
-            Verify the key with your server administrator. Paste the complete
-            Ed25519, RSA or ECDSA public key without a comment.
+            Check the key with your server administrator first. Paste the full
+            Ed25519, RSA or ECDSA public key and leave out the comment at the
+            end.
           </small>
         </>
       )}

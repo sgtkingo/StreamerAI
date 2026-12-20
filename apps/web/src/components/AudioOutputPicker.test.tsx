@@ -117,7 +117,7 @@ describe("audio output selection", () => {
     render(<AudioOutputPicker value="default" onChange={onChange} />);
     expect(
       await screen.findByText(
-        /Open the selector to discover available outputs/,
+        /Open the list to find your speakers or headphones/,
       ),
     ).toBeInTheDocument();
     expect(

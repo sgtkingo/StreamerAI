@@ -117,7 +117,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
           </span>
           <div>
             <h2 id="speech-setup-title">Voice search</h2>
-            <p>Speak a query. Pause. Find something to watch.</p>
+            <p>Say what you’d like to watch. Pause to start the search.</p>
           </div>
         </div>
         <AdminStatus
@@ -143,8 +143,8 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
         </AdminStatus>
       </div>
       <p className="speech-setup__description">
-        Speech is transcribed on your home server. Recordings are deleted after
-        transcription.
+        Your home server turns your speech into text, then deletes the
+        recording.
       </p>
       <div
         className={`speech-setup__panel${ready ? " is-ready" : ""}${failed ? " is-error" : ""}`}
@@ -186,7 +186,8 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                 </p>
               )}
             <p className="speech-setup__hint">
-              You can leave this page. Setup continues on your home server.
+              You can leave this page. Your home server will finish setting up
+              voice search.
             </p>
           </>
         ) : ready ? (
@@ -197,8 +198,8 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                 Ready for voice search on your paired devices.
               </strong>
               <p>
-                Click the microphone beside Enter, then speak. Searching starts
-                automatically when you pause.
+                Choose the microphone next to Enter and say what you’re looking
+                for. Search starts when you pause.
               </p>
             </div>
           </div>
@@ -207,17 +208,17 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
             <strong>
               {failed
                 ? "Let's try that download again"
-                : "Enable speech recognition for your household"}
+                : "Turn on voice search for your household"}
             </strong>
             <p>
               {status && !status.runtime
-                ? "Update your home server to install speech recognition before enabling voice search."
+                ? "Update your home server before you set up voice search."
                 : `Download the multilingual speech model once (${megabytes(total)}). All your paired devices can use it.`}
             </p>
             {failed && (
               <p role="alert">
                 {error ||
-                  "The download could not finish. Check the server's internet connection and free disk space, then try again."}
+                  "The download didn’t finish. Check your server’s internet connection and free disk space, then try again."}
               </p>
             )}
             {confirming && (
@@ -239,7 +240,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
               type="button"
               className="button button--secondary"
               disabled={!status?.runtime || busy}
-              title="Download a multilingual speech model on the server for local transcription."
+              title="Download a model that turns speech in several languages into text on your home server."
               onClick={() => setConfirming(true)}
             >
               <AdminIcon name="download" />
@@ -269,7 +270,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
             type="button"
             className="text-button"
             onClick={() => void refreshRef.current()}
-            title="Check speech setup status on this server."
+            title="Check whether your server is ready for voice search."
           >
             Try again
           </button>

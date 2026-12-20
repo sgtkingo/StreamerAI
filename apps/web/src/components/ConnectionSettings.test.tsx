@@ -249,7 +249,9 @@ it("refreshes server checks independently and leaves the owner's team draft alon
   expect(screen.getByText("WARP not checked")).toBeVisible();
   const input = screen.getByLabelText(/Team name for invitations/);
   expect(input).toHaveValue("suggested");
-  expect(screen.getByText(/Suggested from Cloudflare One/)).toBeVisible();
+  expect(
+    screen.getByText(/We found this team name in Cloudflare One/),
+  ).toBeVisible();
   fireEvent.change(input, { target: { value: "chosen" } });
   for (const label of [
     "Some connectors offline",

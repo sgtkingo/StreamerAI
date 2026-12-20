@@ -40,7 +40,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
       setDevices(await listAudioOutputs());
     } catch {
       setStatus(
-        "Audio outputs could not be listed. Check browser permissions.",
+        "We couldn’t find your speakers or headphones. Check your browser permissions and try again.",
       );
     }
   }, [supported]);
@@ -84,10 +84,14 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           onChange(device.deviceId);
           setOpen(false);
           setStatus(
-            "Output selected. Save settings to keep it for this profile.",
+            "Choose Save settings to use this output with this profile.",
           );
         })
-        .catch(() => setStatus("Speaker selection was cancelled or denied."))
+        .catch(() =>
+          setStatus(
+            "No speaker selected. If your browser asks, allow access to choose one.",
+          ),
+        )
         .finally(() => setBusy(false));
       return;
     }
@@ -97,13 +101,13 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           setDevices(outputs);
           setStatus(
             outputs.some((device) => device.deviceId !== "default")
-              ? "Choose an output, then save settings."
-              : "The browser still exposes only the system default.",
+              ? "Choose where to play sound, then choose Save settings."
+              : "Your browser only lists the system default.",
           );
         })
         .catch(() =>
           setStatus(
-            "Device access was denied or unavailable. System default still works.",
+            "We couldn’t access your audio devices. You can still use the system default.",
           ),
         )
         .finally(() => setBusy(false));
@@ -240,7 +244,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
               )
               .catch(() =>
                 setStatus(
-                  "The selected output could not play the test cue. Try System default or another device.",
+                  "We couldn’t play the test sound. Try the system default or another device.",
                 ),
               )
               .finally(() => setBusy(false));
@@ -261,21 +265,20 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
       </div>
       {!supported && (
         <p className="settings-note">
-          This browser cannot select an output device. Audio uses the system
-          default.
+          This browser always plays sound through your system’s default device.
         </p>
       )}
       {supported && additionalOutputs.length === 0 && !accessAttempted && (
         <p className="settings-note">
-          Open the selector to discover available outputs. Your browser may ask
-          for brief microphone access; capture stops immediately after the
-          device list loads.
+          Open the list to find your speakers or headphones. Your browser may
+          ask for microphone access. We stop using the microphone as soon as the
+          list loads.
         </p>
       )}
       {supported && additionalOutputs.length === 0 && accessAttempted && (
         <p className="settings-note">
-          No other output is currently visible. You can still use System
-          default, or retry discovery with the refresh icon.
+          Only the system default is available. If you’ve just connected a
+          device, refresh the list.
         </p>
       )}
       {status && (

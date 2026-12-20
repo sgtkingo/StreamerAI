@@ -392,7 +392,7 @@ it("retires an old pairing link once the server confirms no matching request exi
   render(<AdminApp api={apiWith()} />);
   expect(
     await screen.findByText(
-      "This pairing request is no longer waiting for approval.",
+      "This request is no longer active. Check whether the device is already connected.",
     ),
   ).toBeVisible();
   expect(window.location.pathname + window.location.search).toBe(
@@ -424,7 +424,9 @@ it("preserves a service link through owner login and clears it on navigation", a
   expect(
     await screen.findByRole("tab", { name: "Marketplace", selected: true }),
   ).toBeVisible();
-  expect(await screen.findByText(/This release is missing/)).toBeVisible();
+  expect(
+    await screen.findByText(/This version isn’t in your local catalog/),
+  ).toBeVisible();
   expect(window.location.pathname + window.location.search).toBe(link);
   expect(api.managePlugin).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cloud" }));
@@ -481,7 +483,7 @@ it("returns an expired browser to household authorization without reopening setu
   fireEvent(window, new Event("streamer:auth-required"));
   expect(
     await screen.findByText(
-      "Enter this household's Master PIN to administer this server.",
+      "Enter your household’s Master PIN to manage this server.",
     ),
   ).toBeVisible();
   expect(api.getProfiles).toHaveBeenCalledTimes(1);

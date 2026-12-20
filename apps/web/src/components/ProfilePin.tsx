@@ -421,7 +421,7 @@ export function ProfilePinSettings({
     ) {
       if (forUpdate)
         throw new UpdateSaveError(
-          "Enter the current profile PIN before updating.",
+          "Enter your current profile PIN to save these changes.",
         );
       return;
     }
@@ -459,7 +459,7 @@ export function ProfilePinSettings({
   useUpdateSave(Boolean(pin || confirmation || currentPin), async () => {
     if (!/^\d{4}$/.test(pin) || confirmation !== pin)
       throw new UpdateSaveError(
-        "Complete both matching 4-digit profile PINs before updating.",
+        "Enter the same four digits in both PIN fields.",
       );
     await save(pin, true);
   });
@@ -471,7 +471,7 @@ export function ProfilePinSettings({
       <p>
         {profile.pinEnabled
           ? "This profile is protected with a PIN."
-          : "Add an optional PIN to protect this profile."}{" "}
+          : "Set a PIN to control who can open this profile."}{" "}
         {profile.pinEnabled
           ? "Enter the current 4-digit profile PIN or 8-digit Master PIN to change or remove it."
           : "Choose 4 digits."}
@@ -499,7 +499,7 @@ export function ProfilePinSettings({
               <p role="status">
                 {ownerApproved
                   ? "Household owner approved a PIN change."
-                  : "Master PIN entered. Save to verify it."}
+                  : "Save your changes to verify the Master PIN."}
               </p>
             )}
             <button

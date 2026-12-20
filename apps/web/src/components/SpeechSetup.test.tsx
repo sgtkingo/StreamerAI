@@ -77,9 +77,7 @@ it("offers retry after an interrupted download", async () => {
     />,
   );
   await act(async () => undefined);
-  expect(screen.getByRole("alert")).toHaveTextContent(
-    "download could not finish",
-  );
+  expect(screen.getByRole("alert")).toHaveTextContent("download didn’t finish");
   await act(async () =>
     fireEvent.click(screen.getByRole("button", { name: "Try download again" })),
   );

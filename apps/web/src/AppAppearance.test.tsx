@@ -115,7 +115,7 @@ describe("application appearance synchronization", () => {
     const label = "Optimalizace pro rychlost a plynulost";
     const toggle = screen.getByRole("checkbox", { name: label });
     expect(toggle).toHaveAccessibleDescription(
-      /Vyhledávání, agent i ukazatele průběhu/,
+      /Vyhledávání, agent i načítání zůstanou animované/,
     );
     const particles = () =>
       container.querySelector(".theme-ambient__particles");
@@ -215,7 +215,7 @@ describe("application appearance synchronization", () => {
     ).toHaveLength(2);
     fireEvent.click(alex);
     expect(within(topbarTheme()).getAllByRole("option")).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText("Your taste prompt"), {
+    fireEvent.change(screen.getByLabelText("What do you like to watch?"), {
       target: { value: "Rich dialogue." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -252,7 +252,7 @@ describe("application appearance synchronization", () => {
       screen.getByRole("button", { name: "Profile menu for Alex" }),
     );
     fireEvent.click(screen.getByRole("menuitem", { name: "Preferences" }));
-    expect(screen.getByLabelText("Your taste prompt")).toHaveValue(
+    expect(screen.getByLabelText("What do you like to watch?")).toHaveValue(
       "Rich dialogue.",
     );
   });
@@ -266,7 +266,7 @@ describe("application appearance synchronization", () => {
     render(<App api={api} />);
     fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Run onboarding again" }),
+      screen.getByRole("button", { name: "Run the setup guide again" }),
     );
     fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
     fireEvent.change(screen.getByLabelText("Theme"), {

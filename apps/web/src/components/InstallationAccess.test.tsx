@@ -423,7 +423,9 @@ it("recovers a temporary polling failure and opens the household exactly once af
   expect(screen.getByRole("status")).toHaveTextContent(
     "Reconnecting to the server",
   );
-  expect(screen.getByRole("alert")).toHaveTextContent("keep checking");
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "keep trying until the code expires",
+  );
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   expect(screen.getByRole("status")).toHaveTextContent("Waiting for approval");

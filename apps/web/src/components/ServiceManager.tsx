@@ -402,10 +402,10 @@ export function ServiceManager({
                           {link === "invalid"
                             ? "This installation link is invalid."
                             : "reserve" in link
-                              ? "This service is not available for reservation. Refresh the catalog to check for a release."
+                              ? "You can’t reserve this service right now. Refresh the catalog to see if it’s available to install."
                               : "bundle" in link
                                 ? "This service is not included with your server."
-                                : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
+                                : "This version isn’t in your local catalog. Refresh your repositories or ask the publisher for a new link."}
                         </p>
                       )}
                       <div className="integration-block__actions">
@@ -426,8 +426,8 @@ export function ServiceManager({
                   )}
                   {official?.status === "unconfigured" && (
                     <AdminNote>
-                      The official catalog requires a signing key on this
-                      server. Installed services remain available.
+                      This server needs a signing key to check the official
+                      catalog. You can still use installed services.
                     </AdminNote>
                   )}
                   <PluginRepositories

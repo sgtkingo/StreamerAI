@@ -96,7 +96,7 @@ function ContextSettings({
   return (
     <label
       className="field"
-      title="Maximum tokens shared by the conversation, instructions and answer. Leave blank for automatic sizing."
+      title="How much the model can read and write in one go, measured in tokens. Leave this blank to let StreamerAI choose."
     >
       <span>Context window (tokens)</span>
       <input
@@ -110,14 +110,15 @@ function ContextSettings({
         onChange={(event) => onChange(event.target.value)}
       />
       <small>
-        Allowed: 2048–{Math.min(maximum ?? 131072, 131072)} tokens. Leave empty
-        for Automatic
+        Choose 2048–{Math.min(maximum ?? 131072, 131072)} tokens, or leave this
+        blank for Automatic
         {effective ? ` (${effective} tokens currently)` : ""}.
         {maximum
-          ? ` Model maximum: ${maximum} tokens.`
-          : " Model maximum is not reported."}{" "}
-        Larger windows use more memory. Includes instructions, history,
-        reasoning and the answer.
+          ? ` This model supports up to ${maximum} tokens.`
+          : " We couldn’t check this model’s limit."}{" "}
+        A larger window lets the agent read more of your conversation but uses
+        more memory. Instructions, reasoning and the answer count towards the
+        same limit.
       </small>
     </label>
   );
@@ -213,7 +214,7 @@ function ModelSettings({
     <div className="agent-backend__model-settings">
       <label
         className="field"
-        title="Choose a model from the provider. Automatic uses its recommended model."
+        title="Choose a model or leave this on Automatic to use the provider’s recommendation."
       >
         <span>{label} model</span>
         <select
@@ -238,8 +239,7 @@ function ModelSettings({
               : `Selected model: ${model} (availability unverified)`
             : catalog?.recommendedModel
               ? `Automatic model: ${catalog.recommendedModel}${catalog.status === "available" ? "" : " (availability unverified)"}`
-              : (catalog?.message ??
-                "Model availability has not been checked.")}
+              : (catalog?.message ?? "We haven’t checked for models yet.")}
       </p>
       {selected && (
         <p className="integration-block__hint">
@@ -250,7 +250,7 @@ function ModelSettings({
       <button
         className="button button--ghost"
         type="button"
-        title="Check which models the selected provider offers."
+        title="See which models this provider offers."
         disabled={loading}
         onClick={onRefresh}
       >
@@ -634,7 +634,7 @@ export function AgentBackendSettings({
         if (mounted) {
           setGuideSavedKey(false);
           setGuideKeyError(
-            "Could not check the saved key. Enter a new key to continue.",
+            "We couldn’t check your saved key. Enter a new one to continue.",
           );
         }
       });
@@ -716,7 +716,7 @@ export function AgentBackendSettings({
   const announceMcpHosts = (names: string[] | "connector") => {
     if (names === "connector")
       showToast(
-        "Allow your browser to open StreamerAI Agent Connector to connect the agents in your account.",
+        "When your browser asks, open StreamerAI Agent Connector so it can find the agents in your account.",
         "info",
       );
     else if (names.length)
@@ -819,9 +819,7 @@ export function AgentBackendSettings({
         Number(contextTokens) < 2048 ||
         Number(contextTokens) > 131072)
     ) {
-      setError(
-        "Context size must be an integer between 2048 and 131072 tokens.",
-      );
+      setError("Enter a whole number between 2048 and 131072 tokens.");
       return false;
     }
     setBusy(true);
@@ -872,7 +870,7 @@ export function AgentBackendSettings({
       let chosenEffort: AgentReasoningEffort =
         selectedProvider === "builtin" ? "none" : choice.effort;
       if (selectedProvider === "builtin" && (!builtinReady || !choice.model)) {
-        setError("Prepare and verify the GGUF model before activating it.");
+        setError("Prepare and test the GGUF model before you start using it.");
         return false;
       }
       const ollama = selectedProvider === "ollama" && mode === "api";
@@ -1125,7 +1123,7 @@ export function AgentBackendSettings({
       candidates.find((item) => item.provider === "ollama" && item.detected);
     if (!best) {
       setError(
-        "No local provider is ready. Configure Ollama or Custom in Local Settings, then Discover.",
+        "No local provider is ready. Set up Ollama or Custom in Settings, then choose Discover.",
       );
       return;
     }
@@ -1185,7 +1183,9 @@ export function AgentBackendSettings({
   ) => {
     const run = ++guideScanRunRef.current;
     setGuideLocalState("scanning");
-    setGuideLocalMessage("Checking Ollama, Custom, and installed models…");
+    setGuideLocalMessage(
+      "Looking for Ollama, custom connections and installed models…",
+    );
     setGuideReadyProvider(null);
     try {
       const [found, runtime, ollamaConfig] = await Promise.all([
@@ -1196,7 +1196,9 @@ export function AgentBackendSettings({
       if (run !== guideScanRunRef.current) return;
       if (found.failed) {
         setGuideLocalState("error");
-        setGuideLocalMessage("Local discovery could not finish. Try again.");
+        setGuideLocalMessage(
+          "We couldn’t finish checking for local models. Try Discover again.",
+        );
         return;
       }
       setGuideLocalModels(found.models.ollama);
@@ -1255,16 +1257,14 @@ export function AgentBackendSettings({
       }
       let customVerificationFailed = false;
       if (ready?.provider === "custom") {
-        setGuideLocalMessage(
-          "Checking a test response from your Custom agent…",
-        );
+        setGuideLocalMessage("Testing whether your custom model can answer…");
         const verified = await api.verifyCustomLocalAgent(profileId);
         if (run !== guideScanRunRef.current) return;
         if (!verified.ok) {
           customVerificationFailed = true;
           ready = undefined;
           verificationMessage =
-            "Custom listed the model, but it could not complete a test request. Check its API URL and model.";
+            "Your API lists this model, but it didn’t answer our test. Check the API address and model name.";
         }
       }
       if (ready) {
@@ -1278,7 +1278,7 @@ export function AgentBackendSettings({
         setGuideLocalState("ready");
         setGuideLocalMessage(
           provider === "custom"
-            ? "Custom local API completed a test response."
+            ? "Your custom model answered the test request."
             : "Ollama is installed and passed its model checks.",
         );
       } else if (customVerificationFailed) {
@@ -1291,7 +1291,7 @@ export function AgentBackendSettings({
         setGuideLocalMessage(
           found.models.ollama.length
             ? verificationMessage ||
-                "Ollama was found, but its model did not pass the connection check."
+                "We found Ollama, but couldn’t connect to its model."
             : "Ollama is running, but no model is installed yet.",
         );
       } else {
@@ -1308,7 +1308,7 @@ export function AgentBackendSettings({
     const run = guideScanRunRef.current;
     setGuideLocalState("downloading");
     setGuideLocalMessage(
-      "Downloading the configured Ollama model. This can take a few minutes…",
+      "Downloading your Ollama model. This can take a few minutes…",
     );
     try {
       const result = await api.pullLocalAgentModel(
@@ -1341,14 +1341,14 @@ export function AgentBackendSettings({
       if (!result.ok) {
         setGuideLocalState("needs-attention");
         setGuideLocalMessage(
-          "Custom could not complete a test request. Check its API URL and model.",
+          "Your custom model didn’t answer our test. Check the API address and model name.",
         );
         return;
       }
       setGuideReadyProvider("custom");
       setGuideModelName(candidate.model);
       setGuideLocalState("ready");
-      setGuideLocalMessage("Custom local API completed a test response.");
+      setGuideLocalMessage("Your custom model answered the test request.");
     } catch (cause) {
       if (run !== guideScanRunRef.current) return;
       setGuideLocalState("error");
@@ -1549,7 +1549,7 @@ export function AgentBackendSettings({
             <>
               <label
                 className="field"
-                title="Server address of the Ollama API, including its port."
+                title="Enter your Ollama server address, including the port."
               >
                 <span>Ollama URL</span>
                 <input
@@ -1563,7 +1563,7 @@ export function AgentBackendSettings({
               </label>
               <label
                 className="field"
-                title="Use a complete model tag that the Ollama server has installed."
+                title="Enter the full name and tag of a model installed in Ollama."
               >
                 <span>Model to verify for connection</span>
                 <input
@@ -1580,7 +1580,7 @@ export function AgentBackendSettings({
             <>
               <label
                 className="field"
-                title="Base URL of your local OpenAI-compatible API, including /v1."
+                title="Enter the address of your local OpenAI-compatible API, including /v1."
               >
                 <span>API URL</span>
                 <input
@@ -1594,7 +1594,7 @@ export function AgentBackendSettings({
               </label>
               <label
                 className="field"
-                title="Exact model ID served by your custom endpoint."
+                title="Use the exact model ID your API provides."
               >
                 <span>Model</span>
                 <input
@@ -1730,7 +1730,7 @@ export function AgentBackendSettings({
     async () => {
       if (busy || !loaded)
         throw new UpdateSaveError(
-          "Agent settings are still loading or saving. Wait for them to finish, then try updating again.",
+          "We’re still loading or saving your agent settings. Give it a moment, then try again.",
         );
       if (guideOpen) {
         if (timerDirty && !(await timer.save()))
@@ -1742,7 +1742,7 @@ export function AgentBackendSettings({
               : !customUrl.trim() || !customModel.trim()
           )
             throw new UpdateSaveError(
-              "Complete the local agent URL and model in the guide before updating.",
+              "Enter the local agent’s address and model in the guide before updating.",
             );
           if (
             !(localProvider === "ollama"
@@ -1750,14 +1750,14 @@ export function AgentBackendSettings({
               : await connectCustom())
           )
             throw new UpdateSaveError(
-              "The local agent connection in the guide could not be saved. Check it before updating.",
+              "We couldn’t save the connection. Check the address and model in the guide, then try again.",
             );
           setGuideConfigurationDirty(false);
         }
         if (guideApiKey) {
           if (guideApiKey.trim().length < 8)
             throw new UpdateSaveError(
-              "Complete the API key in the agent guide before updating.",
+              "Enter the full API key in the agent guide before updating.",
             );
           await api.saveAgentApiKey({
             profileId,
@@ -1783,7 +1783,7 @@ export function AgentBackendSettings({
             : !customUrl.trim() || !customModel.trim()
         )
           throw new UpdateSaveError(
-            "Complete the local agent URL and model before updating.",
+            "Enter the local agent’s address and model before updating.",
           );
         if (
           !(localProvider === "ollama"
@@ -1791,12 +1791,12 @@ export function AgentBackendSettings({
             : await connectCustom())
         )
           throw new UpdateSaveError(
-            "The local agent connection could not be saved. Check its settings before updating.",
+            "We couldn’t save the connection. Check the address and model, then try again.",
           );
       }
       if ((selectionEdited || apiKey || timerDirty) && !(await saveDraft()))
         throw new UpdateSaveError(
-          "Agent preferences could not be saved. Check the model and API key before updating.",
+          "We couldn’t save your agent preferences. Check the model and API key, then try again.",
         );
     },
   );
@@ -1825,8 +1825,8 @@ export function AgentBackendSettings({
         A Guide to Choosing an Agent
         <small>
           {api.startAutoAgent
-            ? "Set up automatically or choose a connection in three steps."
-            : "Answer three quick questions and apply the recommendation."}
+            ? "Let Auto set up your agent or choose a connection in three steps."
+            : "Answer three questions to find an agent that suits you."}
         </small>
       </span>
       <span aria-hidden="true">{"\u2192"}</span>
@@ -1913,7 +1913,7 @@ export function AgentBackendSettings({
           </div>
           <label
             className="field agent-backend__local-provider"
-            title="llama.cpp runs on this server. Ollama can manage models separately. Custom connects to a compatible local endpoint."
+            title="llama.cpp runs the model on this server. Ollama manages its own models. Choose Custom if you already run a compatible local API."
           >
             <span>Local provider</span>
             <select
@@ -1952,7 +1952,7 @@ export function AgentBackendSettings({
           </label>
           <label
             className="field"
-            title="Large needs more GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. Advanced models are in Settings."
+            title="Large needs the most GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. You’ll find more models in Settings."
           >
             <span>Model family</span>
             <select
@@ -2015,7 +2015,7 @@ export function AgentBackendSettings({
                 className="button button--ghost"
                 type="button"
                 disabled={busy || discovering}
-                title="Check hardware, runtimes and available models without installing anything."
+                title="Check this server’s hardware, providers and models without installing anything."
                 onClick={(event) => {
                   event.stopPropagation();
                   setShowDiscovery(true);
@@ -2051,7 +2051,7 @@ export function AgentBackendSettings({
                 aria-label="Settings"
                 aria-expanded={localSettingsOpen}
                 disabled={busy}
-                title="Change the provider, model, compute backend or connection."
+                title="Change the provider, model, CPU or GPU settings, or connection details."
                 onClick={(event) => {
                   event.stopPropagation();
                   chooseSide("local");
@@ -2163,17 +2163,17 @@ export function AgentBackendSettings({
             </button>
           </div>
           <p>
-            Use an API key, a signed-in CLI or an external agent with StreamerAI
-            tools.
+            Connect with an API key, use Codex or Claude Code, or give your own
+            agent access to StreamerAI tools.
           </p>
           <p className="agent-backend__transport-label">
             Connection mode{" "}
             <InfoTip label="About AI connection modes">
-              <strong>API</strong> lets StreamerAI call the selected model
-              provider directly with your API key. <strong>CLI</strong> uses the
-              signed-in Codex or Claude Code on this server.{" "}
-              <strong>MCP</strong> connects your external agent to StreamerAI
-              tools; that agent chooses and runs its own model.
+              <strong>API</strong> sends searches to your provider using your
+              API key. <strong>CLI</strong> uses the Codex or Claude Code
+              account signed in on this server. <strong>MCP</strong> lets your
+              external agent use StreamerAI tools. That agent chooses and runs
+              its own model.
             </InfoTip>
           </p>
           <fieldset
@@ -2202,9 +2202,9 @@ export function AgentBackendSettings({
                 <span
                   title={
                     mode === "cli"
-                      ? "Use a CLI account on the server for in-app searches."
+                      ? "Search in StreamerAI using Codex or Claude Code on this server."
                       : mode === "mcp"
-                        ? "Make StreamerAI tools available in an external host."
+                        ? "Use StreamerAI tools from your own agent."
                         : "Use an external provider with an API key."
                   }
                 >
@@ -2217,7 +2217,7 @@ export function AgentBackendSettings({
             <div className="agent-backend__api">
               <label
                 className="field"
-                title="The CLI must be installed and signed in under the account running this server."
+                title="Install the CLI and sign in as the user who runs this server."
               >
                 <span>CLI provider</span>
                 <select
@@ -2253,10 +2253,10 @@ export function AgentBackendSettings({
                 </ul>
               )}
               <p>
-                Searches use the server account’s CLI sign-in and count toward
-                its limits. Only use an account authorized for everyone who can
-                search here. Auto asks the default model to recommend a fast
-                model and verifies it before activation.
+                Everyone’s searches count towards the limits of the CLI account
+                signed in on this server. Only use an account that everyone here
+                is authorised to use. Auto asks the default model to recommend a
+                fast model and tests it before switching.
               </p>
               <ModelSettings
                 label="CLI"
@@ -2270,7 +2270,7 @@ export function AgentBackendSettings({
               <button
                 type="button"
                 className="button button--secondary"
-                title="Ask the default model for a JSON recommendation and test the suggested model."
+                title="Ask the default model to recommend a fast model, then test its choice."
                 disabled={
                   busy ||
                   !api.recommendCli ||
@@ -2307,7 +2307,7 @@ export function AgentBackendSettings({
             >
               <label
                 className="field"
-                title="Your searches are sent to this API provider using its saved key."
+                title="StreamerAI sends your searches to this provider using your saved API key."
               >
                 <span>API provider</span>
                 <select
@@ -2331,7 +2331,7 @@ export function AgentBackendSettings({
               <label
                 className={`field agent-backend__api-key-field ${apiKeyInvalid ? "is-invalid" : ""}`}
                 ref={apiKeyFieldRef}
-                title="Enter your provider's API key. Leave blank to use a key you already saved."
+                title="Enter a new API key or leave this blank to keep your saved key."
               >
                 <span>API key</span>
                 <input
@@ -2433,7 +2433,7 @@ export function AgentBackendSettings({
         )}
         <div
           className="agent-backend__effort"
-          title="Higher thinking levels use more tokens and can increase latency. Availability depends on the selected model."
+          title="Giving the model more time to think uses more tokens and can slow down answers. The available levels depend on your model."
         >
           <label htmlFor="agent-effort">
             Thinking level{" "}
@@ -2469,11 +2469,11 @@ export function AgentBackendSettings({
               ? "The external MCP host chooses its own model and thinking level."
               : !allowedLevels.length
                 ? loadingModels
-                  ? "Checking the selected model's supported thinking levels."
-                  : "Refresh models to check the selected model's supported thinking levels."
+                  ? "Checking which thinking levels this model offers…"
+                  : "Refresh the model list to see which thinking levels are available."
                 : allowedLevels.length <= 1
                   ? "This model does not offer a thinking setting."
-                  : "Speed uses less reasoning. Quality can take longer and cost more."}
+                  : "Choose Speed for quicker replies. Quality gives the model more time to think and may cost more."}
           </p>
         </div>
         <ModelKeepAliveSettings
@@ -2486,7 +2486,7 @@ export function AgentBackendSettings({
             className={`button button--danger ${current?.mode === "disabled" ? "is-off" : ""} ${turnOffComplete ? "has-completed" : ""}`}
             type="button"
             disabled={busy || current?.mode === "disabled"}
-            title="Stop using AI for searches. Saved connections stay available."
+            title="Turn off AI search. You can use your saved connections again later."
             onClick={() => void disableAgent()}
           >
             <svg
@@ -2568,8 +2568,8 @@ export function AgentBackendSettings({
                   <h3>A Guide to Choosing an Agent</h3>
                   <p id="agent-guide-intro">
                     {api.startAutoAgent
-                      ? "Auto sets up a local agent. You can also choose a connection manually."
-                      : "Three short steps. We will check what is ready and help finish setup."}
+                      ? "Auto sets up a local agent for you. You can also choose a connection yourself."
+                      : "We’ll check what’s available and walk you through setup."}
                   </p>
                 </div>
                 <button
@@ -2615,9 +2615,9 @@ export function AgentBackendSettings({
                         {setupStatus}
                         {!setup.pending && (
                           <p>
-                            Auto checks your hardware, chooses a provider and
-                            model, then verifies and activates the agent. You
-                            approve any downloads.
+                            Auto checks your hardware, picks a provider and
+                            model, then tests and activates your agent. We’ll
+                            ask before downloading anything.
                           </p>
                         )}
                       </>
@@ -2627,7 +2627,7 @@ export function AgentBackendSettings({
                         <p>
                           {api.startAutoAgent
                             ? "Or choose a connection manually."
-                            : "Choose where your assistant lives. You can change this later."}
+                            : "Choose where to run your assistant. You can change this later."}
                         </p>
                         <div className="agent-backend__guide-options">
                           <button
@@ -2676,8 +2676,8 @@ export function AgentBackendSettings({
                   <>
                     <h4>Let’s find your local agent</h4>
                     <p>
-                      We check Ollama, Custom, and available models
-                      automatically.
+                      We’ll look for Ollama, your custom connection and
+                      available models.
                     </p>
                     <div
                       className={`agent-backend__guide-discovery is-${guideLocalState}`}
@@ -2892,8 +2892,8 @@ export function AgentBackendSettings({
                   <>
                     <h4>How will it connect?</h4>
                     <p>
-                      API lets StreamerAI call a model. MCP lets an external
-                      agent use StreamerAI tools.
+                      Choose API to search in StreamerAI. Choose MCP to use
+                      StreamerAI tools from your own agent.
                     </p>
                     <div className="agent-backend__guide-options">
                       <button
@@ -2993,10 +2993,10 @@ export function AgentBackendSettings({
                     ) : (
                       <div className="agent-backend__guide-help">
                         <p>
-                          Your own agent runs the model. When you apply,
-                          StreamerAI finds Claude Code, Codex, Claude Desktop or
-                          Cursor on the server computer and installs its MCP
-                          server into them. No API key is needed here.
+                          Your agent runs the model. When you apply, StreamerAI
+                          looks for Claude Code, Codex, Claude Desktop and
+                          Cursor on this server and adds its MCP server to each
+                          one it finds. You don’t need an API key here.
                         </p>
                       </div>
                     )}
@@ -3027,8 +3027,8 @@ export function AgentBackendSettings({
                     {guideSide === "external" && guideTransport === "api" ? (
                       <>
                         <p>
-                          We will choose a suitable model automatically. Pick
-                          how much time it may spend thinking.
+                          We’ll pick a model for you. Choose how much time it
+                          can spend thinking.
                         </p>
                         <div className="agent-backend__guide-options agent-backend__guide-priorities">
                           {(["speed", "balanced", "quality"] as const).map(
@@ -3085,7 +3085,7 @@ export function AgentBackendSettings({
                               ? guideAllowedLevels.length > 1
                                 ? "Choose from the thinking levels supported by this local model."
                                 : "This local model does not offer a thinking setting."
-                              : "StreamerAI installs its MCP server into the agents it finds on the server computer. Your agent chooses its own model and thinking level."}
+                              : "StreamerAI adds its MCP server to the agents it finds on the server. Your agent chooses its own model and thinking level."}
                           </p>
                           {guideSide === "local" &&
                             guideAllowedLevels.length > 1 && (

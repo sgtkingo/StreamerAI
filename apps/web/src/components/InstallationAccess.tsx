@@ -42,7 +42,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     const error = new Error(
       response.status === 429
         ? "Too many attempts. Wait a few minutes before trying again."
-        : "The request could not be completed. Check the code and try again.",
+        : "We couldn’t confirm that code. Check the digits and try again.",
     );
     Object.assign(error, {
       code:
@@ -118,7 +118,7 @@ function AdministrationAccess({
       </div>
       <p className="eyebrow">StreamerAI home server</p>
       <h1>Sign in to administration</h1>
-      <p>Enter this household's Master PIN to administer this server.</p>
+      <p>Enter your household’s Master PIN to manage this server.</p>
       <div className="admin-login__household">
         <AdminIcon name="household" />
         <strong>{status.householdName ?? "Your household"}</strong>
@@ -176,9 +176,8 @@ function AdministrationAccess({
         <AdminIcon name="security" />
         This browser connects directly to your home server.{" "}
         <InfoTip label="About administration access">
-          Each browser signs in independently. Your Master PIN grants
-          administration on this server. Your profiles and paired devices stay
-          connected when another browser signs in.
+          Use your Master PIN to manage this server. You’ll sign in separately
+          in each browser. Your profiles and other devices stay connected.
         </InfoTip>
       </p>
       {error && <p role="alert">{error}</p>}
@@ -250,7 +249,9 @@ export function InstallationDevices({
       data.pending.some((item) => item.code === initialCode)
     )
       return;
-    setNotice("This pairing request is no longer waiting for approval.");
+    setNotice(
+      "This request is no longer active. Check whether the device is already connected.",
+    );
     onPairingResolved?.(initialCode);
   }, [data, initialCode, onPairingResolved]);
   if (!owner && !loading && !error) return null;
@@ -291,7 +292,8 @@ export function InstallationDevices({
       </div>
       {data.pending.length === 0 && (
         <p className="settings-note">
-          When a device requests access, enter its confirmation code here.
+          When a device asks to connect, enter the code shown on that device
+          here.
         </p>
       )}
       {data.pending.map((item) => {
@@ -331,7 +333,7 @@ export function InstallationDevices({
             <p className="settings-note">
               {linked
                 ? "Check that the code matches the device before approving."
-                : "Enter the device confirmation code. Approve only devices you recognize."}
+                : "Enter the code shown on the new device. Only approve devices you recognise."}
             </p>
             <label className="field">
               <span>Code shown on the requesting device</span>
@@ -392,9 +394,8 @@ export function InstallationDevices({
         <h2>
           Approved devices{" "}
           <InfoTip label="How device access works">
-            Each approved browser or client receives independent access.
-            Household administrators can manage settings; viewers can use the
-            player. Removing one device does not disconnect the others.
+            Administrators can change settings. Viewers can watch videos. You
+            can remove a device without signing anyone out on other devices.
           </InfoTip>
         </h2>
         <AdminStatus>
@@ -402,8 +403,8 @@ export function InstallationDevices({
         </AdminStatus>
       </div>
       <p>
-        Devices need approval before they can use this home server. Each paired
-        device receives its own revocable access to this household.
+        Each device needs your approval before it can connect. You can remove
+        its access here at any time.
       </p>
       {!data && !error && <p role="status">Loading device access…</p>}
       {notice && <p role="status">{notice}</p>}

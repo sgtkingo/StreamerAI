@@ -212,7 +212,7 @@ export function ServerUpdatesPanel() {
           <strong>Automatic updates need the Windows server installer.</strong>{" "}
           {status.unsupportedReason === "platform"
             ? "Update this server with its package manager or a new release package."
-            : "This server runs from a development tree or container; update it with git or a new image."}
+            : "For a source installation, pull the latest changes with Git. For Docker, update the container image."}
         </AdminNote>
       </section>
     );
@@ -338,13 +338,13 @@ export function ServerUpdatesPanel() {
       )}
       {state === "installing" && (
         <AdminNote>
-          <strong>Installing the update.</strong> StreamerAI stops for a minute
-          or two and this page reloads when it is back. If the new version does
-          not start, the previous one is restored automatically.
+          <strong>Installing the update.</strong> StreamerAI will stop for a
+          minute or two. This page will reload when it’s back. If the update
+          won’t start, the server will restore the previous version.
           <div
             className="server-updates__progress server-updates__progress--installing"
             role="progressbar"
-            aria-label="Update installation in progress"
+            aria-label="Installing update…"
           >
             <span />
           </div>
@@ -382,9 +382,9 @@ export function ServerUpdatesPanel() {
       )}
       {state === "ready" && status.downloadBytes && (
         <p>
-          The update ({megabytes(status.downloadBytes)}) is downloaded and
-          verified. Installing restarts the server; your household, profiles and
-          settings stay as they are.
+          The update ({megabytes(status.downloadBytes)}) has been downloaded and
+          verified. Installing it restarts the server. Your household, profiles
+          and settings stay the same.
         </p>
       )}
       {status.error && state !== "installing" && (
@@ -392,8 +392,8 @@ export function ServerUpdatesPanel() {
       )}
       {confirmPlayback && (
         <AdminNote tone="warning">
-          <strong>Someone is watching right now.</strong> Installing stops
-          playback on every device for a moment.
+          <strong>Someone is watching right now.</strong> The update will
+          briefly interrupt playback on every device.
           <div className="deployment-actions">
             <button
               className="button button--primary"
@@ -483,8 +483,9 @@ export function ServerUpdatesPanel() {
           <span>
             <strong>Download updates automatically</strong>
             <small>
-              New versions are downloaded and verified in the background.
-              Nothing is installed without you.
+              The server downloads and checks updates in the background. You
+              choose when to install them unless you enable automatic
+              installation below.
             </small>
           </span>
         </label>
@@ -502,7 +503,8 @@ export function ServerUpdatesPanel() {
             <small>
               Between {hour(status.nightlyWindow.startHour)} and{" "}
               {hour(status.nightlyWindow.endHour)} server time, only when nobody
-              is watching. A failed update is rolled back automatically.
+              is watching. The server downloads the update if needed and
+              restores the previous version if installation fails.
             </small>
           </span>
         </label>

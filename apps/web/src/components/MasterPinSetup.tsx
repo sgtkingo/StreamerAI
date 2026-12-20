@@ -20,7 +20,7 @@ export function MasterPinSetup({
   const save = async () => {
     if (pending || !/^\d{8}$/.test(pin) || pin !== confirmation)
       throw new UpdateSaveError(
-        "Complete both matching 8-digit Master PINs before updating.",
+        "Enter the same 8 digits in both Master PIN fields.",
       );
     setPending(true);
     setError("");
@@ -43,9 +43,9 @@ export function MasterPinSetup({
       <p>
         {description ?? (
           <>
-            Use 8 digits to unlock any profile and encrypt local backups. Keep
-            it somewhere safe: you need the current PIN to change it, and a
-            forgotten local account PIN cannot be recovered.
+            Choose 8 digits to unlock any profile and encrypt local backups.
+            Keep this PIN somewhere safe. You’ll need it to change the PIN, and
+            we can’t recover it for a local account.
           </>
         )}
       </p>

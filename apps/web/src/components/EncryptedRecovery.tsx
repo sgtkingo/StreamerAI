@@ -36,10 +36,10 @@ async function performCall<T>(
         ? "Complete household setup before creating a backup."
         : code === "HOUSEHOLD_AUTHENTICATION_FAILED" ||
             code === "INVALID_MASTER_PIN"
-          ? "The backup could not be unlocked. Check its 8-digit Master PIN."
+          ? "We couldn’t open this backup. Enter the 8-digit Master PIN you used when you made it."
           : code === "HOUSEHOLD_RESTORE_REQUIRES_EMPTY_ACCOUNT"
-            ? "Restore requires a new household with no existing profile data."
-            : "The operation could not be completed. Check your file and server connection.",
+            ? "You can only restore a backup to a new household with no profiles."
+            : "Check that you chose the right file and that you’re connected to the server, then try again.",
     );
   }
   return response.json() as Promise<T>;
@@ -117,7 +117,7 @@ export function EncryptedRecovery({
   useUpdatePending(busy);
   useUpdateSave(restoreOpen && Boolean(pin || envelope), async () => {
     throw new UpdateSaveError(
-      "Finish or close backup recovery before updating. Your backup will not be imported automatically.",
+      "Finish restoring your backup or close the form before updating. We won’t import the backup automatically.",
     );
   });
   useEffect(() => {
@@ -148,7 +148,7 @@ export function EncryptedRecovery({
       } catch {
         if (active && restoreOnly)
           setError(
-            "Backup recovery is temporarily unavailable. Check the home server connection.",
+            "We can’t restore backups right now. Check your connection to the home server.",
           );
       }
     };
@@ -194,10 +194,10 @@ export function EncryptedRecovery({
           <div className="admin-card-heading">
             <h2>
               Household backups{" "}
-              <InfoTip label="What a household backup includes">
-                An encrypted household file contains profiles, viewing data and
-                portable service credentials. It can be restored with its
-                original Master PIN on an empty household.
+              <InfoTip label="What’s in a household backup?">
+                The encrypted file includes profiles, viewing data and sign-in
+                details for services that support transfers. To restore it,
+                you’ll need an empty household and the original Master PIN.
               </InfoTip>
             </h2>
             <AdminStatus>
@@ -206,9 +206,9 @@ export function EncryptedRecovery({
             </AdminStatus>
           </div>
           <p>
-            Keep a portable copy of your profiles and viewing data, encrypted
-            with your Master PIN. Restore it on a new server using the PIN that
-            protected the backup.
+            Save an encrypted copy of your profiles and viewing history. Keep
+            the Master PIN you use today. You’ll need it to restore this copy on
+            a new server.
           </p>
           <div className="deployment-card household-backup-cloud admin-subsection">
             <div className="admin-card-heading">
@@ -249,12 +249,12 @@ export function EncryptedRecovery({
               {!status.cloudConfigured
                 ? "Connect an online account to enable automatic cloud backups."
                 : status.cloudBackup?.status === "current"
-                  ? `âś“ Encrypted backup is current. Last saved ${new Date(status.cloudBackup.lastSavedAt!).toLocaleString()}.`
+                  ? `✓ Your encrypted backup is up to date. Last saved ${new Date(status.cloudBackup.lastSavedAt!).toLocaleString()}.`
                   : status.cloudBackup?.status === "saving"
-                    ? "Saving encrypted backup to cloud…"
+                    ? "Saving your encrypted backup to the cloud…"
                     : status.cloudBackup?.status === "error"
                       ? `Cloud backup needs attention: ${status.cloudBackup.error}`
-                      : "Encrypted cloud backup is waiting for the next automatic save."}
+                      : "Your next automatic backup will be saved to the cloud."}
             </p>
           </div>
           <div className="household-backup-actions">
@@ -273,9 +273,7 @@ export function EncryptedRecovery({
             >
               <BackupActionIcon />
               <span>Create</span>
-              <small aria-hidden="true">
-                Download an encrypted household file
-              </small>
+              <small aria-hidden="true">Download encrypted backup</small>
             </button>
             <button
               className="household-backup-action"
@@ -287,9 +285,7 @@ export function EncryptedRecovery({
             >
               <BackupActionIcon restore />
               <span>Restore</span>
-              <small aria-hidden="true">
-                Review a saved file or cloud backup
-              </small>
+              <small aria-hidden="true">Review a file or cloud backup</small>
             </button>
           </div>
         </>
@@ -302,8 +298,7 @@ export function EncryptedRecovery({
           {restoreOnly ? (
             intro && (
               <p>
-                Import your saved household using the Master PIN that protected
-                the backup.{" "}
+                Enter the Master PIN you used when you made this backup.{" "}
                 <InfoTip label="What is a Master PIN?">
                   Your 8-digit code unlocks any profile and protects local
                   backups.
@@ -311,7 +306,7 @@ export function EncryptedRecovery({
               </p>
             )
           ) : (
-            <h3>Restore into an empty household</h3>
+            <h3>Restore to an empty household</h3>
           )}
           {!restoreOnly && (
             <AdminNote tone="warning">
@@ -338,7 +333,7 @@ export function EncryptedRecovery({
                   setPreview(null);
                   setPin("");
                   setNotice(
-                    "Encrypted cloud backup loaded. Enter its Master PIN to review it.",
+                    "Cloud backup ready. Enter the original Master PIN to see what’s inside.",
                   );
                 })
               }
@@ -369,7 +364,9 @@ export function EncryptedRecovery({
                     .text()
                     .then((text) => setEnvelope(JSON.parse(text) as unknown))
                     .catch(() =>
-                      setError("This is not a readable household file."),
+                      setError(
+                        "We couldn’t read this file. Choose a StreamerAI household backup.",
+                      ),
                     );
                 }}
               />
@@ -389,7 +386,7 @@ export function EncryptedRecovery({
               {pinDialogOpen && (
                 <MasterPinDialog
                   title="Enter the backup Master PIN"
-                  description="Enter the Master PIN that encrypted this backup."
+                  description="Enter the Master PIN you used when you made this backup."
                   onSubmit={(value) => {
                     setPin(value);
                     setPreview(null);
@@ -457,13 +454,13 @@ export function EncryptedRecovery({
                     setCloudRevision(null);
                     setPreview(null);
                     setNotice(
-                      "Household restored. Reload the application to choose a recovered profile.",
+                      "Household restored. Reload the app to choose a profile.",
                     );
                     await onRestored?.();
                   })
                 }
               >
-                Confirm restore into empty household
+                Restore to this empty household
               </button>
             </div>
           )}

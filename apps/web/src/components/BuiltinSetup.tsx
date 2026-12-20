@@ -97,7 +97,7 @@ export function BuiltinSetup({
       {confirming && (
         <DownloadConfirmation
           downloads={downloads}
-          note="The server will verify the model after downloading. This may briefly interrupt local AI."
+          note="The server will test the model after downloading it. Local AI may pause briefly during the test."
           onDecision={(accepted) => {
             setConfirming(false);
             if (accepted) void request("prepare");
@@ -118,12 +118,14 @@ export function BuiltinSetup({
                 " VRAM"}
           </p>
           {!status.backends.length ? (
-            <p>This server needs Linux or Windows x64 for managed inference.</p>
+            <p>
+              To run this model here, the server needs Linux or Windows x64.
+            </p>
           ) : (
             <>
               <label
                 className="field"
-                title="Choose a pinned model to download or a GGUF file already on the server."
+                title="Download one of the listed models or choose a GGUF file already on your server."
               >
                 <span>GGUF model</span>
                 <select
@@ -150,7 +152,7 @@ export function BuiltinSetup({
               </label>
               <label
                 className="field"
-                title="Auto checks available GPU memory. Select CPU to run without GPU acceleration."
+                title="Auto checks how much GPU memory is free. Choose CPU to run the model without a GPU."
               >
                 <span>Compute backend</span>
                 <select
@@ -192,7 +194,7 @@ export function BuiltinSetup({
                   <button
                     type="button"
                     className="button button--ghost"
-                    title="Stop preparation and discard incomplete downloads."
+                    title="Stop setup and delete any unfinished downloads."
                     disabled={pending}
                     onClick={() => void request("cancel")}
                   >
@@ -216,14 +218,14 @@ export function BuiltinSetup({
                           size(bytes) +
                           " from GitHub or Hugging Face. "
                         : ""}
-                      Preparation checks the model on this server. It can
-                      briefly interrupt local inference.
+                      We’ll test the model on this server. Local AI may pause
+                      briefly during the test.
                     </p>
                   )}
                   <button
                     type="button"
                     className="button button--secondary"
-                    title="Download missing files and verify that the server can generate a structured answer."
+                    title="Download any missing files and check that the model can reply in the format StreamerAI needs."
                     disabled={pending || !selected || !api.prepareInference}
                     onClick={() =>
                       downloads.length
@@ -250,7 +252,7 @@ export function BuiltinSetup({
       <button
         type="button"
         className="button button--ghost"
-        title="Scan for GGUF files placed in the model folder."
+        title="Look for GGUF files you’ve added to the model folder."
         disabled={pending}
         onClick={() => void request("refresh")}
       >

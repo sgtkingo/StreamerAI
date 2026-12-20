@@ -60,8 +60,8 @@ function Reservation({
         <p>
           <AdminStatus tone="success">Reserved</AdminStatus>{" "}
           {released
-            ? "Released. Installation will retry at the next catalog check."
-            : "Automatic installation is scheduled for release."}
+            ? "Released. We’ll try installing it again at the next catalog check."
+            : "We’ll install this service when it’s released."}
         </p>
         <div className="integration-block__actions">
           <button
@@ -92,12 +92,12 @@ function Reservation({
     <div className="plugin-review" role="group" aria-label={"Reserve " + name}>
       <strong>Reserve for the whole household?</strong>
       <p>
-        StreamerAI checks the official catalog every 15 minutes while reserved.
-        It installs the first release automatically at the next successful
-        check. You can cancel before installation.
+        While you have a reservation, StreamerAI checks the official catalog
+        every 15 minutes. It installs the first release as soon as it finds it.
+        You can cancel any time before then.
       </p>
       <p>
-        Services that need network access stay disabled until you review their
+        If a service needs network access, it stays off until you review its
         permissions and choose Enable in Installed.
       </p>
       <div className="integration-block__actions">
@@ -212,8 +212,8 @@ function Introduction({
 function UninstallWarning() {
   return (
     <AdminNote tone="warning">
-      This will disconnect all profiles from this service and remove its saved
-      credentials. You will need to reconnect after reinstalling.
+      This will disconnect every profile and delete the saved sign-in details
+      for this service. If you reinstall it, you’ll need to sign in again.
     </AdminNote>
   );
 }
@@ -337,8 +337,9 @@ function Permissions({
   if (!origins.length) return <p>No network access required.</p>;
   return (
     <AdminNote tone="warning">
-      Search terms, selected titles, episode and language details may be sent to
-      the following destination. Account credentials stay on this server.
+      This service may send your searches, selected titles, episode details and
+      language choices to the address below. Your account credentials stay on
+      this server.
       {origins.map((origin) => (
         <code key={origin}>{origin}</code>
       ))}

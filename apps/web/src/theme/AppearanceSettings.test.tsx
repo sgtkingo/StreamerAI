@@ -190,7 +190,9 @@ describe("appearance settings", () => {
       target: { value: "2026-03-29T02:30" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save time settings" }));
-    expect(screen.getByRole("alert")).toHaveTextContent("does not exist");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "clocks jump forward past this time",
+    );
     expect(environment().manualClock).toEqual(originalAnchor);
 
     fireEvent.change(screen.getByLabelText("Local date and time"), {
@@ -198,7 +200,7 @@ describe("appearance settings", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Save time settings" }));
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Choose the UTC offset",
+      "Choose which of the two times",
     );
     expect(environment().manualClock).toEqual(originalAnchor);
     fireEvent.click(screen.getByLabelText("UTC+01:00"));
@@ -463,7 +465,9 @@ describe("appearance settings", () => {
         .closest("label")
         ?.querySelector("svg"),
     ).toHaveAttribute("data-lock-state", "locked");
-    expect(screen.getByText(/Appearance fixed:/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/season, weather and lighting will stay/),
+    ).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Theme"), {
       target: { value: "cinematic" },
@@ -502,14 +506,16 @@ describe("appearance settings", () => {
     );
     expect(document.documentElement).toHaveAttribute("data-theme", "spring");
     expect(document.documentElement).toHaveAttribute("data-period", "night");
-    expect(screen.queryByText(/Appearance fixed:/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/season, weather and lighting will stay/),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("checkbox", { name: /^Use current theme as fixed\b/ }),
     ).not.toBeChecked();
     expect(api.getEnvironmentWeather).not.toHaveBeenCalled();
   });
 
-  it("groups Local time and Weather atmosphere in one card below Appearance", () => {
+  it("groups Local time and Weather in your theme in one card below Appearance", () => {
     renderSettings();
     const card = screen.getByRole("region", { name: "Appearance" });
     expect(
@@ -528,12 +534,12 @@ describe("appearance settings", () => {
       within(time).getByRole("heading", { name: "Local time", level: 2 }),
     ).toBeInTheDocument();
     const weather = within(device).getByRole("region", {
-      name: "Weather atmosphere",
+      name: "Weather in your theme",
     });
     expect(weather).toHaveAttribute("id", "settings-weather");
     expect(
       within(weather).getByRole("heading", {
-        name: "Weather atmosphere",
+        name: "Weather in your theme",
         level: 2,
       }),
     ).toBeInTheDocument();

@@ -101,9 +101,7 @@ describe("server AI preparation", () => {
       }),
     );
     expect(screen.getByText("Configure local AI")).toBeInTheDocument();
-    expect(
-      screen.getByText(/No terminal commands are needed/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/You won’t need a terminal/)).toBeInTheDocument();
     expect(fetcher.mock.calls.every(([, init]) => init?.method === "GET")).toBe(
       true,
     );

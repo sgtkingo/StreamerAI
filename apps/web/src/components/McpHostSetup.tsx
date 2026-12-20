@@ -283,8 +283,8 @@ function ConnectorProgress({ controller }: { controller: McpHostsController }) {
       <div className="mcp-hosts__connector" role="status">
         {status.detected.length === 0 ? (
           <p>
-            The connector found no supported agent in your account. Install
-            Claude Code, Codex, Claude Desktop or Cursor, then connect again.
+            We couldn’t find a supported agent in your account. Install Claude
+            Code, Codex, Claude Desktop or Cursor, then connect again.
           </p>
         ) : (
           <ul className="mcp-hosts__results">
@@ -327,8 +327,8 @@ function ConnectorProgress({ controller }: { controller: McpHostsController }) {
       {connectorSlow && (
         <>
           <p>
-            Nothing opened? Run this command on the server computer, signed in
-            as the person who uses the agents:
+            Nothing opened? Sign in to the server computer as the person who
+            uses the agents, then run this command.
           </p>
           <CopyField label="Connector command" value={launch.command} />
         </>
@@ -395,8 +395,8 @@ export function McpHostSetup({
       <div className="mcp-hosts__head">
         <p>
           {viaConnector
-            ? "Your agent runs StreamerAI tools on this server computer. StreamerAI runs as a background service, so Activate opens a small connector in your account that finds Claude Code, Codex and other agents and installs StreamerAI into them."
-            : "Your agent runs StreamerAI tools on this server computer. Activate finds supported agents, installs the StreamerAI MCP server into them and switches StreamerAI to MCP."}
+            ? "Your agent uses StreamerAI tools on this server. Because StreamerAI runs in the background, Activate opens a connector in your account. It finds supported agents such as Claude Code and Codex and adds StreamerAI to them."
+            : "Choose Activate to find supported agents on this server, add the StreamerAI MCP server to them and switch StreamerAI to MCP."}
         </p>
         <button
           className="button button--ghost"
@@ -512,8 +512,8 @@ export function McpHostSetup({
       )}
       {overview?.canManage && connected.length > 0 && (
         <p className="mcp-hosts__hint">
-          Ask your agent, for example: “Use StreamerAI to find a light sci-fi
-          film for tonight.”
+          Try asking your agent “Use StreamerAI to find a light sci-fi film for
+          tonight.”
         </p>
       )}
       {overview?.canManage && !viaConnector && missing.length > 0 && (
@@ -530,9 +530,9 @@ export function McpHostSetup({
         <details className="mcp-hosts__manual">
           <summary>Manual setup</summary>
           <p>
-            For another MCP host or another user account on this computer.
-            Creating commands issues a new manual credential and replaces the
-            previous one.
+            Use this for another MCP host or user account on this computer.
+            Creating new commands replaces the previous access key. Commands
+            that use the old key will stop working.
           </p>
           {manual ? (
             <>

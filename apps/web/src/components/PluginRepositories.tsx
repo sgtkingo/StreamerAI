@@ -131,8 +131,8 @@ export function PluginRepositories({
       >
         <strong>Add a custom repository</strong>
         <AdminNote tone="warning">
-          Only add a repository you trust. Verify its public signing key with
-          the publisher through a separate channel.
+          Only add repositories you trust. Before you continue, contact the
+          publisher another way to confirm the public signing key.
         </AdminNote>
         <label>
           Repository ID

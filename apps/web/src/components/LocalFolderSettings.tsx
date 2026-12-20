@@ -343,8 +343,8 @@ export function LocalFolderSettings({
           <>
             <h4>Connect your first folder</h4>
             <p>
-              Choose a folder or drive on your home server to find videos.
-              Read-only folders are supported.
+              Choose a folder or drive on your home server to search for videos.
+              Read-only folders work too.
             </p>
           </>
         )}
@@ -425,7 +425,7 @@ export function LocalFolderSettings({
         )}
         {pending && <p role="status">{pending}</p>}
         {error && <p role="alert">{error}</p>}
-        <p>Scans include subfolders and skip symbolic links.</p>
+        <p>We’ll check subfolders too, but skip symbolic links.</p>
         <label className="local-auto">
           Automatic scan
           <select
@@ -445,9 +445,9 @@ export function LocalFolderSettings({
           </select>
         </label>
         <p>
-          StreamerAI tracks saved downloads automatically. Scanning only adds
-          other videos to your library. Manage downloads in Administration →
-          Storage &amp; Downloads.
+          Your downloads appear automatically. Scan folders to add other videos
+          to your library. To manage downloads, go to Administration → Storage
+          &amp; Downloads.
         </p>
       </div>
       <fieldset className="local-formats" disabled={busy}>

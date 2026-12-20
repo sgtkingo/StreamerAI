@@ -47,12 +47,12 @@ it("reviews an approved source using eight PIN slots before completing the merge
   expect(await screen.findByText(/contain 3 of 5 profiles/)).toBeVisible();
   expect(
     screen.getByText(
-      /keeps its current Master PIN and existing shared service/,
+      /keeps its Master PIN and sign-in details for shared services/,
     ),
   ).toBeVisible();
   expect(
     screen.getByText(
-      /cloud connection is removed after the combined cloud backup is confirmed/,
+      /Once we confirm the combined cloud backup, we’ll disconnect the other household from the cloud/,
     ),
   ).toBeVisible();
   expect(api.previewHouseholdMerge).toHaveBeenCalledWith("merge-1", "01234567");
