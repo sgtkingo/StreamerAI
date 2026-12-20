@@ -6,7 +6,18 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Improved
+
+- Profile and household settings now explain what each option does, who it
+  affects and what to try when something goes wrong.
+- Agent settings explain how the sleep timer affects memory use, what gets
+  sent to Wikipedia and how to use a model with its own instructions.
+- Device pairing explains which code to enter on each screen. Backup guidance
+  makes it clearer that older backups still need their original Master PIN.
+
+### Fixed
+
+- The cloud backup status now shows a check mark when your backup is up to date.
 
 ## v0.28.0 (2026-12-20)
 
