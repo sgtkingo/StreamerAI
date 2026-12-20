@@ -11,6 +11,7 @@ it("accepts only canonical relative installation paths from the public marketpla
   const signed =
     "/admin?tab=services&plugin=sample&version=1.2.3&repo=official";
   const bundled = "/admin?tab=services&bundle=local-files";
+  const plan = "/admin?tab=services&reserve=google-drive";
   const cloud = "/admin?tab=cloud";
   expect(readMarketplacePath(signed)?.link).toEqual({
     repo: "official",
@@ -18,6 +19,7 @@ it("accepts only canonical relative installation paths from the public marketpla
     version: "1.2.3",
   });
   expect(readMarketplacePath(bundled)?.link).toEqual({ bundle: "local-files" });
+  expect(readMarketplacePath(plan)?.link).toEqual({ reserve: "google-drive" });
   expect(readMarketplacePath(cloud)?.link).toBe("cloud");
   for (const invalid of [
     null,
@@ -39,6 +41,12 @@ it("accepts only canonical relative installation paths from the public marketpla
     ),
     bundled.replace("local-files", "../local-files"),
     bundled + "&tab=services",
+    plan + "&action=reserve",
+    plan + "&repo=official",
+    plan + "&reserve=imdb",
+    plan + "&bundle=google-drive",
+    plan + "&plugin=google-drive",
+    plan.replace("google-drive", "../google-drive"),
     cloud + "#token",
     cloud + "&plugin=a",
   ])
@@ -56,6 +64,7 @@ it("allows only exact, unambiguous marketplace selections", () => {
   for (const invalid of [
     link + "&repo=other",
     link + "&bundle=webshare",
+    link + "&reserve=sample",
     "?tab=services&bundle=webshare&bundle=tmdb",
     "?tab=services&bundle=webshare&repo=official",
     "?tab=services&bundle=../sample",

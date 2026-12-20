@@ -3,6 +3,7 @@ export interface PluginRepository {
   url: string;
   publicKey: string;
   revision: number | null;
+  lastRefreshedAt?: string | null;
   status: "unconfigured" | "ready" | "expired" | "unavailable" | "empty";
 }
 
@@ -47,15 +48,26 @@ export interface BundledService {
   connected: boolean;
 }
 
+export interface PlannedService {
+  id: string;
+  name: string;
+  description: string;
+  category: "metadata" | "subtitle" | "search" | "sync";
+  reserved: boolean;
+  released: boolean;
+}
+
 export interface PluginCatalog {
   repositories: PluginRepository[];
   available: PluginOffer[];
   installed: InstalledPlugin[];
   bundled?: BundledService[];
+  planned?: PlannedService[];
 }
 
 export type PluginAction =
   | { action: "refresh"; repo?: string }
+  | { action: "reserve" | "cancel-reservation"; id: string }
   | {
       action: "install-bundled" | "uninstall-bundled";
       id: string;

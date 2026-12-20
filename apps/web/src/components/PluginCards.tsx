@@ -2,11 +2,17 @@ import { useState } from "react";
 import type {
   BundledService,
   InstalledPlugin,
+  PlannedService,
   PluginAction,
   PluginOffer,
 } from "../api/plugins";
 import { AdminNote, AdminStatus } from "./AdminUI";
-import { isAccountService, offerStatus, publisherName } from "./pluginCatalog";
+import {
+  isAccountService,
+  isOfficialRelease,
+  offerStatus,
+  publisherName,
+} from "./pluginCatalog";
 import { SourceIcon } from "./SourceIcon";
 
 export interface PluginControls {
@@ -19,22 +25,139 @@ const categories = {
   media: "Stream sources",
   subtitle: "Subtitle sources",
   sync: "Sync services",
+  search: "Web search",
 };
 
 type Service = PluginOffer | BundledService;
 type CardListProps = PluginControls & {
-  items: Service[];
+  items: (Service | PlannedService)[];
+  canReserve: boolean;
+  reservations?: PlannedService[];
   installed: InstalledPlugin[];
   openSetup: (id: string) => void;
 };
 
-function description(item: Service) {
+function description(item: Service | PlannedService) {
   return "manifest" in item ? item.manifest : item;
 }
 
-function originLabel(item: Service) {
+function originLabel(item: Service | PlannedService) {
   if ("preinstalled" in item) return "Included with StreamerAI";
+  if ("reserved" in item) return "StreamerAI catalog";
   return item.repo === "official" ? "StreamerAI catalog" : item.repo;
+}
+
+function Reservation({
+  item,
+  busy,
+  perform,
+}: PluginControls & { item: PlannedService }) {
+  const [confirming, setConfirming] = useState(false);
+  const { id, name, reserved, released } = item;
+  if (reserved)
+    return (
+      <>
+        <p>
+          <AdminStatus tone="success">Reserved</AdminStatus>{" "}
+          {released
+            ? "Released. Installation will retry at the next catalog check."
+            : "Automatic installation is scheduled for release."}
+        </p>
+        <div className="integration-block__actions">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => void perform({ action: "cancel-reservation", id })}
+          >
+            Cancel reservation
+          </button>
+        </div>
+      </>
+    );
+  if (!confirming)
+    return (
+      <div className="integration-block__actions">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setConfirming(true)}
+        >
+          Reserve
+        </button>
+      </div>
+    );
+  return (
+    <div className="plugin-review" role="group" aria-label={"Reserve " + name}>
+      <strong>Reserve for the whole household?</strong>
+      <p>
+        StreamerAI checks the official catalog every 15 minutes while reserved.
+        It installs the first release automatically at the next successful
+        check. You can cancel before installation.
+      </p>
+      <p>
+        Services that need network access stay disabled until you review their
+        permissions and choose Enable in Installed.
+      </p>
+      <div className="integration-block__actions">
+        <button
+          type="button"
+          disabled={busy}
+          className="plugin-confirm"
+          onClick={async () => {
+            if (await perform({ action: "reserve", id })) setConfirming(false);
+          }}
+        >
+          Confirm reservation
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setConfirming(false)}
+        >
+          Cancel
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function PlannedCard({
+  item,
+  canReserve,
+  busy,
+  perform,
+}: PluginControls & {
+  item: PlannedService;
+  canReserve: boolean;
+}) {
+  return (
+    <article className="integration-block plugin-card" aria-label={item.name}>
+      <div className="integration-block__top">
+        <div className="integration-block__identity">
+          <SourceIcon providerId={item.id} />
+          <div>
+            <h4>{item.name}</h4>
+            <span className="integration-block__status">
+              {categories[item.category]}
+            </span>
+          </div>
+        </div>
+        <AdminStatus tone="success">Official</AdminStatus>
+      </div>
+      {!item.released && (
+        <p>
+          <AdminStatus tone="warning">Planned</AdminStatus> In development by
+          StreamerAI
+        </p>
+      )}
+      <p>{item.description}</p>
+      <Reservation
+        item={item}
+        busy={busy || (!item.reserved && !canReserve)}
+        perform={perform}
+      />
+    </article>
+  );
 }
 
 function Introduction({
@@ -51,7 +174,7 @@ function Introduction({
     version,
     author,
     description: summary,
-  } = description(item);
+  } = "manifest" in item ? item.manifest : item;
   const publisher = publisherName(item);
   return (
     <>
@@ -223,8 +346,10 @@ function PluginCard({
   busy,
   perform,
   openSetup,
+  reservation,
 }: PluginControls & {
   item: PluginOffer | InstalledPlugin;
+  reservation?: PlannedService;
   installed: InstalledPlugin[];
   openSetup: (id: string) => void;
 }) {
@@ -264,6 +389,14 @@ function PluginCard({
         item={item}
         previous={status === "Update" ? previous?.manifest.version : undefined}
       />
+      {status === "Update" && (
+        <p>
+          <AdminStatus tone="success">Update available</AdminStatus>
+        </p>
+      )}
+      {reservation && (
+        <Reservation item={reservation} busy={busy} perform={perform} />
+      )}
       {manifest.category === "media" && !account && (
         <p>
           Direct streaming from external media add-ons is not available yet.
@@ -401,11 +534,13 @@ function PluginCard({
   );
 }
 
-export function PluginCards({ items, ...props }: CardListProps) {
+export function PluginCards({ items, reservations, ...props }: CardListProps) {
   return (
     <div className="integration-group__cards">
       {items.map((item) =>
-        "preinstalled" in item ? (
+        "reserved" in item ? (
+          <PlannedCard key={"planned/" + item.id} item={item} {...props} />
+        ) : "preinstalled" in item ? (
           <BundledCard
             key={[item.id, item.version, item.installed, item.connected].join(
               "/",
@@ -415,6 +550,12 @@ export function PluginCards({ items, ...props }: CardListProps) {
           />
         ) : (
           <PluginCard
+            reservation={reservations?.find(
+              (plan) =>
+                plan.released &&
+                plan.reserved &&
+                isOfficialRelease(item, plan.id),
+            )}
             key={[item.repo, item.manifest.id, item.artifact.sha256].join("/")}
             item={item}
             {...props}
@@ -437,14 +578,20 @@ export function BrowsePlugins({ items, ...props }: CardListProps) {
     : "";
   const filtered = items.filter((item) => {
     const manifest = description(item);
-    if (publisher && publisherName(item) !== publisher) return false;
+    const source = "reserved" in item ? "Official" : publisherName(item);
+    if (publisher && source !== publisher) return false;
     if (activeCategory && manifest.category !== activeCategory) return false;
     return [
       manifest.id,
       manifest.name,
-      manifest.author,
+      "author" in manifest ? manifest.author : "StreamerAI",
       manifest.description,
-      publisherName(item),
+      source,
+      "reserved" in item
+        ? item.reserved
+          ? "Planned Reserved"
+          : "Planned"
+        : "",
       originLabel(item),
     ].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
   });

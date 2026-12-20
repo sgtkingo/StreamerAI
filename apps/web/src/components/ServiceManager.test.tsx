@@ -58,6 +58,14 @@ const catalog: PluginCatalog = {
   available: [offer],
 };
 const link = "/admin?tab=services&plugin=example&repo=official&version=1.0.0";
+const plan = {
+  id: "opensubtitles",
+  name: "OpenSubtitles",
+  category: "subtitle",
+  description: "Find external subtitles.",
+  reserved: false,
+  released: false,
+} as const;
 afterEach(() => {
   vi.restoreAllMocks();
   window.history.replaceState({}, "", "/");
@@ -83,6 +91,102 @@ function openServices(
   );
   return { user, manage, onCloud };
 }
+
+it("filters planned services in Marketplace and reserves only with owner confirmation", async () => {
+  const { user, manage } = openServices({ ...catalog, planned: [plan] });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  await user.selectOptions(
+    await screen.findByLabelText("Publisher"),
+    "Community",
+  );
+  expect(screen.queryByText(plan.name)).toBeNull();
+  await user.selectOptions(screen.getByLabelText("Publisher"), "Official");
+  await user.type(screen.getByLabelText("Search services"), "planned");
+  const card = within(screen.getByRole("article", { name: plan.name }));
+  expect(card.getByText("Official")).toBeVisible();
+  expect(card.getByText("Planned")).toBeVisible();
+  expect(card.queryByRole("button", { name: "Install" })).toBeNull();
+  await user.click(card.getByRole("button", { name: "Reserve" }));
+  expect(card.getByText(/every 15 minutes/)).toBeVisible();
+  expect(card.getByText(/network access stay disabled/)).toBeVisible();
+  expect(manage).not.toHaveBeenCalled();
+  manage.mockResolvedValueOnce({
+    ...catalog,
+    planned: [{ ...plan, reserved: true }],
+  });
+  await user.click(card.getByRole("button", { name: "Confirm reservation" }));
+  expect(manage).toHaveBeenCalledWith({ action: "reserve", id: plan.id });
+  expect(card.getByText("Reserved")).toBeVisible();
+  await user.click(card.getByRole("button", { name: "Cancel reservation" }));
+  expect(manage).toHaveBeenLastCalledWith({
+    action: "cancel-reservation",
+    id: plan.id,
+  });
+  expect(card.getByRole("button", { name: "Reserve" })).toBeVisible();
+});
+
+it("reviews a public reservation link without installing or reserving on arrival", async () => {
+  const { user, manage } = openServices({ ...catalog, planned: [plan] });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  await user.click(
+    screen.getByRole("button", { name: "Open installation link" }),
+  );
+  await user.paste("/admin?tab=services&reserve=opensubtitles");
+  await user.click(screen.getByRole("button", { name: "Review link" }));
+  expect(screen.getAllByRole("article")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Reserve" })).toBeVisible();
+  expect(manage).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Show all services" }));
+  expect(window.location.search).not.toContain("reserve=");
+});
+
+it("shows a pending retry on the released service without duplicating its card", async () => {
+  const { user } = openServices({
+    ...catalog,
+    planned: [{ ...plan, reserved: true, released: true }],
+    available: [
+      {
+        ...offer,
+        publisher: "official",
+        manifest: { ...offer.manifest, id: plan.id, name: plan.name },
+      },
+    ],
+  });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  expect(await screen.findByText(/Installation will retry/)).toBeVisible();
+  expect(screen.getAllByRole("article", { name: plan.name })).toHaveLength(1);
+  expect(
+    screen.getByRole("button", { name: "Cancel reservation" }),
+  ).toBeVisible();
+  expect(screen.queryByText("Planned")).toBeNull();
+});
+
+it("shows the last verified refresh beside the catalog button and keeps it after a failure", async () => {
+  const refreshed = "2026-12-20T08:13:00.000Z";
+  const { user, manage } = openServices();
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  expect(screen.queryByText(/Last refreshed/)).toBeNull();
+  const refresh = await screen.findByRole("button", {
+    name: "Refresh catalog",
+  });
+  manage.mockResolvedValueOnce({
+    ...catalog,
+    repositories: [{ ...catalog.repositories[0]!, lastRefreshedAt: refreshed }],
+  });
+  await user.click(refresh);
+  const time = within(refresh.parentElement!).getByText(/Last refreshed/);
+  expect(time).toHaveAttribute("datetime", refreshed);
+  expect(time).toHaveTextContent(
+    new Date(refreshed).toLocaleString(undefined, {
+      dateStyle: "short",
+      timeStyle: "short",
+    }),
+  );
+  manage.mockRejectedValueOnce(new Error("offline"));
+  await user.click(refresh);
+  expect(time).toBeVisible();
+  expect(time).toHaveAttribute("datetime", refreshed);
+});
 
 it("binds only the opened public window and acknowledges one reviewed selection without sending server details", async () => {
   const origin = "https://marketplace.streamer-ai.workers.dev";
@@ -229,6 +333,9 @@ it("keeps Installed settings mounted while browsing and separates updates from t
   const { user, manage } = openServices({ ...catalog, installed: [existing] });
   expect(await screen.findByText("AI agent")).toBeVisible();
   const page = screen.getByRole("heading", { name: "Connected services" });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  expect(await screen.findByText("Update available")).toBeVisible();
+  expect(screen.getByRole("button", { name: "Update" })).toBeVisible();
   await user.click(await screen.findByRole("tab", { name: /Updates.*1/ }));
   await user.click(screen.getByRole("button", { name: "Update" }));
   expect(manage).not.toHaveBeenCalled();
@@ -263,6 +370,7 @@ it("keeps rollback, enable and removal subject to confirmation", async () => {
   });
   manage.mockResolvedValueOnce({ ...catalog, installed: [local] });
   await user.click(card.getByRole("button", { name: "Enable" }));
+  expect(card.getByText("https://captions.example.org")).toBeVisible();
   await user.click(card.getByRole("button", { name: "Confirm enable" }));
   expect(manage).toHaveBeenLastCalledWith({ action: "enable", ...identity });
   await user.click(card.getByRole("button", { name: "Disable" }));

@@ -82,6 +82,10 @@
 .service-market > p {
   margin: 0;
 }
+.plugin-refresh-time {
+  color: var(--success);
+  font-size: 12px;
+}
 .plugin-filters {
   display: flex;
   flex-wrap: wrap;

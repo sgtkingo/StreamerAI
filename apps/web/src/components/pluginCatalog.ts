@@ -7,20 +7,30 @@ import type {
 const slug = /^[a-z][a-z0-9-]{0,79}$/;
 const release = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
 
+type PluginLink =
+  | { reserve: string }
+  | { bundle: string }
+  | { id: string; version: string; repo: string };
+
 /** A link can select an existing catalog entry, never a URL, key or action. */
-export function readPluginLink(search: string) {
+export function readPluginLink(
+  search: string,
+): PluginLink | "invalid" | undefined {
   const params = new URLSearchParams(search);
   if (params.get("tab") !== "services") return;
-  if (params.has("bundle")) {
-    const bundle = params.get("bundle")!;
+  if (params.has("bundle") || params.has("reserve")) {
+    const key = params.has("bundle") ? "bundle" : "reserve";
+    const id = params.get(key)!;
     if (
       params.getAll("tab").length !== 1 ||
-      params.getAll("bundle").length !== 1 ||
+      params.getAll(key).length !== 1 ||
+      (params.has("bundle") && params.has("reserve")) ||
       ["plugin", "repo", "version"].some((key) => params.has(key)) ||
-      !slug.test(bundle)
+      !slug.test(id)
     )
       return "invalid" as const;
-    return { bundle };
+    if (key === "reserve") return { reserve: id };
+    return { bundle: id };
   }
   if (!params.has("plugin")) return;
   const id = params.get("plugin")!;
@@ -39,9 +49,9 @@ export function readPluginLink(search: string) {
 }
 
 export function clearPluginLink(url: URL) {
-  if (!url.searchParams.has("plugin") && !url.searchParams.has("bundle"))
+  if (!["plugin", "bundle", "reserve"].some((key) => url.searchParams.has(key)))
     return;
-  for (const key of ["plugin", "repo", "version", "bundle"])
+  for (const key of ["plugin", "repo", "version", "bundle", "reserve"])
     url.searchParams.delete(key);
 }
 
@@ -57,15 +67,25 @@ export function readMarketplacePath(path: unknown) {
   const link = readPluginLink(path.slice("/admin".length));
   if (!link || link === "invalid") return;
   const expected =
-    "bundle" in link
-      ? `/admin?tab=services&bundle=${link.bundle}`
-      : `/admin?tab=services&plugin=${link.id}&version=${link.version}&repo=official`;
+    "reserve" in link
+      ? `/admin?tab=services&reserve=${link.reserve}`
+      : "bundle" in link
+        ? `/admin?tab=services&bundle=${link.bundle}`
+        : `/admin?tab=services&plugin=${link.id}&version=${link.version}&repo=official`;
   if (path === expected) return { path, link };
 }
 
 export function publisherName(offer: PluginOffer | BundledService) {
   if ("repo" in offer && offer.repo !== "official") return "Custom";
   return offer.publisher === "official" ? "Official" : "Community";
+}
+
+export function isOfficialRelease(offer: PluginOffer, id: string) {
+  return (
+    offer.repo === "official" &&
+    offer.publisher === "official" &&
+    offer.manifest.id === id
+  );
 }
 
 export function isMediaAccountId(id: string) {

@@ -13,6 +13,7 @@ import {
   clearPluginLink,
   isAccountService,
   isMediaAccountId,
+  isOfficialRelease,
   offerStatus,
   readPluginLink,
 } from "./pluginCatalog";
@@ -25,6 +26,8 @@ const tabs = ["Installed", "Marketplace", "Updates"] as const;
 type Tab = (typeof tabs)[number];
 
 const results = {
+  reserve: "Service reserved.",
+  "cancel-reservation": "Reservation canceled.",
   install: "Service installed.",
   "install-bundled": "Service installed.",
   "uninstall-bundled": "Service uninstalled.",
@@ -195,11 +198,21 @@ export function ServiceManager({
   const marketplace = [
     ...(catalog?.bundled ?? []),
     ...(catalog?.available ?? []),
+    ...(catalog?.planned ?? []).filter(
+      (plan) =>
+        !plan.released ||
+        !catalog?.available.some((offer) => isOfficialRelease(offer, plan.id)),
+    ),
   ];
   const requested =
     link &&
     link !== "invalid" &&
     marketplace.find((item) => {
+      if ("reserve" in link)
+        return "reserved" in item
+          ? item.id === link.reserve
+          : "manifest" in item && isOfficialRelease(item, link.reserve);
+      if ("reserved" in item) return false;
       if ("bundle" in link)
         return !("manifest" in item) && item.id === link.bundle;
       return "manifest" in item
@@ -211,7 +224,22 @@ export function ServiceManager({
             item.version === link.version;
     });
   const controls = { busy: busy || loadRequest !== 0, perform };
-  const cards = { ...controls, installed, openSetup };
+  const official = catalog?.repositories.find((repo) => repo.id === "official");
+  const canReserve = !!official && official.status !== "unconfigured";
+  const cards = {
+    ...controls,
+    installed,
+    openSetup,
+    canReserve,
+    reservations: catalog?.planned,
+  };
+  const lastRefresh = canReserve
+    ? official.lastRefreshedAt
+    : catalog?.repositories
+        .map((repo) => repo.lastRefreshedAt)
+        .filter(Boolean)
+        .sort()
+        .at(-1);
   const canRefresh = catalog?.repositories.some(
     (repo) => repo.status !== "unconfigured",
   );
@@ -315,6 +343,15 @@ export function ServiceManager({
             <h2>{tab === "Updates" ? "Service updates" : "Marketplace"}</h2>
             {canRefresh && (
               <div className="integration-block__actions">
+                {lastRefresh && (
+                  <time className="plugin-refresh-time" dateTime={lastRefresh}>
+                    Last refreshed{" "}
+                    {new Date(lastRefresh).toLocaleString(undefined, {
+                      dateStyle: "short",
+                      timeStyle: "short",
+                    })}
+                  </time>
+                )}
                 <button
                   type="button"
                   disabled={controls.busy}
@@ -369,9 +406,11 @@ export function ServiceManager({
                         <p role="alert">
                           {link === "invalid"
                             ? "This installation link is invalid."
-                            : "bundle" in link
-                              ? "This service is not included with your server."
-                              : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
+                            : "reserve" in link
+                              ? "This service is not available for reservation. Refresh the catalog to check for a release."
+                              : "bundle" in link
+                                ? "This service is not included with your server."
+                                : "This release is missing from your local catalog. Refresh your repositories or ask the publisher for a current link."}
                         </p>
                       )}
                       <div className="integration-block__actions">
@@ -389,10 +428,7 @@ export function ServiceManager({
                         : "Add a trusted repository to browse services."}
                     </p>
                   )}
-                  {catalog.repositories.some(
-                    (repo) =>
-                      repo.id === "official" && repo.status === "unconfigured",
-                  ) && (
+                  {official?.status === "unconfigured" && (
                     <AdminNote>
                       The official catalog requires a signing key on this
                       server. Installed services remain available.
