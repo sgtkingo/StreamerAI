@@ -940,6 +940,8 @@ const domainErrorMessages: Record<string, string> = {
     "Check the storage address, port and connection settings.",
   PLUGIN_INVALID_REQUEST:
     "Check the repository ID, HTTPS address and signing key.",
+  PLUGIN_DISCONNECT_FAILED:
+    "Could not disconnect the service. Check credential storage and try again.",
   PLUGIN_CONFLICT:
     "The service or repository has changed. Check for updates and try again.",
   PLUGIN_UNAVAILABLE:

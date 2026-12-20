@@ -29,7 +29,8 @@ adopt previously connected profiles. Installed media packages expose
 `connected` across profiles. An integration that is disabled but still
 connected for this profile has `managed: true` and `disabled: true`.
 The profile can disconnect with `DELETE /api/v1/integrations/{id}`.
-Uninstall requires every profile to be disconnected.
+Owner-confirmed uninstall disconnects the service for all profiles and deletes
+its stored account credentials. Disabling a package keeps those credentials.
 
 Conflicts or revocations return 409. Invalid input returns 400, and catalog
 or package retrieval and verification failures return 502. An owner should

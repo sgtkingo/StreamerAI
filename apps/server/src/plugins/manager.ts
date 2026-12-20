@@ -65,6 +65,8 @@ const messages = {
     "This service or repository has changed or is already in use.",
   PLUGIN_VERIFICATION_FAILED: "The catalog or package could not be verified.",
   PLUGIN_UNAVAILABLE: "Refresh the catalog or try again later.",
+  PLUGIN_DISCONNECT_FAILED:
+    "Could not disconnect the service. Check credential storage and try again.",
   PLUGIN_REVOKED: "This version has been withdrawn.",
 } as const;
 
@@ -132,6 +134,7 @@ export interface PluginManagerOptions {
     supportsMedia(id: string): boolean;
     connected(id: string): boolean;
     busy(id: string): boolean;
+    disconnectForRemoval(id: string, remove: () => void): Promise<void>;
     legacyConnected(id: string): boolean;
     retireLegacy(ids: Iterable<string>): void;
     setMedia(packages: Map<string, MediaServiceAdapter | null>): void;
@@ -420,7 +423,11 @@ export class PluginManager {
       installed: boolean;
       version: string;
     }[];
-    apply(value: unknown): boolean;
+    apply(value: {
+      action: "install-bundled";
+      id: string;
+      version: string;
+    }): boolean;
   }) {
     const official = this.repositories.get("official")!;
     if (!official.reservations?.length) return;
@@ -765,11 +772,7 @@ export class PluginManager {
         );
         const repository = this.repositories.get(item.repo)!;
         if (item.current.entry.manifest.category === "media") {
-          requireValue(
-            !this.options.media?.busy(id) &&
-              (action !== "uninstall" || !this.options.media?.connected(id)),
-            "PLUGIN_CONFLICT",
-          );
+          requireValue(!this.options.media?.busy(id), "PLUGIN_CONFLICT");
         }
         const next = { ...item };
         switch (action) {
@@ -801,12 +804,20 @@ export class PluginManager {
           default:
             throw new PluginError("PLUGIN_INVALID_REQUEST");
         }
-        this.save(
-          repos,
-          this.installed.flatMap((i) =>
-            i !== item ? [i] : action === "uninstall" ? [] : [next],
-          ),
-        );
+        const save = () =>
+          this.save(
+            repos,
+            this.installed.flatMap((i) =>
+              i !== item ? [i] : action === "uninstall" ? [] : [next],
+            ),
+          );
+        if (
+          action === "uninstall" &&
+          item.current.entry.manifest.category === "media"
+        ) {
+          requireValue(this.options.media, "PLUGIN_UNAVAILABLE");
+          await this.options.media.disconnectForRemoval(id, save);
+        } else save();
       }
       return this.snapshot();
     } finally {

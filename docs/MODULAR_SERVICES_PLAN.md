@@ -81,7 +81,7 @@ Record completed scope and any remaining release gates here.
 - Already connected profiles keep working until the owner accepts the
   package. Credentials stay in the same local vault. Disabling or revoking a
   package cancels provider operations and invalidates playback tickets.
-  Disconnect all profiles before uninstalling. Local folders and Cloud Sync
+  Uninstalling disconnects all profiles automatically. Local folders and Cloud Sync
   stay installed. TMDB remains a removable shipped service.
 - FTP, explicit FTPS, SFTP and NAS over SMB are optional official services.
   Their trusted drivers ship with the host and require an explicit install.

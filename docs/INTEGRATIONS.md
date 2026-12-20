@@ -352,8 +352,8 @@ data. Select a smaller folder if the server cannot finish a scan. These
 sources stream on demand and do not mirror files to local storage.
 
 The host vault keeps the location and credentials on this installation.
-Disconnecting deletes the credentials and revokes playback. Disconnect
-before uninstalling. A failed replacement leaves the old connection intact.
+Disconnecting deletes the credentials and revokes playback. Uninstalling
+does this automatically for every account. A failed replacement leaves the old connection intact.
 The player receives a playback grant. Only the server media engine can
 read the temporary loopback source, which supports byte ranges.
 

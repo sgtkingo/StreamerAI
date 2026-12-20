@@ -31,7 +31,8 @@ export function registerPluginRoutes(
     routes.get("/api/v1/plugins", async () => catalog());
     routes.post("/api/v1/plugins/actions", async (request, reply) => {
       try {
-        if (!bundled.apply(request.body)) await manager.act(request.body);
+        if (!(await bundled.apply(request.body)))
+          await manager.act(request.body);
         return catalog();
       } catch (error) {
         const { code, message } =

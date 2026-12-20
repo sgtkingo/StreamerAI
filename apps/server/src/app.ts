@@ -380,6 +380,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   );
   const bundled: BundledServices = new BundledServices(
     database,
+    stores.secretStore,
     stores.integrationStateStore,
     new Set([
       "tmdb",

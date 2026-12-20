@@ -6,6 +6,13 @@ import {
 import type { StreamerDatabase } from "@streamer-ai/database";
 import type { MediaServiceAdapter } from "@streamer-ai/sdk";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
+import {
+  accountSecretKey,
+  HELLSPY_SESSION_SECRET_KEY,
+  WEBSHARE_WST_SECRET_KEY,
+} from "../stores/account-integrations.js";
+import type { SecretStore } from "../stores/secret-store.js";
+import { TMDB_READ_TOKEN_SECRET_KEY } from "../integrations/tmdb-client.js";
 import { SERVER_VERSION } from "../version.js";
 import { PluginError } from "./manager.js";
 
@@ -13,6 +20,12 @@ const key = "server.plugins.removed-bundles.v1";
 const networkKey = "server.plugins.installed-network.v1";
 const networkIds = new Set<string>(NETWORK_STORAGE_IDS);
 const mediaIds = new Set(["webshare", "hellspy"]);
+const credentialKeys = new Map([
+  ["tmdb", TMDB_READ_TOKEN_SECRET_KEY],
+  ["webshare", WEBSHARE_WST_SECRET_KEY],
+  ["hellspy", HELLSPY_SESSION_SECRET_KEY],
+  ...NETWORK_STORAGE_IDS.map((id) => [id, "storage." + id] as const),
+]);
 const definitions = [
   {
     id: "local-files",
@@ -51,6 +64,7 @@ const definitions = [
  * every connection. Removal retires routes and source participation, leaving
  * the server's signed distribution intact for offline reinstallation. */
 export class BundledServices {
+  private removing = new Set<string>();
   private removed = new Set<string>();
   private inFlight = new Map<FastifyRequest, string>();
   private readonly legacy = new Set<string>();
@@ -60,6 +74,7 @@ export class BundledServices {
   private readonly bundles: ReadonlyArray<(typeof definitions)[number]>;
   constructor(
     private readonly db: StreamerDatabase,
+    private readonly secrets: SecretStore,
     private readonly state: IntegrationStateStore,
     private readonly providers: ReadonlySet<string>,
     private readonly cloudConnected: () => boolean,
@@ -173,6 +188,13 @@ export class BundledServices {
         connected: this.connected(service.id),
       }));
   }
+  // Only install is synchronous, for matching trusted bundles at startup.
+  apply(value: {
+    action: "install-bundled";
+    id: string;
+    version: string;
+  }): boolean;
+  apply(value: unknown): boolean | Promise<boolean>;
   apply(value: unknown) {
     if (!value || typeof value !== "object") return false;
     const { action, id, version } = value as Record<string, unknown>;
@@ -188,15 +210,60 @@ export class BundledServices {
     )
       throw new PluginError("PLUGIN_CONFLICT");
     const install = action === "install-bundled";
-    if (
-      this.available(service.id) === install ||
-      (!install && (this.connected(service.id) || this.busy(service.id)))
-    )
+    if (this.available(service.id) === install || this.removing.has(service.id))
       throw new PluginError("PLUGIN_CONFLICT");
+    if (install) this.setInstalled(service.id, true);
+    else
+      return this.disconnectForRemoval(service.id, () =>
+        this.setInstalled(service.id, false),
+      ).then(() => true);
+    return true;
+  }
+
+  /** Hold the service lock until both credential cleanup and the installation
+   * change are committed. Neither disabling nor upgrading enters this path. */
+  async disconnectForRemoval(id: string, remove: () => void) {
+    const key = credentialKeys.get(id);
+    if (!key || this.busy(id) || this.removing.has(id))
+      throw new PluginError("PLUGIN_CONFLICT");
+    this.removing.add(id);
+    const undo: Array<() => Promise<void>> = [];
+    try {
+      // Multiple profiles can share credentials, but state stores may still be profile-scoped.
+      for (const account of this.db.accounts.list()) {
+        const name = accountSecretKey(account.id, key);
+        const previous = await this.secrets.get(name);
+        if (previous === undefined) continue;
+        await this.secrets.delete(name);
+        undo.push(() => this.secrets.set(name, previous));
+      }
+      for (const profile of this.db.profiles.list()) {
+        const previous = await this.state.get(id, profile.id);
+        if (!previous) continue;
+        await this.state.delete(id, profile.id);
+        undo.push(() => this.state.set(previous, profile.id));
+      }
+      remove();
+    } catch {
+      // Try every remaining restore even if one of the stores stays unavailable.
+      for (const restore of undo.reverse()) {
+        try {
+          await restore();
+        } catch {
+          continue;
+        }
+      }
+      throw new PluginError("PLUGIN_DISCONNECT_FAILED");
+    } finally {
+      this.removing.delete(id);
+    }
+  }
+
+  private setInstalled(id: string, install: boolean) {
     const next = new Set(this.removed);
-    if (install) next.delete(service.id);
-    else next.add(service.id);
-    if (networkIds.has(service.id))
+    if (install) next.delete(id);
+    else next.add(id);
+    if (networkIds.has(id))
       this.db.settings.set(
         networkKey,
         NETWORK_STORAGE_IDS.filter(
@@ -209,9 +276,7 @@ export class BundledServices {
         [...next].filter((id) => !networkIds.has(id)),
       );
     this.removed = next;
-    if (!install && (mediaIds.has(service.id) || networkIds.has(service.id)))
-      this.stop(service.id);
-    return true;
+    if (!install && (mediaIds.has(id) || networkIds.has(id))) this.stop(id);
   }
   guard(app: FastifyInstance) {
     app.addHook("preHandler", async (request, reply) => {
@@ -223,6 +288,13 @@ export class BundledServices {
         !this.bundles.some((item) => !item.preinstalled && item.id === id)
       )
         return;
+      if (this.removing.has(id))
+        return reply.code(409).send({
+          error: {
+            code: "PLUGIN_CONFLICT",
+            message: "This service is being uninstalled.",
+          },
+        });
       const disconnect = request.method === "DELETE" && this.media.has(id);
       if (!disconnect && !this.available(id)) {
         return reply.code(404).send({

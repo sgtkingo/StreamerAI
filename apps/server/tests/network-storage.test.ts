@@ -5,6 +5,7 @@ import {
   type ProviderContext,
 } from "@streamer-ai/contracts";
 import { openStreamerDatabase } from "@streamer-ai/database";
+import { accountSecretKey } from "../src/stores/account-integrations.js";
 import { createApp } from "../src/app.js";
 import { storageService } from "../src/media-drivers/network-storage.js";
 import {
@@ -99,6 +100,7 @@ async function setup(id: NetworkId) {
     });
   return {
     database,
+    secretStore,
     list,
     read,
     state,
@@ -173,7 +175,6 @@ it.each(NETWORK_STORAGE_IDS)(
       expect(await f.items()).toContainEqual(
         expect.objectContaining({ id, configured: true, planned: false }),
       );
-      expect((await f.uninstall()).statusCode).toBe(409);
       expect((await f.search())[0]?.releaseName).toBe("Test Film 2026.mkv");
       expect(f.list).toHaveBeenCalledTimes(1);
       f.list.mockRejectedValueOnce(new Error("secret-value storage.lan"));
@@ -212,14 +213,15 @@ it.each(NETWORK_STORAGE_IDS)(
       expect(range.status).toBe(206);
       expect(range.headers.get("content-range")).toBe("bytes 4-9/26");
       expect(await range.text()).toBe("efghij");
-      expect((await f.disconnect()).statusCode).toBe(200);
+      expect((await f.uninstall()).statusCode).toBe(200);
       expect(f.tickets.get(grant.grantId)).toBeNull();
       expect((await fetch(url)).status).toBe(404);
       expect(await f.search()).toEqual([]);
-      expect((await f.recheck()).statusCode).toBe(400);
-      expect((await f.uninstall()).statusCode).toBe(200);
       await f.restart();
       expect((await f.get()).installed).toBe(false);
+      expect((await f.install()).statusCode).toBe(200);
+      expect((await f.get()).connected).toBe(false);
+      expect((await f.recheck()).statusCode).toBe(400);
     } finally {
       await f.close();
     }
@@ -295,6 +297,31 @@ it("shares the storage index within one account and keeps other accounts separat
     expect(await f.search("second")).toHaveLength(1);
     expect(await f.search("other-profile")).toEqual([]);
     expect(f.list).toHaveBeenCalledTimes(2);
+    // A session cannot configure a different account through its profile route.
+    await f.secretStore.set(
+      accountSecretKey("other", "storage.nas"),
+      "other-secret",
+    );
+    await f.state.set(
+      {
+        integrationId: "nas",
+        configured: true,
+        status: "connected",
+        updatedAt: new Date().toISOString(),
+      },
+      "other-profile",
+    );
+    const keys = [f.database.accounts.getLocal().id, "other"].map((id) =>
+      accountSecretKey(id, "storage.nas"),
+    );
+    for (const key of keys) expect(await f.secretStore.has(key)).toBe(true);
+    const unrelated = accountSecretKey("other", "storage.ftp");
+    await f.secretStore.set(unrelated, "preserved");
+    expect((await f.uninstall()).statusCode).toBe(200);
+    for (const key of keys) expect(await f.secretStore.has(key)).toBe(false);
+    expect(await f.secretStore.get(unrelated)).toBe("preserved");
+    for (const profile of ["default", "second", "other-profile"])
+      expect(f.state.isConfigured("nas", profile)).toBe(false);
   } finally {
     await f.close();
   }
@@ -323,12 +350,40 @@ it("keeps playback working during a recheck and refuses concurrent account chang
     await isStarted;
     try {
       expect((await f.disconnect()).statusCode).toBe(409);
+      expect((await f.uninstall()).statusCode).toBe(409);
       const response = await fetch(f.tickets.get(grant.grantId)!.directUrl);
       expect(await response.text()).toBe(content.toString());
     } finally {
       finish();
     }
     expect(await checking).toBe(200);
+  } finally {
+    await f.close();
+  }
+});
+
+it("blocks a reconnect while uninstall is clearing the vault", async () => {
+  const f = await setup("ftp");
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  try {
+    await f.install();
+    await f.connect();
+    const remove = f.secretStore.delete.bind(f.secretStore);
+    vi.spyOn(f.secretStore, "delete").mockImplementationOnce(async (key) => {
+      started.resolve();
+      await resume.promise;
+      await remove(key);
+    });
+    const removing = f.uninstall();
+    await started.promise;
+    try {
+      expect((await f.connect()).statusCode).toBe(409);
+      expect((await f.uninstall()).statusCode).toBe(409);
+    } finally {
+      resume.resolve();
+    }
+    expect((await removing).statusCode).toBe(200);
   } finally {
     await f.close();
   }
@@ -375,6 +430,14 @@ it("protects the last working connection on vault or state errors and distinguis
       "NETWORK_STORAGE_UNAVAILABLE",
     );
     expect((await f.connect()).statusCode).toBe(200);
+    vi.spyOn(f.state, "delete").mockRejectedValueOnce(
+      new Error("storage failed"),
+    );
+    const failed = await f.uninstall();
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json().error.code).toBe("PLUGIN_DISCONNECT_FAILED");
+    expect(await f.get()).toMatchObject({ installed: true, connected: true });
+    expect((await f.recheck()).statusCode).toBe(200);
     vi.spyOn(f.state, "set").mockRejectedValueOnce(
       new Error("store unavailable"),
     );

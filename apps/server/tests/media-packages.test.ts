@@ -10,7 +10,11 @@ import {
   NonPersistentMemorySecretStore,
   profileSecretKey,
 } from "../src/stores/secret-store.js";
-import { WEBSHARE_WST_SECRET_KEY } from "../src/stores/account-integrations.js";
+import {
+  accountSecretKey,
+  HELLSPY_SESSION_SECRET_KEY,
+  WEBSHARE_WST_SECRET_KEY,
+} from "../src/stores/account-integrations.js";
 import { pluginFixture } from "./plugin-fixture.js";
 
 type Id = "webshare" | "hellspy";
@@ -134,7 +138,7 @@ async function setup(id: Id, connected = false) {
 }
 
 it.each(["webshare", "hellspy"] as const)(
-  "gates %s setup, keeps credentials through disable and lets a disconnected owner remove it",
+  "gates %s setup, keeps credentials through disable and disconnects on uninstall even after revocation",
   async (id) => {
     const f = await setup(id);
     try {
@@ -166,7 +170,18 @@ it.each(["webshare", "hellspy"] as const)(
       expect(f.providerFetch).not.toHaveBeenCalled();
       await f.setConnected();
       expect((await f.get()).installed[0]).toMatchObject({ connected: true });
-      expect((await f.action("uninstall")).statusCode).toBe(409);
+      const key = accountSecretKey(
+        f.database.accounts.getLocal().id,
+        id === "webshare"
+          ? WEBSHARE_WST_SECRET_KEY
+          : HELLSPY_SESSION_SECRET_KEY,
+      );
+      await f.secretStore.set(key, "test-token");
+      expect(
+        (await f.act({ ...f.install(), action: "uninstall", sha256: "stale" }))
+          .statusCode,
+      ).toBe(409);
+      expect(await f.secretStore.has(key)).toBe(true);
       f.tickets.issue({
         grantId: "current",
         profileId: "default",
@@ -194,8 +209,10 @@ it.each(["webshare", "hellspy"] as const)(
       f.catalog.revoked.push({ id, version: "1.0.0" });
       expect((await f.refresh()).statusCode).toBe(200);
       expect((await f.action("enable")).statusCode).toBe(409);
-      expect((await f.disconnect()).statusCode).toBe(204);
+      expect(await f.secretStore.has(key)).toBe(true);
       expect((await f.action("uninstall")).statusCode).toBe(200);
+      expect(await f.secretStore.has(key)).toBe(false);
+      expect(f.state.isConfigured(id)).toBe(false);
       await f.restart();
       expect(await f.integration()).toBeUndefined();
       expect(f.providerFetch).not.toHaveBeenCalled();

@@ -49,6 +49,7 @@ export function storageService(
       if (!account) throw new InvalidStorage();
       return accountSecretKey(account, "storage." + id);
     };
+    let serviceLifetime: AbortSignal | undefined;
     function signalFor(key: string, signal?: AbortSignal) {
       let controller = sessions.get(key);
       if (!controller) {
@@ -56,7 +57,22 @@ export function storageService(
         sessions.set(key, controller);
       }
       const signals = [closed.signal, controller.signal];
-      if (deps.mediaSignal) signals.push(deps.mediaSignal(id));
+      if (deps.mediaSignal) {
+        if (!serviceLifetime || serviceLifetime.aborted) {
+          serviceLifetime = deps.mediaSignal(id);
+          serviceLifetime.addEventListener(
+            "abort",
+            () => {
+              indexes.clear();
+              scans.clear();
+              sessions.clear();
+              proxy.revoke();
+            },
+            { once: true },
+          );
+        }
+        signals.push(serviceLifetime);
+      }
       if (signal) signals.push(signal);
       return AbortSignal.any(signals);
     }
