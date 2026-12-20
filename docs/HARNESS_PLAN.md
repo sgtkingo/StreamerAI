@@ -210,7 +210,7 @@ Hranice 90 % na odložených dotazech je splněna těsně. Na rozbor je nejvýš
 
 Pravidla:
 
-- V **Administration → Services → AI agent → Harness** správce ovládá
+- V **Configuration → Agent → Harness** správce ovládá
   Wikipedii, rozbor filtrů, druhý pokus o návrhy a výběr náhradního zdroje
   pomocí AI. **Restore defaults** všechny čtyři funkce zapne pro celou domácnost.
 - V prvním dotazu se na anglickou Wikipedii mohou poslat odvozená anglická

@@ -92,6 +92,13 @@ export const pinned = [
     sha256: "00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4",
   },
   {
+    id: "qwen3-8b",
+    label: "Qwen3 8B · Q4_K_M",
+    url: "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/7c41481f57cb95916b40956ab2f0b139b296d974/Qwen3-8B-Q4_K_M.gguf",
+    bytes: 5027783488,
+    sha256: "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  },
+  {
     id: "qwen3.5-2b",
     label: "Qwen3.5 2B · Q4_K_M",
     url: "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/f6d5376be1edb4d416d56da11e5397a961aca8ae/Qwen3.5-2B-Q4_K_M.gguf",
@@ -114,10 +121,10 @@ export function executable(root: string, backend: InferenceBackend) {
   );
 }
 
-async function download(
+export async function download(
   asset: Asset,
   path: string,
-  job: Job,
+  job: Pick<Job, "stage" | "received">,
   signal: AbortSignal,
 ) {
   job.stage = "downloading";

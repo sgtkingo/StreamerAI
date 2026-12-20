@@ -64,7 +64,7 @@ export function BuiltinSetup({
   }, [status, model, onModel, working, job]);
   useEffect(() => {
     onReady(ready && !pending && !error);
-  }, [onReady, ready, pending, error]);
+  }, [onReady, ready, pending, error, model]);
   const request = async (action: "refresh" | "cancel" | "prepare") => {
     setPending(true);
     setError("");
@@ -104,7 +104,10 @@ export function BuiltinSetup({
             <p>This server needs Linux or Windows x64 for managed inference.</p>
           ) : (
             <>
-              <label className="field">
+              <label
+                className="field"
+                title="Choose a pinned model to download or a GGUF file already on the server."
+              >
                 <span>GGUF model</span>
                 <select
                   value={model}
@@ -128,7 +131,10 @@ export function BuiltinSetup({
                   ))}
                 </select>
               </label>
-              <label className="field">
+              <label
+                className="field"
+                title="Auto checks available GPU memory. Select CPU to run without GPU acceleration."
+              >
                 <span>Compute backend</span>
                 <select
                   value={backend}
@@ -169,6 +175,7 @@ export function BuiltinSetup({
                   <button
                     type="button"
                     className="button button--ghost"
+                    title="Stop preparation and discard incomplete downloads."
                     disabled={pending}
                     onClick={() => void request("cancel")}
                   >
@@ -199,6 +206,7 @@ export function BuiltinSetup({
                   <button
                     type="button"
                     className="button button--secondary"
+                    title="Download missing files and verify that the server can generate a structured answer."
                     disabled={pending || !selected || !api.prepareInference}
                     onClick={() => void request("prepare")}
                   >
@@ -221,6 +229,7 @@ export function BuiltinSetup({
       <button
         type="button"
         className="button button--ghost"
+        title="Scan for GGUF files placed in the model folder."
         disabled={pending}
         onClick={() => void request("refresh")}
       >

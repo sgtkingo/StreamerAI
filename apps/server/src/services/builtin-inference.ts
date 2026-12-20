@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import {
   PrepareInferenceSchema,
+  AGENT_FAMILIES,
   type AgentGenerationRequest,
   type BuiltinInferenceStatus,
   type InferenceBackend,
@@ -49,19 +50,71 @@ async function hardware(): Promise<Hardware> {
     const { stdout } = await promisify(execFile)(
       "nvidia-smi",
       [
-        "--query-gpu=name,memory.total",
+        "--query-gpu=name,memory.total,memory.free",
         "--format=csv,noheader,nounits",
         "-i",
         "0",
       ],
       { timeout: 2500, windowsHide: true },
     );
-    const [gpu, vram] = stdout.trim().split(",");
-    if (gpu && Number(vram) > 0) return { ramMiB, gpu, vramMiB: Number(vram) };
+    const [gpu, vram, free] = stdout.trim().split(",");
+    if (gpu && Number(vram) > 0)
+      return {
+        ramMiB,
+        gpu,
+        accelerator: "cuda",
+        vramMiB: Number(vram),
+        ...(Number.isFinite(Number(free)) ? { freeVramMiB: Number(free) } : {}),
+      };
   } catch {
     /* CPU-only installations do not need nvidia-smi. */
   }
+  if (
+    process.platform === "win32" &&
+    runtimes.vulkan &&
+    process.env.SystemRoot
+  ) {
+    try {
+      // The 32-bit AdapterRAM value in Win32_VideoController truncates large cards.
+      // Use the display driver's 64-bit size as an estimate and probe Vulkan before activation.
+      const { stdout } = await promisify(execFile)(
+        join(
+          process.env.SystemRoot,
+          "System32",
+          "WindowsPowerShell",
+          "v1.0",
+          "powershell.exe",
+        ),
+        [
+          "-NoProfile",
+          "-NonInteractive",
+          "-Command",
+          String.raw`Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\0*' -ErrorAction SilentlyContinue | Where-Object { $_.'HardwareInformation.qwMemorySize' -gt 0 } | Sort-Object 'HardwareInformation.qwMemorySize' -Descending | Select-Object -First 1 DriverDesc,'HardwareInformation.qwMemorySize' | ConvertTo-Json -Compress`,
+        ],
+        { timeout: 3000, windowsHide: true },
+      );
+      const data = JSON.parse(stdout);
+      const vramMiB = Math.floor(
+        Number(data["HardwareInformation.qwMemorySize"]) / 1048576,
+      );
+      if (typeof data.DriverDesc === "string" && vramMiB > 0)
+        return { ramMiB, gpu: data.DriverDesc, vramMiB, accelerator: "vulkan" };
+    } catch {
+      /* No driver memory information. Use CPU sizing. */
+    }
+  }
   return { ramMiB, gpu: null, vramMiB: null };
+}
+
+// Reserve VRAM for the context, runtime and desktop. Avoid CPU-only 8B
+// even on high-memory servers, where prompt latency dominates discovery.
+export function recommendedFamily(hw: Hardware) {
+  const [large, optimal, mini] = AGENT_FAMILIES;
+  const gpu = hw.freeVramMiB ?? hw.vramMiB ?? 0;
+  if (gpu >= 7168 && hw.ramMiB >= 8192) return large;
+  if (gpu >= 4096) return optimal;
+  if (gpu >= 2560) return mini;
+  return hw.ramMiB >= 8000 ? optimal : mini;
 }
 
 export class BuiltinInference {
@@ -144,13 +197,15 @@ export class BuiltinInference {
   get running() {
     return this.server?.pid ? this.server.options.model : null;
   }
-  async status(): Promise<BuiltinInferenceStatus> {
+  async status(refresh = false): Promise<BuiltinInferenceStatus> {
+    if (refresh) this.probe = undefined;
     const hw = await (this.probe ??= hardware());
     const models = this.list().map((m) => ({
       ...m,
-      recommendedBackend: (runtimes.cuda &&
-      (hw.vramMiB ?? 0) > m.bytes / 1048576 + 1300
-        ? "cuda"
+      recommendedBackend: (hw.accelerator &&
+      runtimes[hw.accelerator] &&
+      (hw.freeVramMiB ?? hw.vramMiB ?? 0) > m.bytes / 1048576 + 1300
+        ? hw.accelerator
         : "cpu") as InferenceBackend,
     }));
     const runtimeBytes: BuiltinInferenceStatus["runtimeBytes"] = {};
@@ -164,14 +219,28 @@ export class BuiltinInference {
       backends,
       models,
       runtimeBytes,
-      recommendedModel:
-        hw.ramMiB >= 8000 || (hw.vramMiB ?? 0) >= 4096
-          ? "qwen3.5-4b"
-          : "qwen3.5-2b",
+      recommendedModel: recommendedFamily(hw).builtin,
       job: this.job,
       running: this.running,
       pending: this.server?.pending ?? 0,
     };
+  }
+  get busy() {
+    return !!this.installation;
+  }
+  async verify(input: PrepareInference, signal: AbortSignal) {
+    signal.throwIfAborted();
+    await this.prepare(input);
+    const cancel = () => this.cancel();
+    if (signal.aborted) cancel();
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      await this.installation;
+      signal.throwIfAborted();
+      return this.job?.stage === "ready";
+    } finally {
+      signal.removeEventListener("abort", cancel);
+    }
   }
   async prepare(input: PrepareInference) {
     const status = await this.status();

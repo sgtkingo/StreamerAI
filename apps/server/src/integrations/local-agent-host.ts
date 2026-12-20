@@ -3,8 +3,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { codexSchema, recommendCliModel } from "./cli-recommendation.js";
+import { existsSync } from "node:fs";
 import {
-  fallbackCatalog,
   modelOption,
   recommendedModel,
   REASONING_EFFORTS,
@@ -50,6 +51,8 @@ function childEnvironment(): NodeJS.ProcessEnv {
     "TEMP",
     "TMP",
     "XDG_CONFIG_HOME",
+    "CODEX_HOME",
+    "CLAUDE_CONFIG_DIR",
   ];
   return Object.fromEntries(
     names
@@ -59,6 +62,18 @@ function childEnvironment(): NodeJS.ProcessEnv {
 }
 
 function commandFor(name: LocalAgentName): string {
+  if (name === "claude" && !process.env.STREAMERAI_CLAUDE_COMMAND) {
+    const home = process.env.USERPROFILE ?? process.env.HOME;
+    if (home) {
+      const binary = join(
+        home,
+        ".local",
+        "bin",
+        process.platform === "win32" ? "claude.exe" : "claude",
+      );
+      if (existsSync(binary)) return binary;
+    }
+  }
   return name === "codex"
     ? process.env.STREAMERAI_CODEX_COMMAND || "codex"
     : process.env.STREAMERAI_CLAUDE_COMMAND || "claude";
@@ -91,7 +106,7 @@ function runStatus(
     const timer = setTimeout(() => {
       child.kill();
       finish("CHECK_TIMEOUT");
-    }, 5_000);
+    }, 10_000);
     const finish = (code: string) => {
       if (settled) return;
       settled = true;
@@ -183,6 +198,7 @@ class CodexSession implements AgentSession {
     signal?: AbortSignal,
     options?: { model?: string; reasoningEffort?: ReasoningEffort },
   ): Promise<string> {
+    signal?.throwIfAborted();
     if (this.running)
       throw new Error("A Codex turn is already running in this session.");
     this.running = true;
@@ -218,6 +234,18 @@ class CodexSession implements AgentSession {
               this.events.push({ type: "delta", text: params.delta });
             }
           }
+          if (event.method === "item/completed") {
+            const params = event.params as {
+              threadId?: string;
+              item?: { type?: string; text?: string };
+            };
+            if (
+              params?.threadId === this.id &&
+              params.item?.type === "agentMessage" &&
+              typeof params.item.text === "string"
+            )
+              text = params.item.text;
+          }
           if (event.method === "turn/completed") {
             const params = event.params as {
               threadId?: string;
@@ -244,15 +272,9 @@ class CodexSession implements AgentSession {
             input: [{ type: "text", text: message }],
             cwd: this.host.cwd,
             approvalPolicy: "never",
-            sandboxPolicy: {
-              type: "readOnly",
-              access: {
-                type: "restricted",
-                includePlatformDefaults: true,
-                readableRoots: [this.host.cwd],
-              },
-            },
-            outputSchema: schema,
+            // Inherit the read-only thread policy. Current Codex rejects
+            // the deprecated turn-level readOnly.access override.
+            outputSchema: codexSchema(schema),
             ...(options?.model ? { model: options.model } : {}),
             ...(options?.reasoningEffort
               ? { effort: options.reasoningEffort }
@@ -283,6 +305,9 @@ class CodexSession implements AgentSession {
   }
   async closeSession(): Promise<void> {
     await this.cancel();
+    void this.host
+      .request("thread/unsubscribe", { threadId: this.id })
+      .catch(() => undefined);
     this.events.end();
   }
 }
@@ -321,6 +346,9 @@ class CodexHost implements LocalAgentProvider {
         stdio: "pipe",
       },
     );
+    child.stdin.on("error", () => {
+      child.kill();
+    });
     child.stderr.resume();
     this.child = child;
     child.once("error", (error) => this.failAll(error));
@@ -393,7 +421,19 @@ class CodexHost implements LocalAgentProvider {
       sessionId ? "thread/resume" : "thread/start",
       sessionId
         ? { threadId: sessionId }
-        : { cwd: this.cwd, sandbox: "readOnly", approvalPolicy: "never" },
+        : {
+            cwd: this.cwd,
+            sandbox: "read-only",
+            approvalPolicy: "never",
+            ephemeral: true,
+            config: {
+              "features.shell_tool": false,
+              web_search: "disabled",
+              mcp_servers: {},
+            },
+            baseInstructions:
+              "You are a structured JSON backend for StreamerAI, a film search application. Use only the supplied text. Never call tools, read files or run commands. Return only the requested JSON.",
+          },
     );
     const id = (result as { thread?: { id?: string } })?.thread?.id;
     if (!id) throw new Error("Codex did not return a thread ID.");
@@ -416,7 +456,7 @@ class CodexHost implements LocalAgentProvider {
       for (const row of result.data ?? []) {
         if (!row || typeof row !== "object") continue;
         const item = row as Record<string, unknown>;
-        const id = typeof item.id === "string" ? item.id : item.model;
+        const id = typeof item.model === "string" ? item.model : item.id;
         if (
           typeof id !== "string" ||
           !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(id)
@@ -489,12 +529,13 @@ class ClaudeSession implements AgentSession {
     signal?: AbortSignal,
     options?: { model?: string; reasoningEffort?: ReasoningEffort },
   ): Promise<string> {
+    signal?.throwIfAborted();
     if (this.child)
       throw new Error("A Claude turn is already running in this session.");
     const args = [
-      "--bare",
+      "--safe-mode",
+      "--strict-mcp-config",
       "-p",
-      message,
       "--output-format",
       "stream-json",
       "--verbose",
@@ -511,7 +552,8 @@ class ClaudeSession implements AgentSession {
     if (options?.model) args.push("--model", options.model);
     if (options?.reasoningEffort && options.reasoningEffort !== "none")
       args.push("--effort", options.reasoningEffort);
-    if (this.id) args.push("--resume", this.id);
+    if (!this.id) args.push("--no-session-persistence");
+    else args.push("--resume", this.id);
     const child = spawn(commandFor("claude"), args, {
       shell: false,
       windowsHide: true,
@@ -521,6 +563,10 @@ class ClaudeSession implements AgentSession {
     });
     child.stderr.resume();
     this.child = child;
+    child.stdin.on("error", () => {
+      child.kill();
+    });
+    child.stdin.end(message);
     let result: string | null = null;
     let totalBytes = 0;
     const abort = () => child.kill();
@@ -545,8 +591,7 @@ class ClaudeSession implements AgentSession {
         if (typeof delta === "string")
           this.events.push({ type: "delta", text: delta });
       }
-      if (event.type === "result") {
-        if (typeof event.session_id === "string") this.id = event.session_id;
+      if (event.type === "result" && !event.is_error) {
         const output = event.structured_output ?? event.result;
         result = typeof output === "string" ? output : JSON.stringify(output);
       }
@@ -554,7 +599,7 @@ class ClaudeSession implements AgentSession {
     try {
       await new Promise<void>((resolve, reject) => {
         child.once("error", reject);
-        child.once("exit", (code) =>
+        child.once("close", (code) =>
           code === 0
             ? resolve()
             : reject(
@@ -592,6 +637,101 @@ class ClaudeHost implements LocalAgentProvider {
   status() {
     return runStatus("claude");
   }
+  async listModels(): Promise<AgentModelCatalog> {
+    const child = spawn(
+      commandFor("claude"),
+      [
+        "--safe-mode",
+        "--strict-mcp-config",
+        "-p",
+        "--input-format",
+        "stream-json",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--tools",
+        "",
+        "--permission-mode",
+        "dontAsk",
+      ],
+      {
+        shell: false,
+        windowsHide: true,
+        env: childEnvironment(),
+        cwd: this.cwd,
+        stdio: "pipe",
+        timeout: 15000,
+      },
+    );
+    child.stderr.resume();
+    child.stdin.on("error", () => {
+      child.kill();
+    });
+    const closed = new Promise<void>((resolve, reject) => {
+      child.once("error", reject);
+      child.once("close", (code) =>
+        code === 0 ? resolve() : reject(Error("Claude model query failed")),
+      );
+    });
+    const models = new Map<string, ReturnType<typeof modelOption>>();
+    const lines = createInterface({ input: child.stdout });
+    lines.on("line", (line) => {
+      if (line.length > 2000000) return;
+      try {
+        const event = JSON.parse(line);
+        if (
+          event.type !== "control_response" ||
+          event.response?.request_id !== "catalog"
+        )
+          return;
+        for (const entry of event.response.response.models) {
+          const id = entry.value;
+          if (
+            typeof id !== "string" ||
+            id === "default" ||
+            !/^[A-Za-z0-9][A-Za-z0-9._:/-]{0,159}$/.test(id)
+          )
+            continue;
+          const levels = REASONING_EFFORTS.filter((l) =>
+            entry.supportedEffortLevels?.includes(l),
+          );
+          models.set(
+            id,
+            modelOption(
+              "claude",
+              id,
+              typeof entry.displayName === "string" ? entry.displayName : id,
+              levels.length
+                ? levels
+                : entry.supportsEffort === false
+                  ? ["none"]
+                  : undefined,
+            ),
+          );
+          if (models.size >= 100) break;
+        }
+      } catch {
+        /* Ignore unrelated non-JSON startup output. */
+      }
+    });
+    child.stdin.end(
+      JSON.stringify({
+        type: "control_request",
+        request_id: "catalog",
+        request: { subtype: "initialize" },
+      }) + "\n",
+    );
+    await closed;
+    if (!models.size) throw Error("No Claude models");
+    return {
+      provider: "claude",
+      models: [...models.values()],
+      recommendedModel: recommendedModel("claude", [...models.values()]),
+      source: "local",
+      status: "available",
+      message: "Models reported by Claude Code. Auto verifies access.",
+    };
+  }
   async startSession(sessionId?: string): Promise<AgentSession> {
     return new ClaudeSession(sessionId, this.cwd);
   }
@@ -610,8 +750,10 @@ export class LocalAgentHost {
   private provider: LocalAgentProvider | null = null;
   private sessions = new Map<string, AgentSession>();
   private transition: Promise<void> = Promise.resolve();
-  private codexModels: { expires: number; catalog: AgentModelCatalog } | null =
-    null;
+  private catalogs = new Map<
+    LocalAgentName,
+    { expires: number; catalog: AgentModelCatalog }
+  >();
   constructor(
     private readonly log: (event: {
       code: string;
@@ -625,59 +767,67 @@ export class LocalAgentHost {
     name: LocalAgentName,
     effort: ReasoningEffort = "low",
   ): string | null {
-    return name === "claude"
-      ? "haiku"
-      : this.codexModels && this.codexModels.expires > Date.now()
-        ? recommendedModel(name, this.codexModels.catalog.models, effort)
-        : null;
+    const cached = this.catalogs.get(name);
+    return cached && cached.expires > Date.now()
+      ? recommendedModel(name, cached.catalog.models, effort)
+      : null;
   }
-  async listModels(name: LocalAgentName): Promise<AgentModelCatalog> {
-    if (
-      name === "codex" &&
-      this.codexModels &&
-      this.codexModels.expires > Date.now()
-    )
-      return this.codexModels.catalog;
+  async listModels(
+    name: LocalAgentName,
+    refresh = false,
+  ): Promise<AgentModelCatalog> {
+    if (refresh) this.catalogs.delete(name);
+    const cached = this.catalogs.get(name);
+    if (cached && cached.expires > Date.now()) return cached.catalog;
+    const unavailable = (message: string): AgentModelCatalog => ({
+      provider: name,
+      source: "local",
+      status: "unavailable",
+      models: [],
+      recommendedModel: null,
+      message,
+    });
     const status = await this.status(name);
-    if (name === "claude")
-      return fallbackCatalog(
-        "claude",
-        status.available
-          ? "Claude Code does not expose a machine-readable model list; the Haiku alias is suggested but not verified."
-          : status.message,
-      );
-    if (!status.available)
-      return {
-        ...fallbackCatalog("codex", status.message),
-        status: "unavailable",
-      };
+    if (!status.available) return unavailable(status.message);
     return this.exclusive(async () => {
       let catalog: AgentModelCatalog;
-      if (this.provider?.name === "codex") {
+      if (name === "codex" && this.provider?.name === "codex") {
         try {
           catalog = await (this.provider as CodexHost).listModels();
         } catch {
-          return fallbackCatalog(
-            "codex",
+          return unavailable(
             "Codex is signed in, but its model list could not be read.",
           );
         }
       } else {
-        const host = new CodexHost();
+        const host = name === "codex" ? new CodexHost() : new ClaudeHost();
         try {
           catalog = await host.listModels();
         } catch {
-          return fallbackCatalog(
-            "codex",
-            "Codex is signed in, but its model list could not be read.",
+          return unavailable(
+            "The CLI is signed in, but its model list could not be read.",
           );
         } finally {
           await host.close();
         }
       }
-      this.codexModels = { catalog, expires: Date.now() + 300_000 };
+      this.catalogs.set(name, { catalog, expires: Date.now() + 300_000 });
       return catalog;
     });
+  }
+  async recommend(name: LocalAgentName) {
+    const catalog = await this.listModels(name, true);
+    if (catalog.status !== "available") throw Error("CLI not ready");
+    const host = name === "codex" ? new CodexHost() : new ClaudeHost();
+    try {
+      return await recommendCliModel(
+        catalog,
+        await host.startSession(),
+        AbortSignal.timeout(90000),
+      );
+    } finally {
+      await host.close();
+    }
   }
   private async exclusive<T>(action: () => Promise<T>): Promise<T> {
     const previous = this.transition;
@@ -691,6 +841,11 @@ export class LocalAgentHost {
     } finally {
       release();
     }
+  }
+  async endSession(key: string) {
+    const session = this.sessions.get(key);
+    this.sessions.delete(key);
+    await session?.closeSession();
   }
   private async closeUnlocked(): Promise<void> {
     const previous = this.provider?.name;

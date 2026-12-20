@@ -219,6 +219,35 @@ describe.runIf(!!runtimes.cpu)("managed inference", () => {
       },
     };
   }
+  it("rejects unknown profiles, model downloads outside the pinned catalog and non-CLI recommendations", async () => {
+    const f = fixture();
+    const post = (path: string, payload: object) =>
+      f.app.inject({
+        url: "/api/v1/admin/inference/" + path,
+        method: "POST",
+        payload,
+      });
+    try {
+      expect((await post("auto", { profileId: "absent" })).statusCode).toBe(
+        404,
+      );
+      for (const choice of [
+        { provider: "builtin", model: "private.gguf" },
+        { provider: "custom", model: "qwen3.5-2b" },
+        { provider: "ollama" },
+        { model: "qwen3.5:4b" },
+      ])
+        expect(
+          (await post("auto", { profileId: "default", ...choice })).statusCode,
+        ).toBe(400);
+      expect((await post("recommend", { provider: "ollama" })).statusCode).toBe(
+        400,
+      );
+      expect(await f.status()).toMatchObject({ job: null, auto: null });
+    } finally {
+      await f.close();
+    }
+  });
   it("requires local files and a successful probe before activation and invalidates replacements", async () => {
     const f = fixture();
     try {

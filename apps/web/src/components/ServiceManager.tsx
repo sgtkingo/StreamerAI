@@ -48,7 +48,7 @@ export function ServiceManager({
   api: StreamerApi;
   profileId: string;
   onCloud?: () => void;
-  children: ReactNode;
+  children?: ReactNode;
 }) {
   const available = !!api.getPlugins && !!api.managePlugin;
   const [link, setLink] = useState(() =>

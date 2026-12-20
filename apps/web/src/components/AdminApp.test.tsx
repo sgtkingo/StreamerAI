@@ -99,7 +99,7 @@ it("saves household harness switches and restores only their defaults", async ()
     .fn()
     .mockResolvedValue({ ...defaults, parseFilters: false });
   api.saveHarnessSettings = vi.fn(async (value) => value);
-  window.history.replaceState({}, "", "/admin?tab=services");
+  window.history.replaceState({}, "", "/admin?tab=agent");
   render(<AdminApp api={api} />);
   const panel = within(await screen.findByRole("region", { name: "Harness" }));
   const wiki = await panel.findByRole("checkbox", { name: /Search Wikipedia/ });

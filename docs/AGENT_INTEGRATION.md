@@ -26,10 +26,9 @@ from the previous provider when preferences change.
 The existing `AgentProvider.generateStructured()` remains the boundary used by
 the coordinator. `AgentRouter` chooses a backend per profile. `AgentSession`
 adds `sendMessage()`, `streamEvents()`, `cancel()`, and `closeSession()` to the
-local host. Codex uses a persistent app-server process and thread IDs. Claude
-uses its documented noninteractive CLI with streamed JSON and `--resume` IDs;
-each Claude turn starts a CLI process. Session IDs are stored in SQLite for
-continuation across StreamerAI restarts. The CLI remains responsible for its
+local host. Codex uses a persistent app-server process and an ephemeral thread per request.
+Claude runs the noninteractive CLI with streamed JSON and session persistence
+disabled. StreamerAI supplies bounded conversation history. Each CLI manages its
 own sign-in. StreamerAI never reads or copies CLI credential files.
 
 ## Configuration and status
@@ -49,18 +48,21 @@ can select one of these or `disabled` with
 ```
 
 Settings and Onboarding show one active choice across Local Agent and External
-Agent. External Agent switches between API and MCP. Selecting MCP stores
+Agent. In **Configuration → Agent**, External Agent offers API, CLI and MCP.
+Use **CLI** for searches that originate in StreamerAI and use a signed-in
+Codex or Claude Code installation on the server. **MCP** lets a separate
+agent host invoke StreamerAI tools. Selecting MCP stores
 `{"mode":"mcp","provider":"ollama"}` as a profile preference; `ollama` is
 only a compatibility placeholder in that payload. MCP does not start an
 embedded agent, and status reports `MCP_HOST_REQUIRED` because StreamerAI
 does not currently detect whether an external host has connected. The thinking slider is controlled by the external
 host in this mode. The Local Agent card offers [StreamerAI Inference](INFERENCE.md),
 Ollama and Custom, a local OpenAI-compatible server. Managed models are
-verified in the built-in provider panel. Discover lists all models reported by Ollama's
-`/api/tags` and Custom's `/v1/models`; Auto prefers a ready Ollama and then
-Custom. The actions use local readiness from
-`GET /api/v1/inference/local-providers?profileId=default`. The endpoint also
-reports Codex and Claude Code CLI readiness for programmatic integrations.
+verified in the built-in provider panel. **Discover** checks the server hardware, verified GGUFs, Ollama and Custom.
+**Auto** chooses a model family, downloads and verifies llama.cpp first, then
+tries Ollama and finally an already configured Custom server.
+The CLI tab checks local availability with
+`GET /api/v1/inference/local-providers?profileId=default`.
 The same floating guide is available in Settings and the AI agent onboarding
 step. It scans local providers and installed models when the user enters the
 local connection step, then checks Ollama with a preflight if needed. Custom
@@ -116,10 +118,27 @@ be read and the selected model is listed. A model catalog still does not prove
 remaining quota or entitlement to each model. A missing selected agent degrades conversational
 discovery while deterministic search remains available.
 
-Codex model options and supported efforts come from app-server `model/list`.
-Claude Code has no documented machine-readable model listing; its `haiku`
-alias is shown as an unverified suggestion. Its CLI cannot guarantee that
-`none` disables thinking, so StreamerAI uses `low` as the effective effort.
+Codex model IDs and reasoning levels come from
+[app-server model/list](https://developers.openai.com/codex/app-server/).
+For Claude Code the adapter reads the model aliases advertised during the
+streaming CLI initialization handshake. This interface is version-dependent.
+An empty or incompatible catalog blocks automatic selection. Sign in with
+the official CLI under the OS account running StreamerAI. Searches and the
+two Auto requests count against that account's limits. Check provider terms
+and access before enabling this for a household. In particular,
+[Anthropic's usage rules](https://code.claude.com/docs/en/legal-and-compliance)
+require the user to sign in directly to the unmodified CLI and prohibit
+intermediating personal subscriptions for other users. For a shared service
+choose an appropriately authorized API account.
+
+**CLI → Auto** sends the live catalog and a short description of the task to
+the default model. StreamerAI accepts only a JSON model ID and effort present
+in that catalog, then sends a readiness probe to that model before activating it.
+The app uses the same search harness and catalog checks across providers.
+**Settings → Using our harness** switches off prompt enrichment, Wikipedia,
+follow-up shortcuts and AI file selection. The structured response format is
+still required. An external MCP host can use a separate skill to choose its
+tools. External host skills are not automatically loaded by CLI mode.
 Gemini 3 Flash-Lite maps `none` to `minimal`, which may still think. Ollama
 reads installed models from `/api/tags` and thinking values from `/api/show`.
 The Speed–Quality control changes model reasoning only; the established
@@ -248,7 +267,7 @@ with the bundled Node runtime) as a stdio MCP server.
 
 ### One-click connect
 
-Settings → AI agent → External Agent → **MCP** scans the server computer for
+Configuration → Agent → External Agent → **MCP** scans the server computer for
 supported hosts and lists them with their state (Found, Connected, Needs update,
 Another profile, Not found). **Activate** installs StreamerAI into every found
 host that is not yet connected and switches the profile to MCP mode; each host
@@ -356,7 +375,7 @@ Direct media URLs stay inside StreamerAI.
 Compose publishes web port 8080 on host loopback. MCP stdio is not a network
 listener. The server passes only a small allowlist of ordinary OS environment
 variables to CLI children and starts them in an empty temporary directory.
-Codex turns use a read-only sandbox with a restricted read root; Claude runs
+Codex turns use a read-only sandbox with shell and web search disabled. Claude runs
 with built-in and MCP tools denied. Prompts contain validated discovery context,
 not StreamerAI vault entries or direct media URLs. Provider logs do not include
 prompts or credentials.
@@ -373,14 +392,15 @@ prompts or credentials.
   billing, quota, and model compatibility were not tested here. API mode is
   request based and does not keep provider-side sessions or stream events.
 - Embedded local agents can request an allowlisted StreamerAI tool through the
-  same dispatcher used by MCP. The current discovery coordinator allows
-  `inspect_media` during grounded ranking; other tools remain exposed to
-  external MCP hosts and can be enabled for a bounded internal workflow later.
+  same dispatcher used by MCP. Standard discovery requests do
+  not grant tools to the model. The bounded internal tool loop is tested
+  separately with `inspect_media`.
 - The MCP stdio bridge implements the small tools/list and tools/call protocol
   surface without an SDK dependency. Validate it with each target host before
   wider distribution, especially if the host requires newer MCP features.
-- The Codex and Claude protocol adapters are unit and type checked but were not
-  exercised against an authenticated CLI in this environment.
+- On 2026-12-20 authenticated Codex passed catalog discovery, model selection,
+  a readiness probe and a Czech film request. Claude Code initialization returned
+  model aliases. Authenticated Claude generation still needs a signed-in test.
 - Local CLI event streams are available through `AgentSession.streamEvents()`;
   the current discovery HTTP response does not relay token deltas to the web UI.
 - Playback grants belong to the running server process; a bridge pointed at a

@@ -146,7 +146,7 @@ export const AGENT_SCHEMA = {
   },
 } as const;
 
-const FOLLOW_UP_SCHEMA = {
+export const FOLLOW_UP_SCHEMA = {
   ...AGENT_SCHEMA,
   properties: {
     ...AGENT_SCHEMA.properties,
@@ -1284,10 +1284,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?: DiscoveryConversationContext,
   ): Promise<DiscoveryResponse> {
     conversation?.signal?.throwIfAborted();
-    const directEpisode = directEpisodeRequest(request.message);
+    const harness = this.#harnessForProfile(request.profileId);
+    const enabled = harness.enabled !== false;
+    const directEpisode = enabled && directEpisodeRequest(request.message);
     if (directEpisode)
       return this.discoverFast(request, completedAt, conversation);
-    const followUp = resolveFollowUp(request, conversation);
+    const followUp = enabled ? resolveFollowUp(request, conversation) : null;
     const titleSearch = fastTitleSearch(request.message);
     const missing = await this.missingRequiredIntegrations(
       true,
@@ -1312,6 +1314,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     if (
+      enabled &&
       !followUp &&
       (titleSearch.kind === "series" ||
         titleSearch.year !== null ||
@@ -1349,11 +1352,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     const locale = context.locale;
-    const regex = followUp
-      ? null
-      : parseThematicDiscoveryIntent(request.message);
-    const harness = this.#harnessForProfile(request.profileId);
+    const regex =
+      !enabled || followUp
+        ? null
+        : parseThematicDiscoveryIntent(request.message);
     const web =
+      enabled &&
       !followUp &&
       harness.wikipedia &&
       request.useWikipedia !== false &&
@@ -1368,6 +1372,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     if (
       !followUp &&
       !web &&
+      enabled &&
       harness.parseFilters &&
       titleSearch.year === null &&
       needsFilterModel(request.message, regex) &&
@@ -1454,8 +1459,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         initial ? discoveryItems(initial) : [],
         filters,
         web,
-        harness.retrySuggestions,
+        enabled && harness.retrySuggestions,
         followUp,
+        enabled,
       );
       const response =
         initial && thematicIntent
@@ -1498,6 +1504,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     web: SearchProvider | undefined,
     retrySuggestions: boolean,
     followUp: DiscoveryFollowUp | null,
+    enabled: boolean,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
     const history = (
@@ -1543,7 +1550,13 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         .maxOutputTokens,
       locale,
     });
-    const instruction = policy.instruction;
+    const identify =
+      enabled &&
+      !followUp &&
+      policy.identify &&
+      isDescription(request.message) &&
+      !alreadyChecked.length;
+    const instruction = identify ? policy.identify! : policy.instruction;
     const displayInstruction = policy.displayInstruction;
     const catalogNote = rejectedThematicTitles.length
       ? `These catalog titles did not fit this request. Propose different titles: ${rejectedThematicTitles.map((title) => JSON.stringify(title)).join(", ")}.`
@@ -1626,22 +1639,28 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         : []),
       ...recent,
     ];
-    const agentMessages = followUp
-      ? followUpMessages(followUp, request.message, locale)
-      : [
-          { role: "system" as const, content: instruction },
-          { role: "system" as const, content: displayInstruction },
-          ...(catalogNote
-            ? [{ role: "system" as const, content: catalogNote }]
-            : []),
-          ...(expansionNote
-            ? [{ role: "system" as const, content: expansionNote }]
-            : []),
-          ...(note ? [{ role: "system" as const, content: note }] : []),
-          ...compactHistory,
-          ...filterMessages,
+    // A custom skill owns the prompt. Keep the output contract and catalog validation.
+    const agentMessages = !enabled
+      ? [
+          ...recent.filter((m) => m.role === "user" || m.role === "assistant"),
           { role: "user" as const, content: request.message },
-        ];
+        ]
+      : followUp
+        ? followUpMessages(followUp, request.message, locale)
+        : [
+            { role: "system" as const, content: instruction },
+            { role: "system" as const, content: displayInstruction },
+            ...(catalogNote
+              ? [{ role: "system" as const, content: catalogNote }]
+              : []),
+            ...(expansionNote
+              ? [{ role: "system" as const, content: expansionNote }]
+              : []),
+            ...(note ? [{ role: "system" as const, content: note }] : []),
+            ...compactHistory,
+            ...filterMessages,
+            { role: "user" as const, content: request.message },
+          ];
     const selected = followUp && selectedCatalogCandidate(followUp, locale);
     let plan: AgentPlan;
     let generation: AgentGenerationResult<unknown> | undefined;
@@ -1674,7 +1693,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             : "streamer_ai_discovery_candidates",
           outputJsonSchema: alreadyChecked.length
             ? EXPANSION_SCHEMA
-            : followUp
+            : followUp || identify
               ? FOLLOW_UP_SCHEMA
               : AGENT_SCHEMA,
           allowedToolNames: [],
@@ -2811,6 +2830,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   ): Promise<string | null> {
     if (
       sources.length === 0 ||
+      this.#harnessForProfile(profileId).enabled === false ||
       !this.#harnessForProfile(profileId).playbackFallback
     )
       return null;
@@ -2827,6 +2847,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           },
           episode,
           sources,
+          selection: this.#sourceSelectionContext?.(
+            profileId,
+            title.title,
+            title.originalTitle,
+            title.id,
+          ),
           model,
           contextTokens,
         },

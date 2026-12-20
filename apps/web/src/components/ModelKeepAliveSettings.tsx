@@ -16,7 +16,7 @@ export function ModelKeepAliveSettings({
   provider,
 }: {
   api: StreamerApi;
-  provider: "builtin" | "ollama";
+  provider: "builtin" | "ollama" | null;
 }) {
   const id = useId();
   const [saved, setSaved] = useState<ModelKeepAlive | null>(null);
@@ -67,9 +67,14 @@ export function ModelKeepAliveSettings({
   }
 
   return (
-    <div className="agent-backend__effort agent-backend__keep-alive">
+    <div
+      className="agent-backend__effort agent-backend__keep-alive"
+      aria-disabled={!provider}
+      title="Time before llama.cpp or Ollama frees model memory after the last request."
+    >
       <label htmlFor={id}>
-        Keep model loaded <strong>{saved ? duration(minutes) : "—"}</strong>
+        Sleep timer{" "}
+        <strong>{provider && saved ? duration(minutes) : "—"}</strong>
       </label>
       <input
         id={id}
@@ -78,10 +83,10 @@ export function ModelKeepAliveSettings({
         step={1}
         max={MODEL_KEEP_ALIVE_MINUTES.length - 1}
         value={MODEL_KEEP_ALIVE_MINUTES.indexOf(minutes)}
-        aria-label="Keep model loaded"
+        aria-label="Sleep timer"
         aria-valuetext={duration(minutes)}
         aria-describedby={id + "-description"}
-        disabled={!saved || busy}
+        disabled={!provider || !saved || busy}
         onChange={(event) => {
           setMinutes(MODEL_KEEP_ALIVE_MINUTES[Number(event.target.value)]!);
           setNotice("");
@@ -93,8 +98,9 @@ export function ModelKeepAliveSettings({
         <span>4 hours</span>
       </div>
       <p id={id + "-description"}>
-        A longer idle time speeds up follow-ups and keeps RAM or VRAM reserved
-        for longer. Applies to StreamerAI Inference and Ollama for all profiles.
+        {provider
+          ? "Keep model loaded for faster follow-ups. This reserves memory on the server."
+          : "Only llama.cpp and Ollama support the sleep timer."}
         {provider === "ollama" &&
           " Ollama applies changes on the next request."}
       </p>
@@ -102,7 +108,8 @@ export function ModelKeepAliveSettings({
         <button
           type="button"
           className="button button--ghost"
-          disabled={!saved || busy || saved.minutes === minutes}
+          title="Apply this idle time to all local profiles."
+          disabled={!provider || !saved || busy || saved.minutes === minutes}
           onClick={() => void save(minutes)}
         >
           Save idle time
@@ -110,7 +117,9 @@ export function ModelKeepAliveSettings({
         <button
           type="button"
           className="text-button"
+          title="Keep the model loaded for 15 minutes after the last request."
           disabled={
+            !provider ||
             !saved ||
             busy ||
             (saved.minutes === DEFAULT_MODEL_KEEP_ALIVE_MINUTES &&

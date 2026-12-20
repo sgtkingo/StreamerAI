@@ -4,7 +4,7 @@ Updated 2026-12-18. **Tasks A, B and C are implemented.**
 See [managed inference and the reusable benchmark](INFERENCE.md) for the
 llama.cpp and Ollama comparison. Existing Ollama installations keep their selection.
 The household owner can configure all four
-switches under **Administration → Services → AI agent → Harness**.
+switches under **Configuration → Agent → Harness**.
 **Restore defaults** enables all four without changing the agent selection.
 
 See [the measurements](HARNESS_PLAN.md) and [the Leonardo pilot](HARNESS_TRAINING.md)

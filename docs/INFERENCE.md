@@ -5,14 +5,62 @@ Pro fungující instalaci Ollamy má smysl ponechat současný model, pokud má
 přednost úspěšnost vybavení názvu filmu. Výsledky níže jsou z jednoho stroje.
 Volba patří správci domácnosti. Aplikace sama nemigruje existující modely.
 
-## Zapnutí a návrat k Ollamě
+## Automatické nastavení
 
-1. V **Administration → Services → Installed → AI agent → Local provider** vyberte
-   **StreamerAI Inference (llama.cpp)**. Na nové instalaci bez nastavené
-   Ollamy se tento panel nabídne rovnou.
+V **Configuration → Agent** zobrazí **Discover** hardware serveru a dostupné
+modely. **Auto** je také v průvodci. Stáhne model, ověří odpověď a nastaví
+kontext 4 096 tokenů s vypnutým přemýšlením. Zavření stránky stahování
+nepřeruší. Úlohu lze zrušit pomocí **Cancel setup**.
+
+| Rodina | llama.cpp Q4_K_M | Ollama | Kdy ji Auto zvolí |
+| --- | --- | --- | --- |
+| Large | Qwen3 8B | `qwen3:8b` | Od 7 168 MiB volné VRAM a 8 192 MiB RAM |
+| Optimal | Qwen3.5 4B | `qwen3.5:4b` | Od 4 096 MiB volné VRAM, případně na CPU od 8 000 MiB RAM |
+| Mini | Qwen3.5 2B | `qwen3.5:2b` | 2 560 až 4 095 MiB volné VRAM nebo menší server bez použitelné GPU |
+
+Auto nejdřív zkusí vestavěný llama.cpp. Pokud ověření selže, zkontroluje
+Ollamu na `127.0.0.1:11434`. Na Windows a Linuxu x64 může stáhnout vlastní
+přenosnou kopii do datové složky serveru. Archiv se ověřuje pomocí SHA-256.
+Spustí místní službu, doplní model a vyzkouší odpověď. Poslední možností
+je už nastavený a funkční **Custom**. Výběrem konkrétního poskytovatele
+a rodiny přes **Download & activate** přechod na jiného poskytovatele vypnete.
+
+**Settings → Using our harness** ovládá pravidla pro všechny poskytovatele.
+Po vypnutí model dostane zprávu, stručnou historii a povinný formát odpovědi.
+Kontrola katalogu zůstává aktivní. Vyhledávání na Wikipedii, automatické
+doplňování výsledků i volba zdroje pomocí AI se vypnou. **Harness → Restore defaults**
+zapne i původní volby pro vyhledávání a přehrávání.
+
+### Měření z 20. prosince 2026
+
+Offline validační sada používala llama.cpp b13368 a kvantizaci Q4_K_M.
+Časy jsou v milisekundách a nezahrnují ověřování katalogu ani Wikipedii.
+
+| Model a GPU | Úloha | Úspěch | Medián | p95 |
+| --- | --- | ---: | ---: | ---: |
+| Large, RTX 4090 | Filtry | 43/50 | 243 | 280 |
+| Large, RTX 4090 | Jednotlivé zdroje | 20/20 | 659 | 1 276 |
+| Large, RTX 4090 | Dávky zdrojů | 10/10 | 2 754 | 2 980 |
+| Large, RTX 4090 | Titul podle popisu před úpravou | 5/30 | 3 110 | 3 570 |
+| Large, RTX 4090 | Titul podle popisu po úpravě | 10/30 | 1 088 | 1 810 |
+| Mini, RTX 4070 Laptop | Jednotlivé zdroje | 19/20 | 179 | 289 |
+| Mini, RTX 4070 Laptop | Dávky zdrojů | 10/10 | 251 | 462 |
+
+Nárůst obsazené VRAM dosáhl 5 595 MiB u Large a 1 481 MiB u Mini.
+První odpověď po načtení trvala 3 159 a 3 251 ms. U Large se na oddělené
+části sady podařilo určit 4 z 10 titulů oproti původním 2 z 10.
+Rozpoznávání děje proto stále potřebuje další zdroje informací.
+Rychlosti obou modelů byly měřené na různém hardwaru.
+
+## Ruční nastavení a návrat k Ollamě
+
+1. V **Configuration → Agent → Local provider** vyberte
+   **StreamerAI Inference (llama.cpp)** a otevřete **Settings**.
 2. Vyberte model a výpočetní zařízení. **Auto** použije CUDA, pokud
    `nvidia-smi` hlásí na prvním zařízení více VRAM než velikost souboru plus
-   1 300 MiB. Jinak nabídne CPU. Jde o odhad podle celkové kapacity. Při
+   1 300 MiB. Přednost má údaj o volné paměti. Na Windows bez dostupného
+   `nvidia-smi` zkusí Auto detekovat celkovou paměť z ovladače a ověřit Vulkan.
+   Bez použitelné GPU nabídne CPU. Při
    souběhu s přehráváním a pro větší kontext je potřeba další rezerva.
 3. **Download and verify** stáhne chybějící soubory na server. Pro 4B na
    Windows CUDA jde při první instalaci o 3,52 GB. Přidejte místo pro
@@ -49,8 +97,8 @@ Podrobnosti uvádí [měření konverzací](MINI_OPTIMAL_EXPERIMENT.md#navazují
 
 ### Jak dlouho zůstane model v paměti
 
-V **Administration → Services → Installed → AI agent → Local Agent** nastavte posuvník
-**Keep model loaded** a zvolte **Save idle time**. Správce nastavuje jednu
+V **Configuration → Agent** nastavte pod úrovní přemýšlení posuvník
+**Sleep timer** a zvolte **Save idle time**. Správce nastavuje jednu
 hodnotu pro celou domácnost. Na výběr je 1, 5, 10, 15, 30, 60, 120 nebo
 240 minut. **Restore default** obnoví a uloží výchozích **15 minut**.
 Delší interval šetří čas při dalším dotazu, po tuto dobu ale model zabírá

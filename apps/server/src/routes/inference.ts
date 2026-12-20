@@ -1,5 +1,9 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
+import { AutoAgentSetup } from "../services/auto-agent.js";
+import type { ManagedOllama } from "../services/managed-ollama.js";
+import { SERVER_OLLAMA_ORIGIN } from "../services/ollama-setup.js";
 import {
+  agentFamily,
   HarnessSettingsSchema,
   ModelKeepAliveSchema,
   type ModelKeepAlive,
@@ -35,6 +39,8 @@ import {
 } from "../integrations/agent-model-catalog.js";
 
 export interface InferenceRouteDependencies {
+  managedOllama: ManagedOllama;
+  rememberRuntime: (enabled: boolean) => void;
   builtin: import("../services/builtin-inference.js").BuiltinInference;
   readKeepAlive: (request: FastifyRequest) => ModelKeepAlive;
   saveKeepAlive: (request: FastifyRequest, value: ModelKeepAlive) => void;
@@ -62,9 +68,143 @@ export function registerInferenceRoutes(
   app: FastifyInstance,
   dependencies: InferenceRouteDependencies,
 ): void {
-  app.get("/api/v1/admin/inference", async (_request, reply) => {
+  const router = dependencies.agentRouter;
+  const automatic = new AutoAgentSetup({
+    builtin: dependencies.builtin,
+    ollama: dependencies.managedOllama,
+    checkOllama: async (profile, model, signal) => {
+      const result = await preflightOllama({
+        fetch: (url, opts) =>
+          dependencies.fetch(url, {
+            ...opts,
+            redirect: "manual",
+            signal: AbortSignal.any([signal, opts.signal]),
+          }),
+        config: {
+          ...(dependencies.configForProfile?.(profile) ?? dependencies.config),
+          baseUrl: SERVER_OLLAMA_ORIGIN,
+          model,
+          contextTokens: 4096,
+        },
+        now: dependencies.now,
+      });
+      return result.ok;
+    },
+    checkCustom: async (profile) =>
+      router && (await router.verifyCustom(profile))
+        ? (router.customConfig(profile)?.model ?? null)
+        : null,
+    activate: async (profile, provider, model) => {
+      if (!router || dependencies.profileExists?.(profile) === false)
+        throw Error("Profile unavailable");
+      if (provider === "ollama") {
+        const checkedAt = dependencies.now().toISOString();
+        await dependencies.integrationStateStore.set(
+          {
+            integrationId: "ollama",
+            status: "connected",
+            configured: true,
+            checkedAt,
+            updatedAt: checkedAt,
+          },
+          profile,
+        );
+        dependencies.saveManualAgent(
+          { baseUrl: SERVER_OLLAMA_ORIGIN, model },
+          profile,
+        );
+        router.clearLocalModelCache();
+      }
+      await router.select(profile, {
+        mode: "api",
+        provider,
+        model,
+        reasoningEffort: "none",
+        contextTokens: 4096,
+      });
+      dependencies.rememberRuntime(
+        provider === "ollama" && dependencies.managedOllama.owned,
+      );
+    },
+  });
+  app.addHook("onClose", () => automatic.close());
+  app.post("/api/v1/admin/inference/auto", async (request, reply) => {
+    const body = request.body as
+      { profileId?: unknown; model?: unknown; provider?: unknown } | undefined;
+    if (
+      !body ||
+      typeof body.profileId !== "string" ||
+      !body.profileId ||
+      dependencies.profileExists?.(body.profileId) === false
+    )
+      return reply.code(404).send({
+        error: { code: "PROFILE_NOT_FOUND", message: "Select a profile." },
+      });
+    const family =
+      typeof body.model === "string" ? agentFamily(body.model) : undefined;
+    const provider = body.provider;
+    const choice =
+      family && (provider === "builtin" || provider === "ollama")
+        ? ({ family, provider } as const)
+        : undefined;
+    if ((body.model !== undefined || provider !== undefined) && !choice)
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_INFERENCE",
+          message: "Choose a supported local model.",
+        },
+      });
+    try {
+      return reply.code(202).send(automatic.start(body.profileId, choice));
+    } catch {
+      return reply.code(409).send({
+        error: {
+          code: "INFERENCE_BUSY",
+          message: "Wait for the other model setup to finish.",
+        },
+      });
+    }
+  });
+  let recommending = false;
+  app.post("/api/v1/admin/inference/recommend", async (request, reply) => {
+    const provider = (request.body as { provider?: unknown } | undefined)
+      ?.provider;
+    if (!router || (provider !== "codex" && provider !== "claude"))
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_AGENT_SELECTION",
+          message: "Choose Codex or Claude Code.",
+        },
+      });
+    if (recommending)
+      return reply.code(409).send({
+        error: {
+          code: "INFERENCE_BUSY",
+          message: "A recommendation is already in progress.",
+        },
+      });
+    recommending = true;
+    try {
+      return await router.recommendCli(provider);
+    } catch {
+      return reply.code(409).send({
+        error: {
+          code: "AGENT_RECOMMENDATION_FAILED",
+          message:
+            "Could not verify a recommendation. Check CLI sign-in and model access on the server.",
+        },
+      });
+    } finally {
+      recommending = false;
+    }
+  });
+  app.get("/api/v1/admin/inference", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
-    return dependencies.builtin.status();
+    const refresh = (request.query as { refresh?: string }).refresh === "1";
+    return {
+      ...(await dependencies.builtin.status(refresh)),
+      auto: automatic.status,
+    };
   });
   app.get("/api/v1/admin/inference/keep-alive", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -92,6 +232,7 @@ export function registerInferenceRoutes(
         },
       });
     try {
+      if (automatic.busy) throw Error("Busy");
       return reply
         .code(202)
         .send(await dependencies.builtin.prepare(parsed.data));
@@ -108,6 +249,7 @@ export function registerInferenceRoutes(
     }
   });
   app.delete("/api/v1/admin/inference/prepare", async () => {
+    automatic.cancel();
     dependencies.builtin.cancel();
     return dependencies.builtin.status();
   });
@@ -130,6 +272,7 @@ export function registerInferenceRoutes(
 
   app.get("/api/v1/inference/models", async (request, reply) => {
     const query = request.query as {
+      refresh?: string;
       profileId?: unknown;
       provider?: unknown;
       reasoningEffort?: unknown;
@@ -172,6 +315,7 @@ export function registerInferenceRoutes(
       (await dependencies.agentRouter?.models(
         provider as AgentName,
         profileId,
+        query.refresh === "1",
       )) ??
       fallbackCatalog(provider as AgentName, "Agent router is unavailable.");
     return {
@@ -388,6 +532,13 @@ export function registerInferenceRoutes(
   });
 
   app.put("/api/v1/inference/selection", async (request, reply) => {
+    if (automatic.busy)
+      return reply.code(409).send({
+        error: {
+          code: "INFERENCE_BUSY",
+          message: "Cancel Auto before switching agents.",
+        },
+      });
     const input = request.body as
       | {
           profileId?: unknown;
@@ -417,6 +568,11 @@ export function registerInferenceRoutes(
     try {
       selection = parseAgentSelection(input);
       await dependencies.agentRouter.select(profileId, selection);
+      dependencies.rememberRuntime(
+        selection.provider === "ollama" &&
+          selection.mode === "api" &&
+          dependencies.managedOllama.owned,
+      );
     } catch (error) {
       return reply.code(400).send({
         error: {

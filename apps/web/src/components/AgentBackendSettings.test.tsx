@@ -11,6 +11,8 @@ import type { StreamerApi } from "../api/client";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { mcpConnectorLauncher } from "./McpHostSetup";
 import { ToastProvider } from "./ToastProvider";
+import { DEFAULT_HARNESS_SETTINGS } from "@streamer-ai/contracts";
+import { useHarnessSettings } from "./HarnessSettingsPanel";
 
 function createApi(mode: "api" | "mcp" | "disabled" = "api") {
   const selection = {
@@ -147,6 +149,176 @@ function useBinaryLocalModels(api: StreamerApi) {
 }
 
 describe("AgentBackendSettings", () => {
+  it("offers a single automatic setup in the guide and adopts the verified local family", async () => {
+    const api = createApi();
+    const user = userEvent.setup();
+    const selected = {
+      provider: "builtin" as const,
+      mode: "api" as const,
+      model: "qwen3.5-2b",
+      effectiveModel: "qwen3.5-2b",
+      code: "CONFIGURED",
+      available: true,
+      message: "Ready",
+    };
+    const initial = {
+      provider: "ollama" as const,
+      mode: "api" as const,
+      available: false,
+      code: "SETUP_REQUIRED",
+      message: "Setup",
+    };
+    let finished = false;
+    vi.mocked(api.getAgentSelection).mockImplementation(async () =>
+      finished ? selected : initial,
+    );
+    const ready = {
+      stage: "ready" as const,
+      provider: "builtin" as const,
+      model: "qwen3.5-2b",
+      message: "Ready",
+    };
+    api.getBuiltinInference = vi.fn().mockImplementation(async () => ({
+      build: "test",
+      hardware: { gpu: "NVIDIA", ramMiB: 8000, vramMiB: 3000 },
+      backends: ["cuda"],
+      recommendedModel: ready.model,
+      models: [
+        {
+          id: ready.model,
+          label: "GGUF",
+          bytes: 1000,
+          local: finished,
+          backend: finished ? "cuda" : null,
+          recommendedBackend: "cuda",
+        },
+      ],
+      runtimeBytes: { cuda: 0 },
+      job: null,
+      auto: finished ? ready : null,
+      running: null,
+      pending: 0,
+    }));
+    api.startAutoAgent = vi.fn().mockImplementation(async () => {
+      finished = true;
+      return ready;
+    });
+    const onChanged = vi.fn();
+    render(
+      <AgentBackendSettings
+        admin
+        api={api}
+        profileId="default"
+        onChanged={onChanged}
+        guideAtTop
+      />,
+    );
+    await waitFor(() =>
+      expect(screen.getByLabelText("Local provider")).toHaveValue("builtin"),
+    );
+    const local = within(
+      screen.getByRole("heading", { name: "Local Agent" }).closest("article")!,
+    );
+    expect(local.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Discover",
+      "Auto",
+      "Settings",
+    ]);
+    expect(
+      local.queryByRole("combobox", { name: "Compute backend" }),
+    ).toBeNull();
+    expect(
+      within(local.getByLabelText("Model family"))
+        .getAllByRole("option")
+        .map((o) => o.textContent),
+    ).toEqual(
+      expect.arrayContaining(["Large · 8B", "Optimal · 4B", "Mini · 2B"]),
+    );
+    await user.click(local.getByRole("button", { name: "Discover" }));
+    await local.findByText(/llama.cpp test/);
+    expect(api.startAutoAgent).not.toHaveBeenCalled();
+    await user.click(
+      screen.getByRole("button", { name: /A Guide to Choosing an Agent/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: /Auto · Set up/ }),
+    );
+    expect(api.startAutoAgent).toHaveBeenCalledWith({ profileId: "default" });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
+    expect(local.getByLabelText("Model family")).toHaveValue("qwen3.5-2b");
+    expect(api.setAgentSelection).not.toHaveBeenCalled();
+  });
+  it("saves the harness switch, discovers the signed-in CLI and applies its verified recommendation", async () => {
+    const api = createApi();
+    const user = userEvent.setup();
+    useBinaryLocalModels(api);
+    api.getHarnessSettings = vi
+      .fn()
+      .mockResolvedValue(DEFAULT_HARNESS_SETTINGS);
+    api.saveHarnessSettings = vi.fn(async (value) => value);
+    api.getModelKeepAlive = vi.fn().mockResolvedValue({ minutes: 15 });
+    api.saveModelKeepAlive = vi.fn();
+    vi.mocked(api.getLocalAgentCapabilities).mockResolvedValue({
+      providers: [
+        {
+          provider: "claude",
+          detected: true,
+          ready: true,
+          code: "READY",
+          message: "Ready",
+          recommendedModel: null,
+        },
+      ],
+    });
+    api.recommendCli = vi
+      .fn()
+      .mockResolvedValue({ model: "fixed-model", reasoningEffort: "none" });
+    function Panel() {
+      const harness = useHarnessSettings(api, true);
+      return (
+        <AgentBackendSettings
+          admin
+          api={api}
+          profileId="default"
+          harness={harness}
+        />
+      );
+    }
+    render(<Panel />);
+    const local = within(
+      screen.getByRole("heading", { name: "Local Agent" }).closest("article")!,
+    );
+    await user.click(local.getByRole("button", { name: "Settings" }));
+    await user.click(
+      await local.findByRole("checkbox", { name: /Using our harness/ }),
+    );
+    expect(api.saveHarnessSettings).toHaveBeenCalledWith({
+      ...DEFAULT_HARNESS_SETTINGS,
+      enabled: false,
+    });
+    expect(screen.getByLabelText("Sleep timer")).toBeEnabled();
+    const external = within(
+      screen
+        .getByRole("heading", { name: "External Agent" })
+        .closest("article")!,
+    );
+    await user.click(external.getByRole("radio", { name: "CLI" }));
+    await waitFor(() =>
+      expect(external.getByLabelText("CLI provider")).toHaveValue("claude"),
+    );
+    expect(screen.getByLabelText("Sleep timer")).toBeDisabled();
+    await user.click(external.getByRole("button", { name: "Auto" }));
+    expect(api.recommendCli).toHaveBeenCalledWith("claude");
+    expect(api.setAgentSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: "local",
+        provider: "claude",
+        model: "fixed-model",
+        reasoningEffort: "none",
+      }),
+    );
+    expect(api.saveAgentApiKey).not.toHaveBeenCalled();
+  });
   it("prepares a private model on fresh setups and activates only after verification", async () => {
     const api = createApi();
     vi.mocked(api.getAgentSelection).mockResolvedValue({

@@ -22,6 +22,7 @@ import { suggestSource } from "../src/services/source-ai-pick.js";
 import { discoveryInstructionPolicy } from "../src/services/discovery-instruction-policy.js";
 import {
   AGENT_SCHEMA,
+  FOLLOW_UP_SCHEMA,
   parseAgentPlan,
 } from "../src/services/live-content-coordinator.js";
 import {
@@ -324,16 +325,20 @@ try {
               : sources.findIndex((s) => s.id === result.sourceId)) ===
             item.expected;
         } else {
+          const identify = policy.identify && isDescription(item.description);
           const result = await agent.generateStructured(
             {
               model,
               messages: [
-                { role: "system", content: policy.instruction },
+                {
+                  role: "system",
+                  content: identify ? policy.identify! : policy.instruction,
+                },
                 { role: "system", content: policy.displayInstruction },
                 { role: "user", content: item.description },
               ],
               outputSchemaName: "streamer_ai_discovery_candidates",
-              outputJsonSchema: AGENT_SCHEMA,
+              outputJsonSchema: identify ? FOLLOW_UP_SCHEMA : AGENT_SCHEMA,
               temperature: policy.temperature,
               allowedToolNames: [],
               maxOutputTokens: 512,

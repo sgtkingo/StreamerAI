@@ -704,6 +704,8 @@ describe("profile navigation", () => {
     window.history.replaceState({}, "", "/");
     render(<AdminApp api={adminApi(api)} />);
     await user.click(await screen.findByRole("button", { name: /^Services$/ }));
+    expect(screen.queryByRole("region", { name: "AI agent" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /^Agent$/ }));
     const section = screen.getByRole("region", { name: "AI agent" });
     expect(
       within(section).getByRole("heading", { name: "Local Agent" }),

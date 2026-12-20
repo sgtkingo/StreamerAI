@@ -51,7 +51,7 @@ Choose one home server. It needs to be running while you watch.
 | Browser                 | Open the home server's web address. Use HTTPS or localhost for microphone access.                                                                                            |
 
 1. Open **/admin** on the home server. Create a household and an eight-digit Master PIN, or restore a backup with its original PIN.
-2. In **Services**, connect your sources. For local voice search, enable **Voice search** to download the multilingual model once (about 190 MB).
+2. In **Services**, connect your sources. In **Configuration → Agent**, enable **Voice search** to download the multilingual model once (about 190 MB).
 3. Open the viewing app, select a profile and try a search. On another device, select the discovered server or enter its address, then approve pairing in Administration.
 
 ### Docker Compose
@@ -68,8 +68,7 @@ docker compose up --build -d
 
 Open [Administration](http://localhost:8080/admin) or the [viewing app](http://localhost:8080/).
 For LAN discovery, set `STREAMERAI_ADVERTISE_URL` to an address other devices can reach.
-For AI search, prepare a GGUF under **Administration → Services → AI agent → Local provider**.
-You can also keep an existing Ollama connection. Model downloads require an explicit action.
+For AI search, open **Configuration → Agent** and choose **Discover** to check the server or **Auto** to download and verify a local model. You can also keep an existing Ollama connection, use a custom server, or [connect an external agent](docs/AGENT_INTEGRATION.md).
 See [Docker and runtime configuration](docs/DEVELOPMENT.md).
 
 **Back up the Docker volume and keep a separate copy of

@@ -13,6 +13,13 @@ export function registerSourceAiPickRoutes(
   dependencies: {
     database: StreamerDatabase;
     agent: AgentProvider;
+    selection?: (
+      profileId: string,
+      title: string,
+      originalTitle: string | null,
+      titleId: string,
+    ) => import("@streamer-ai/contracts").SourceSelectionContext;
+    harnessEnabled?: (profileId: string) => boolean;
     inference: (profileId: string) => { model: string; contextTokens: number };
   },
 ) {
@@ -29,6 +36,14 @@ export function registerSourceAiPickRoutes(
       const profile = database.profiles.get(profileId);
       const title = database.titles.get(titleId);
       if (!profile || !title) return reply.code(404).send();
+      if (dependencies.harnessEnabled?.(profileId) === false)
+        return reply.code(409).send({
+          error: {
+            code: "HARNESS_DISABLED",
+            message:
+              "Automatic source selection requires the StreamerAI harness.",
+          },
+        });
       const parsed = SourceAiPickRequestSchema.safeParse(request.body);
       if (!parsed.success)
         return reply.code(400).send({
@@ -77,6 +92,12 @@ export function registerSourceAiPickRoutes(
             episode,
             sources,
             ...dependencies.inference(profileId),
+            selection: dependencies.selection?.(
+              profileId,
+              title.title,
+              title.originalTitle,
+              titleId,
+            ),
           },
           {
             requestId: randomUUID(),

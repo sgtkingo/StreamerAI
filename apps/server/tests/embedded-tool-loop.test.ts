@@ -48,6 +48,7 @@ describe("embedded local tool loop", () => {
           });
     });
     const fakeHost = {
+      endSession: vi.fn(),
       startSession: vi.fn(async () => ({ id: "thread-1", sendMessage })),
       listModels: vi.fn(async () => ({
         provider: "codex",
@@ -89,11 +90,14 @@ describe("embedded local tool loop", () => {
       undefined,
     );
     expect(messages[1]).toContain("Example");
+    expect(fakeHost.endSession).toHaveBeenCalledWith(
+      vi.mocked(fakeHost.startSession).mock.calls[0]![1],
+    );
     expect(
       database.settings.get(
         "inference.agent-session.Y29kZXg6ZGVmYXVsdDpzdHJlYW1lcl9haV9ncm91bmRlZF9yYW5r",
       ),
-    ).toBe("thread-1");
+    ).toBeNull();
     database.close();
   });
 

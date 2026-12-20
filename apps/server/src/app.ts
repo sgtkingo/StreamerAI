@@ -53,6 +53,7 @@ import { discoverOllamaModels } from "./integrations/ollama-model-catalog.js";
 import { discoveryTierForAgent } from "./integrations/agent-model-catalog.js";
 import { AgentRouter } from "./integrations/agent-router.js";
 import { BuiltinInference } from "./services/builtin-inference.js";
+import { ManagedOllama } from "./services/managed-ollama.js";
 import { StreamerToolService } from "./mcp/streamer-tools.js";
 import {
   McpAccessTokens,
@@ -1394,7 +1395,23 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ),
     }),
   );
+  const managedOllama = new ManagedOllama(
+    resolve(runtimeConfig.server.dataDir, "inference"),
+  );
+  const restoreController = new AbortController();
+  if (database.settings.get("agent.managedOllama") === true)
+    void managedOllama
+      .restore(restoreController.signal)
+      .catch(() =>
+        app.log.warn("Could not restore the managed Ollama runtime."),
+      );
+  app.addHook("onClose", async () => {
+    restoreController.abort();
+  });
   registerInferenceRoutes(app, {
+    managedOllama,
+    rememberRuntime: (enabled) =>
+      database.settings.set("agent.managedOllama", enabled),
     builtin,
     readKeepAlive: (request) => readKeepAlive(accountAuth.account(request).id),
     saveKeepAlive: (request, value) => {
@@ -1453,6 +1470,10 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   registerSourceAiPickRoutes(app, {
     database,
     agent,
+    selection: sourceSelectionContext,
+    harnessEnabled: (profileId) =>
+      readHarness(database.profiles.getRequired(profileId).accountId)
+        .enabled !== false,
     inference: agentInferenceForProfile,
   });
 

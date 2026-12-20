@@ -275,6 +275,14 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
 
 - `GET /admin/inference` returns hardware, supported backends, download sizes,
   detected models, verification state, current job, loaded model and queue depth.
+  The optional `auto` field reports the automatic setup stage, provider, model and message.
+- `POST /admin/inference/auto` with `{"profileId":"default"}` starts hardware detection, download, verification and activation.
+  To require a specific local family, also pass `provider` and `model`, e.g. `"builtin"` and `"qwen3.5-2b"`.
+  A 202 starts a job. Poll `GET /admin/inference` until `auto.stage` is `ready`, `failed` or `cancelled`.
+  Use `DELETE /admin/inference/prepare` to cancel. Concurrent starts and selection changes return 409.
+- `POST /admin/inference/recommend` accepts `{"provider":"codex"}` or `{"provider":"claude"}`.
+  The CLI's default model recommends a model and effort. A valid catalog entry that passes a test turn returns
+  `{"model":"…","reasoningEffort":"low"}`. The client applies the result with `PUT /inference/selection` and `mode` set to `local`.
 - `GET /admin/inference/keep-alive` returns the household's local model idle
   time. `PUT /admin/inference/keep-alive` accepts and returns an object such
   as `{"minutes":15}`. Valid values are 1, 5, 10, 15, 30, 60, 120 and 240.
@@ -292,8 +300,10 @@ The owner manages [StreamerAI Inference](INFERENCE.md) on the server.
   The optional `contextTokens` is 2048–32768, default 4096. Reasoning is off.
 
 `GET /admin/harness` and `PUT /admin/harness` read and replace the household's
-AI harness settings under **Administration → Services → Installed → AI agent → Harness**.
-PUT requires all four booleans. Sending the following defaults restores just
+AI harness settings under **Configuration → Agent → Harness**.
+PUT requires all four booleans. Optional `enabled` defaults to true. Setting it to false
+disables the harness for all providers, including AI source selection, while keeping
+the structured output contract and catalog checks. Sending the following defaults restores just
 the harness without changing the model.
 
 ```json
@@ -308,7 +318,7 @@ the harness without changing the model.
 `parseFilters` controls the optional model call for complex filters.
 `retrySuggestions` allows one more set of suggestions when no initial titles
 resolve. With `playbackFallback` disabled, the server tries replacement sources
-in ranked order. Manual AI pick remains available.
+in ranked order. Manual AI pick remains available when the harness is enabled.
 
 `POST /discovery/sessions` accepts an optional `useWikipedia: false` to skip
 Wikipedia for one request. A client cannot override a household restriction.

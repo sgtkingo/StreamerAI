@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type {
   AgentCapabilities,
   AgentGenerationRequest,
@@ -217,6 +218,13 @@ export class AgentRouter implements AgentProvider {
   async select(profileId: string, selection: AgentSelection): Promise<void> {
     const parsed = parseAgentSelection(selection);
     if (
+      parsed.mode === "local" &&
+      (await this.models(parsed.provider, profileId)).status !== "available"
+    )
+      throw Error(
+        "Sign in to the CLI on the server and discover its models before activating it.",
+      );
+    if (
       parsed.provider === "builtin" &&
       (!parsed.model ||
         !this.builtin?.catalog().models.some((m) => m.id === parsed.model))
@@ -258,9 +266,13 @@ export class AgentRouter implements AgentProvider {
     writeHouseholdSetting(this.database, agentSelectionKey, profileId, parsed);
     await this.builtin?.release();
   }
+  recommendCli(name: LocalAgentName) {
+    return this.host.recommend(name);
+  }
   async models(
     provider: AgentName,
     profileId: string,
+    refresh = false,
   ): Promise<AgentModelCatalog> {
     if (provider === "builtin")
       return (
@@ -270,7 +282,7 @@ export class AgentRouter implements AgentProvider {
     if (provider === "custom") return this.custom.listModels(profileId);
     if (provider === "ollama") {
       const cached = this.ollamaCatalogCache.get(profileId);
-      if (cached && cached.expires > this.now().getTime())
+      if (!refresh && cached && cached.expires > this.now().getTime())
         return cached.catalog;
       const catalog = await this.ollamaCatalog(profileId);
       if (catalog.status === "available")
@@ -281,7 +293,7 @@ export class AgentRouter implements AgentProvider {
       return catalog;
     }
     if (provider === "codex" || provider === "claude")
-      return this.host.listModels(provider);
+      return this.host.listModels(provider, refresh);
     return this.remoteApi.listModels(provider, profileId);
   }
   async localProviderStatus(profileId: string) {
@@ -533,6 +545,13 @@ export class AgentRouter implements AgentProvider {
         selection.reasoningEffort ?? "low",
       );
     const option = catalog.models.find((item) => item.id === effectiveModel);
+    if (catalog.status !== "available" || !option)
+      return {
+        ...selection,
+        available: false,
+        code: "MODEL_UNAVAILABLE",
+        message: "Discover models again in the signed-in CLI.",
+      };
     return {
       ...selection,
       ...localStatus,
@@ -712,14 +731,9 @@ export class AgentRouter implements AgentProvider {
         effectiveEffort(effort, option),
       );
     }
-    const key = `${selection.provider}:${context.profileId ?? "default"}:${request.outputSchemaName}`;
-    const storedId =
-      this.database.settings.get<string>(agentSessionKey(key)) ?? undefined;
-    const session = await this.host.startSession(
-      selection.provider as LocalAgentName,
-      key,
-      storedId,
-    );
+    // History is already bounded by the discovery layer. Never reuse a
+    // previous search's provider conversation for an unrelated request.
+    const key = randomUUID();
     const catalog = await this.models(
       selection.provider,
       context.profileId ?? "default",
@@ -737,119 +751,133 @@ export class AgentRouter implements AgentProvider {
       ...(model ? { model } : {}),
       reasoningEffort: option ? effectiveEffort(effort, option) : effort,
     };
-    if (session.id)
-      this.database.settings.set(agentSessionKey(key), session.id);
-    const prompt = [
-      "You are the StreamerAI discovery reasoning backend. Use only the supplied text. Do not inspect files, run commands, or use other tools. Return only a JSON object matching the provided schema.",
-      `JSON schema: ${JSON.stringify(request.outputJsonSchema)}`,
-      ...request.messages.map(
-        (item) => `${item.role.toUpperCase()}: ${item.content}`,
-      ),
-    ].join("\n\n");
-    const allowed = STREAMER_TOOLS.filter((tool) =>
-      request.allowedToolNames.includes(tool.name),
+    const session = await this.host.startSession(
+      selection.provider as LocalAgentName,
+      key,
     );
-    let response: string;
-    if (allowed.length === 0) {
-      response = await session.sendMessage(
-        prompt,
-        request.outputJsonSchema,
-        context.signal,
-        agentOptions,
+    try {
+      const prompt = [
+        "You are the StreamerAI discovery reasoning backend. Use only the supplied text. Do not inspect files, run commands, or use other tools. Return only a JSON object matching the provided schema.",
+        ...request.messages.map(
+          (item) => `${item.role.toUpperCase()}: ${item.content}`,
+        ),
+      ].join("\n\n");
+      const allowed = STREAMER_TOOLS.filter((tool) =>
+        request.allowedToolNames.includes(tool.name),
       );
-    } else {
-      const choiceSchema = {
-        type: "object",
-        additionalProperties: false,
-        required: ["kind"],
-        properties: {
-          kind: { type: "string", enum: ["final", "tool"] },
-          result: { type: "object" },
-          tool: {
-            type: "object",
-            properties: {
-              name: { type: "string" },
-              arguments: { type: "object" },
-            },
-          },
-        },
-      };
-      let next = `${prompt}\n\nYou may call one of these StreamerAI tools if needed: ${JSON.stringify(allowed)}. Return JSON {"kind":"tool","tool":{"name":"...","arguments":{...}}} to call a tool, or {"kind":"final","result":<requested JSON>} to finish. Do not call a tool unless the supplied candidate facts are insufficient.`;
-      response = "";
-      for (let turn = 0; turn < 3; turn++) {
-        const raw = await session.sendMessage(
-          next,
-          choiceSchema,
+      let response: string;
+      if (allowed.length === 0) {
+        response = await session.sendMessage(
+          prompt,
+          request.outputJsonSchema,
           context.signal,
           agentOptions,
         );
-        let choice: Record<string, unknown>;
-        try {
-          choice = JSON.parse(raw) as Record<string, unknown>;
-        } catch {
-          throw new Error(
-            `${selection.provider} returned an invalid tool decision.`,
+      } else {
+        const choiceSchema = {
+          type: "object",
+          additionalProperties: false,
+          required: ["kind"],
+          properties: {
+            kind: { type: "string", enum: ["final", "tool"] },
+            result: { anyOf: [request.outputJsonSchema, { type: "null" }] },
+            tool: {
+              anyOf: [
+                { type: "null" },
+                ...allowed.map((tool) => ({
+                  type: "object",
+                  additionalProperties: false,
+                  required: ["name", "arguments"],
+                  properties: {
+                    name: { type: "string", enum: [tool.name] },
+                    arguments: tool.inputSchema,
+                  },
+                })),
+              ],
+            },
+          },
+        };
+        let next = `${prompt}\n\nYou may call one of these StreamerAI tools if needed: ${JSON.stringify(allowed)}. Return JSON {"kind":"tool","tool":{"name":"...","arguments":{...}}} to call a tool, or {"kind":"final","result":<requested JSON>} to finish. Do not call a tool unless the supplied candidate facts are insufficient.`;
+        response = "";
+        for (let turn = 0; turn < 3; turn++) {
+          const raw = await session.sendMessage(
+            next,
+            choiceSchema,
+            context.signal,
+            agentOptions,
           );
-        }
-        if (choice.kind === "final") {
-          response = JSON.stringify(choice.result);
-          break;
-        }
-        const call =
-          choice.tool && typeof choice.tool === "object"
-            ? (choice.tool as Record<string, unknown>)
-            : {};
-        const name = call.name;
-        if (
-          choice.kind !== "tool" ||
-          typeof name !== "string" ||
-          !allowed.some((tool) => tool.name === name)
-        )
-          throw new Error(
-            `${selection.provider} requested an unauthorized tool.`,
+          let choice: Record<string, unknown>;
+          try {
+            choice = JSON.parse(raw) as Record<string, unknown>;
+          } catch {
+            throw new Error(
+              `${selection.provider} returned an invalid tool decision.`,
+            );
+          }
+          if (choice.kind === "final") {
+            if (!choice.result || typeof choice.result !== "object")
+              throw new Error("Missing structured response.");
+            response = JSON.stringify(choice.result);
+            break;
+          }
+          const call =
+            choice.tool && typeof choice.tool === "object"
+              ? (choice.tool as Record<string, unknown>)
+              : {};
+          const name = call.name;
+          if (
+            choice.kind !== "tool" ||
+            typeof name !== "string" ||
+            !allowed.some((tool) => tool.name === name)
+          )
+            throw new Error(
+              `${selection.provider} requested an unauthorized tool.`,
+            );
+          const args =
+            call.arguments && typeof call.arguments === "object"
+              ? (call.arguments as Record<string, unknown>)
+              : {};
+          const result = await this.tools.call(
+            name,
+            { ...args, profileId: context.profileId ?? "default" },
+            context.signal,
           );
-        const args =
-          call.arguments && typeof call.arguments === "object"
-            ? (call.arguments as Record<string, unknown>)
-            : {};
-        const result = await this.tools.call(
-          name,
-          { ...args, profileId: context.profileId ?? "default" },
-          context.signal,
-        );
-        next = `StreamerAI tool ${name} returned: ${JSON.stringify(result)}\n\nNow return {"kind":"final","result":<requested JSON>} matching ${JSON.stringify(request.outputJsonSchema)}. You may call another allowed tool only if needed.`;
+          next = `StreamerAI tool ${name} returned: ${JSON.stringify(result)}\n\nNow return {"kind":"final","result":<requested JSON>} matching ${JSON.stringify(request.outputJsonSchema)}. You may call another allowed tool only if needed.`;
+        }
+        if (!response)
+          throw new Error(
+            `${selection.provider} exceeded the tool call limit.`,
+          );
       }
-      if (!response)
-        throw new Error(`${selection.provider} exceeded the tool call limit.`);
+      let output: TOutput;
+      try {
+        output = JSON.parse(
+          response
+            .trim()
+            .replace(/^```(?:json)?\s*/i, "")
+            .replace(/\s*```$/, ""),
+        ) as TOutput;
+      } catch {
+        throw new Error(`${selection.provider} returned invalid JSON.`);
+      }
+      return {
+        output,
+        model: model ?? selection.provider,
+        finishReason: "completed",
+        inputTokens: null,
+        outputTokens: null,
+        provenance: {
+          providerId: selection.provider,
+          retrievedAt: this.now().toISOString(),
+          connectorVersion: "0.1.0",
+          confidence: 1,
+          validationState: "unverified",
+          expiresAt: null,
+        },
+      };
+    } finally {
+      await this.host.endSession?.(key);
     }
-    if (session.id)
-      this.database.settings.set(agentSessionKey(key), session.id);
-    let output: TOutput;
-    try {
-      output = JSON.parse(
-        response
-          .trim()
-          .replace(/^```(?:json)?\s*/i, "")
-          .replace(/\s*```$/, ""),
-      ) as TOutput;
-    } catch {
-      throw new Error(`${selection.provider} returned invalid JSON.`);
-    }
-    return {
-      output,
-      model: model ?? selection.provider,
-      finishReason: "completed",
-      inputTokens: null,
-      outputTokens: null,
-      provenance: {
-        providerId: selection.provider,
-        retrievedAt: this.now().toISOString(),
-        connectorVersion: "0.1.0",
-        confidence: 1,
-        validationState: "unverified",
-        expiresAt: null,
-      },
-    };
   }
   async close(): Promise<void> {
     await Promise.all([this.host.close(), this.builtin?.close()]);

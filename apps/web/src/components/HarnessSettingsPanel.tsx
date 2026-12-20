@@ -28,7 +28,7 @@ const controls = [
   ],
 ] as const;
 
-export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
+export function useHarnessSettings(api: StreamerApi, admin: boolean) {
   const [settings, setSettings] = useState<HarnessSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -36,7 +36,7 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (!api.getHarnessSettings) return;
+    if (!admin || !api.getHarnessSettings) return;
     let active = true;
     setError("");
     void api.getHarnessSettings().then(
@@ -50,9 +50,8 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
     return () => {
       active = false;
     };
-  }, [api, attempt]);
+  }, [api, attempt, admin]);
 
-  if (!api.getHarnessSettings || !api.saveHarnessSettings) return null;
   const save = async (value: HarnessSettings, message: string) => {
     if (busy || !api.saveHarnessSettings) return;
     setBusy(true);
@@ -67,6 +66,55 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
       setBusy(false);
     }
   };
+  return {
+    settings,
+    busy,
+    error,
+    save,
+    setAttempt,
+    notice,
+    visible: admin && !!api.getHarnessSettings && !!api.saveHarnessSettings,
+  };
+}
+type Controller = ReturnType<typeof useHarnessSettings>;
+export function HarnessSwitch({ controller }: { controller: Controller }) {
+  const { visible, settings, busy, save } = controller;
+  if (!visible) return null;
+  return (
+    <label
+      className="admin-toggle"
+      title="Use StreamerAI's prompts and search rules. Disable for a model with its own instructions."
+    >
+      <input
+        type="checkbox"
+        checked={settings?.enabled !== false}
+        disabled={!settings || busy}
+        onChange={(event) =>
+          settings &&
+          void save(
+            { ...settings, enabled: event.target.checked },
+            "Harness settings saved.",
+          )
+        }
+      />
+      <span>
+        <strong>Using our harness</strong>
+        <small>
+          Applies to all providers. Off sends the conversation and required JSON
+          format only. Catalog validation stays on.
+        </small>
+      </span>
+    </label>
+  );
+}
+export function HarnessSettingsPanel({
+  controller,
+}: {
+  controller: Controller;
+}) {
+  const { settings, busy, error, save, setAttempt, notice, visible } =
+    controller;
+  if (!visible) return null;
   return (
     <section className="harness-settings" aria-labelledby="harness-heading">
       <div className="harness-settings__header">
@@ -74,6 +122,7 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
         <button
           type="button"
           className="text-button"
+          title="Turn on the harness and restore all four search and playback preferences."
           disabled={!settings || busy}
           onClick={() =>
             void save(DEFAULT_HARNESS_SETTINGS, "Harness defaults restored.")
@@ -83,16 +132,17 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
         </button>
       </div>
       <p className="settings-note">
-        Changes save automatically for all profiles. All four options are on by
-        default.
+        {settings?.enabled === false
+          ? "Harness off. Enable it in agent settings to use these options."
+          : "Changes save automatically for all profiles."}
       </p>
       {settings &&
         controls.map(([key, title, description]) => (
-          <label key={key} className="admin-toggle">
+          <label key={key} className="admin-toggle" title={description}>
             <input
               type="checkbox"
               checked={settings[key]}
-              disabled={busy}
+              disabled={busy || settings.enabled === false}
               onChange={(event) =>
                 void save(
                   { ...settings, [key]: event.target.checked },

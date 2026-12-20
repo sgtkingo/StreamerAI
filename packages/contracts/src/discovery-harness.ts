@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const HarnessSettingsSchema = z.strictObject({
+  enabled: z.boolean().optional(),
   wikipedia: z.boolean(),
   parseFilters: z.boolean(),
   retrySuggestions: z.boolean(),

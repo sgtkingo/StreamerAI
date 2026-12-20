@@ -24,7 +24,10 @@ import {
 import { ServiceManager } from "./ServiceManager";
 import { clearPluginLink, readPluginLink } from "./pluginCatalog";
 import { AgentBackendSettings } from "./AgentBackendSettings";
-import { HarnessSettingsPanel } from "./HarnessSettingsPanel";
+import {
+  HarnessSettingsPanel,
+  useHarnessSettings,
+} from "./HarnessSettingsPanel";
 import { SpeechSetup } from "./SpeechSetup";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SupportPanel } from "./SupportPanel";
@@ -46,6 +49,7 @@ type AdminSection =
   | "devices"
   | "connection"
   | "services"
+  | "agent"
   | "storage"
   | "backups"
   | "updates"
@@ -62,8 +66,9 @@ const sectionCopy: Record<AdminSection, string> = {
   connection: "Connect a new device or change how devices find this server.",
   storage:
     "Choose where this server saves downloads for all profiles. Manage folders to scan separately in Services.",
-  services:
-    "Services and the AI agent are shared by every profile in the household.",
+  services: "Manage shared services and browse the Marketplace.",
+  agent:
+    "Choose an assistant, configure search and set up voice input for all profiles.",
   backups:
     "Keep an encrypted copy of your household and choose when it is saved.",
   updates:
@@ -81,7 +86,7 @@ const navGroups: { label: string; items: AdminSection[] }[] = [
   { label: "Device access", items: ["connection", "devices"] },
   {
     label: "Configuration",
-    items: ["services", "storage", "backups", "updates", "security"],
+    items: ["services", "agent", "storage", "backups", "updates", "security"],
   },
   { label: "Help", items: ["support", "reports"] },
 ];
@@ -94,6 +99,26 @@ function sectionLabel(item: AdminSection) {
       : item[0]!.toUpperCase() + item.slice(1);
 }
 
+function HouseholdAgent({
+  api,
+  profileId,
+}: {
+  api: StreamerApi;
+  profileId: string;
+}) {
+  const harness = useHarnessSettings(api, true);
+  return (
+    <>
+      <AgentBackendSettings
+        api={api}
+        profileId={profileId}
+        admin
+        harness={harness}
+      />
+      <HarnessSettingsPanel controller={harness} />
+    </>
+  );
+}
 export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   const setupSession = useRef<Promise<unknown> | null>(null);
   const [installation, setInstallation] = useState<InstallationStatus | null>(
@@ -625,17 +650,23 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 api={api}
                 profileId={first.id}
                 onCloud={() => selectSection("cloud")}
-              >
-                <section className="profile-page__section">
-                  <h2>AI agent</h2>
-                  <AgentBackendSettings api={api} profileId={first.id} admin />
-                  <HarnessSettingsPanel api={api} />
-                </section>
-                <SpeechSetup api={api} />
-              </ServiceManager>
+              />
             ) : (
               <p>Create a profile before connecting services.</p>
             ))}
+          {section === "agent" && (
+            <>
+              {first ? (
+                <section className="profile-page__section">
+                  <h2>AI agent</h2>
+                  <HouseholdAgent api={api} profileId={first.id} />
+                </section>
+              ) : (
+                <p>Create a profile before choosing an agent.</p>
+              )}
+              <SpeechSetup api={api} />
+            </>
+          )}
           {section === "security" && (
             <AccountSecurity
               api={api}

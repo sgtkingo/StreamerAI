@@ -14,6 +14,8 @@ import type {
   HarnessSettings,
   ModelKeepAlive,
   BuiltinInferenceStatus,
+  AutoAgentJob,
+  CliRecommendation,
   PrepareInference,
   DiscoveryResponse,
   HistoryResponse,
@@ -459,7 +461,13 @@ export interface StreamerApi {
   getHarnessSettings?(): Promise<HarnessSettings>;
   getModelKeepAlive?(): Promise<ModelKeepAlive>;
   saveModelKeepAlive?(value: ModelKeepAlive): Promise<ModelKeepAlive>;
-  getBuiltinInference?(): Promise<BuiltinInferenceStatus>;
+  getBuiltinInference?(refresh?: boolean): Promise<BuiltinInferenceStatus>;
+  startAutoAgent?(input: {
+    profileId: string;
+    provider?: "builtin" | "ollama";
+    model?: string;
+  }): Promise<AutoAgentJob>;
+  recommendCli?(provider: "codex" | "claude"): Promise<CliRecommendation>;
   prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
   cancelInference?(): Promise<BuiltinInferenceStatus>;
   saveHarnessSettings?(settings: HarnessSettings): Promise<HarnessSettings>;
@@ -762,6 +770,7 @@ export interface StreamerApi {
     provider: AgentBackend,
     profileId?: string,
     reasoningEffort?: AgentReasoningEffort,
+    refresh?: boolean,
   ): Promise<AgentModelCatalog>;
   setAgentSelection(input: {
     contextTokens?: number;
@@ -1403,8 +1412,20 @@ export const apiClient: StreamerApi = {
       method: "PUT",
       body: JSON.stringify(value),
     }),
-  getBuiltinInference: () =>
-    request<BuiltinInferenceStatus>("/admin/inference"),
+  getBuiltinInference: (refresh) =>
+    request<BuiltinInferenceStatus>(
+      "/admin/inference" + (refresh ? "?refresh=1" : ""),
+    ),
+  startAutoAgent: (input) =>
+    request<AutoAgentJob>("/admin/inference/auto", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  recommendCli: (provider) =>
+    request<CliRecommendation>("/admin/inference/recommend", {
+      method: "POST",
+      body: JSON.stringify({ provider }),
+    }),
   prepareInference: (input) =>
     request<BuiltinInferenceStatus>("/admin/inference/prepare", {
       method: "POST",
@@ -1911,9 +1932,14 @@ export const apiClient: StreamerApi = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  getAgentModels: (provider, profileId = "default", reasoningEffort = "low") =>
+  getAgentModels: (
+    provider,
+    profileId = "default",
+    reasoningEffort = "low",
+    refresh = false,
+  ) =>
     request<AgentModelCatalog>(
-      `/inference/models?profileId=${encodeURIComponent(profileId)}&provider=${encodeURIComponent(provider)}&reasoningEffort=${encodeURIComponent(reasoningEffort)}`,
+      `/inference/models?profileId=${encodeURIComponent(profileId)}&provider=${encodeURIComponent(provider)}&reasoningEffort=${encodeURIComponent(reasoningEffort)}${refresh ? "&refresh=1" : ""}`,
     ),
   setAgentSelection: (input) =>
     request<AgentSelection>("/inference/selection", {

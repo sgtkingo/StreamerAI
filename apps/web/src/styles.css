@@ -3209,9 +3209,31 @@ textarea:not(:disabled):hover {
   align-items: center;
   gap: 8px;
 }
+.agent-backend__card
+  > .agent-backend__card-actions:has(.agent-backend__card-actions-group) {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.agent-backend__card
+  > .agent-backend__card-actions
+  > .agent-backend__card-actions-group {
+  display: contents;
+}
+.agent-backend__card
+  > .agent-backend__card-actions
+  .agent-backend__card-actions-group
+  button {
+  min-width: 0;
+  padding-inline: 5px;
+}
+@media (max-width: 470px) {
+  .agent-backend__card-actions-group button svg {
+    display: none;
+  }
+}
 .agent-backend__transport {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   min-width: 0;
   margin: 0;
   padding: 4px;
@@ -3579,6 +3601,13 @@ textarea:not(:disabled):hover {
 }
 .agent-backend__shared .agent-backend__effort {
   max-width: 100%;
+}
+.agent-backend__shared .agent-backend__keep-alive[aria-disabled="true"] {
+  opacity: 0.6;
+}
+.agent-backend__setup-progress {
+  width: 100%;
+  accent-color: var(--accent);
 }
 .agent-backend__shared-actions {
   justify-content: flex-start;

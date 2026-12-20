@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { StreamerApi } from "../../api/client";
 import { AgentBackendSettings } from "../AgentBackendSettings";
+import { useHarnessSettings } from "../HarnessSettingsPanel";
 import { ServerAiSetup } from "../ServerAiSetup";
 
 interface LocalAiStepProps {
@@ -23,6 +24,7 @@ export function LocalAiStep({
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [agentRevision, setAgentRevision] = useState(0);
   const [showOllama, setShowOllama] = useState(false);
+  const harness = useHarnessSettings(api, household);
   useEffect(() => {
     let mounted = true;
     if (!showOllama || !api.getOllamaConfig) return;
@@ -65,7 +67,7 @@ export function LocalAiStep({
       </h1>
       <p className="step-lead">
         {household
-          ? "Pick one AI connection for every profile, or continue without one. You can change it later in Administration → Services. Local tools keep their own sign-in. API providers receive the discovery requests profiles send to StreamerAI."
+          ? "Select Auto to download and verify a local model for this server. You can also choose a provider or skip this step. Change it later in Configuration → Agent. External providers receive the requests you send."
           : "Pick one AI connection, or continue without one. You can change this later in Settings. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI."}
       </p>
 
@@ -74,6 +76,8 @@ export function LocalAiStep({
         api={api}
         profileId={profileId}
         onChanged={onEnabledChange}
+        admin={household}
+        harness={household ? harness : undefined}
         guideAtTop
       />
       <details

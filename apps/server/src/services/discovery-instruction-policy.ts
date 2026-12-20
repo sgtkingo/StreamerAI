@@ -1,3 +1,4 @@
+import { agentFamily } from "@streamer-ai/contracts";
 type DiscoveryPolicyTier = "compact" | "balanced" | "extended";
 
 export interface DiscoveryInstructionPolicy {
@@ -7,6 +8,7 @@ export interface DiscoveryInstructionPolicy {
   readonly retryTemperature: number;
   readonly instruction: string;
   readonly displayInstruction: string;
+  readonly identify?: string;
   retryInstruction(previousTitles: readonly string[]): string;
 }
 
@@ -83,13 +85,29 @@ export function discoveryInstructionPolicy(
   );
   const tier =
     options.tierOverride ?? policyTier(parameters, options.contextTokens);
-  const desiredCount = tier === "compact" ? 3 : tier === "balanced" ? 4 : 6;
+  const family = agentFamily(options.model)?.name;
+  const desiredCount =
+    family === "Mini"
+      ? 2
+      : family === "Large"
+        ? 3
+        : tier === "compact"
+          ? 3
+          : tier === "balanced"
+            ? 4
+            : 6;
   const candidateCount = Math.min(
     desiredCount,
     outputCandidateCapacity(options.maxOutputTokens),
   );
   const temperature =
-    tier === "compact" ? 0.2 : tier === "balanced" ? 0.28 : 0.35;
+    family === "Large"
+      ? 0.1
+      : tier === "compact"
+        ? 0.2
+        : tier === "balanced"
+          ? 0.28
+          : 0.35;
   const retryTemperature =
     tier === "compact" ? 0.3 : tier === "balanced" ? 0.4 : 0.5;
   const shared = [
@@ -104,24 +122,40 @@ export function discoveryInstructionPolicy(
     "Write acknowledgement and reasons in the user's language; return schema JSON.",
   ];
   const instruction =
-    tier === "compact"
-      ? shared.join(" ")
-      : [
-          ...shared,
-          "Preserve earlier preferences unless the user revises them, and apply the latest correction first.",
-          "Quick-search title candidates are metadata hints, not proof of taste or availability. Include an exact match for a direct title request unless the user ruled it out.",
-          ...(tier === "extended"
-            ? [
-                "Choose a varied set that meets the user's genre, mood and format constraints. Prefer familiar canonical titles when a niche title's spelling or existence is uncertain.",
-                "Do not infer people or cast requirements from a vague description.",
-              ]
-            : []),
-        ].join(" ");
+    family === "Mini"
+      ? [
+          shared[0],
+          "Match the latest request and its exclusions. Put the best title first. Use null for unknown years. Only include explicitly named people. No availability claims. Return JSON.",
+        ].join(" ")
+      : family === "Large"
+        ? [
+            ...shared,
+            "For plot clues, identify the most distinctive events, characters and setting. Rank the single most likely exact work first, using its original or internationally recognized title. Check release year and format. Never pad with unrelated works. Keep each reason to one short sentence.",
+          ].join(" ")
+        : tier === "compact"
+          ? shared.join(" ")
+          : [
+              ...shared,
+              "Preserve earlier preferences unless the user revises them, and apply the latest correction first.",
+              "Quick-search title candidates are metadata hints, not proof of taste or availability. Include an exact match for a direct title request unless the user ruled it out.",
+              ...(tier === "extended"
+                ? [
+                    "Choose a varied set that meets the user's genre, mood and format constraints. Prefer familiar canonical titles when a niche title's spelling or existence is uncertain.",
+                    "Do not infer people or cast requirements from a vague description.",
+                  ]
+                : []),
+            ].join(" ");
   const displayInstruction =
     "The acknowledgement and reasons are shown to the user. Write naturally without mentioning metadata providers, APIs, tools or validation.";
 
   return {
     tier,
+    ...(family === "Large"
+      ? {
+          identify:
+            "Identify ONE real movie or TV series from the plot description. Interpret clues in English. Use the best-known English release title for the title field, never translate it yourself. Prioritize unique events and characters over genre. Set people to [] unless the viewer explicitly named someone. Give the year if known. Write a single short reason in the viewer's language. JSON only.",
+        }
+      : {}),
     candidateCount,
     temperature,
     retryTemperature,

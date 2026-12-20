@@ -1,0 +1,131 @@
+import {
+  agentFamily,
+  type AgentFamily,
+  type AutoAgentJob,
+} from "@streamer-ai/contracts";
+import type { BuiltinInference } from "./builtin-inference.js";
+import type { ManagedOllama } from "./managed-ollama.js";
+
+export interface AutoSetupDependencies {
+  builtin: Pick<BuiltinInference, "verify" | "status" | "busy">;
+  ollama: Pick<ManagedOllama, "prepare" | "close">;
+  checkOllama: (
+    profile: string,
+    model: string,
+    signal: AbortSignal,
+  ) => Promise<boolean>;
+  checkCustom: (profile: string) => Promise<string | null>;
+  activate: (
+    profile: string,
+    provider: AutoAgentJob["provider"],
+    model: string,
+  ) => Promise<void>;
+}
+export class AutoAgentSetup {
+  private job: AutoAgentJob | null = null;
+  private controller?: AbortController;
+  private pending?: Promise<void>;
+  private closed = false;
+  constructor(private readonly deps: AutoSetupDependencies) {}
+  get status() {
+    return this.job;
+  }
+  get busy() {
+    return !!this.controller;
+  }
+  cancel() {
+    this.controller?.abort();
+  }
+  async close() {
+    this.closed = true;
+    this.cancel();
+    await this.pending;
+    this.deps.ollama.close();
+  }
+  start(
+    profile: string,
+    choice?: { family: AgentFamily; provider: "ollama" | "builtin" },
+  ) {
+    if (this.closed || this.busy || this.deps.builtin.busy) throw Error("Busy");
+    const controller = (this.controller = new AbortController());
+    const job: AutoAgentJob = (this.job = {
+      stage: "preparing",
+      provider: choice?.provider ?? "builtin",
+      model: "",
+      message: "Checking server memory and GPU…",
+    });
+    this.pending = this.run(profile, job, controller.signal, choice)
+      .catch(() => {
+        job.stage = controller.signal.aborted ? "cancelled" : "failed";
+        job.message = controller.signal.aborted
+          ? "Setup cancelled."
+          : "Setup failed. Check disk space, connectivity and the model in Settings.";
+      })
+      .finally(() => {
+        this.controller = undefined;
+      });
+    return job;
+  }
+  private async run(
+    profile: string,
+    job: AutoAgentJob,
+    cancel: AbortSignal,
+    choice?: { family: AgentFamily; provider: "ollama" | "builtin" },
+  ) {
+    const signal = AbortSignal.any([cancel, AbortSignal.timeout(3600000)]);
+    const status = await this.deps.builtin.status(true);
+    const family = choice?.family ?? agentFamily(status.recommendedModel);
+    if (!family) throw Error("Unknown model");
+    const activate = async () => {
+      signal.throwIfAborted();
+      job.stage = "checking";
+      job.message = "Activating " + job.model + "…";
+      await this.deps.activate(profile, job.provider, job.model);
+      job.stage = "ready";
+      job.message = "Active model · " + job.model;
+    };
+    signal.throwIfAborted();
+    if (choice?.provider !== "ollama" && status.backends.length) {
+      job.model = family.builtin;
+      job.message =
+        "Preparing and verifying " + family.name + " with llama.cpp…";
+      let verified = false;
+      try {
+        verified = await this.deps.builtin.verify(
+          { model: family.builtin, backend: "auto" },
+          signal,
+        );
+      } catch {
+        signal.throwIfAborted();
+      }
+      if (verified) return activate();
+    }
+    signal.throwIfAborted();
+    if (choice?.provider === "builtin") throw Error("llama.cpp unavailable");
+    job.provider = "ollama";
+    job.model = family.ollama;
+    job.message = "Checking Ollama on this server…";
+    let ok = false;
+    try {
+      await this.deps.ollama.prepare(family.ollama, signal, (message) => {
+        job.message = message;
+      });
+      signal.throwIfAborted();
+      job.stage = "checking";
+      job.message = "Testing " + family.ollama + " with Ollama…";
+      ok = await this.deps.checkOllama(profile, family.ollama, signal);
+    } catch {
+      signal.throwIfAborted();
+    }
+    if (ok) return activate();
+    if (choice) throw Error("Ollama unavailable");
+    signal.throwIfAborted();
+    job.stage = "checking";
+    job.message = "Checking the configured custom endpoint…";
+    const custom = await this.deps.checkCustom(profile);
+    if (!custom) throw Error("No compatible model");
+    job.provider = "custom";
+    job.model = custom;
+    return activate();
+  }
+}

@@ -222,6 +222,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
               type="button"
               className="button button--secondary"
               disabled={!status?.runtime || busy}
+              title="Download a multilingual speech model on the server for local transcription."
               onClick={enable}
             >
               <AdminIcon name="download" />
@@ -251,6 +252,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
             type="button"
             className="text-button"
             onClick={() => void refreshRef.current()}
+            title="Check speech setup status on this server."
           >
             Try again
           </button>

@@ -1,5 +1,8 @@
 import {
   SourceJudgmentsJsonSchema,
+  agentFamily,
+  DEFAULT_PLAYBACK_PREFERENCES,
+  type SourceSelectionContext,
   SourceJudgmentsSchema,
   episodeTitleTier,
   sourceResolutionFraction,
@@ -13,6 +16,7 @@ import {
 } from "@streamer-ai/contracts";
 import { formatFromReleaseName } from "../integrations/release-name.js";
 import { explicitEpisodeNumber } from "./episode-release.js";
+import { miniSourceB } from "./mini-source.js";
 
 const BATCH_SIZE = 8;
 const MAX_BATCHES = 3;
@@ -43,6 +47,7 @@ type PickInput = {
   sources: TitleSource[];
   model: string;
   contextTokens: number;
+  selection?: SourceSelectionContext;
 };
 
 // A single omitted letter in a longer name can be a transliteration.
@@ -221,6 +226,37 @@ export async function suggestSource(
 ) {
   const candidates = shortlist(input);
   const copy = reasons[context.locale];
+  if (agentFamily(input.model)?.name === "Mini") {
+    const { sourceId } = await miniSourceB(
+      agent,
+      {
+        model: input.model,
+        year: input.title.year,
+        episode: input.episode,
+        sources:
+          input.sources.length <= BATCH_SIZE * MAX_BATCHES
+            ? input.sources
+            : candidates,
+        selection: input.selection ?? {
+          title: input.title.title,
+          originalTitle: input.title.originalTitle,
+          playback: DEFAULT_PLAYBACK_PREFERENCES,
+          displayHeight: 4320,
+          preferences: {
+            mode: "auto",
+            providerOrder: [],
+            requireSeeking: false,
+            requireDirectPlay: false,
+          },
+        },
+      },
+      context,
+    );
+    return {
+      sourceId,
+      reason: sourceId ? (input.episode ? copy.series : copy.movie) : copy.none,
+    };
+  }
   for (let start = 0; start < candidates.length; start += BATCH_SIZE) {
     context.signal?.throwIfAborted();
     // Playback uses a single batch and a caller-supplied clock and timeout.
