@@ -205,6 +205,15 @@ function Introduction({
   );
 }
 
+function UninstallWarning() {
+  return (
+    <AdminNote tone="warning">
+      This will disconnect all profiles from this service and remove its saved
+      credentials. You will need to reconnect after reinstalling.
+    </AdminNote>
+  );
+}
+
 function BundledCard({
   item,
   busy,
@@ -248,11 +257,11 @@ function BundledCard({
           <code>
             {id} · {version}
           </code>
-          <p>
-            {installed
-              ? "You can reinstall this service from the local catalog."
-              : "Setup opens next. You can connect the service when ready."}
-          </p>
+          {installed ? (
+            <UninstallWarning />
+          ) : (
+            <p>Setup opens next. You can connect the service when ready.</p>
+          )}
           <div className="integration-block__actions">
             <button
               type="button"
@@ -272,32 +281,23 @@ function BundledCard({
           </div>
         </div>
       ) : (
-        <>
-          {connected && !preinstalled && (
-            <p>Disconnect in Installed before uninstalling.</p>
+        <div className="integration-block__actions">
+          {installed && (
+            <button type="button" disabled={busy} onClick={() => openSetup(id)}>
+              {connected ? "Settings" : "Set up"}
+            </button>
           )}
-          <div className="integration-block__actions">
-            {installed && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => openSetup(id)}
-              >
-                {connected ? "Settings" : "Set up"}
-              </button>
-            )}
-            {!preinstalled && (
-              <button
-                type="button"
-                disabled={busy || connected}
-                className={installed ? "integration-block__remove" : undefined}
-                onClick={() => setConfirming(true)}
-              >
-                {label}
-              </button>
-            )}
-          </div>
-        </>
+          {!preinstalled && (
+            <button
+              type="button"
+              disabled={busy}
+              className={installed ? "integration-block__remove" : undefined}
+              onClick={() => setConfirming(true)}
+            >
+              {label}
+            </button>
+          )}
+        </div>
       )}
     </article>
   );
@@ -364,7 +364,7 @@ function PluginCard({
     account && status === "Installed" && previous?.enabled && !previous.revoked;
   const identity = { id, version, sha256: artifact.sha256 };
   const confirm = async () => {
-    if (!review || (review === "Uninstall" && local?.connected)) return;
+    if (!review) return;
     let action: PluginAction;
     if (review === "Install" || review === "Update") {
       action = { action: "install", repo, ...identity };
@@ -417,9 +417,6 @@ function PluginCard({
           </AdminStatus>
         </p>
       )}
-      {local?.connected && (
-        <p>Disconnect this service from all profiles before uninstalling.</p>
-      )}
       {review ? (
         <div
           className="plugin-review"
@@ -432,7 +429,11 @@ function PluginCard({
             {review === "Roll back" ? local?.rollbackVersion : version}
           </code>
           {review === "Uninstall" ? (
-            <p>This service will be removed for every profile.</p>
+            account ? (
+              <UninstallWarning />
+            ) : (
+              <p>This service will be removed for every profile.</p>
+            )
           ) : (
             <Permissions
               item={item}
@@ -456,7 +457,7 @@ function PluginCard({
             <button
               type="button"
               className="plugin-confirm"
-              disabled={busy || (review === "Uninstall" && local?.connected)}
+              disabled={busy}
               onClick={() => void confirm()}
             >
               Confirm {review.toLowerCase()}
@@ -511,7 +512,7 @@ function PluginCard({
               <button
                 type="button"
                 className="integration-block__remove"
-                disabled={busy || local.connected}
+                disabled={busy}
                 onClick={() => setReview("Uninstall")}
               >
                 Uninstall

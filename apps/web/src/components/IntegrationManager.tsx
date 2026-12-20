@@ -409,6 +409,29 @@ export function IntegrationManager({
   const [agentFormModel, setAgentFormModel] = useState("");
   const [agentFormError, setAgentFormError] = useState("");
 
+  // Keep unrelated drafts intact while discarding state for removed services,
+  // even when the subsequent integrations refresh fails or arrives late.
+  const previousServices = useRef(new Set<string>());
+  useEffect(() => {
+    const installed = new Set([
+      ...(bundled ?? [])
+        .filter((service) => service.installed)
+        .map((service) => service.id),
+      ...(accounts?.keys() ?? []),
+    ]);
+    const removed = previousServices.current;
+    previousServices.current = installed;
+    for (const id of installed) removed.delete(id);
+    if (!removed.size) return;
+    setItems((items) => items.filter((item) => !removed.has(item.id)));
+    setAddedIds((ids) => ids.filter((id) => !removed.has(id)));
+    setMemoryOnlyIds((ids) => ids.filter((id) => !removed.has(id)));
+    setConfirmId((id) => (id && removed.has(id) ? null : id));
+    setMessage((message) =>
+      message && removed.has(message.id) ? null : message,
+    );
+  }, [bundled, accounts]);
+
   useEffect(() => {
     let active = true;
     setOrderReady(false);

@@ -586,14 +586,12 @@ it.each(["webshare", "hellspy"] as const)(
     expect(
       await streams.findByRole("button", { name: "Disconnect" }),
     ).toBeVisible();
+    // Actions wait for the pending catalog refresh.
     expect(screen.getByRole("button", { name: "Uninstall" })).toBeDisabled();
-    expect(
-      screen.getByText(/Disconnect this service from all profiles/),
-    ).toBeVisible();
     getPlugins.mockResolvedValue({ ...initial, installed: [plugin] });
     await user.click(streams.getByRole("button", { name: "Disconnect" }));
     await user.click(streams.getByRole("button", { name: "Disconnect now" }));
-    // A slow response from before the disconnect must not restore a stale lock.
+    // A slow response from before the disconnect cannot override the latest snapshot.
     await act(async () => {
       finishConnection({
         ...initial,
@@ -606,7 +604,7 @@ it.each(["webshare", "hellspy"] as const)(
 );
 
 it.each([false, true])(
-  "keeps only Disconnect for inactive accounts, checks all profiles before allowing uninstall (revoked %s)",
+  "allows inactive accounts to be uninstalled regardless of other connected profiles (revoked %s)",
   async (revoked) => {
     const { account, plugin } = mediaAccount("hellspy");
     const inactive = { ...plugin, enabled: false, connected: true, revoked };
@@ -635,18 +633,62 @@ it.each([false, true])(
     expect(
       screen.queryByRole("button", { name: "Connection settings" }),
     ).toBeNull();
-    expect(screen.getByRole("button", { name: "Uninstall" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Uninstall" })).toBeEnabled();
     await user.click(streams.getByRole("button", { name: "Disconnect" }));
     await user.click(streams.getByRole("button", { name: "Disconnect now" }));
     expect(disconnectIntegration).toHaveBeenCalledWith("hellspy", "alex");
     expect(getPlugins).toHaveBeenCalledTimes(2);
     expect(streams.queryByText("Hellspy")).toBeNull();
     const uninstall = screen.getByRole("button", { name: "Uninstall" });
-    if (revoked) expect(uninstall).toBeDisabled();
-    else expect(uninstall).toBeEnabled();
+    expect(uninstall).toBeEnabled();
     expect(manage).not.toHaveBeenCalled();
   },
 );
+
+it("removes a connected service in one confirmed action and starts fresh on reinstall", async () => {
+  const { account, plugin, service } = mediaAccount("webshare");
+  const removed = { ...catalog, available: [service] };
+  const initial = { ...removed, installed: [{ ...plugin, connected: true }] };
+  const getIntegrations = vi.fn().mockResolvedValue({
+    items: [{ ...account, configured: true }],
+  });
+  const disconnectIntegration = vi.fn();
+  const { user, manage } = openServices(initial, {
+    getIntegrations,
+    disconnectIntegration,
+  });
+  await user.click(
+    await screen.findByRole("button", { name: "Connection settings" }),
+  );
+  await user.type(await screen.findByLabelText("Password"), "draft");
+  await user.click(screen.getByRole("button", { name: "Uninstall" }));
+  const review = screen.getByRole("group", { name: "Uninstall Webshare" });
+  expect(review).toHaveTextContent(/disconnect all profiles/);
+  expect(review).toHaveTextContent(/remove its saved credentials/);
+  await user.click(within(review).getByRole("button", { name: "Cancel" }));
+  expect(screen.getByLabelText("Password")).toHaveValue("draft");
+  expect(manage).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Uninstall" }));
+  manage.mockResolvedValueOnce(removed);
+  getIntegrations.mockRejectedValueOnce(new Error("offline"));
+  await user.click(screen.getByRole("button", { name: "Confirm uninstall" }));
+  expect(manage).toHaveBeenCalledExactlyOnceWith({
+    action: "uninstall",
+    id: "webshare",
+    version: "1.0.0",
+    sha256: service.artifact.sha256,
+  });
+  expect(disconnectIntegration).not.toHaveBeenCalled();
+  expect(screen.queryByLabelText("Password")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+  getIntegrations.mockResolvedValue({ items: [account] });
+  manage.mockResolvedValueOnce({ ...removed, installed: [plugin] });
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  await user.click(screen.getByRole("button", { name: "Install" }));
+  await user.click(screen.getByRole("button", { name: "Confirm install" }));
+  expect(await screen.findByLabelText("Password")).toHaveValue("");
+  expect(screen.queryByRole("button", { name: "Disconnect" })).toBeNull();
+});
 
 it("clears the open setup on disable and reloads the provider when enabled", async () => {
   const { account, plugin } = mediaAccount("webshare");
@@ -761,7 +803,7 @@ it("removes a disconnected legacy service from the picker when the catalog is of
   expect(manage).not.toHaveBeenCalled();
 });
 
-it("filters bundled and signed services together and protects connected or fixed services", async () => {
+it("filters bundled and signed services together and protects preinstalled services", async () => {
   const { user, manage } = openServices({
     ...catalog,
     bundled: [{ ...webshare, connected: true }, localFolders],
@@ -775,10 +817,11 @@ it("filters bundled and signed services together and protects connected or fixed
   const communityCard = within(
     screen.getByRole("article", { name: webshare.name }),
   );
-  expect(
-    communityCard.getByRole("button", { name: "Uninstall" }),
-  ).toBeDisabled();
-  expect(communityCard.getByText(/Disconnect in Installed/)).toBeVisible();
+  await user.click(communityCard.getByRole("button", { name: "Uninstall" }));
+  expect(communityCard.getByText(/disconnect all profiles/)).toHaveTextContent(
+    /remove its saved credentials/,
+  );
+  await user.click(communityCard.getByRole("button", { name: "Cancel" }));
   const filter = screen.getByRole("combobox", { name: "Publisher" });
   await user.selectOptions(filter, "Official");
   expect(screen.getAllByRole("article")).toHaveLength(1);
@@ -898,7 +941,7 @@ it("never substitutes a downloadable offer for a missing bundled service", async
   expect(manage).not.toHaveBeenCalled();
 });
 
-it("unlocks the local uninstall action after the owner disconnects the service", async () => {
+it("still supports disconnecting without uninstalling the service", async () => {
   const { user, manage } = openServices(
     { ...catalog, bundled: [{ ...webshare, connected: true }] },
     {

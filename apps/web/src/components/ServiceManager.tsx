@@ -125,18 +125,6 @@ export function ServiceManager({
       isMediaAccountId(id) &&
       !catalog?.bundled?.some((service) => service.id === id)
     ) {
-      if (connected) {
-        // Keep removal blocked even if the following snapshot cannot be read.
-        setCatalog(
-          (current) =>
-            current && {
-              ...current,
-              installed: current.installed.map((plugin) =>
-                plugin.manifest.id === id ? { ...plugin, connected } : plugin,
-              ),
-            },
-        );
-      }
       // Another profile may still be connected after this one disconnects.
       reload();
       return;
@@ -160,6 +148,13 @@ export function ServiceManager({
     try {
       const next = await api.managePlugin(action);
       setCatalog(next);
+      if (
+        action.action === "uninstall" ||
+        action.action === "uninstall-bundled"
+      )
+        setSetupRequest((current) =>
+          current?.id === action.id ? undefined : current,
+        );
       if (action.action !== "refresh")
         showToast(results[action.action], "success");
       else if (
