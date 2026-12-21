@@ -243,6 +243,26 @@ Před výběrem výchozího režimu je potřeba více filmů i ruční kontrola
 časování. Každý údaj je jeden běh na sdíleném počítači. Rozdíly v čase
 zahrnují zatížení stroje, načtení modelu i rozdílnou kvantizaci.
 
+### Kontrolní měření filmu na Showracku
+
+Po obnovení SSH jsme na Showracku (AMD EPYC 9474F, čtyři vlákna CPU)
+zopakovali dvě varianty každého nástroje. Kontrolní součty SHA-256 zvuku,
+titulků, skriptu a modelu Silero se shodovaly s místními. Běhy probíhaly
+postupně. Výstupy jsou v `~/StreamerAI-subtitles-20261221/tos-*.json`.
+
+| Nástroj | Varianta | Doba | WER celkem | WER před závěrem | Závěr |
+| --- | --- | ---: | ---: | ---: | ---: |
+| whisper.cpp | Bez VAD a předchozího textu | 147,86 s | 35,0 % | 32,0 % | 11 |
+| faster-whisper | Bez VAD a předchozího textu | **81,62 s** | **24,0 %** | **23,1 %** | 3 |
+| whisper.cpp | Citlivější VAD | 43,99 s | 35,8 % | 35,8 % | 0 |
+| faster-whisper | Citlivější VAD | 23,36 s | 32,5 % | 32,5 % | 0 |
+
+U variant bez předchozího textu zpracoval faster-whisper na Showracku
+film 1,81× rychleji a vykázal 87 odchylek oproti 127 u whisper.cpp.
+Citlivější VAD odstranila slova v závěru. U faster-whisper ale zvýšila
+celkový počet odchylek na 118. Oba stroje tak pro tento film vedou
+ke stejnému doporučení.
+
 ### Opakování filmového testu
 
 Ve složce se stejnými modely jako v předchozím pokusu uložit anglické titulky
