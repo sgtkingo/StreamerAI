@@ -92,6 +92,139 @@ function openServices(
   return { user, manage, onCloud };
 }
 
+it("groups add-ons by capability and opens only the selected Marketplace category", async () => {
+  const { plugin, account } = mediaAccount("hellspy");
+  const { user } = openServices(
+    {
+      ...catalog,
+      installed: [local, plugin],
+      available: [offer, plugin],
+      bundled: [localFolders],
+      planned: [{ ...plan, id: "imdb", name: "IMDb", category: "metadata" }],
+    },
+    {
+      getIntegrations: vi.fn().mockResolvedValue({ items: [account] }),
+    },
+  );
+  const streams = within(
+    await screen.findByRole("region", { name: "Stream sources" }),
+  );
+  const subtitles = within(
+    await screen.findByRole("region", { name: "Subtitle sources" }),
+  );
+  expect(
+    await streams.findByRole("article", { name: "Hellspy" }),
+  ).toBeVisible();
+  expect(
+    await streams.findByRole("button", { name: "Connection settings" }),
+  ).toBeVisible();
+  expect(streams.getAllByRole("article", { name: "Hellspy" })).toHaveLength(1);
+  expect(subtitles.queryByText("Hellspy")).toBeNull();
+  expect(
+    subtitles.getByRole("article", { name: "Example subtitles" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Installed add-ons" }),
+  ).toBeNull();
+  for (const [category, region, expected, hidden] of [
+    ["media", "Stream sources", "Hellspy", "Example subtitles"],
+    ["subtitle", "Subtitle sources", "Example subtitles", "IMDb"],
+    ["metadata", "Movie databases", "IMDb", "Hellspy"],
+  ]) {
+    const group = within(screen.getByRole("region", { name: region }));
+    await user.click(group.getByRole("button", { name: "Add More" }));
+    expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue(
+      category,
+    );
+    expect(screen.getByRole("article", { name: expected })).toBeVisible();
+    expect(screen.queryByRole("article", { name: hidden })).toBeNull();
+    await user.click(screen.getByRole("tab", { name: "Installed" }));
+  }
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  expect(screen.getByRole("combobox", { name: "Category" })).toHaveValue("");
+});
+
+it.each(["webshare-subtitles", "opensubtitles"] as const)(
+  "installs and connects %s from the subtitle group",
+  async (id) => {
+    const open = id === "opensubtitles";
+    const name = open ? "OpenSubtitles" : "Webshare Subtitles";
+    const bundle = {
+      ...localFolders,
+      category: "subtitle" as const,
+      preinstalled: false,
+      installed: false,
+      id,
+      name,
+    };
+    const state = { ...catalog, available: [], bundled: [bundle] };
+    const getIntegrations = vi.fn().mockResolvedValue({ items: [] });
+    const connect = vi
+      .fn()
+      .mockResolvedValue({ ok: true, persistence: "secure-local" });
+    const mediaLogin = vi.fn();
+    const { user, manage } = openServices(state, {
+      getIntegrations,
+      connectWebshare: mediaLogin,
+      connectTmdb: mediaLogin,
+      connectOpenSubtitles: connect,
+      connectWebshareSubtitles: connect,
+    });
+    const group = await screen.findByRole("region", {
+      name: "Subtitle sources",
+    });
+    await user.click(within(group).getByRole("button", { name: "Add More" }));
+    await user.click(await screen.findByRole("button", { name: "Install" }));
+    getIntegrations.mockResolvedValue({
+      items: [
+        {
+          ...bundle,
+          setup: { documentationUrl: null },
+          configured: false,
+          planned: false,
+          selected: false,
+        },
+      ],
+    });
+    manage.mockResolvedValueOnce({
+      ...state,
+      bundled: [{ ...bundle, installed: true }],
+    });
+    await user.click(screen.getByRole("button", { name: "Confirm install" }));
+    expect(manage).toHaveBeenCalledWith({
+      action: "install-bundled",
+      id,
+      version: bundle.version,
+    });
+    const card = within(await within(group).findByRole("article", { name }));
+    if (open) {
+      await user.type(
+        await card.findByLabelText("OpenSubtitles API key"),
+        "consumer-key",
+      );
+      await user.click(
+        card.getByRole("button", { name: "Verify and connect" }),
+      );
+      expect(connect).toHaveBeenCalledWith("consumer-key", "alex");
+    } else {
+      await user.type(
+        await card.findByLabelText("Username or email"),
+        "viewer",
+      );
+      await user.type(card.getByLabelText("Password"), "pw");
+      await user.click(
+        card.getByRole("button", { name: "Connect Webshare Subtitles" }),
+      );
+      expect(connect).toHaveBeenCalledWith("viewer", "pw", "alex");
+    }
+    expect(mediaLogin).not.toHaveBeenCalled();
+    expect(
+      await card.findByRole("button", { name: "Disconnect" }),
+    ).toBeVisible();
+    expect(card.getByRole("button", { name: "Uninstall" })).toBeEnabled();
+  },
+);
+
 it("keeps Marketplace action names accessible alongside distinct icons", async () => {
   const { user } = openServices({
     ...catalog,
@@ -350,7 +483,7 @@ it("binds a link to the current catalog and requires explicit permission confirm
     screen.getByRole("tab", { name: "Installed", selected: true }),
   ).toBeVisible();
   expect(
-    screen.getByRole("region", { name: "Installed add-ons" }),
+    screen.getByRole("region", { name: "Subtitle sources" }),
   ).toHaveTextContent("Example subtitles");
 });
 
@@ -591,7 +724,7 @@ it.each(["webshare", "hellspy"] as const)(
     expect(review).toHaveTextContent("send searches and stream");
     expect(review).toHaveTextContent(origin);
     expect(
-      review.textContent?.includes("downloads and matching subtitles"),
+      review.textContent?.includes("Install Webshare Subtitles separately"),
     ).toBe(id === "webshare");
     expect(screen.queryByText(/Direct streaming from external/)).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
@@ -684,7 +817,8 @@ it.each([false, true])(
     await user.click(streams.getByRole("button", { name: "Disconnect now" }));
     expect(disconnectIntegration).toHaveBeenCalledWith("hellspy", "alex");
     expect(getPlugins).toHaveBeenCalledTimes(2);
-    expect(streams.queryByText("Hellspy")).toBeNull();
+    expect(streams.getByText("Hellspy")).toBeVisible();
+    expect(streams.queryByRole("button", { name: "Disconnect" })).toBeNull();
     const uninstall = screen.getByRole("button", { name: "Uninstall" });
     expect(uninstall).toBeEnabled();
     expect(manage).not.toHaveBeenCalled();
@@ -792,7 +926,7 @@ it("reviews media account permissions on update and never offers a credential fo
   await user.click(screen.getByRole("tab", { name: /Updates/ }));
   await user.click(screen.getByRole("button", { name: "Update" }));
   expect(screen.getByText(/Webshare API/)).toHaveTextContent(
-    "downloads and matching subtitles",
+    "Install Webshare Subtitles separately",
   );
   expect(manage).not.toHaveBeenCalled();
 });

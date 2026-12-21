@@ -4,6 +4,11 @@ import { LocalizedTextSchema, type LocalizedText } from "./locales.js";
 
 export const NETWORK_STORAGE_IDS = ["ftp", "ftps", "sftp", "nas"] as const;
 
+export const SUBTITLE_SERVICE_IDS = [
+  "webshare-subtitles",
+  "opensubtitles",
+] as const;
+
 export const INTEGRATION_IDS = [
   "tmdb",
   "imdb",
@@ -13,7 +18,7 @@ export const INTEGRATION_IDS = [
   "csfd",
   "local-files",
   ...NETWORK_STORAGE_IDS,
-  "opensubtitles",
+  ...SUBTITLE_SERVICE_IDS,
   "titulky-com",
   "brave-search",
   "google-search",
@@ -348,22 +353,37 @@ export const INTEGRATION_DESCRIPTORS = {
     automatedChecks: true,
     supportsDisconnect: true,
   }),
+  "webshare-subtitles": descriptor({
+    id: "webshare-subtitles",
+    kind: "subtitle",
+    name: text("Webshare Subtitles", "Titulky Webshare", "Webshare Untertitel"),
+    description: text(
+      "Look up missing subtitles by filename, including for local videos. Uses a separate Webshare sign-in.",
+      "Hledá chybějící titulky podle názvu souboru i pro místní videa. Přihlášení je nezávislé na zdroji videí Webshare.",
+      "Sucht fehlende Untertitel anhand des Dateinamens auch für lokale Videos. Separate Webshare-Anmeldung.",
+    ),
+    setupMode: "credentials",
+    optional: true,
+    canAutoDetect: false,
+    automatedChecks: true,
+    supportsDisconnect: true,
+    documentationUrl: "https://webshare.cz/apidoc/",
+  }),
   opensubtitles: descriptor({
     id: "opensubtitles",
     kind: "subtitle",
     name: text("OpenSubtitles", "OpenSubtitles", "OpenSubtitles"),
     description: text(
-      "Find matching external subtitles.",
-      "Vyhledávání odpovídajících externích titulků.",
-      "Passende externe Untertitel finden.",
+      "Search OpenSubtitles.com for missing subtitles by title, year, episode and language. Downloads use your API quota.",
+      "Hledá chybějící titulky podle názvu, roku, epizody a jazyka na OpenSubtitles.com. Stažení čerpá kvótu API.",
+      "Sucht auf OpenSubtitles.com nach Titel, Jahr, Folge und Sprache. Downloads zählen zum API-Kontingent.",
     ),
     setupMode: "api-key",
-    planned: true,
     optional: true,
     canAutoDetect: false,
-    automatedChecks: false,
+    automatedChecks: true,
     supportsDisconnect: true,
-    documentationUrl: "https://www.opensubtitles.org/",
+    documentationUrl: "https://www.opensubtitles.com/en/consumers",
   }),
   "titulky-com": descriptor({
     id: "titulky-com",

@@ -736,6 +736,15 @@ export interface StreamerApi {
   ): Promise<{ playback: PlaybackGrantContract; title: CatalogTitle }>;
   getSetupStatus(profileId?: string): Promise<SetupStatus>;
   connectTmdb(token: string, profileId?: string): Promise<ConnectionResult>;
+  connectOpenSubtitles(
+    token: string,
+    profileId?: string,
+  ): Promise<ConnectionResult>;
+  connectWebshareSubtitles(
+    username: string,
+    password: string,
+    profileId?: string,
+  ): Promise<ConnectionResult>;
   connectWebshare(
     username: string,
     password: string,
@@ -1276,14 +1285,17 @@ function readIntegrationResult(
   };
 }
 
-async function connectTmdb(
+async function connectWithToken(
   token: string,
   profileId = "default",
+  id: "tmdb" | "opensubtitles" = "tmdb",
 ): Promise<IntegrationConnectionResult> {
   let response: Response;
   try {
-    response = await fetch("/api/v1/integrations/tmdb/connect", {
+    response = await fetch(`/api/v1/integrations/${id}/connect`, {
       method: "POST",
+      credentials: "same-origin",
+      redirect: "error",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -1297,7 +1309,7 @@ async function connectTmdb(
   }
 
   const body: unknown = await response.json().catch(() => undefined);
-  const result = readIntegrationResult(body, "tmdb");
+  const result = readIntegrationResult(body, id);
   if (result) return result;
   if (response.status === 401 || response.status === 403) {
     throw new ApiError(
@@ -1315,11 +1327,14 @@ async function connectWebshare(
   username: string,
   password: string,
   profileId = "default",
+  id: "webshare" | "webshare-subtitles" = "webshare",
 ): Promise<IntegrationConnectionResult> {
   let response: Response;
   try {
-    response = await fetch("/api/v1/integrations/webshare/connect", {
+    response = await fetch(`/api/v1/integrations/${id}/connect`, {
       method: "POST",
+      credentials: "same-origin",
+      redirect: "error",
       headers: {
         Accept: "application/json",
         "Content-Type": "application/json",
@@ -1332,7 +1347,7 @@ async function connectWebshare(
     );
   }
   const body: unknown = await response.json().catch(() => undefined);
-  const result = readIntegrationResult(body, "webshare");
+  const result = readIntegrationResult(body, id);
   if (result) return result;
   throw new ApiError(
     response.status === 401
@@ -1906,7 +1921,13 @@ export const apiClient: StreamerApi = {
       ...(profile ? { profile } : {}),
     };
   },
-  connectTmdb: (...args) => trackUpdateWrite(connectTmdb(...args)),
+  connectTmdb: (...args) => trackUpdateWrite(connectWithToken(...args)),
+  connectOpenSubtitles: (token, profileId) =>
+    trackUpdateWrite(connectWithToken(token, profileId, "opensubtitles")),
+  connectWebshareSubtitles: (user, password, profileId) =>
+    trackUpdateWrite(
+      connectWebshare(user, password, profileId, "webshare-subtitles"),
+    ),
   connectWebshare: (...args) => trackUpdateWrite(connectWebshare(...args)),
   connectHellspy: (...args) => trackUpdateWrite(connectHellspy(...args)),
   detectLocalAi: (profileId = "default") =>

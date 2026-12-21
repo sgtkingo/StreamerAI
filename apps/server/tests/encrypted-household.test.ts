@@ -114,6 +114,14 @@ async function source() {
     accountSecretKey("local", "integration.webshare.wst"),
     "PRIVATE-PROVIDER-SESSION",
   );
+  await secrets.set(
+    accountSecretKey("local", "integration.webshare-subtitles.wst"),
+    "PRIVATE-SUBTITLE-SESSION",
+  );
+  await secrets.set(
+    accountSecretKey("local", "integration.opensubtitles.api-key"),
+    "PRIVATE-SUBTITLE-KEY",
+  );
   await secrets.set("account.cloud.token", "EXCLUDED-CLOUD-TOKEN");
   const activation = await service.activate("local");
   return {
@@ -254,6 +262,8 @@ describe("encrypted household recovery", () => {
       "Private taste prompt",
       "PRIVATE-TMDB-TOKEN",
       "PRIVATE-PROVIDER-SESSION",
+      "PRIVATE-SUBTITLE-SESSION",
+      "PRIVATE-SUBTITLE-KEY",
       original.pinHash,
       "Private saved title",
       original.key,
@@ -297,6 +307,16 @@ describe("encrypted household recovery", () => {
         accountSecretKey("local", "integration.tmdb.read-token"),
       ),
     ).toBe("PRIVATE-TMDB-TOKEN");
+    expect(
+      await destination.secrets.get(
+        accountSecretKey("local", "integration.webshare-subtitles.wst"),
+      ),
+    ).toBe("PRIVATE-SUBTITLE-SESSION");
+    expect(
+      await destination.secrets.get(
+        accountSecretKey("local", "integration.opensubtitles.api-key"),
+      ),
+    ).toBe("PRIVATE-SUBTITLE-KEY");
     expect(
       await destination.secrets.get("account.cloud.token"),
     ).toBeUndefined();

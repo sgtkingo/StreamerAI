@@ -7,12 +7,17 @@ import {
 } from "./secret-store.js";
 
 export const WEBSHARE_WST_SECRET_KEY = "integration.webshare.wst";
+export const WEBSHARE_SUBTITLES_SECRET_KEY =
+  "integration.webshare-subtitles.wst";
+export const OPENSUBTITLES_SECRET_KEY = "integration.opensubtitles.api-key";
 export const HELLSPY_SESSION_SECRET_KEY = "integration.hellspy.session";
 
 /** Only recoverable provider credentials are migrated; installation/cloud secrets stay untouched. */
 export const ACCOUNT_PROVIDER_SECRET_KEYS = [
   "integration.tmdb.read-token",
   WEBSHARE_WST_SECRET_KEY,
+  WEBSHARE_SUBTITLES_SECRET_KEY,
+  OPENSUBTITLES_SECRET_KEY,
   HELLSPY_SESSION_SECRET_KEY,
   "inference.api.openai",
   "inference.api.anthropic",

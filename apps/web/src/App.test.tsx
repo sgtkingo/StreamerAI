@@ -137,6 +137,8 @@ function createApi(): StreamerApi {
       persistence: "secure-local",
     }),
     connectHellspy: vi.fn(),
+    connectOpenSubtitles: vi.fn(),
+    connectWebshareSubtitles: vi.fn(),
     connectWebshare: vi.fn().mockResolvedValue({
       ok: true,
       integrationId: "webshare",

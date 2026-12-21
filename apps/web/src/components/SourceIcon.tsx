@@ -3,6 +3,7 @@ import type { CatalogTitle } from "@streamer-ai/contracts";
 const sourceMarks: Record<string, { label: string; asset: string }> = {
   tmdb: { label: "TMDB", asset: "tmdb" },
   webshare: { label: "Webshare", asset: "webshare" },
+  "webshare-subtitles": { label: "Webshare Subtitles", asset: "webshare" },
   hellspy: { label: "Hellspy", asset: "hellspy" },
   csfd: { label: "ČSFD", asset: "csfd" },
   downloaded: { label: "Downloaded", asset: "downloaded" },

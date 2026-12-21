@@ -3,6 +3,41 @@ import { apiClient } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
+it("sends subtitle credentials to their own setup routes and strips extra response fields", async () => {
+  const fetcher = vi.fn(async (url: string) =>
+    Response.json({
+      integrationId: url.split("/")[4],
+      ok: true,
+      status: "connected",
+      messageCode: "CONNECTED",
+      token: "secret",
+    }),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  const open = await apiClient.connectOpenSubtitles("consumer-key", "alex");
+  const ws = await apiClient.connectWebshareSubtitles(
+    "viewer",
+    "example",
+    "alex",
+  );
+  expect(open).not.toHaveProperty("token");
+  expect(ws).not.toHaveProperty("token");
+  for (const [id, credentials] of [
+    ["opensubtitles", { token: "consumer-key" }],
+    ["webshare-subtitles", { username: "viewer", password: "example" }],
+  ] as const) {
+    expect(fetcher).toHaveBeenCalledWith(
+      "/api/v1/integrations/" + id + "/connect",
+      expect.objectContaining({
+        method: "POST",
+        redirect: "error",
+        credentials: "same-origin",
+        body: JSON.stringify({ ...credentials, profileId: "alex" }),
+      }),
+    );
+  }
+});
+
 const storage = {
   host: "storage.lan",
   port: 2121,

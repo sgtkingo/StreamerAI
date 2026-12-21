@@ -66,6 +66,8 @@ export type MasterPinHouseholdBackup = z.infer<
 export const PortableCredentialKeySchema = z.enum([
   "integration.tmdb.read-token",
   "integration.webshare.wst",
+  "integration.webshare-subtitles.wst",
+  "integration.opensubtitles.api-key",
   "integration.hellspy.session",
   "inference.api.openai",
   "inference.api.anthropic",
@@ -211,7 +213,7 @@ export const EncryptedHouseholdSnapshotSchema = z
           })
           .strict(),
       )
-      .max(9),
+      .max(PortableCredentialKeySchema.options.length),
     sourceFeedback: z
       .array(
         z

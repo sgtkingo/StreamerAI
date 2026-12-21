@@ -32,7 +32,6 @@ export interface MediaPlayback {
   /** Only stable, public variant IDs may be returned in a player manifest. */
   readonly variantIsSourceVersion?: boolean;
   readonly siblingSubtitles?: ExternalSubtitleSource;
-  readonly filenameSubtitles?: FilenameSubtitleSource;
 }
 
 export type MediaPlaybackLookup = (
@@ -41,13 +40,11 @@ export type MediaPlaybackLookup = (
 
 export function websharePlayback(
   siblingSubtitles?: ExternalSubtitleSource,
-  filenameSubtitles?: FilenameSubtitleSource,
 ): MediaPlayback {
   return {
     sourceCacheMs: 60_000,
     variantIsSourceVersion: true,
     siblingSubtitles,
-    filenameSubtitles,
   };
 }
 

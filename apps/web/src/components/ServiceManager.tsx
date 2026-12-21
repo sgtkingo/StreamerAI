@@ -17,7 +17,12 @@ import {
   offerStatus,
   readPluginLink,
 } from "./pluginCatalog";
-import { BrowsePlugins, PluginCards } from "./PluginCards";
+import {
+  BrowsePlugins,
+  PluginCards,
+  PluginCard,
+  BundledCard,
+} from "./PluginCards";
 import { PluginRepositories } from "./PluginRepositories";
 import { useUpdatePending } from "./updateSave";
 import { useToasts } from "./ToastProvider";
@@ -57,6 +62,7 @@ export function ServiceManager({
   const [tab, setTab] = useState<Tab>(
     available && link ? "Marketplace" : "Installed",
   );
+  const [marketCategory, setMarketCategory] = useState("");
   const [catalog, setCatalog] = useState<PluginCatalog>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -104,7 +110,8 @@ export function ServiceManager({
     window.history.replaceState(window.history.state, "", url);
   };
 
-  const selectTab = (next: Tab) => {
+  const selectTab = (next: Tab, category = "") => {
+    setMarketCategory(category);
     if (tab === next) return;
     dismissLink();
     setTab(next);
@@ -314,16 +321,49 @@ export function ServiceManager({
             accounts={accounts}
             setupRequest={setupRequest}
             onConnectionChange={connectionChanged}
+            marketplace={
+              available
+                ? {
+                    categories: new Set([
+                      ...marketplace.map((offer) =>
+                        "manifest" in offer
+                          ? offer.manifest.category
+                          : offer.category,
+                      ),
+                      ...installed.map((entry) => entry.manifest.category),
+                    ]),
+                    browse(category) {
+                      selectTab("Marketplace", category);
+                      document.getElementById("services-Marketplace")?.focus();
+                    },
+                    actions(id) {
+                      const service = accounts.get(id);
+                      if (service && "enabled" in service)
+                        return <PluginCard inline item={service} {...cards} />;
+                      const bundle = catalog?.bundled?.find(
+                        (item) =>
+                          item.id === id &&
+                          item.installed &&
+                          !item.preinstalled,
+                      );
+                      return bundle ? (
+                        <BundledCard inline item={bundle} {...cards} />
+                      ) : null;
+                    },
+                    addons(category, visible) {
+                      const items = installed.filter(
+                        (item) =>
+                          item.manifest.category === category &&
+                          !visible.has(item.manifest.id),
+                      );
+                      return items.length ? (
+                        <PluginCards items={items} {...cards} />
+                      ) : null;
+                    },
+                  }
+                : undefined
+            }
           />
-          {installed.length > 0 && (
-            <section
-              className="integration-group"
-              aria-label="Installed add-ons"
-            >
-              <h3>Installed add-ons</h3>
-              <PluginCards items={installed} {...cards} />
-            </section>
-          )}
         </section>
         {children}
       </div>
@@ -367,6 +407,7 @@ export function ServiceManager({
                   return;
                 }
                 window.history.replaceState(window.history.state, "", path);
+                setMarketCategory("");
                 setLink(selection);
               }}
             />
@@ -416,7 +457,11 @@ export function ServiceManager({
                       </div>
                     </>
                   ) : marketplace.length ? (
-                    <BrowsePlugins items={marketplace} {...cards} />
+                    <BrowsePlugins
+                      initialCategory={marketCategory}
+                      items={marketplace}
+                      {...cards}
+                    />
                   ) : (
                     <p>
                       {canRefresh

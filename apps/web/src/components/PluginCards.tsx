@@ -218,13 +218,15 @@ function UninstallWarning() {
   );
 }
 
-function BundledCard({
+export function BundledCard({
+  inline,
   item,
   busy,
   perform,
   openSetup,
 }: PluginControls & {
   item: BundledService;
+  inline?: boolean;
   openSetup: (id: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
@@ -240,10 +242,16 @@ function BundledCard({
     )
       setConfirming(false);
   };
+  const Frame = inline ? "div" : "article";
   return (
-    <article className="integration-block plugin-card" aria-label={name}>
-      <Introduction item={item} />
-      {installed && (
+    <Frame
+      className={
+        inline ? "service-management" : "integration-block plugin-card"
+      }
+      aria-label={inline ? undefined : name}
+    >
+      {!inline && <Introduction item={item} />}
+      {!inline && installed && (
         <p>
           <AdminStatus tone={connected ? "success" : "neutral"}>
             {preinstalled ? "Preinstalled" : "Installed"}
@@ -288,7 +296,7 @@ function BundledCard({
         </div>
       ) : (
         <div className="integration-block__actions">
-          {installed && (
+          {!inline && installed && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
               <AdminIcon name="settings" />
               {connected ? "Settings" : "Set up"}
@@ -307,7 +315,7 @@ function BundledCard({
           )}
         </div>
       )}
-    </article>
+    </Frame>
   );
 }
 
@@ -324,7 +332,7 @@ function Permissions({
         StreamerAI uses the {item.manifest.name} API to sign in, send searches
         and stream selected files.
         {item.manifest.id === "webshare" &&
-          " Webshare also supports downloads and matching subtitles."}
+          " Webshare supports downloads. Install Webshare Subtitles separately for subtitle lookup."}
         {origins.map((origin) => (
           <code key={origin}>{origin}</code>
         ))}
@@ -349,7 +357,8 @@ function Permissions({
 
 type Review = "Install" | "Update" | "Uninstall" | "Roll back" | "Enable";
 
-function PluginCard({
+export function PluginCard({
+  inline,
   item,
   installed,
   busy,
@@ -358,6 +367,7 @@ function PluginCard({
   reservation,
 }: PluginControls & {
   item: PluginOffer | InstalledPlugin;
+  inline?: boolean;
   reservation?: PlannedService;
   installed: InstalledPlugin[];
   openSetup: (id: string) => void;
@@ -392,12 +402,22 @@ function PluginCard({
     }
     if (await perform(action)) setReview(null);
   };
+  const Frame = inline ? "div" : "article";
   return (
-    <article className="integration-block plugin-card" aria-label={name}>
-      <Introduction
-        item={item}
-        previous={status === "Update" ? previous?.manifest.version : undefined}
-      />
+    <Frame
+      className={
+        inline ? "service-management" : "integration-block plugin-card"
+      }
+      aria-label={inline ? undefined : name}
+    >
+      {!inline && (
+        <Introduction
+          item={item}
+          previous={
+            status === "Update" ? previous?.manifest.version : undefined
+          }
+        />
+      )}
       {status === "Update" && (
         <p>
           <AdminStatus tone="success">Update available</AdminStatus>
@@ -484,7 +504,7 @@ function PluginCard({
         </div>
       ) : (
         <div className="integration-block__actions">
-          {canSetUp && (
+          {!inline && canSetUp && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
               <AdminIcon name="settings" />
               Connection settings
@@ -548,7 +568,7 @@ function PluginCard({
           )}
         </div>
       )}
-    </article>
+    </Frame>
   );
 }
 
@@ -584,12 +604,18 @@ export function PluginCards({ items, reservations, ...props }: CardListProps) {
   );
 }
 
-export function BrowsePlugins({ items, ...props }: CardListProps) {
+export function BrowsePlugins({
+  items,
+  initialCategory = "",
+  ...props
+}: CardListProps & { initialCategory?: string }) {
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("");
+  const [category, setCategory] = useState(initialCategory);
   const [publisher, setPublisher] = useState("");
-  const choices = Object.entries(categories).filter(([id]) =>
-    items.some((item) => description(item).category === id),
+  const choices = Object.entries(categories).filter(
+    ([id]) =>
+      initialCategory === id ||
+      items.some((item) => description(item).category === id),
   );
   const activeCategory = choices.some(([id]) => id === category)
     ? category

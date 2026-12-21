@@ -8,6 +8,7 @@ import type { SecretStore } from "../stores/secret-store.js";
 import type { DownloadProvider } from "./download-provider.js";
 import {
   type ExternalSubtitleSource,
+  type FilenameSubtitleSource,
   type MediaPlayback,
 } from "./media-playback.js";
 import type { ProviderFetch } from "./tmdb-api-client.js";
@@ -16,6 +17,7 @@ import type { ProviderFetch } from "./tmdb-api-client.js";
  * Marketplace packages cannot supply these factories.
  */
 export interface MediaService {
+  readonly filenameSubtitles?: FilenameSubtitleSource;
   readonly provider: MediaProvider;
   readonly downloads?: DownloadProvider;
   readonly playback?: MediaPlayback;
@@ -66,6 +68,9 @@ export function createBundledMediaServices(
     if (service.playback) playback.set(id, service.playback);
   }
   return {
+    webshareSubtitles: services.find(
+      (s) => s.provider.descriptor().id === "webshare",
+    )?.filenameSubtitles,
     providers: services.map((service) => service.provider),
     downloads: services.flatMap((service) =>
       service.downloads ? [service.downloads] : [],

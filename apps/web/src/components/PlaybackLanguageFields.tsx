@@ -105,9 +105,9 @@ export function PlaybackLanguageFields({
               Automatically find subtitles{" "}
               <InfoTip label="About automatically finding subtitles">
                 If the video lacks full subtitles in your chosen language, the
-                server can search connected services. Webshare receives the
-                title and year or episode for other sources, including local
-                files.
+                server can ask Webshare Subtitles and OpenSubtitles. Connected
+                services can receive the title, year or episode, even for local
+                files. OpenSubtitles also receives the requested language.
               </InfoTip>
             </span>
           </label>

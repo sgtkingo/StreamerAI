@@ -40,6 +40,8 @@ type TitleIdentity = {
 
 interface FilenameProvider {
   id: string;
+  /** Only this media service's file ids may be sent to the related-files API. */
+  mediaProviderId?: string;
   source: FilenameSubtitleSource;
 }
 
@@ -66,6 +68,8 @@ export interface MultiSourceSubtitleOptions {
   /** Resolve sibling-file subtitles only for the provider that issued this grant. */
   playbackFor?: MediaPlaybackLookup;
   filenameProviderFor?: (profileId: string) => FilenameProvider | undefined;
+  /** A metered lookup only after existing tracks and filename search miss. */
+  fallbackFor?: (profileId: string) => SubtitleProvider | undefined;
   preferencesFor?: (ticket: PlaybackTicketRecord) => {
     playback: PlaybackPreferences;
     titleLanguages?: TitleLanguages;
@@ -173,6 +177,8 @@ export class MultiSourceExternalSubtitleService {
       tracks: Map<string, Selection>;
       suggestions?: Promise<Selection[]>;
       lookup?: Promise<Selection[]>;
+      fallback: Map<MediaLanguage, Promise<Selection[]>>;
+      fallbackProvider?: SubtitleProvider;
     }
   >();
 
@@ -258,6 +264,7 @@ export class MultiSourceExternalSubtitleService {
     const ranked = rank([...unique.values()], desired);
     this.#selections.clear();
     this.#selections.set(ticket.grantId, {
+      fallback: new Map(),
       tracks: new Map(
         ranked.map((selection) => [selection.track.fileId, selection]),
       ),
@@ -279,44 +286,81 @@ export class MultiSourceExternalSubtitleService {
     const base = { externalSubtitleTracks: existing };
     const grant = this.#selections.get(ticket.grantId);
     const filename = ticket.sourceFilename;
-    if (!grant || !filename || signal?.aborted) return base;
-    const provider = this.#options.filenameProviderFor?.(ticket.profileId);
-    if (!provider) return base;
-    const { id, source } = provider;
-    const own = id === ticket.providerId;
-    const merged = new Map(grant.tracks);
+    if (!grant || signal?.aborted) return base;
+    const provider = filename
+      ? this.#options.filenameProviderFor?.(ticket.profileId)
+      : undefined;
+    const fallback = this.#options.fallbackFor?.(ticket.profileId);
+    if (!provider && !fallback) return base;
+    const own =
+      (provider?.mediaProviderId ?? provider?.id) === ticket.providerId;
+    const merged = new Map(
+      [...grant.tracks].filter(([, selection]) =>
+        selection.kind === "filename"
+          ? selection.source === provider?.source
+          : selection.kind !== "provider" ||
+            selection.provider !== grant.fallbackProvider ||
+            selection.provider === fallback,
+      ),
+    );
     const missing = () =>
       desired &&
       ![...merged.values()].some(({ track }) =>
         usableExternalSubtitle(track, desired),
       );
-    const active = () =>
-      !signal?.aborted &&
-      this.#options.filenameProviderFor?.(ticket.profileId)?.source === source;
-    const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS);
-    const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
-    if (own && (manual || missing())) {
-      grant.suggestions ??= this.#filenameMatches(ticket, provider, () =>
-        source.discover(ticket.variantId, filename, bounded, ticket.profileId),
-      );
-      for (const match of await grant.suggestions)
-        merged.set(match.track.fileId, match);
+    if (provider && filename) {
+      const { source } = provider;
+      const active = () =>
+        !signal?.aborted &&
+        this.#options.filenameProviderFor?.(ticket.profileId)?.source ===
+          source;
+      const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS);
+      const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
+      if (own && (manual || missing())) {
+        grant.suggestions ??= this.#filenameMatches(ticket, provider, () =>
+          source.discover(
+            ticket.variantId,
+            filename,
+            bounded,
+            ticket.profileId,
+          ),
+        );
+        for (const match of await grant.suggestions)
+          merged.set(match.track.fileId, match);
+      }
+      if (!active()) return base;
+      if (!bounded.aborted && (missing() || (manual && own && !merged.size))) {
+        grant.lookup ??= this.#filenameMatches(ticket, provider, () =>
+          source.discoverByFilename(filename, bounded, ticket.profileId),
+        );
+        for (const match of await grant.lookup)
+          merged.set(match.track.fileId, match);
+      }
+      if (!active()) return base;
     }
-    if (!active()) return base;
-    if (!bounded.aborted && (missing() || (manual && own && !merged.size))) {
-      grant.lookup ??= this.#filenameMatches(ticket, provider, () =>
-        source.discoverByFilename(filename, bounded, ticket.profileId),
-      );
-      for (const match of await grant.lookup)
-        merged.set(match.track.fileId, match);
+    if (fallback && desired && missing() && !signal?.aborted) {
+      const title = this.#options.titleForTicket(ticket);
+      if (title) {
+        const search =
+          grant.fallback.get(desired) ??
+          this.#searchProvider(fallback, ticket, title, signal, desired);
+        grant.fallbackProvider = fallback;
+        grant.fallback.set(desired, search);
+        const matches = await search;
+        if (
+          !signal?.aborted &&
+          this.#options.fallbackFor?.(ticket.profileId) === fallback
+        ) {
+          for (const match of matches) merged.set(match.track.fileId, match);
+        }
+      }
     }
-    if (!active()) return base;
     const ranked = rank([...merged.values()], desired);
     for (const selection of ranked)
       grant.tracks.set(selection.track.fileId, selection);
     const externalSubtitleTracks = ranked.map((selection) => selection.track);
     // At the manifest limit an audio switch may need to re-rank cached matches.
-    if (grant.lookup && ranked.length < MAX_TRACKS)
+    if (!fallback && grant.lookup && ranked.length < MAX_TRACKS)
       return { externalSubtitleTracks };
     return {
       externalSubtitleTracks,
@@ -326,7 +370,7 @@ export class MultiSourceExternalSubtitleService {
 
   async #filenameMatches(
     ticket: PlaybackTicketRecord,
-    { id, source }: FilenameProvider,
+    { id, mediaProviderId = id, source }: FilenameProvider,
     search: () => Promise<ExternalSubtitleTrack[]>,
   ): Promise<Selection[]> {
     try {
@@ -336,7 +380,10 @@ export class MultiSourceExternalSubtitleService {
         if (!parsed.success || !episodeMatches(parsed.data.filename, ticket))
           return [];
         const originalId = parsed.data.fileId;
-        if (id === ticket.providerId && originalId === ticket.variantId)
+        if (
+          mediaProviderId === ticket.providerId &&
+          originalId === ticket.variantId
+        )
           return [];
         const fileId = opaqueTrackId(ticket.grantId, id, originalId);
         return [

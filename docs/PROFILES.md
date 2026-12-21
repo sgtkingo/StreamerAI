@@ -29,8 +29,8 @@ preferences per viewer. The player prefers the configured primary audio,
 then secondary audio, then the first track. **Automatically find subtitles**
 uses the subtitle language assigned to the selected audio language. The
 player prefers complete embedded text, then a reliable external match.
-If the language is missing, a connected Webshare account can look up
-subtitles even for local media. See [what is sent](PLAYER.md#external-subtitles).
+If the language is missing, Webshare Subtitles and OpenSubtitles can look up
+subtitles even for local media. Install and connect each subtitle service separately. See [what is sent](PLAYER.md#external-subtitles).
 Preferences saves genres and a free-form taste prompt.
 
 Open **Audio & subtitles** on a movie or series to change either choice for

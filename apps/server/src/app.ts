@@ -101,6 +101,7 @@ import { EnvironmentWeatherService } from "./services/environment-weather.js";
 import { StreamerCore } from "./services/streamer-core.js";
 import { LocalMediaLibrary } from "./services/local-media-library.js";
 import { OfflineDownloadManager } from "./services/offline-download-manager.js";
+import { OpenSubtitles } from "./integrations/open-subtitles.js";
 import { MultiSourceExternalSubtitleService } from "./services/multi-source-subtitle-service.js";
 import type { StreamerContentProvider } from "./services/content-provider.js";
 import {
@@ -384,6 +385,8 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     stores.integrationStateStore,
     new Set([
       "tmdb",
+      "opensubtitles",
+      ...(mediaServices.webshareSubtitles ? ["webshare-subtitles"] : []),
       ...mediaServices.providers.map((provider) => provider.descriptor().id),
     ]),
     () =>
@@ -409,7 +412,6 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     return {
       ...policy,
       siblingSubtitles: undefined,
-      filenameSubtitles: undefined,
     };
   };
   const metadata = new AdapterRegistry("metadata", [
@@ -901,6 +903,17 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     prepare: (packages) => runtime.prepare(packages),
   });
   registerPluginRoutes(app, plugins, canManageServices, bundled);
+  const openSubtitles = new OpenSubtitles(
+    options.providerFetch ?? defaultProviderFetch(),
+    stores.secretStore,
+    now,
+    () => bundled.lifetime("opensubtitles"),
+  );
+  openSubtitles.register(
+    app,
+    stores.integrationStateStore,
+    (id) => database.profiles.get(id) !== null,
+  );
   if (environment !== "test") plugins.start();
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),
@@ -1377,13 +1390,21 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     new MultiSourceExternalSubtitleService({
       playbackFor,
       filenameProviderFor: (profileId) => {
-        const id = "webshare";
-        const source = playbackFor(id)?.filenameSubtitles;
+        const source = mediaServices.webshareSubtitles;
         return source &&
-          stores.integrationStateStore.isConfigured(id, profileId)
-          ? { id, source }
+          bundled.available("webshare-subtitles") &&
+          stores.integrationStateStore.isConfigured(
+            "webshare-subtitles",
+            profileId,
+          )
+          ? { id: "webshare-subtitles", mediaProviderId: "webshare", source }
           : undefined;
       },
+      fallbackFor: (profileId) =>
+        bundled.available("opensubtitles") &&
+        stores.integrationStateStore.isConfigured("opensubtitles", profileId)
+          ? openSubtitles
+          : undefined,
       preferencesFor: (ticket) => {
         const profile = database.profiles.get(ticket.profileId);
         return {

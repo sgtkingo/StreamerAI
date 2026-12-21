@@ -1,8 +1,11 @@
 # Titulky pro konkrétní verzi filmu nebo epizody
 
-První verze dohledává chybějící textové titulky přes připojený Webshare.
-Další poskytovatelé, překlad a přepis zvuku jsou návrh. Tato změna neinstaluje
-modely, nespouští přepis a neposílá text titulků ani zvuk překladové službě.
+V **Settings → Services → Subtitle sources → Add More** lze nainstalovat
+**Webshare Subtitles** a **OpenSubtitles**. Každý doplněk má vlastní připojení.
+Přihlášení ke zdroji videí Webshare se pro titulky nepřebírá. Po instalaci
+se k titulkům Webshare přihlaste zvlášť. Pro OpenSubtitles zadejte
+[klíč aplikace](https://www.opensubtitles.com/en/consumers). Překlad
+a přepis jsme vyzkoušeli samostatně na Showracku.
 
 ## Současný průchod přehrávačem
 
@@ -17,7 +20,8 @@ modely, nespouští přepis a neposílá text titulků ani zvuk překladové slu
    možností jsou dostupné externí stopy včetně nainstalovaných doplňků.
    Samotná vynucená stopa může obsahovat jen nápisy. Pokud chybí celé dialogy,
    [služba pro externí titulky](../apps/server/src/services/multi-source-subtitle-service.ts)
-   zkusí připojený Webshare. Kontrola dostupnosti na dlaždici hledání nespouští.
+   zkusí Webshare Subtitles a poté OpenSubtitles, pokud jazyk stále chybí.
+   Chybějící nebo odpojenou službu přeskočí. Náhled na dlaždici hledání nespouští.
 3. [Adaptér Webshare](../apps/server/src/media-drivers/external-subtitle-service.ts)
    u vlastního videa nejprve zkusí skupinu `subtitles` z `similar_files`.
    Když vhodnou stopu nenajde, použije `search` bez omezení na video,
@@ -31,7 +35,12 @@ modely, nespouští přepis a neposílá text titulků ani zvuk překladové slu
    Jazyk se odvozuje z přípon jako `.cz.srt`, `.ces.ass` nebo `.sk.vtt`.
    Soubor bez určeného jazyka lze vybrat ručně. Název sám nezaručuje stejný
    střih ani přesné časování.
-5. Klient dostane ID platné pro dané přehrávání. Až při čtení prvního okna
+5. [OpenSubtitles](../apps/server/src/integrations/open-subtitles.ts) hledá podle
+   názvu z katalogu, jazyka a roku filmu nebo čísla řady a dílu. Název souboru
+   porovnává server lokálně. Pro automatické zapnutí se musí shodovat označení
+   vydání nebo souboru. Jiný střih je možné zvolit ručně. Výsledky hledání se
+   v rámci přehrávání sdílejí po jazycích.
+6. Klient dostane ID platné pro dané přehrávání. Až při čtení prvního okna
    se ověří připojení a omezení souboru, stáhne se nejvýše 5 MiB a titulky
    se převedou na časované úseky. Další okna používají paměťovou cache.
    Podrobnosti jsou v [popisu přehrávače](PLAYER.md#external-subtitles).
@@ -43,28 +52,105 @@ modely, nespouští přepis a neposílá text titulků ani zvuk překladové slu
 Autorizované stažení, dekódování, vazbu na přehrávání a opakované čtení
 ověřují testy s náhradními odpověďmi. Z tohoto vzorku nelze odvodit pokrytí katalogu.
 
-## Další zdroje
+## Poskytovatelé a rozsah ověření
 
 | Služba | Co lze ověřit | Doporučený postup |
 | --- | --- | --- |
-| OpenSubtitles.com | [Oficiální příklad REST API](https://blog.opensubtitles.com/opensubtitles/how-to-build-a-movie-subtitle-finder-cli-with-python-and-the-opensubtitles-api) popisuje klíč aplikace, identifikaci klienta, dotaz podle jazyka, čísla dílu a otisku videa i kvóty stahování. | Nejvhodnější další adaptér pro již existující `SubtitleProvider`. Zaregistrovat aplikaci, klíč uložit do serverového trezoru. Přes `GET /subtitles` hledat podle stabilního ID, pokud je k dispozici, jinak podle názvu, roku a epizody. Ověřit verzi vydání. `POST /download` s `file_id` volat až po výběru. Krátkodobý odkaz i token držet na serveru. Respektovat zbývající kvótu a při 429 pozastavit dotazy. |
+| OpenSubtitles.com | [Oficiální příklad REST API](https://blog.opensubtitles.com/opensubtitles/how-to-build-a-movie-subtitle-finder-cli-with-python-and-the-opensubtitles-api) popisuje klíč aplikace, identifikaci klienta, parametry hledání a limity stahování. | Klíč se ověřuje přes `GET /subtitles`. Používáme klíč aplikace bez přihlášení uživatele. `POST /download` s `file_id` se volá až při čtení stopy. Odkaz zůstane na serveru. Po HTTP 429 se požadavky dočasně pozastaví. |
 | Titulky.com | [Pravidla přístupu](https://www.titulky.com/precti-si-FAQ-napovedu-3) omezují automatizaci na podporované nástroje. [Prémiové funkce](https://www.titulky.com/precti-si-vip-napovedu-1) zmiňují Kodi a vlastní doplněk pro Stremio. | Podporu StreamerAI ani veřejné rozhraní pro něj se nepodařilo potvrdit. Nejdříve ověřit u provozovatele povolený způsob připojení, autentizaci, limity a podmínky ukládání. Do té doby ponechat možnost ručního načtení souboru. |
 
-Při pilotu OpenSubtitles použít několik verzí stejného filmu a sousední díly seriálu.
-Změřit, kolik správných českých a slovenských stop přibude po neúspěchu Webshare
-a kolik stažení připadne na jeden použitelný výsledek. Otisk počítat jen tam,
-kde lze přečíst potřebné rozsahy bez stažení celého videa. Přístup k oběma
-službám byl posouzen podle dokumentace, bez testu s přihlašovacími údaji.
+Bez klíče vrátil živý seznam jazyků OpenSubtitles HTTP 200, ale hledání
+HTTP 403. Úspěšné připojení a stažení jsme ověřili pomocí simulovaných
+odpovědí. S platným klíčem zbývá ověřit limity a pokrytí českých a slovenských
+stop u různých vydání stejného filmu a sousedních dílů seriálu.
+
+## Experimenty na Showracku 21. 12. 2026
+
+[Samostatný skript](../scripts/experiments/subtitles.py) používá 12 původních
+anglických replik o cestě na nádraží. Překladače dostaly stejný výchozí text.
+Pro přepis vznikla nahrávka dvou syntetických hlasů Microsoft David a Zira
+s pauzami. Nepoužili jsme video ani titulky z knihovny. Žádná z těchto úloh se
+nespouští při přehrávání. Oba dočasné kontejnery Lingarr byly po měření odstraněny.
+
+### Překlad do češtiny
+
+| Cesta | Podmínky | Čas na 12 replik |
+| --- | --- | ---: |
+| Ollama, Qwen3.5 4B | RTX 4090, první dávka včetně 13,70 s načítání | 15,47 s |
+| Ollama, Qwen3.5 4B | Model v paměti, jedna dávka | 1,54 s |
+| Ollama, Qwen3.5 4B | Model v paměti, tři dávky po čtyřech | 1,72 s |
+| Lingarr 1.5.0, stejný model 4B | Dávka 12, výchozí parametry generování | 57,81 s |
+| Lingarr 1.5.0, stejný model 4B | Dávka 12, vypnuté uvažování a teplota 0 | 2,44 s |
+| Ollama, Qwen3.8 27B | Pouze CPU, čtyři vlákna, včetně 55,13 s načítání | 141,19 s |
+
+Všechny dokončené varianty zachovaly 12 neprázdných položek ve správném pořadí.
+Časy zůstaly mimo model. Přímé volání Ollama 0.40.19 používalo `/api/chat`,
+schéma JSON, `think=false` a teplotu 0. Lingarr přes lokální rozhraní
+LocalAI volal [kompatibilní rozhraní Ollama](https://docs.ollama.com/api/openai-compatibility)
+přes pomocný proces mezi WSL a Windows. Ve druhém měření tento proces doplnil
+`reasoning_effort=none` a `temperature=0`. Liší se pokyny pro překlad i síťová
+cesta. Rozdíl časů proto nelze připsat čistě režii Lingarr. Původní pokus po
+jedné větě jsme po 240 sekundách ukončili u sedmé repliky. Odpovědi z cache
+Lingarr za 13 a 30 ms do srovnání nezahrnujeme. Větší model běžel na CPU kvůli
+obsazené grafické kartě. DeepL jsme nevolali.
+
+Věta „Then why is it ticking?“ uzavírá dialog o podezřelé krabici. Přímý 4B
+model ji přeložil „Potom proč tichne?“, rychlá dávka přes Lingarr „Pak proč
+bouchá?“. Model 27B zachoval pointu „Tak proč to tiká?“, ale chyboval ve shodě
+„Pomůžeš mi s tím krabicí?“. Jediná scéna nestačí k hodnocení kvality češtiny.
+Pro další test dává smysl vlastní řízení nad Ollama s krátkými dávkami,
+kontextem scény a kontrolou významu. Automatické zapnutí 4B modelu zatím
+nedoporučujeme. Lingarr lze nabídnout uživatelům, kteří ho už provozují.
+
+### Přepis anglického zvuku
+
+Zvuk má 39,01 s a obsahuje 80 slov. Obě varianty běžely na CPU se čtyřmi
+vlákny a načetly model z disku. Poměr času zpracování k délce zvuku označujeme
+RTF. Pro whisper.cpp měříme celý běh CLI včetně otevření WAV. U faster-whisper
+začíná měření nad dekódovaným PCM před vytvořením modelu. Časy nezahrnují
+syntézu hlasu ani stahování modelů.
+
+| Nástroj a model | Čas | RTF | Chyby slov | Medián / maximum odchylky začátku |
+| --- | ---: | ---: | ---: | ---: |
+| whisper.cpp 1.8.3, `ggml-small-q5_1.bin` | 13,38 s | 0,343 | 0 z 80 | 200 / 1 000 ms |
+| faster-whisper 1.2.1, small INT8, CTranslate2 4.9.4 | 5,84 s | 0,150 | 0 z 80 | 205 / 285 ms |
+
+Oba nástroje vrátily 15 úseků. Po odstranění interpunkce a rozdílů ve velikosti
+písmen byla chybovost slov nulová. Porovnali jsme 12 začátků se stejnou pozicí
+prvního slova. Referencí je začátek vloženého zvukového klipu, který může
+obsahovat ticho před řečí. U skutečných filmů očekáváme těžší podmínky.
+Na tomto vzorku byl faster-whisper 2,29× rychlejší. Pro první integraci
+doporučujeme využít distribuované whisper.cpp a před volbou dalšího procesu
+ověřit delší úseky s hudbou, ruchy a souběžným překódováním.
+
+### Opakování měření
+
+Skript zapisuje WAV a JSON do aktuální složky. Pro každý pokus použít vlastní
+pracovní adresář. Na Showracku zůstaly výstupy v `~/StreamerAI-subtitles-20261221`.
+
+- `python subtitles.py translate` používá lokální Ollama na portu 11434 a
+  `qwen3.5:4b`. Pro větší variantu nastavit `PILOT_MODEL=qwen3.8:27b` a
+  `PILOT_CPU=1`. Zvlášť vyhodnotit čas načtení uložený v odpovědi.
+- `python subtitles.py lingarr` volá [HTTP API](https://lingarr.com/developers/http-api.html)
+  připravené lokální testovací instance na portu 19876. Použít čistou cache,
+  dávkování do 12 řádků a pouze místní model. Skript nemění nastavení služby.
+- `python subtitles.py speech` potřebuje Windows s oběma hlasy, CLI ve
+  `whisper/Release/whisper-cli.exe` a vícejazyčný model pod názvem `small.bin`.
+  Použili jsme stejné verze a ověřené součty jako [distribuce](../scripts/distribution/speech-runtime.mjs)
+  a [správce modelů](../apps/server/src/services/speech.ts). Do samostatného
+  prostředí Pythonu patří `faster-whisper==1.2.1`, `ctranslate2==4.9.4`, NumPy a
+  místní kopie [Systran/faster-whisper-small](https://huggingface.co/Systran/faster-whisper-small)
+  v adresáři `faster-small`. Vstup je mono PCM 16 kHz, 16 bitů.
 
 ## Fáze 2 – překlad existujících titulků
 
 **Doporučení pro první prototyp** je vlastní malá služba nad existujícími
 časovanými úseky a lokální inferencí. Uživatel tak může začít se stávajícím
-serverem. Stejnou sadu ukázek porovnat s Lingarr a jednou externí službou.
+serverem. Pro další srovnání přidat delší dialogy s více postavami.
 
 | Varianta | Přínos | Co ověřit před nasazením |
 | --- | --- | --- |
-| Vlastní řízení překladu nad lokálním modelem | [Ollama](https://docs.ollama.com/capabilities/structured-outputs) i [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md) umějí omezit strukturu odpovědi. Lze využít [stávající instalaci](INFERENCE.md) a samostatný požadavek bez historie chatu či nástrojů. | Na instalované verzi ověřit podporu schématu. Vyzkoušet stávající 4B model, změřit rychlost, konzistenci oslovení a souběh s přehráváním. Výsledky hledání filmů nevypovídají o kvalitě překladu. |
+| Vlastní řízení překladu nad lokálním modelem | [Ollama](https://docs.ollama.com/capabilities/structured-outputs) i [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/grammars/README.md) umějí omezit strukturu odpovědi. Lze využít [stávající instalaci](INFERENCE.md) a samostatný požadavek bez historie chatu či nástrojů. | Na delší ukázce změřit konzistenci oslovení a souběh s přehráváním. Výsledky hledání filmů nevypovídají o kvalitě překladu. |
 | [Lingarr](https://github.com/lingarr-translate/lingarr) jako volitelná samostatná služba | Nabízí lokální i vzdálené překladače. [HTTP API](https://lingarr.com/developers/http-api.html) umožňuje předat dávku textů přes `POST /api/Translate/content` bez připojení adresáře s filmy. | Ověřit mapování vrácených řádků, chování při zrušení, ukládání obsahu a provoz dalšího procesu na Windows i v Dockeru. |
 | Externí překlad | [DeepL API](https://developers.deepl.com/api-reference/translate/request-translation) přijímá pole textů a [kontext okolních vět](https://developers.deepl.com/docs/learning-how-tos/examples-and-guides/how-to-use-context-parameter). Alternativou je vzdálený jazykový model se stejnou kontrolou výsledku jako u lokální inference. | Pouze po výslovném zapnutí pro daného poskytovatele. Předem odhadnout objem a cenu, nastavit rozpočet, časový limit a pravidla uchování dat. Z lokální chyby automaticky nepřecházet do cloudu. |
 
@@ -97,7 +183,7 @@ slovenštiny případně provede fáze 2.
 | Řešení | Doporučené využití |
 | --- | --- |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | První lokální prototyp. StreamerAI již [distribuuje whisper-cli](../scripts/distribution/speech-runtime.mjs) a umí ověřit vícejazyčný model. [CLI podporuje JSON, SRT i VTT](https://github.com/ggml-org/whisper.cpp/blob/master/examples/cli/README.md). Pro časování použít JSON. Detekce řeči vyžaduje samostatný model VAD. |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Porovnat na serveru s GPU nebo CPU v režimu INT8. Podporuje časy slov a filtr detekce řeči. Pro běh ve zvláštním procesu lze vyzkoušet [Whisper ASR Webservice](https://ahmetoner.com/whisper-asr-webservice/endpoints/) s `POST /asr?task=transcribe&output=json`. Náklady navíc tvoří služba, model a kompatibilita ovladačů. |
+| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Po testu CPU INT8 porovnat na serveru s GPU. Podporuje časy slov a filtr detekce řeči. Pro běh ve zvláštním procesu lze vyzkoušet [Whisper ASR Webservice](https://ahmetoner.com/whisper-asr-webservice/endpoints/) s `POST /asr?task=transcribe&output=json`. Náklady navíc tvoří služba, model a kompatibilita ovladačů. |
 
 [Hlasové vyhledávání](../apps/server/src/services/speech.ts) dnes přijímá nejvýše
 30 sekund zvuku a vrací prostý text bez časů. Zachovat jeho limit. Znovu použít
@@ -124,7 +210,7 @@ zrušit nepotřebnou práci. Výsledek bez stabilního ID média ponechat jen po
 přehrávání. Nesdílet mezi účty. Neukládat repliky, zvuk ani přístupové údaje do
 logů či synchronizace. Trvalou cache zavést až po ověření podmínek zdroje.
 
-Pro pilot použít vlastní nebo povolené ukázky se známým přepisem a překladem.
+Pro další pilot použít povolené filmové ukázky se známým přepisem a překladem.
 Porovnat čas do prvních titulků, předstih před videem, dopad na překódování,
 RAM, VRAM a cenu za hodinu. U překladu požadovat zachování všech ID a časů,
 ručně hodnotit význam, jména, tykání a vykání i rychlost čtení. U přepisu měřit

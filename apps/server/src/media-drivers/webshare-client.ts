@@ -121,6 +121,7 @@ export interface WebshareClientOptions {
   baseUrl?: string;
   timeoutMs?: number;
   profileId?: string;
+  credentialKey?: string;
 }
 
 function defaultProviderFetch(
@@ -284,6 +285,7 @@ export class WebshareClient {
   readonly #baseUrl: string;
   readonly #timeoutMs: number;
   readonly #profileId: string;
+  readonly #credentialKey: string;
 
   constructor(options: WebshareClientOptions) {
     this.#secretStore = options.secretStore;
@@ -293,6 +295,7 @@ export class WebshareClient {
     );
     this.#timeoutMs = options.timeoutMs ?? 8_000;
     this.#profileId = options.profileId ?? "default";
+    this.#credentialKey = options.credentialKey ?? WEBSHARE_WST_SECRET_KEY;
   }
 
   forProfile(profileId: string): WebshareClient {
@@ -301,13 +304,14 @@ export class WebshareClient {
       fetch: this.#fetch,
       baseUrl: this.#baseUrl,
       timeoutMs: this.#timeoutMs,
+      credentialKey: this.#credentialKey,
       profileId,
     });
   }
 
   hasCredential(): Promise<boolean> {
     return this.#secretStore.has(
-      profileSecretKey(this.#profileId, WEBSHARE_WST_SECRET_KEY),
+      profileSecretKey(this.#profileId, this.#credentialKey),
     );
   }
 
@@ -643,7 +647,7 @@ export class WebshareClient {
   ): Promise<string> {
     const token = sendStoredCredential
       ? await this.#secretStore.get(
-          profileSecretKey(this.#profileId, WEBSHARE_WST_SECRET_KEY),
+          profileSecretKey(this.#profileId, this.#credentialKey),
         )
       : undefined;
     if (requireAuthentication && token === undefined) {

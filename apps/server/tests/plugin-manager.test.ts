@@ -207,7 +207,7 @@ describe("owner-installed packages", () => {
 });
 
 describe("official service reservations", () => {
-  const reserve = { action: "reserve", id: "opensubtitles" };
+  const reserve = { action: "reserve", id: "titulky-com" };
   const pending = { id: reserve.id, reserved: true, released: false };
 
   it("fulfills trusted server bundles once when a new server version ships them", async () => {
@@ -239,7 +239,6 @@ describe("official service reservations", () => {
     expect(manager.snapshot().planned.map((item) => item.id)).toEqual([
       "imdb",
       "csfd",
-      "opensubtitles",
       "titulky-com",
       "brave-search",
       "google-search",

@@ -155,6 +155,8 @@ it.each(["webshare", "hellspy"] as const)(
         "ftps",
         "sftp",
         "nas",
+        "webshare-subtitles",
+        "opensubtitles",
       ]);
       expect(listing.available).toHaveLength(1);
       expect(

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   INTEGRATION_DESCRIPTORS,
   NETWORK_STORAGE_IDS,
+  SUBTITLE_SERVICE_IDS,
 } from "@streamer-ai/contracts";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import type { MediaServiceAdapter } from "@streamer-ai/sdk";
@@ -10,6 +11,8 @@ import {
   accountSecretKey,
   HELLSPY_SESSION_SECRET_KEY,
   WEBSHARE_WST_SECRET_KEY,
+  OPENSUBTITLES_SECRET_KEY,
+  WEBSHARE_SUBTITLES_SECRET_KEY,
 } from "../stores/account-integrations.js";
 import type { SecretStore } from "../stores/secret-store.js";
 import { TMDB_READ_TOKEN_SECRET_KEY } from "../integrations/tmdb-client.js";
@@ -17,12 +20,20 @@ import { SERVER_VERSION } from "../version.js";
 import { PluginError } from "./manager.js";
 
 const key = "server.plugins.removed-bundles.v1";
-const networkKey = "server.plugins.installed-network.v1";
-const networkIds = new Set<string>(NETWORK_STORAGE_IDS);
+const optionalKeys = new Map<string, string>([
+  ...NETWORK_STORAGE_IDS.map(
+    (id) => [id, "server.plugins.installed-network.v1"] as const,
+  ),
+  ...SUBTITLE_SERVICE_IDS.map(
+    (id) => [id, "server.plugins.installed-subtitles.v1"] as const,
+  ),
+]);
 const mediaIds = new Set(["webshare", "hellspy"]);
 const credentialKeys = new Map([
   ["tmdb", TMDB_READ_TOKEN_SECRET_KEY],
   ["webshare", WEBSHARE_WST_SECRET_KEY],
+  ["webshare-subtitles", WEBSHARE_SUBTITLES_SECRET_KEY],
+  ["opensubtitles", OPENSUBTITLES_SECRET_KEY],
   ["hellspy", HELLSPY_SESSION_SECRET_KEY],
   ...NETWORK_STORAGE_IDS.map((id) => [id, "storage." + id] as const),
 ]);
@@ -40,7 +51,7 @@ const definitions = [
     name: "Cloud Sync",
   },
   { id: "tmdb", publisher: "official", preinstalled: false, name: "TMDB" },
-  ...NETWORK_STORAGE_IDS.map((id) => ({
+  ...[...NETWORK_STORAGE_IDS, ...SUBTITLE_SERVICE_IDS].map((id) => ({
     id,
     publisher: "official" as const,
     preinstalled: false as const,
@@ -85,9 +96,10 @@ export class BundledServices {
       (service) => service.preinstalled || providers.has(service.id),
     );
     const saved = db.settings.get<string[]>(key);
-    const installed = db.settings.get<string[]>(networkKey);
     for (const service of this.bundles) {
-      if (networkIds.has(service.id)) {
+      const storageKey = optionalKeys.get(service.id);
+      if (storageKey) {
+        const installed = db.settings.get<string[]>(storageKey);
         if (!Array.isArray(installed) || !installed.includes(service.id))
           this.removed.add(service.id);
         continue;
@@ -154,7 +166,7 @@ export class BundledServices {
     return this.available(id) && (this.media.get(id)?.siblingSubtitles ?? true);
   }
   available(id: string) {
-    if ((mediaIds.has(id) || networkIds.has(id)) && !this.providers.has(id))
+    if ((mediaIds.has(id) || optionalKeys.has(id)) && !this.providers.has(id))
       return false;
     if (this.supportsMedia(id) || this.retired.has(id))
       return !!this.media.get(id) || this.legacyConnected(id);
@@ -263,20 +275,20 @@ export class BundledServices {
     const next = new Set(this.removed);
     if (install) next.delete(id);
     else next.add(id);
-    if (networkIds.has(id))
-      this.db.settings.set(
-        networkKey,
-        NETWORK_STORAGE_IDS.filter(
-          (id) => this.providers.has(id) && !next.has(id),
-        ),
-      );
-    else
+    const storageKey = optionalKeys.get(id);
+    if (storageKey) {
+      const saved = this.db.settings.get<string[]>(storageKey);
+      const installed = new Set(Array.isArray(saved) ? saved : []);
+      if (install) installed.add(id);
+      else installed.delete(id);
+      this.db.settings.set(storageKey, [...installed]);
+    } else
       this.db.settings.set(
         key,
-        [...next].filter((id) => !networkIds.has(id)),
+        [...next].filter((id) => !optionalKeys.has(id)),
       );
     this.removed = next;
-    if (!install && (mediaIds.has(id) || networkIds.has(id))) this.stop(id);
+    if (!install && (mediaIds.has(id) || optionalKeys.has(id))) this.stop(id);
   }
   guard(app: FastifyInstance) {
     app.addHook("preHandler", async (request, reply) => {

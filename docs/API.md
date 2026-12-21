@@ -474,6 +474,23 @@ used only during the request to calculate Webshare's documented legacy
 allow-listed connection result as TMDB and never contain the password, digest,
 salt, WST or account identifier.
 
+## Optional subtitle connections
+
+Install each service from **Subtitle sources** first. All four routes accept
+an optional `profileId` in the POST body or DELETE query. Credentials belong
+to the household. Uninstalling a service removes its own credentials.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `POST` | `/integrations/webshare-subtitles/connect` | Verify `username` and `password` and save a dedicated subtitle session. |
+| `DELETE` | `/integrations/webshare-subtitles` | Disconnect subtitle lookup while preserving the Webshare video account. |
+| `POST` | `/integrations/opensubtitles/connect` | Verify a consumer API key in `token` with a search and store it in the server vault. |
+| `DELETE` | `/integrations/opensubtitles` | Forget the API key and disconnect OpenSubtitles. |
+
+OpenSubtitles setup returns 401 for a rejected key and 429 for a rate limit.
+The browser receives only the connection result. Downloads use the existing
+[grant-scoped subtitle window](PLAYER.md#external-subtitles).
+
 ## Integration preparation boundaries
 
 - `POST /inference/detect` runs the bounded Ollama version, installed-model,

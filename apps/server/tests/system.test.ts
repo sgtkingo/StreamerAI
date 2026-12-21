@@ -259,8 +259,15 @@ describe("system API", () => {
     });
     const integrationBody = integrations.json();
     expect(integrationBody.persistence).toBe("memory");
-    expect(integrationBody.items).toHaveLength(13);
-    for (const id of ["ftp", "ftps", "sftp", "nas"])
+    expect(integrationBody.items).toHaveLength(12);
+    for (const id of [
+      "ftp",
+      "ftps",
+      "sftp",
+      "nas",
+      "opensubtitles",
+      "webshare-subtitles",
+    ])
       expect(integrationBody.items).not.toContainEqual(
         expect.objectContaining({ id }),
       );
@@ -334,12 +341,12 @@ describe("system API", () => {
     const instance = app();
     const selected = await instance.inject({
       method: "PUT",
-      url: "/api/v1/integrations/opensubtitles/selection",
+      url: "/api/v1/integrations/titulky-com/selection",
       payload: { selected: true },
     });
     expect(selected.statusCode).toBe(200);
     expect(selected.json()).toMatchObject({
-      id: "opensubtitles",
+      id: "titulky-com",
       planned: true,
       selected: true,
       configured: false,
@@ -351,7 +358,7 @@ describe("system API", () => {
     expect(
       catalog
         .json()
-        .items.find((item: { id: string }) => item.id === "opensubtitles"),
+        .items.find((item: { id: string }) => item.id === "titulky-com"),
     ).toMatchObject({ selected: true, configured: false });
 
     const rejected = await instance.inject({
@@ -363,7 +370,7 @@ describe("system API", () => {
 
     const deselected = await instance.inject({
       method: "PUT",
-      url: "/api/v1/integrations/opensubtitles/selection",
+      url: "/api/v1/integrations/titulky-com/selection",
       payload: { selected: false },
     });
     expect(deselected.json()).toMatchObject({

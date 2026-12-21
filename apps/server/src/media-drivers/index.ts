@@ -1,3 +1,4 @@
+import { WEBSHARE_SUBTITLES_SECRET_KEY } from "../stores/account-integrations.js";
 import { NETWORK_STORAGE_IDS } from "@streamer-ai/contracts";
 import { storageService } from "./network-storage.js";
 import { registerHellspyRoutes } from "./hellspy.js";
@@ -48,6 +49,11 @@ export const webshareService: MediaServiceFactory = ({
     timeoutMs: 8_000,
   };
   const client = new WebshareClient(settings);
+  const subtitleSettings = {
+    ...settings,
+    fetch: scopedFetch("webshare-subtitles", fetch, mediaSignal),
+    credentialKey: WEBSHARE_SUBTITLES_SECRET_KEY,
+  };
   return {
     provider: new WebshareMediaProvider({
       client,
@@ -58,22 +64,19 @@ export const webshareService: MediaServiceFactory = ({
       diagnostic,
     }),
     downloads: new WebshareDownloadProvider(client),
-    playback: websharePlayback(
-      externalSubtitleSource,
-      externalSubtitleSource
-        ? undefined
-        : new WebshareExternalSubtitleService(
-            client,
-            () => searchLimit?.("webshare") ?? 100,
-          ),
+    playback: websharePlayback(externalSubtitleSource),
+    filenameSubtitles: new WebshareExternalSubtitleService(
+      new WebshareClient(subtitleSettings),
     ),
-    registerRoutes: (app) =>
-      registerWebshareRoutes(app, {
-        ...settings,
-        integrationStateStore,
-        profileExists,
-        now,
-      }),
+    registerRoutes: (app) => {
+      const shared = { integrationStateStore, profileExists, now };
+      registerWebshareRoutes(app, { ...settings, ...shared });
+      registerWebshareRoutes(
+        app,
+        { ...subtitleSettings, ...shared },
+        "webshare-subtitles",
+      );
+    },
   };
 };
 

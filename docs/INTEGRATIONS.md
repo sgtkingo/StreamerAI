@@ -302,7 +302,7 @@ these permissions. See [migration and deployment](MODULAR_SERVICES_PLAN.md).
    data format.
 7. Document upstream terms, attribution, API authorization, cache limits,
    permissions and privacy in the connector's own README. A placeholder for
-   ČSFD, OpenSubtitles, or Titulky.com is not an assertion that
+   ČSFD or Titulky.com is not an assertion that
    an approved API or reliable playback path exists.
 
 Keep source-specific protocol code, retries and transformations inside the
@@ -311,14 +311,13 @@ selection, canonical identity, Library, and user-visible fallback behavior.
 
 ### Current boundary and remaining identity work
 
-TMDB metadata and Webshare media are the working built-in source adapters.
-Planned integrations shown during setup are placeholders until an adapter,
-verified connection flow, and source-specific tests are merged. Playback
-aggregates registered subtitle adapters and can [look up missing languages
-through Webshare](PLAYER.md#external-subtitles) for other media sources.
-It fetches the selected file through the grant and window API. OpenSubtitles
-and Titulky.com remain placeholders. See the [provider assessment and
-translation proposal](SUBTITLES_PLAN.md).
+Playback aggregates registered subtitle adapters and can [look up missing
+languages](PLAYER.md#external-subtitles) through two optional services.
+**Webshare Subtitles** uses a dedicated session independent of the Webshare
+stream source. **OpenSubtitles** uses a [consumer API key](https://www.opensubtitles.com/en/consumers)
+and works with or without Webshare. Both credentials use the household vault
+and encrypted backup. Install state belongs to the server. Titulky.com remains
+planned. See the [provider assessment and pilot results](SUBTITLES_PLAN.md).
 
 During one search, the coordinator can group equivalent metadata candidates
 and try another provider when validation fails. Across searches, the current
@@ -387,7 +386,7 @@ try {
 
 ### Planned choices in onboarding and Settings
 
-The built-in IMDb, ČSFD, OpenSubtitles, Titulky.com, Google Search,
+The built-in IMDb, ČSFD, Titulky.com, Google Search,
 and Google Drive entries have
 `planned: true` in the integration catalog. Onboarding and Settings can persist
 a user's interest through
@@ -400,11 +399,11 @@ participate in search, subtitle lookup, or playback.
 The shared integration manager is used in onboarding Connections and Settings
 05 / Integrations. It groups the catalogue by purpose. Onboarding begins with
 empty database, stream, and subtitle slots; each slot opens the available
-providers in that group. Each group has its own **Add more** control, which
-opens that group's available providers directly beneath its cards. Existing
-connections appear as individual cards with their current state. TMDB and
-Webshare cards support credential setup, credential replacement, and a
-confirmed disconnect. Planned entries can be selected and removed, but their
+providers in that group. In Settings, installed add-ons appear in their own
+categories alongside connection and package controls. Under each group,
+**Add More** opens Marketplace with that category selected. The filter can
+be cleared to see the full catalog. Connected services provide credential
+setup, credential replacement and a confirmed disconnect. Planned entries can be selected and removed, but their
 cards explicitly say they cannot connect yet. A newly registered provider
 needs its own setup flow before the generic catalogue can offer connection
 controls for it.

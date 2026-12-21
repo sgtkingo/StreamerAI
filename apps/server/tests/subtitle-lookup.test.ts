@@ -8,7 +8,13 @@ import { createApp } from "../src/app.js";
 import { InMemoryPlaybackTicketStore } from "../src/services/playback-ticket-store.js";
 import { NonPersistentMemoryIntegrationStateStore } from "../src/stores/integration-state-store.js";
 import { NonPersistentMemorySecretStore } from "../src/stores/secret-store.js";
-import { WEBSHARE_WST_SECRET_KEY } from "../src/stores/account-integrations.js";
+import { PreviewContentProvider } from "../src/index.js";
+import {
+  accountSecretKey,
+  OPENSUBTITLES_SECRET_KEY,
+  WEBSHARE_WST_SECRET_KEY,
+  WEBSHARE_SUBTITLES_SECRET_KEY,
+} from "../src/stores/account-integrations.js";
 import type { ProviderFetch } from "../src/integrations/tmdb-api-client.js";
 
 const audio = {
@@ -36,18 +42,21 @@ afterEach(async () => {
   for (const cleanup of close.splice(0)) await cleanup();
 });
 
-async function setup() {
+async function setup(installWebshare = true) {
   const database = openStreamerDatabase({ filename: ":memory:" });
   const tickets = new InMemoryPlaybackTicketStore();
   const state = new NonPersistentMemoryIntegrationStateStore();
   const secrets = new NonPersistentMemorySecretStore();
   await state.set({
-    integrationId: "webshare",
+    integrationId: installWebshare ? "webshare-subtitles" : "webshare",
     configured: true,
     status: "connected",
     updatedAt: new Date().toISOString(),
   });
-  await secrets.set(WEBSHARE_WST_SECRET_KEY, "private-wst");
+  await secrets.set(
+    installWebshare ? WEBSHARE_SUBTITLES_SECRET_KEY : WEBSHARE_WST_SECRET_KEY,
+    "private-wst",
+  );
   const fetch = vi.fn<ProviderFetch>(async (url) => {
     const xml = (body: string) =>
       new Response(`<response><status>OK</status>${body}</response>`);
@@ -102,6 +111,37 @@ async function setup() {
     database.close();
   });
   await app.ready();
+  const catalog = (await app.inject("/api/v1/plugins")).json();
+  const bundle = async (id: string, install = true) => {
+    const service = catalog.bundled.find((s: { id: string }) => s.id === id);
+    const change = await app.inject({
+      method: "POST",
+      url: "/api/v1/plugins/actions",
+      payload: {
+        action: install ? "install-bundled" : "uninstall-bundled",
+        id,
+        version: service.version,
+      },
+    });
+    expect(change.statusCode).toBe(200);
+  };
+  if (installWebshare) await bundle("webshare-subtitles");
+  const connect = () =>
+    app.inject({
+      method: "POST",
+      url: "/api/v1/integrations/opensubtitles/connect",
+      payload: { token: "test-secret-key" },
+    });
+  const enableOpen = async (kind: "movie" | "series" = "movie") => {
+    await bundle("opensubtitles");
+    fetch.mockResolvedValueOnce(Response.json({ data: [] }));
+    expect((await connect()).statusCode).toBe(200);
+    fetch.mockClear();
+    const title = new PreviewContentProvider()
+      .bootstrapTitles()
+      .find((item) => item.kind === kind)!;
+    database.titles.upsert({ ...title, id: "film", title: "Film", year: 2020 });
+  };
   const set = (
     playback: Partial<PlaybackPreferences>,
     subtitles: string | null = null,
@@ -114,8 +154,13 @@ async function setup() {
     });
   set({ autoFindSubtitles: true });
   let id = 0;
-  const grant = (providerId = "webshare", sourceFilename = "Film.2020.mkv") =>
+  const grant = (
+    providerId = "webshare",
+    sourceFilename = "Film.2020.mkv",
+    episode?: { seasonNumber: number; episodeNumber: number },
+  ) =>
     tickets.issue({
+      ...episode,
       grantId: `lookup-${++id}`,
       profileId: "default",
       providerId,
@@ -129,8 +174,275 @@ async function setup() {
           : "https://media.example/private",
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
     });
-  return { app, set, grant, info, probe, fetch, state };
+  return {
+    app,
+    set,
+    grant,
+    info,
+    probe,
+    database,
+    fetch,
+    state,
+    bundle,
+    secrets,
+    connect,
+    enableOpen,
+  };
 }
+
+function result(
+  language = "cs",
+  release = "Film.2020",
+  year = 2020,
+  fileId = 9876543,
+) {
+  return {
+    attributes: {
+      language,
+      release,
+      feature_details: { title: "Film", year },
+      files: [{ file_id: fileId, file_name: release + ".srt" }],
+    },
+  };
+}
+const apiRoot = "https://api.opensubtitles.com/api/v1/";
+
+describe("optional subtitle services", () => {
+  it("keeps subtitle and video accounts and their install states independent", async () => {
+    const { app, secrets, state, bundle, grant, fetch } = await setup(false);
+    const id = "webshare-subtitles";
+    const form = {
+      method: "POST" as const,
+      url: "/api/v1/integrations/" + id + "/connect",
+      payload: { username: "test", password: "only-for-login" },
+    };
+    expect((await app.inject(form)).statusCode).toBe(404);
+    expect(
+      (await app.inject(grant() + "/manifest")).json().externalSubtitleTracks,
+    ).toEqual([]);
+    expect(fetch).not.toHaveBeenCalled();
+    await bundle(id);
+    fetch
+      .mockResolvedValueOnce(
+        new Response(
+          "<response><status>OK</status><salt>salt</salt></response>",
+        ),
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          "<response><status>OK</status><token>subtitle-only</token></response>",
+        ),
+      );
+    const login = await app.inject(form);
+    expect(login.json()).toMatchObject({ ok: true, integrationId: id });
+    expect(login.body).not.toMatch(/subtitle-only|only-for-login/);
+    await bundle("webshare", false);
+    expect(
+      await secrets.has(accountSecretKey("local", WEBSHARE_WST_SECRET_KEY)),
+    ).toBe(false);
+    expect(state.isConfigured(id, "default")).toBe(true);
+    const lookup = await app.inject(grant("local-files") + "/manifest");
+    expect(lookup.json().externalSubtitleTracks[0].filename).toBe(subtitle);
+    expect(new URLSearchParams(fetch.mock.calls[2]![1].body).get("wst")).toBe(
+      "subtitle-only",
+    );
+    await bundle("webshare");
+    await secrets.set(
+      accountSecretKey("local", WEBSHARE_WST_SECRET_KEY),
+      "media-login",
+    );
+    await bundle(id, false);
+    expect(
+      await secrets.has(
+        accountSecretKey("local", WEBSHARE_SUBTITLES_SECRET_KEY),
+      ),
+    ).toBe(false);
+    expect(
+      await secrets.get(accountSecretKey("local", WEBSHARE_WST_SECRET_KEY)),
+    ).toBe("media-login");
+    expect(
+      (await app.inject(grant() + "/manifest")).json().externalSubtitleTracks,
+    ).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it("validates the key before saving it, hides it and removes it on uninstall", async () => {
+    const { app, secrets, bundle, fetch, connect } = await setup(false);
+    expect((await connect()).statusCode).toBe(404);
+    expect(fetch).not.toHaveBeenCalled();
+    await bundle("opensubtitles");
+    fetch.mockResolvedValueOnce(new Response("denied", { status: 403 }));
+    expect((await connect()).statusCode).toBe(401);
+    const key = accountSecretKey("local", OPENSUBTITLES_SECRET_KEY);
+    expect(await secrets.has(key)).toBe(false);
+    fetch.mockResolvedValueOnce(Response.json({ data: [] }));
+    const ok = await connect();
+    expect(ok.json()).toMatchObject({
+      ok: true,
+      integrationId: "opensubtitles",
+    });
+    expect(await secrets.get(key)).toBe("test-secret-key");
+    expect(
+      ok.body +
+        (await app.inject("/api/v1/plugins")).body +
+        (await app.inject("/api/v1/integrations")).body,
+    ).not.toContain("test-secret-key");
+    expect(fetch.mock.calls[1]![0]).toBe(
+      apiRoot + "subtitles?languages=cs&query=streamerai",
+    );
+    await bundle("opensubtitles", false);
+    expect(await secrets.has(key)).toBe(false);
+  });
+  it("ranks the matching release, keeps other cuts manual and downloads only an authorized file", async () => {
+    const { app, grant, fetch, enableOpen } = await setup(false);
+    await enableOpen();
+    const data = [
+      result("cs", "Film.2020.Extra", 2020, 15),
+      result("sk"),
+      result("cs", "Film.2020", 2021),
+      { attributes: { ...result().attributes, foreign_parts_only: true } },
+      { attributes: { ...result().attributes, machine_translated: true } },
+      result(),
+    ];
+    fetch.mockResolvedValueOnce(Response.json({ data }));
+    const base = grant("local-files");
+    const manifest = await app.inject(base + "/manifest");
+    expect(manifest.statusCode).toBe(200);
+    const tracks = PlaybackMediaInfoSchema.parse(
+      manifest.json(),
+    ).externalSubtitleTracks!;
+    expect(tracks.map((t) => t.matchType)).toEqual(["exact", "fuzzy"]);
+    expect(manifest.body).not.toMatch(
+      /test-secret-key|9876543|private-media-id/,
+    );
+    expect(fetch.mock.calls[0]![0]).toBe(
+      apiRoot + "subtitles?languages=cs&query=film&type=movie&year=2020",
+    );
+    expect(fetch.mock.calls[0]![1].headers).toMatchObject({
+      "Api-Key": "test-secret-key",
+      "User-Agent": expect.stringMatching(/^StreamerAI v/),
+    });
+    await app.inject(base + "/manifest");
+    expect(fetch).toHaveBeenCalledOnce();
+    const read = (fileId: string) =>
+      app.inject(base + "/subtitles/external/" + fileId + "/window?startMs=0");
+    expect((await read("9876543")).statusCode).toBe(404);
+    fetch
+      .mockResolvedValueOnce(
+        Response.json({
+          link: "https://www.opensubtitles.com/download/private",
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("1\n00:00:02,000 --> 00:00:04,000\nAhoj!\n"),
+      );
+    const subtitles = await read(tracks[0]!.fileId);
+    expect(subtitles.json().cues[0].text).toBe("Ahoj!");
+    expect(fetch.mock.calls[1]![0]).toBe(apiRoot + "download");
+    expect(JSON.parse(fetch.mock.calls[1]![1].body!)).toEqual({
+      file_id: 9876543,
+      sub_format: "srt",
+    });
+    expect(fetch.mock.calls[2]![1].headers).not.toHaveProperty("Api-Key");
+    await read(tracks[0]!.fileId);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+  it("requires the requested season and episode even when release names match", async () => {
+    const { app, grant, fetch, enableOpen } = await setup(false);
+    await enableOpen("series");
+    const release = "Film.S02E03";
+    const episode = (season: number, number: number, fileId: number) => ({
+      attributes: {
+        ...result("cs", release, 2021, fileId).attributes,
+        feature_details: {
+          parent_title: "Film",
+          year: 2021,
+          season_number: season,
+          episode_number: number,
+        },
+      },
+    });
+    fetch.mockResolvedValueOnce(
+      Response.json({
+        data: [episode(1, 3, 101), episode(2, 2, 102), episode(2, 3, 103)],
+      }),
+    );
+    const base = grant("hellspy", release + ".mkv", {
+      seasonNumber: 2,
+      episodeNumber: 3,
+    });
+    const manifest = await app.inject(base + "/manifest");
+    expect(manifest.json().externalSubtitleTracks).toMatchObject([
+      { matchType: "exact" },
+    ]);
+    expect(fetch.mock.calls[0]![0]).toBe(
+      apiRoot +
+        "subtitles?episode_number=3&languages=cs&query=film&season_number=2&type=episode",
+    );
+  });
+  it("stores installed subtitle services independently of network storage", async () => {
+    const { database, bundle } = await setup(false);
+    const network = "server.plugins.installed-network.v1";
+    const subtitles = "server.plugins.installed-subtitles.v1";
+    database.settings.set(network, ["ftp"]);
+    await bundle("opensubtitles");
+    await bundle("webshare-subtitles");
+    expect(database.settings.get(subtitles)).toEqual([
+      "opensubtitles",
+      "webshare-subtitles",
+    ]);
+    await bundle("opensubtitles", false);
+    expect(database.settings.get(subtitles)).toEqual(["webshare-subtitles"]);
+    expect(database.settings.get(network)).toEqual(["ftp"]);
+  });
+  it("only requests missing languages after Webshare, including a later audio change", async () => {
+    const { app, grant, fetch, enableOpen, info, set } = await setup();
+    await enableOpen();
+    info.audioTracks.push({ ...audio, language: "cs", streamIndex: 2 });
+    set({ autoFindSubtitles: true, primaryAudioSubtitleLanguage: "de" });
+    info.subtitleTracks.push({ ...embedded, language: "deu" });
+    const base = grant() + "/manifest";
+    await app.inject(base);
+    expect(fetch).not.toHaveBeenCalled();
+    await app.inject(base + "?audioStreamIndex=1");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(fetch.mock.calls[0]![0]).toMatch(/similar_files/);
+    set({ autoFindSubtitles: true, primaryAudioSubtitleLanguage: "fr" });
+    fetch.mockResolvedValueOnce(
+      new Response("<response><status>OK</status></response>"),
+    );
+    fetch.mockResolvedValueOnce(Response.json({ data: [result("fr")] }));
+    const switched = await app.inject(base + "?audioStreamIndex=2");
+    expect(switched.json().externalSubtitleTracks[0].language).toBe("fr");
+    expect(fetch.mock.calls.at(-1)![0]).toContain("languages=fr");
+  });
+  it("rejects foreign download URLs and guards the quota when rate limited", async () => {
+    const { app, grant, fetch, enableOpen } = await setup(false);
+    await enableOpen();
+    const base = grant();
+    fetch.mockResolvedValueOnce(Response.json({ data: [result()] }));
+    const [track] = (await app.inject(base + "/manifest")).json()
+      .externalSubtitleTracks;
+    fetch.mockResolvedValueOnce(
+      Response.json({ link: "https://www.opensubtitles.com.example.net/leak" }),
+    );
+    expect(
+      (
+        await app.inject(
+          base + "/subtitles/external/" + track.fileId + "/window?startMs=0",
+        )
+      ).statusCode,
+    ).toBe(502);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    fetch.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "60" } }),
+    );
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await app.inject(grant() + "/manifest")).json().externalSubtitleTracks,
+      ).toEqual([]);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  });
+});
 
 describe("automatic Webshare subtitle lookup", () => {
   it("searches by title and year, ranks the preferred language and downloads only an authorized selection", async () => {
@@ -194,7 +506,7 @@ describe("automatic Webshare subtitle lookup", () => {
     info.audioTracks = [audio];
     await skip(grant("local-files", "private/Film.2020.mkv"));
     await skip(grant("local-files", "Film?key=private.mkv"));
-    await state.delete("webshare");
+    await state.delete("webshare-subtitles");
     await skip(grant("local-files"));
   });
 
@@ -292,7 +604,7 @@ describe("automatic Webshare subtitle lookup", () => {
     const [track] = (await app.inject(base + "/manifest")).json()
       .externalSubtitleTracks;
     expect(track.language).toBe("sk");
-    await state.delete("webshare");
+    await state.delete("webshare-subtitles");
     const response = await app.inject(
       base + "/subtitles/external/" + track.fileId + "/window?startMs=0",
     );

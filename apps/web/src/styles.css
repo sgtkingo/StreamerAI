@@ -2597,6 +2597,14 @@ textarea:not(:disabled):hover {
 .integration-block {
   padding: 18px;
 }
+.service-management {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #34343c;
+}
+.service-management > .integration-block__actions {
+  margin-top: 0;
+}
 .integration-block__top,
 .integration-block__identity,
 .integration-block__actions {

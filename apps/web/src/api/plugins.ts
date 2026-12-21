@@ -39,7 +39,7 @@ export interface BundledService {
   id: string;
   name: string;
   description: string;
-  category: "media" | "metadata" | "sync";
+  category: "media" | "metadata" | "subtitle" | "sync";
   publisher: "official" | "community";
   author: string;
   version: string;

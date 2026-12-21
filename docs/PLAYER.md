@@ -18,7 +18,8 @@ flowchart LR
   Manifest --> FFprobe
   FFprobe --> Discovery[Check preferred subtitle language]
   Discovery --> Providers[Existing subtitle sources]
-  Providers -->|Missing language| Webshare[Webshare suggestions and search]
+  Providers -->|Missing language| Webshare[Optional Webshare Subtitles]
+  Webshare -->|Still missing or unavailable| OpenSubtitles[Optional OpenSubtitles]
   Media --> FFmpeg
   FFmpeg --> FMP4[Fragmented MP4 to browser]
   Subtitles --> Service[SubtitleService]
@@ -96,8 +97,9 @@ A complete seekable embedded text track or a reliable full external track
 in the requested language satisfies the preference. Forced-only tracks may
 contain just signs. Fuzzy matches and unknown languages remain manual choices.
 
-The connected Webshare service can fill a gap on any source with a usable
-filename. For its own grants it first asks `similar_files` about the basename.
+Install **Webshare Subtitles** independently of the Webshare stream source.
+It uses its own login and can fill a gap on any source with a usable
+filename. For Webshare grants it first asks `similar_files` about the video.
 If its subtitle group lacks a match, it searches across file types, smallest
 first. Other sources, including local files, go directly to that search.
 The query contains the normalized title inferred from the filename and the
@@ -115,8 +117,17 @@ manifest exposes a grant-scoped file ID, filename, format, language, status
 and match score. The best 20 tracks are returned with full preferred matches
 first. No direct subtitle URL is sent to the browser.
 
+If the language is still missing, the optional **OpenSubtitles** service can
+search once per grant and requested language, including when Webshare is absent.
+It sends the catalog title, media type, language and movie year or season and
+episode numbers. The server compares the release and file names locally.
+A title-only match stays in the manual menu. The server requests an SRT using
+the saved API key only when the chosen track is read. It downloads UTF-8 text
+from an allowlisted HTTPS host without forwarding the key or following
+redirects. The same 5 MiB limit applies. A rate limit pauses further requests.
+
 `GET /api/v1/playback/grants/:id/subtitles/external/:fileId/window?startMs=<ms>`
-requires the file ID to be in that grant's discovered candidates. On first use,
+requires the file ID to be in that grant's discovered candidates. For Webshare,
 the server rechecks the file restrictions, downloads it once through an
 allowlisted HTTPS Webshare host with a hard 5 MiB limit, verifies that its name
 has not changed, and parses all cues. Later windows filter the cached cues.

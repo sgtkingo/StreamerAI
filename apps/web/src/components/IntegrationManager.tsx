@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
 import { resolveMediaSourceOrder } from "@streamer-ai/contracts";
 import type {
@@ -127,6 +133,12 @@ function connectionError(id: string, code: string): string {
       messages[code] ?? "TMDB could not be connected. Your token was not saved."
     );
   }
+  if (id === "opensubtitles")
+    return code === "CREDENTIAL_REJECTED"
+      ? "OpenSubtitles rejected the API key. Check your consumer key and try again."
+      : code === "RATE_LIMITED"
+        ? "OpenSubtitles request limit reached. Try again later."
+        : "Could not verify the OpenSubtitles API key.";
   const name = id === "hellspy" ? "Hellspy" : "Webshare";
   return code === "CREDENTIAL_REJECTED"
     ? `${name} did not accept these credentials. Check them and try again.`
@@ -137,7 +149,27 @@ function connectionError(id: string, code: string): string {
         : `${name} could not be connected. Nothing was saved.`;
 }
 
+type LoginId =
+  "tmdb" | "webshare" | "hellspy" | "webshare-subtitles" | "opensubtitles";
+function isLoginId(id: string | null): id is LoginId {
+  return (
+    id === "tmdb" ||
+    id === "webshare" ||
+    id === "hellspy" ||
+    id === "webshare-subtitles" ||
+    id === "opensubtitles"
+  );
+}
 interface IntegrationManagerProps {
+  marketplace?: {
+    categories: ReadonlySet<string>;
+    browse: (category: SourceCategory) => void;
+    addons: (
+      category: SourceCategory,
+      visible: ReadonlySet<string>,
+    ) => ReactNode;
+    actions: (id: string) => ReactNode;
+  };
   api: StreamerApi;
   managedIds?: readonly string[];
   bundled?: readonly BundledService[];
@@ -307,6 +339,7 @@ function ActionIcon({
 /** The same source catalogue and connection controls serve setup and Settings. */
 export function IntegrationManager({
   api,
+  marketplace,
   managedIds,
   bundled,
   accounts,
@@ -577,7 +610,13 @@ export function IntegrationManager({
   };
 
   const visible = (item: IntegrationCatalogItem) =>
-    item.configured || item.selected || addedIds.includes(item.id);
+    item.configured ||
+    item.selected ||
+    addedIds.includes(item.id) ||
+    !!(
+      marketplace &&
+      (bundledById.get(item.id)?.installed || accounts?.has(item.id))
+    );
   const visibleIds = new Set(items.filter(visible).map((item) => item.id));
   const orderedIds = resolveMediaSourceOrder(
     sourceOrder,
@@ -695,7 +734,8 @@ export function IntegrationManager({
     if (
       !expandedId ||
       (expandedId !== id &&
-        isMediaAccountId(expandedId) &&
+        isLoginId(expandedId) &&
+        !token &&
         !username &&
         !password)
     )
@@ -707,6 +747,7 @@ export function IntegrationManager({
     setupVisible,
     expandedId,
     openSetup,
+    token,
     username,
     password,
   ]);
@@ -797,24 +838,25 @@ export function IntegrationManager({
     openSetup(item.id);
   };
 
-  const connect = async (
-    id: "tmdb" | "webshare" | "hellspy",
-    forUpdate = false,
-  ) => {
+  const connect = async (id: LoginId, forUpdate = false) => {
     const cleanToken = token.trim().replace(/^Bearer\s+/i, "");
-    if (id === "tmdb" && !cleanToken) {
+    const needsToken = id === "tmdb" || id === "opensubtitles";
+    if (needsToken && !cleanToken) {
       setMessage({
         id,
-        text: "Paste your TMDB Read Access Token first.",
+        text:
+          id === "opensubtitles"
+            ? "Paste your OpenSubtitles API key first."
+            : "Paste your TMDB Read Access Token first.",
         error: true,
       });
       if (forUpdate)
         throw new UpdateSaveError(
-          "Enter the TMDB token or close its setup before updating.",
+          "Enter the service key or close its setup before updating.",
         );
       return;
     }
-    if (id !== "tmdb" && (!username.trim() || !password)) {
+    if (!needsToken && (!username.trim() || !password)) {
       setMessage({
         id,
         text:
@@ -835,9 +877,21 @@ export function IntegrationManager({
       const result =
         id === "tmdb"
           ? await api.connectTmdb(cleanToken, profileId)
-          : id === "hellspy"
-            ? await api.connectHellspy(username.trim(), password, profileId)
-            : await api.connectWebshare(username.trim(), password, profileId);
+          : id === "opensubtitles"
+            ? await api.connectOpenSubtitles(cleanToken, profileId)
+            : id === "webshare-subtitles"
+              ? await api.connectWebshareSubtitles(
+                  username.trim(),
+                  password,
+                  profileId,
+                )
+              : id === "hellspy"
+                ? await api.connectHellspy(username.trim(), password, profileId)
+                : await api.connectWebshare(
+                    username.trim(),
+                    password,
+                    profileId,
+                  );
       setPassword("");
       setShowPassword(false);
       if (!result.ok) {
@@ -870,7 +924,7 @@ export function IntegrationManager({
       showToast(
         result.persistence === "memory"
           ? "Connection verified for this development session."
-          : id !== "tmdb"
+          : !needsToken
             ? "Connected. The session token is stored in the encrypted local vault."
             : "Connection verified. Your token is stored securely by the home server.",
         "success",
@@ -936,20 +990,14 @@ export function IntegrationManager({
     (expandedId === "ollama" &&
       (agentFormBaseUrl !== (agentBaseUrl ?? "") ||
         agentFormModel !== (agentModel ?? ""))) ||
-      (["tmdb", "webshare", "hellspy"].includes(expandedId ?? "") &&
-        Boolean(token || username || password)),
+      (isLoginId(expandedId) && Boolean(token || username || password)),
     async () => {
       if (workingId)
         throw new UpdateSaveError(
           "We’re still saving a service connection. Give it a moment, then try again.",
         );
       if (expandedId === "ollama") await configureAgent(true);
-      else if (
-        expandedId === "tmdb" ||
-        expandedId === "webshare" ||
-        expandedId === "hellspy"
-      )
-        await connect(expandedId, true);
+      else if (isLoginId(expandedId)) await connect(expandedId, true);
     },
   );
 
@@ -1022,13 +1070,20 @@ export function IntegrationManager({
           const canAdd = items.some(
             (item) => item.category === group.id && !visibleIds.has(item.id),
           );
-          const showPicker = !installedServices || canAdd;
+          const showPicker = !marketplace && (!installedServices || canAdd);
+          const addons = marketplace?.addons(group.id, visibleIds);
           // Source ordering and playback preferences remain available even
           // when no stream source is currently connected.
           const keepEmptyGroup = installedServices
             ? group.id === "media"
             : ["metadata", "media", "subtitle"].includes(group.id);
-          if (!groupItems.length && !keepEmptyGroup && !canAdd) {
+          if (
+            !groupItems.length &&
+            !keepEmptyGroup &&
+            !canAdd &&
+            !addons &&
+            !marketplace?.categories.has(group.id)
+          ) {
             return null;
           }
           return (
@@ -1175,8 +1230,7 @@ export function IntegrationManager({
                       ? item.id
                       : undefined;
                   const supported =
-                    item.id === "tmdb" ||
-                    isMediaAccountId(item.id) ||
+                    isLoginId(item.id) ||
                     !!networkId ||
                     item.id === "local-files";
                   const busy = workingId === item.id;
@@ -1184,6 +1238,7 @@ export function IntegrationManager({
                     <article
                       className={`integration-block${item.id === "cloudflare-sync" ? " integration-block--cloud-sync" : ""}${dropTarget === item.id ? " integration-block--drop-target" : ""}${draggedSource === item.id ? " integration-block--dragging" : ""}`}
                       key={item.id}
+                      aria-label={marketplace ? item.name : undefined}
                       data-source-id={item.id}
                       id={managedIds ? "service-card-" + item.id : undefined}
                       tabIndex={managedIds ? -1 : undefined}
@@ -1453,7 +1508,11 @@ export function IntegrationManager({
                               <ActionIcon
                                 kind={item.configured ? "settings" : "connect"}
                               />
-                              {item.configured ? "Settings" : "Connect"}
+                              {marketplace && accounts?.has(item.id)
+                                ? "Connection settings"
+                                : item.configured
+                                  ? "Settings"
+                                  : "Connect"}
                             </button>
                           )}
                           {networkId && item.configured && !item.disabled && (
@@ -1466,7 +1525,11 @@ export function IntegrationManager({
                               {busy ? "Checking…" : "Recheck"}
                             </button>
                           )}
-                          {(item.id !== "cloudflare-sync" || !item.selected) &&
+                          {(!marketplace ||
+                            item.configured ||
+                            (!accounts?.has(item.id) &&
+                              !bundledById.has(item.id))) &&
+                            (item.id !== "cloudflare-sync" || !item.selected) &&
                             (!item.configured || supported) && (
                               <button
                                 type="button"
@@ -1648,10 +1711,15 @@ export function IntegrationManager({
                         !networkId &&
                         item.id !== "local-files" && (
                           <div className="integration-block__form">
-                            {item.id === "tmdb" ? (
+                            {item.id === "tmdb" ||
+                            item.id === "opensubtitles" ? (
                               <>
                                 <label className="field token-field">
-                                  <span>TMDB Read Access Token</span>
+                                  <span>
+                                    {item.id === "opensubtitles"
+                                      ? "OpenSubtitles API key"
+                                      : "TMDB Read Access Token"}
+                                  </span>
                                   <span className="input-with-action">
                                     <input
                                       type={showToken ? "text" : "password"}
@@ -1674,14 +1742,35 @@ export function IntegrationManager({
                                   </span>
                                 </label>
                                 <p className="integration-block__hint">
-                                  Get the API Read Access Token from your TMDB
-                                  account settings.
+                                  {item.id === "opensubtitles" ? (
+                                    <>
+                                      Use an{" "}
+                                      <a
+                                        href="https://www.opensubtitles.com/en/consumers"
+                                        target="_blank"
+                                        rel="noreferrer"
+                                      >
+                                        OpenSubtitles.com consumer key
+                                      </a>
+                                      . Search shares the title, year or episode
+                                      and language. Downloads count against your
+                                      quota.
+                                    </>
+                                  ) : (
+                                    "Get the API Read Access Token from your TMDB account settings."
+                                  )}
                                 </p>
                                 <button
                                   className="button button--secondary"
                                   type="button"
                                   disabled={busy}
-                                  onClick={() => void connect("tmdb")}
+                                  onClick={() =>
+                                    void connect(
+                                      item.id === "opensubtitles"
+                                        ? "opensubtitles"
+                                        : "tmdb",
+                                    )
+                                  }
                                 >
                                   <ActionIcon kind="connect" />
                                   {busy ? "Verifying…" : "Verify and connect"}
@@ -1744,7 +1833,9 @@ export function IntegrationManager({
                                     void connect(
                                       item.id === "hellspy"
                                         ? "hellspy"
-                                        : "webshare",
+                                        : item.id === "webshare-subtitles"
+                                          ? "webshare-subtitles"
+                                          : "webshare",
                                     )
                                   }
                                 >
@@ -1774,25 +1865,37 @@ export function IntegrationManager({
                           only.
                         </p>
                       )}
+                      {marketplace?.actions(item.id)}
                     </article>
                   );
                 })}
               </div>
-              {(!installedServices || (canAdd && groupItems.length > 0)) && (
+              {addons}
+              {marketplace && (
                 <button
-                  className="integration-add-more"
                   type="button"
-                  aria-expanded={picker === group.id}
-                  aria-controls={"integration-picker-" + group.id}
-                  onClick={() =>
-                    setPicker((current) =>
-                      current === group.id ? null : group.id,
-                    )
-                  }
+                  className="integration-add-more"
+                  onClick={() => marketplace.browse(group.id)}
                 >
-                  + Add more
+                  <span aria-hidden="true">+ </span>Add More
                 </button>
               )}
+              {!marketplace &&
+                (!installedServices || (canAdd && groupItems.length > 0)) && (
+                  <button
+                    className="integration-add-more"
+                    type="button"
+                    aria-expanded={picker === group.id}
+                    aria-controls={"integration-picker-" + group.id}
+                    onClick={() =>
+                      setPicker((current) =>
+                        current === group.id ? null : group.id,
+                      )
+                    }
+                  >
+                    + Add more
+                  </button>
+                )}
               {picker === group.id && showPicker && (
                 <section
                   className="integration-picker"

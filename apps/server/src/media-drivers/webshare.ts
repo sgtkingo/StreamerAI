@@ -1,3 +1,4 @@
+import { WEBSHARE_SUBTITLES_SECRET_KEY } from "../stores/account-integrations.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import {
   WebshareClient,
@@ -30,14 +31,18 @@ const credentialsBodySchema = {
   },
 } as const;
 
-function sendFailure(reply: FastifyReply, error: unknown) {
+function sendFailure(
+  reply: FastifyReply,
+  error: unknown,
+  integrationId: string,
+) {
   if (error instanceof WebshareResponseError) {
     const credentialFailure =
       error.kind === "unauthorized" ||
       error.upstreamCode?.startsWith("SALT_FATAL") === true ||
       error.upstreamCode?.startsWith("LOGIN_FATAL") === true;
     return reply.code(credentialFailure ? 401 : 502).send({
-      integrationId: "webshare",
+      integrationId,
       ok: false,
       status: credentialFailure ? "action-required" : "unavailable",
       messageCode: credentialFailure
@@ -49,7 +54,7 @@ function sendFailure(reply: FastifyReply, error: unknown) {
   }
   if (error instanceof ProviderRequestError) {
     return reply.code(error.kind === "timeout" ? 504 : 502).send({
-      integrationId: "webshare",
+      integrationId,
       ok: false,
       status: "unavailable",
       messageCode:
@@ -62,9 +67,14 @@ function sendFailure(reply: FastifyReply, error: unknown) {
 export function registerWebshareRoutes(
   app: FastifyInstance,
   dependencies: WebshareRouteDependencies,
+  integrationId: "webshare" | "webshare-subtitles" = "webshare",
 ): void {
+  const key =
+    integrationId === "webshare"
+      ? WEBSHARE_WST_SECRET_KEY
+      : WEBSHARE_SUBTITLES_SECRET_KEY;
   app.post(
-    "/api/v1/integrations/webshare/connect",
+    `/api/v1/integrations/${integrationId}/connect`,
     { schema: { body: credentialsBodySchema } },
     async (request, reply) => {
       const body = request.body as { username: string; password: string };
@@ -72,7 +82,7 @@ export function registerWebshareRoutes(
         (request.body as { profileId?: string }).profileId ?? "default";
       if (dependencies.profileExists && !dependencies.profileExists(profileId))
         return reply.code(404).send({
-          integrationId: "webshare",
+          integrationId,
           ok: false,
           status: "action-required",
           messageCode: "UNKNOWN",
@@ -87,20 +97,20 @@ export function registerWebshareRoutes(
         token = await client.authenticate(body.username, body.password);
       } catch (error) {
         request.log.info(
-          { integrationId: "webshare", code: "CONNECTION_CHECK_FAILED" },
+          { integrationId, code: "CONNECTION_CHECK_FAILED" },
           "Webshare connection check did not succeed",
         );
-        return sendFailure(reply, error);
+        return sendFailure(reply, error, integrationId);
       }
 
-      const secretKey = profileSecretKey(profileId, WEBSHARE_WST_SECRET_KEY);
+      const secretKey = profileSecretKey(profileId, key);
       const previousToken = await dependencies.secretStore.get(secretKey);
       try {
         await dependencies.secretStore.set(secretKey, token);
         const timestamp = dependencies.now().toISOString();
         await dependencies.integrationStateStore.set(
           {
-            integrationId: "webshare",
+            integrationId,
             status: "connected",
             configured: true,
             checkedAt: timestamp,
@@ -119,7 +129,7 @@ export function registerWebshareRoutes(
           // Readiness exposes storage failure without logging the token.
         }
         return reply.code(500).send({
-          integrationId: "webshare",
+          integrationId,
           ok: false,
           status: "unavailable",
           messageCode: "SECURE_STORAGE_UNAVAILABLE",
@@ -127,7 +137,7 @@ export function registerWebshareRoutes(
       }
 
       return reply.send({
-        integrationId: "webshare",
+        integrationId,
         ok: true,
         status: "connected",
         messageCode: "CONNECTED",
@@ -139,23 +149,29 @@ export function registerWebshareRoutes(
     },
   );
 
-  app.delete("/api/v1/integrations/webshare", async (request, reply) => {
-    const profileId =
-      (request.query as { profileId?: string }).profileId ?? "default";
-    if (dependencies.profileExists && !dependencies.profileExists(profileId))
-      return reply.code(404).send();
-    const secretKey = profileSecretKey(profileId, WEBSHARE_WST_SECRET_KEY);
-    try {
-      await dependencies.secretStore.delete(secretKey);
-      await dependencies.integrationStateStore.delete("webshare", profileId);
-      return reply.code(204).send();
-    } catch {
-      return reply.code(500).send({
-        integrationId: "webshare",
-        ok: false,
-        status: "unavailable",
-        messageCode: "SECURE_STORAGE_UNAVAILABLE",
-      });
-    }
-  });
+  app.delete(
+    `/api/v1/integrations/${integrationId}`,
+    async (request, reply) => {
+      const profileId =
+        (request.query as { profileId?: string }).profileId ?? "default";
+      if (dependencies.profileExists && !dependencies.profileExists(profileId))
+        return reply.code(404).send();
+      const secretKey = profileSecretKey(profileId, key);
+      try {
+        await dependencies.secretStore.delete(secretKey);
+        await dependencies.integrationStateStore.delete(
+          integrationId,
+          profileId,
+        );
+        return reply.code(204).send();
+      } catch {
+        return reply.code(500).send({
+          integrationId,
+          ok: false,
+          status: "unavailable",
+          messageCode: "SECURE_STORAGE_UNAVAILABLE",
+        });
+      }
+    },
+  );
 }
