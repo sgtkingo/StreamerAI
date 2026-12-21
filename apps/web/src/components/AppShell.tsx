@@ -72,6 +72,7 @@ export function AppShell({
     episodeTitle?: string;
   } | null>(null);
   const [playbackClosing, setPlaybackClosing] = useState(false);
+  const [progressSave, setProgressSave] = useState<Promise<void>>();
   useEffect(() => {
     setPlaybackActive(activePlayback !== null);
     return () => setPlaybackActive(false);
@@ -405,6 +406,7 @@ export function AppShell({
           initialEpisode={detailEpisode ?? undefined}
           playbackEnabled={playbackEnabled}
           suspended={activePlayback !== null && !playbackClosing}
+          progressSave={progressSave}
           onClose={closeDetail}
           onOpenRelated={openDetail}
           onPlay={playFromDetail}
@@ -425,11 +427,14 @@ export function AppShell({
           onPlayEpisode={async (episode, episodeTitle) => {
             await playFromDetail(activePlayback.title, episode, episodeTitle);
           }}
-          onClosing={() => setPlaybackClosing(true)}
+          onClosing={(save) => {
+            setPlaybackClosing(true);
+            setProgressSave(save);
+            void save.then(() => setLibraryVersion((value) => value + 1));
+          }}
           onClose={() => {
             setPlaybackClosing(false);
             setActivePlayback(null);
-            setLibraryVersion((value) => value + 1);
           }}
         />
       )}

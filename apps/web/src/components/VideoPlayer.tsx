@@ -23,6 +23,7 @@ import {
   adjacentEpisode,
   knownEpisodes,
   playableEpisodes,
+  sameEpisode,
 } from "./episode-sequence";
 import { useToasts } from "./ToastProvider";
 import { subtitleFileToVtt } from "./subtitle-file";
@@ -54,7 +55,7 @@ interface VideoPlayerProps {
     episode: EpisodeSelection,
     episodeTitle: string,
   ) => Promise<void>;
-  onClosing?: () => void;
+  onClosing?: (progressSave: Promise<void>) => void;
   onClose: () => void;
 }
 
@@ -188,9 +189,7 @@ export function VideoPlayer({
     (manifest: PlaybackMediaInfo) => {
       const sameResumeEpisode =
         title.kind !== "series" ||
-        (episode !== undefined &&
-          title.resumeEpisode?.seasonNumber === episode.seasonNumber &&
-          title.resumeEpisode?.episodeNumber === episode.episodeNumber);
+        (episode !== undefined && sameEpisode(title.resumeEpisode, episode));
       const savedPercent = sameResumeEpisode ? (title.progressPercent ?? 0) : 0;
       const resumeAt = sameResumeEpisode
         ? (title.resumePositionSeconds ??
@@ -198,7 +197,10 @@ export function VideoPlayer({
             ? (manifest.durationSeconds * savedPercent) / 100
             : 0))
         : 0;
-      const canResume = savedPercent >= 2 && savedPercent < 95 && resumeAt > 0;
+      const canResume =
+        (title.kind === "series" || savedPercent >= 2) &&
+        savedPercent < 95 &&
+        resumeAt > 0;
       const audio = preferredAudioTrack(
         manifest,
         preferences,
@@ -561,9 +563,8 @@ export function VideoPlayer({
     const positionSeconds = positionSecondsRef.current;
     const durationSeconds = durationSecondsRef.current;
     if (videoRef.current && !videoRef.current.paused) videoRef.current.pause();
-    onClosing?.();
     setClosing(true);
-    void Promise.resolve()
+    const progressSave = Promise.resolve()
       .then(() =>
         shouldSave
           ? api.savePlaybackProgress(
@@ -574,7 +575,9 @@ export function VideoPlayer({
             )
           : undefined,
       )
-      .catch(() => undefined)
+      .catch(() => undefined);
+    onClosing?.(progressSave);
+    void progressSave
       .then(() => api.closePlayback(grant.grantId))
       .catch(() => undefined);
     const finishClose = () => {

@@ -1244,7 +1244,7 @@ export class PlaybackPositionsRepository {
   ): PlaybackPositionRecord | null {
     const filter =
       selection === "resumable"
-        ? "progress_percent >= 2 AND progress_percent < 95"
+        ? "progress_percent < 95 AND (progress_percent >= 2 OR (season_number IS NOT NULL AND position_seconds > 0))"
         : "season_number IS NOT NULL AND episode_number IS NOT NULL";
     const row = this.database
       .prepare(

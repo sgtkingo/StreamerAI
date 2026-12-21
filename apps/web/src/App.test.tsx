@@ -983,7 +983,7 @@ describe("conversational Home", () => {
     ).toBeVisible();
   });
 
-  it("returns from a series episode to the same season and shows its name in the player", async () => {
+  it("returns to the same season and resumes the saved episode after a slow progress write", async () => {
     const user = userEvent.setup();
     const api = createApi();
     const show = {
@@ -1007,7 +1007,7 @@ describe("conversational Home", () => {
       localAi: "connected",
       playback: true,
     });
-    vi.mocked(api.getHome).mockResolvedValue({
+    const home: Awaited<ReturnType<StreamerApi["getHome"]>> = {
       profileId: "default",
       mode: "live",
       generatedAt: "2026-09-27T12:00:00.000Z",
@@ -1020,8 +1020,9 @@ describe("conversational Home", () => {
           items: [show],
         },
       ],
-    });
-    vi.mocked(api.getTitleDetail).mockResolvedValue({
+    };
+    vi.mocked(api.getHome).mockResolvedValue(home);
+    const detail: Awaited<ReturnType<StreamerApi["getTitleDetail"]>> = {
       title: show,
       related: [],
       series: {
@@ -1055,7 +1056,8 @@ describe("conversational Home", () => {
           },
         ],
       },
-    });
+    };
+    vi.mocked(api.getTitleDetail).mockResolvedValue(detail);
     window.history.replaceState({}, "", "/");
     render(<App api={api} />);
     await user.click(await screen.findByRole("button", { name: /alex/i }));
@@ -1090,6 +1092,16 @@ describe("conversational Home", () => {
       episodeNumber: 3,
     });
 
+    const video = player.querySelector("video")!;
+    fireEvent.play(video);
+    fireEvent.timeUpdate(video, { target: { currentTime: 1 } });
+    let finishSave!: () => void;
+    vi.mocked(api.savePlaybackProgress).mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishSave = resolve;
+        }),
+    );
     await user.click(
       within(player).getByRole("button", { name: "Close player" }),
     );
@@ -1101,6 +1113,24 @@ describe("conversational Home", () => {
     ).toHaveClass("is-active");
     expect(within(returned).getByText(/Third Episode/)).toBeInTheDocument();
     expect(returned).toHaveProperty("scrollTop", 180);
+    await waitFor(() => expect(player).not.toBeInTheDocument());
+    expect(api.getTitleDetail).toHaveBeenCalledTimes(2);
+    const saved = {
+      ...show,
+      resumeEpisode: { seasonNumber: 2, episodeNumber: 3 },
+      resumePositionSeconds: 1,
+      progressPercent: 100 / 120,
+    };
+    vi.mocked(api.getTitleDetail).mockResolvedValue({
+      ...detail,
+      title: saved,
+    });
+    vi.mocked(api.getHome).mockResolvedValue({
+      ...home,
+      sections: [{ ...home.sections[0]!, items: [saved] }],
+    });
+    await act(async () => finishSave());
+    await within(returned).findByRole("button", { name: "Continue" });
     // Detail loads once on open, once for the player's episode list,
     // and once more when returning from playback.
     await waitFor(() => expect(api.getTitleDetail).toHaveBeenCalledTimes(3));
@@ -1108,15 +1138,20 @@ describe("conversational Home", () => {
     await user.click(
       within(returned).getByRole("button", { name: "Close details" }),
     );
-    await user.click(await screen.findByRole("button", { name: "Play" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Continue S02E03" }),
+    );
     const quickPlayer = await screen.findByRole("dialog", {
       name: /playing sample show/i,
     });
     expect(
       await within(quickPlayer).findByRole("heading", {
-        name: /Sample Show.*S01E01.*Pilot/,
+        name: /Sample Show.*S02E03.*Third Episode/,
       }),
     ).toBeInTheDocument();
+    expect(
+      await within(quickPlayer).findByText(/Pick up at 0:01/),
+    ).toBeVisible();
   });
 
   it("opens and plays the exact episode returned by search", async () => {

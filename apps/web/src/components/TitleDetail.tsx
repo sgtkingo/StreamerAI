@@ -25,6 +25,7 @@ import {
 } from "./source-menu";
 import { useToasts } from "./ToastProvider";
 import { playCardHoverTick } from "./TitleCard";
+import { formatEpisodeCode, sameEpisode } from "./episode-sequence";
 import { ComposingDots } from "./ComposingLabel";
 import { DownloadButton } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
@@ -40,6 +41,7 @@ interface Props {
   seriesDownloadRequestId?: number;
   playbackEnabled: boolean;
   suspended?: boolean;
+  progressSave?: Promise<void>;
   onClose: () => void;
   onOpenRelated: (title: CatalogTitle) => void;
   onPlay: (
@@ -195,6 +197,7 @@ export function TitleDetail({
   seriesDownloadRequestId = 0,
   playbackEnabled,
   suspended = false,
+  progressSave,
   onClose,
   onOpenRelated,
   onPlay,
@@ -531,10 +534,13 @@ export function TitleDetail({
     if (!wasSuspendedRef.current) return;
     wasSuspendedRef.current = false;
     let active = true;
-    void api
-      .getTitleDetail(profileId, title.id)
+    // The dialog can reappear while the player is still saving its final position.
+    void Promise.resolve(progressSave)
+      .then(() =>
+        active ? api.getTitleDetail(profileId, title.id) : undefined,
+      )
       .then((result) => {
-        if (active) setDetail(result);
+        if (active && result) setDetail(result);
       })
       .catch(() => {
         if (active) setError("Details could not be refreshed.");
@@ -542,7 +548,7 @@ export function TitleDetail({
     return () => {
       active = false;
     };
-  }, [api, profileId, suspended, title.id]);
+  }, [api, profileId, progressSave, suspended, title.id]);
 
   useEffect(() => {
     if (suspended) return;
@@ -621,7 +627,7 @@ export function TitleDetail({
             )
           : target === "seasons"
             ? dialogRef.current.querySelector<HTMLButtonElement>(
-                ".title-detail__seasons button",
+                ".title-detail__seasons button.is-active",
               )
             : null;
     if (button) {
@@ -640,8 +646,11 @@ export function TitleDetail({
       a.seasonNumber - b.seasonNumber,
   );
   const shownSeason =
-    seasons.find((season) => season.seasonNumber === selectedSeason) ??
-    seasons[0];
+    seasons.find(
+      (season) =>
+        season.seasonNumber ===
+        (selectedSeason ?? current.resumeEpisode?.seasonNumber),
+    ) ?? seasons[0];
   const bulkView = downloadManager?.batchFor(current);
   const bulkProgress = downloadManager
     ? bulkView?.entry && {
@@ -654,7 +663,7 @@ export function TitleDetail({
     ? downloadManager?.batchFor(current, shownSeason.seasonNumber)
     : undefined;
   const episodeCode = selectedEpisode
-    ? `S${String(selectedEpisode.seasonNumber).padStart(2, "0")}E${String(selectedEpisode.episodeNumber).padStart(2, "0")}`
+    ? formatEpisodeCode(selectedEpisode)
     : null;
   const episodeDetail = selectedEpisode
     ? seasons
@@ -1772,7 +1781,13 @@ export function TitleDetail({
                 {playing === selectedEpisodeKey ? (
                   "Starting…"
                 ) : (
-                  <PlayActionContent label="Play episode" />
+                  <PlayActionContent
+                    label={
+                      sameEpisode(current.resumeEpisode, selectedEpisode)
+                        ? "Continue"
+                        : "Play episode"
+                    }
+                  />
                 )}
               </button>
             )}
@@ -2093,13 +2108,10 @@ export function TitleDetail({
                               {playing ===
                               `${episode.seasonNumber}:${episode.episodeNumber}` ? (
                                 "Starting…"
-                              ) : availability === "available" &&
-                                current.progressPercent !== null &&
-                                current.progressPercent >= 2 &&
-                                current.resumeEpisode?.seasonNumber ===
-                                  episode.seasonNumber &&
-                                current.resumeEpisode?.episodeNumber ===
-                                  episode.episodeNumber ? (
+                              ) : sameEpisode(
+                                  current.resumeEpisode,
+                                  selection,
+                                ) ? (
                                 <PlayActionContent label="Continue" />
                               ) : (
                                 <PlayActionContent label="Play" />

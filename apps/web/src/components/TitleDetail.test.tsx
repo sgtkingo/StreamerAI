@@ -449,6 +449,69 @@ describe("TitleDetail", () => {
     expect(screen.getByRole("button", { name: "Play episode" })).toBeEnabled();
   });
 
+  it("opens the profile's saved season and lets the viewer choose a different one", async () => {
+    const user = userEvent.setup();
+    const onPlay = vi.fn().mockResolvedValue(undefined);
+    const resumeEpisode = { seasonNumber: 2, episodeNumber: 3 };
+    const saved = {
+      ...title,
+      resumeEpisode,
+      progressPercent: 1,
+      resumePositionSeconds: 30,
+    };
+    const detail: Detail = {
+      title: saved,
+      related: [],
+      series: {
+        status: "complete",
+        seasons: [1, 2].map((seasonNumber) => ({
+          seasonNumber,
+          title: `Season ${seasonNumber}`,
+          episodes: [
+            {
+              seasonNumber,
+              episodeNumber: 3,
+              title: `Third episode of season ${seasonNumber}`,
+              airDate: null,
+              availability: "available",
+            },
+          ],
+        })),
+      },
+    };
+    const api = {
+      ...offlineApi,
+      getTitleDetail: vi.fn().mockResolvedValue(detail),
+    } as unknown as StreamerApi;
+    render(
+      <TitleDetail
+        api={api}
+        profileId="default"
+        title={title}
+        playbackEnabled
+        onClose={vi.fn()}
+        onOpenRelated={vi.fn()}
+        onPlay={onPlay}
+        onAdded={vi.fn()}
+      />,
+    );
+    expect(await screen.findByRole("button", { name: "Season 2" })).toHaveClass(
+      "is-active",
+    );
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(onPlay).toHaveBeenCalledWith(
+      saved,
+      resumeEpisode,
+      "Third episode of season 2",
+    );
+    await user.click(screen.getByRole("button", { name: "Season 1" }));
+    expect(screen.getByRole("button", { name: "Play" })).toHaveAttribute(
+      "data-episode",
+      "1:3",
+    );
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
   it("lists optional specials last and opens a regular season by default", async () => {
     const withSpecials: Detail = {
       title,

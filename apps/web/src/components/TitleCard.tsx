@@ -9,6 +9,7 @@ import { SourceOriginStack, titleSourceProviderIds } from "./SourceIcon";
 import { DownloadButton, DownloadGlyph } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
 import { hasDownloadableSource } from "./download-capability";
+import { formatEpisodeCode, sameEpisode } from "./episode-sequence";
 import type { PlaybackCheckState } from "./usePlaybackChecks";
 
 let cardHoverAudioContext: AudioContext | null = null;
@@ -232,7 +233,13 @@ export function TitleCard({
     !playbackEnabled || checkStatus === "ready"
       ? titleLanguageBadges(item, preferences, checkedLanguages, true)
       : null;
-  const hasSavedProgress =
+  const resumeEpisode =
+    episodeForPlayback && sameEpisode(item.resumeEpisode, episodeForPlayback)
+      ? episodeForPlayback
+      : null;
+  const continueMovie =
+    item.kind === "movie" &&
+    checkStatus === "ready" &&
     item.progressPercent !== null &&
     item.progressPercent >= 2 &&
     item.progressPercent < 95;
@@ -242,13 +249,15 @@ export function TitleCard({
         ▶
       </span>
       <span className="play-action__label">
-        {hasSavedProgress && checkStatus === "ready" ? "Continue" : "Play"}
+        {resumeEpisode
+          ? `Continue ${formatEpisodeCode(resumeEpisode)}`
+          : continueMovie
+            ? "Continue"
+            : "Play"}
       </span>
     </>
   );
-  const episodeCode = episode
-    ? `S${String(episode.seasonNumber).padStart(2, "0")}E${String(episode.episodeNumber).padStart(2, "0")}`
-    : null;
+  const episodeCode = episode ? formatEpisodeCode(episode) : null;
   const displayTitle = episodeCode
     ? episodeTitle || `Episode ${episodeCode}`
     : item.title;
@@ -502,7 +511,7 @@ export function TitleCard({
               </span>
             </p>
           )}
-        {item.progressPercent !== null && (
+        {item.progressPercent !== null && (!episode || resumeEpisode) && (
           <div
             className="progress-track"
             aria-label={`${Math.round(item.progressPercent)}% watched`}

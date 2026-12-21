@@ -3,6 +3,20 @@ import type {
   SeriesEpisodeDetail,
 } from "@streamer-ai/contracts";
 
+export function sameEpisode(
+  saved: EpisodeSelection | null | undefined,
+  episode: EpisodeSelection,
+): boolean {
+  return (
+    saved?.seasonNumber === episode.seasonNumber &&
+    saved.episodeNumber === episode.episodeNumber
+  );
+}
+
+export function formatEpisodeCode(episode: EpisodeSelection): string {
+  return `S${String(episode.seasonNumber).padStart(2, "0")}E${String(episode.episodeNumber).padStart(2, "0")}`;
+}
+
 function order(episode: EpisodeSelection): number {
   return episode.seasonNumber * 10_000 + episode.episodeNumber;
 }

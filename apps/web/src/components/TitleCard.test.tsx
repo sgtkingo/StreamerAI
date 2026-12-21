@@ -173,6 +173,31 @@ describe("TitleCard sources", () => {
     expect(onPlay).toHaveBeenCalledWith(series, episode);
   });
 
+  it("identifies the saved episode even before its sources are rechecked", async () => {
+    const resumeEpisode = { seasonNumber: 2, episodeNumber: 3 };
+    const series: CatalogTitle = {
+      ...movie,
+      kind: "series",
+      sources: [],
+      progressPercent: 1,
+      resumePositionSeconds: 30,
+      resumeEpisode,
+    };
+    const onPlay = vi.fn();
+    render(
+      <TitleCard
+        item={series}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlay={onPlay}
+        onAdd={vi.fn()}
+      />,
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole("button", { name: "Continue S02E03" }));
+    expect(onPlay).toHaveBeenCalledWith(series, resumeEpisode);
+  });
+
   it("opens and plays the episode attached to a search result", async () => {
     const user = userEvent.setup();
     const episode = { seasonNumber: 1, episodeNumber: 5 };
@@ -181,6 +206,9 @@ describe("TitleCard sources", () => {
       id: "sai:tmdb:series:42",
       kind: "series",
       title: "Naruto",
+      resumeEpisode: { seasonNumber: 2, episodeNumber: 3 },
+      resumePositionSeconds: 600,
+      progressPercent: 20,
       availability: "partial",
       seriesCoverage: {
         seasonsAvailable: 1,
@@ -221,6 +249,7 @@ describe("TitleCard sources", () => {
       screen.getByText("The fifth episode has its own story."),
     ).toBeInTheDocument();
     expect(screen.queryByText("A movie.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("20% watched")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Play" }));
     expect(onPlay).toHaveBeenCalledWith(series, episode);
     await user.click(screen.getByRole("button", { name: "Details" }));
