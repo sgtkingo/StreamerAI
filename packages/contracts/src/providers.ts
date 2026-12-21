@@ -372,6 +372,39 @@ export const SubtitleWindowSchema = z
   .strict();
 export type SubtitleWindow = z.infer<typeof SubtitleWindowSchema>;
 
+export const TranscriptionEventSchema = z.discriminatedUnion("type", [
+  z
+    .object({
+      type: z.literal("progress"),
+      through: z.number().min(0).max(86401),
+      cues: z
+        .array(
+          z
+            .object({
+              start: z.number().min(0).max(86401),
+              end: z.number().positive().max(86401),
+              text: z.string().trim().min(1).max(2048),
+            })
+            .strict()
+            .refine((c) => c.end > c.start),
+        )
+        .max(1000),
+    })
+    .strict(),
+  z.object({ type: z.literal("complete") }).strict(),
+  z.object({ type: z.literal("failed") }).strict(),
+]);
+export type TranscriptionEvent = z.infer<typeof TranscriptionEventSchema>;
+export interface TranscriptionSetup {
+  supported: boolean;
+  ready: boolean;
+  state:
+    "idle" | "downloading" | "installing" | "verifying" | "ready" | "error";
+  receivedBytes: number;
+  totalBytes: number;
+  modelBytes: number;
+}
+
 export const PlaybackMediaInfoSchema = z
   .object({
     durationSeconds: z.number().positive().max(86_400).nullable(),
@@ -385,6 +418,8 @@ export const PlaybackMediaInfoSchema = z
       .array(ExternalSubtitleTrackSchema)
       .max(20)
       .optional(),
+    hasNonTextSubtitles: z.boolean().optional(),
+    transcription: z.enum(["ready", "setup"]).optional(),
     subtitleTranslation: z
       .object({
         trackId: z.string().min(1).max(260),

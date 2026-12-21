@@ -123,6 +123,144 @@ afterEach(() => {
 });
 
 describe("VideoPlayer output and episode flow", () => {
+  it("only starts transcription on the teal bolt and displays partial captions before completion", async () => {
+    const encoder = new TextEncoder();
+    let events!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        events = controller;
+      },
+    });
+    const post = vi.fn().mockResolvedValue(new Response(stream));
+    vi.stubGlobal("fetch", post);
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            subtitleTracks: [],
+            transcription: "ready",
+          }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    const bolt = await screen.findByRole("button", {
+      name: /Generate subtitles/,
+    });
+    expect(bolt.querySelector(".video-player__audio-bolt")).not.toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.click(bolt);
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        grant.url + "/subtitles/transcribe",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ audioStreamIndex: 2 }),
+        }),
+      ),
+    );
+    const chunk = encoder.encode(
+      JSON.stringify({
+        type: "progress",
+        through: 30,
+        cues: [{ start: 0, end: 10, text: "Ahoj světe!" }],
+      }) + "\n",
+    );
+    events.enqueue(chunk.slice(0, 20));
+    events.enqueue(chunk.slice(20));
+    expect(await screen.findByText("Ahoj světe!")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: /Subtitles.*25%/ }),
+    ).toHaveAttribute("aria-busy", "true");
+    events.enqueue(encoder.encode('{"type":"complete"}\n'));
+    events.close();
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Subtitles" })).toHaveAttribute(
+        "aria-busy",
+        "false",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    expect(screen.queryByText("Ahoj světe!")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Generated subtitles/ }),
+    );
+    expect(await screen.findByText("Ahoj světe!")).toBeVisible();
+    expect(post).toHaveBeenCalledOnce();
+  });
+
+  it("cancels the audio request and ignores late captions", async () => {
+    let signal!: AbortSignal;
+    let resolve!: (value: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url, opts) => {
+        signal = opts.signal;
+        return new Promise<Response>((done) => {
+          resolve = done;
+        });
+      }),
+    );
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            subtitleTracks: [],
+            transcription: "ready",
+          }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Generate subtitles/ }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /Subtitles/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Cancel transcription/ }),
+    );
+    expect(signal.aborted).toBe(true);
+    await act(async () => resolve(new Response('{"type":"failed"}\n')));
+    expect(screen.queryByText(/Audio transcription failed/)).toBeNull();
+  });
+
+  it("hides transcription if subtitles already exist", async () => {
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi
+            .fn()
+            .mockResolvedValue({ ...manifest, transcription: "ready" }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    expect(await screen.findByRole("button", { name: "Czech" })).toBeVisible();
+    expect(screen.queryByText(/Generate subtitles/)).toBeNull();
+  });
+
   it("starts agent translation only via the bolt in Subtitles", async () => {
     const fetchWindow = vi
       .fn()

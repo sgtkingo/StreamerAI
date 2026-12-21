@@ -155,6 +155,11 @@ import { registerServerUpdateRoutes } from "./routes/server-updates.js";
 import { ServerUpdateService } from "./services/server-updates.js";
 import { SERVER_VERSION } from "./version.js";
 import { ServerAiSetupService } from "./services/ollama-setup.js";
+import { FasterWhisperRuntime } from "./services/faster-whisper-runtime.js";
+import {
+  FasterWhisperTranscriber,
+  type SubtitleTranscriber,
+} from "./services/subtitle-transcription.js";
 import { SpeechService } from "./services/speech.js";
 import { registerSpeechRoutes } from "./routes/speech.js";
 import { registerPluginRoutes } from "./routes/plugins.js";
@@ -206,6 +211,7 @@ export interface CreateAppOptions {
   /** Server self-update offer; defaults to the installed release environment. */
   serverUpdates?: ServerUpdateService;
   playbackMediaEngine?: PlaybackMediaEngine;
+  subtitleTranscriber?: SubtitleTranscriber;
   externalSubtitleSource?: ExternalSubtitleSource;
   /** Replace the native folder dialog in tests or a desktop host. */
   localFolderPicker?: () => Promise<string | null>;
@@ -918,6 +924,32 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     (id) => database.profiles.get(id) !== null,
   );
   if (environment !== "test") plugins.start();
+  const transcriber =
+    options.subtitleTranscriber ??
+    new FasterWhisperTranscriber(
+      new FasterWhisperRuntime(
+        resolve(runtimeConfig.server.dataDir, "transcription"),
+      ),
+    );
+  app.get("/api/v1/admin/transcription", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (localAccess.enabled && !localAccess.isOwner(request))
+      return reply
+        .code(403)
+        .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+    return transcriber.status();
+  });
+  app.post("/api/v1/admin/transcription/prepare", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (localAccess.enabled && !localAccess.isOwner(request))
+      return reply
+        .code(403)
+        .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+    if (!transcriber.status().supported)
+      return reply.code(409).send({ error: { code: "UNSUPPORTED_PLATFORM" } });
+    void transcriber.prepare().catch(() => undefined);
+    return reply.code(202).send(transcriber.status());
+  });
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),
     requireOwner: (request, reply) => {
@@ -1481,6 +1513,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ),
     }),
     translator,
+    transcriber,
   );
   const managedOllama = new ManagedOllama(
     resolve(runtimeConfig.server.dataDir, "inference"),

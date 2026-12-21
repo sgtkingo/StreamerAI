@@ -481,6 +481,12 @@ export interface StreamerApi {
   prepareInference?(input: PrepareInference): Promise<BuiltinInferenceStatus>;
   cancelInference?(): Promise<BuiltinInferenceStatus>;
   saveHarnessSettings?(settings: HarnessSettings): Promise<HarnessSettings>;
+  getTranscriptionSetup?(): Promise<
+    import("@streamer-ai/contracts").TranscriptionSetup
+  >;
+  prepareTranscription?(): Promise<
+    import("@streamer-ai/contracts").TranscriptionSetup
+  >;
   getSpeechSetup?(): Promise<{
     download?: {
       state:
@@ -1484,6 +1490,9 @@ export const apiClient: StreamerApi = {
       method: "PUT",
       body: JSON.stringify(settings),
     }),
+  getTranscriptionSetup: () => request("/admin/transcription"),
+  prepareTranscription: () =>
+    request("/admin/transcription/prepare", { method: "POST", body: "{}" }),
   getSpeechSetup: () => request("/admin/speech"),
   prepareSpeech: () =>
     request("/admin/speech/prepare", { method: "POST", body: "{}" }),

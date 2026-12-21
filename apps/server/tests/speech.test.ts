@@ -200,6 +200,24 @@ it("requires pairing, household membership, profile unlock and owner access for 
       (
         await app.inject({
           method: "POST",
+          url: "/api/v1/admin/transcription/prepare",
+          headers: viewerHeaders,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(403);
+    expect(
+      (
+        await app.inject({
+          url: "/api/v1/admin/transcription",
+          headers: ownerHeaders,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
           url: "/api/v1/admin/speech/prepare",
           headers: viewerHeaders,
           payload: {},

@@ -474,6 +474,21 @@ used only during the request to calculate Webshare's documented legacy
 allow-listed connection result as TMDB and never contain the password, digest,
 salt, WST or account identifier.
 
+## Audio transcription
+
+Installation owners can read `GET /admin/transcription` and explicitly start
+`POST /admin/transcription/prepare` (202). Poll the status endpoint for
+`state` (`idle`, `downloading`, `installing`, `verifying`, `ready`, `error`),
+`receivedBytes` and `totalBytes`. Repeated requests share the same installation.
+
+A manifest without subtitles may include `transcription` set to `setup` or
+`ready`. Only a ready offer permits `POST /playback/grants/:grantId/subtitles/transcribe`
+with `{"audioStreamIndex":1}` for a listed audio track. The response is
+`application/x-ndjson`. Each `progress` event contains `through` in seconds
+and a batch of `cues` with absolute `start`, `end` in seconds and `text`.
+The last event is `complete` or `failed`. Closing the request cancels work.
+Invalid grants return 404, unavailable tracks 409 and concurrent jobs 429.
+
 ## AI subtitle translation
 
 Household owners can read or replace settings at `GET` and `PUT /admin/subtitle-translation`.

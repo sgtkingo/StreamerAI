@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import type { SubtitleTranscriber } from "../services/subtitle-transcription.js";
 import type { SubtitleTranslationHarness } from "../services/subtitle-translation.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { fileURLToPath } from "node:url";
@@ -44,6 +46,7 @@ export function registerPlaybackRoutes(
   playback?: MediaPlaybackLookup | ExternalSubtitleSource,
   multiSourceSubtitles?: MultiSourceExternalSubtitleService,
   translator?: SubtitleTranslationHarness,
+  transcriber?: SubtitleTranscriber,
 ): void {
   const playbackFor =
     typeof playback === "function" ? playback : legacyMediaPlayback(playback);
@@ -54,7 +57,16 @@ export function registerPlaybackRoutes(
   const externalTracks = new Map<string, Promise<ExternalSubtitleTrack[]>>();
   const externalAbort = new Map<string, AbortController>();
   let activeMedia: { grantId: string; stop: () => void } | null = null;
+  let transcriptionOffer:
+    { grantId: string; audio: PlaybackMediaInfo["audioTracks"] } | undefined;
+  let activeTranscription: AbortController | undefined;
+  app.addHook("preClose", async () => {
+    activeTranscription?.abort();
+    await transcriber?.close();
+  });
   const unsubscribeRevocation = ticketStore.onRevoke?.(() => {
+    transcriptionOffer = undefined;
+    activeTranscription?.abort();
     translator?.reset();
     activeMedia?.stop();
     activeMedia = null;
@@ -261,6 +273,19 @@ export function registerPlaybackRoutes(
           "Playback media inspected",
         );
         const result = { ...manifest, ...discovery };
+        const setup = transcriber?.status();
+        if (transcriptionOffer?.grantId !== grantId)
+          activeTranscription?.abort();
+        const missing =
+          setup?.supported &&
+          info.audioTracks.length > 0 &&
+          !info.hasNonTextSubtitles &&
+          info.subtitleTracks.length === 0 &&
+          discovery.externalSubtitleTracks.length === 0;
+        transcriptionOffer =
+          missing && setup?.ready
+            ? { grantId, audio: info.audioTracks }
+            : undefined;
         const translation = translator?.offer(
           ticket,
           result,
@@ -268,9 +293,13 @@ export function registerPlaybackRoutes(
           preferences?.audioLanguage,
           preferences?.manualTarget,
         );
-        return reply
-          .header("cache-control", "no-store, private")
-          .send({ ...result, ...translation });
+        return reply.header("cache-control", "no-store, private").send({
+          ...result,
+          ...translation,
+          ...(missing
+            ? { transcription: setup.ready ? "ready" : "setup" }
+            : {}),
+        });
       } catch (error) {
         request.log.error(
           { code: "PLAYBACK_MANIFEST_FAILED", phase, ...safeFailure(error) },
@@ -280,6 +309,77 @@ export function registerPlaybackRoutes(
       }
     },
   );
+
+  if (transcriber) {
+    app.post(
+      "/api/v1/playback/grants/:grantId/subtitles/transcribe",
+      {
+        schema: {
+          params: paramsSchema,
+          body: {
+            type: "object",
+            additionalProperties: false,
+            required: ["audioStreamIndex"],
+            properties: { audioStreamIndex: { type: "integer", minimum: 0 } },
+          },
+        },
+      },
+      async (request, reply) => {
+        const { grantId } = request.params as { grantId: string };
+        const { audioStreamIndex } = request.body as {
+          audioStreamIndex: number;
+        };
+        const ticket = ticketStore.get(grantId);
+        if (!ticket) return reply.code(404).send(expiredResponse);
+        const audio =
+          transcriptionOffer?.grantId === grantId
+            ? transcriptionOffer.audio.find(
+                (track) => track.streamIndex === audioStreamIndex,
+              )
+            : undefined;
+        if (!audio || !transcriber.status().ready)
+          return reply.code(409).send(errorResponse);
+        if (activeTranscription && !activeTranscription.signal.aborted)
+          return reply.code(429).send(errorResponse);
+        const controller = new AbortController();
+        activeTranscription = controller;
+        const abort = () => controller.abort();
+        reply.raw.once("close", abort);
+        const chunks = async function* () {
+          let timer = setTimeout(abort, 180000);
+          try {
+            const source = await sourceFor(ticket);
+            if (controller.signal.aborted || !ticketStore.get(grantId))
+              throw new Error("Playback ended");
+            for await (const event of transcriber.transcribe(
+              source,
+              audio,
+              controller.signal,
+            )) {
+              if (controller.signal.aborted || !ticketStore.get(grantId))
+                throw new Error("Playback ended");
+              clearTimeout(timer);
+              timer = setTimeout(abort, 180000);
+              yield JSON.stringify(event) + "\n";
+            }
+          } catch {
+            yield '{"type":"failed"}\n';
+          } finally {
+            clearTimeout(timer);
+            reply.raw.off("close", abort);
+            abort();
+            if (activeTranscription === controller)
+              activeTranscription = undefined;
+          }
+        };
+        return reply
+          .header("cache-control", "no-store, private")
+          .header("x-accel-buffering", "no")
+          .type("application/x-ndjson")
+          .send(Readable.from(chunks()));
+      },
+    );
+  }
 
   app.post(
     "/api/v1/playback/grants/:grantId/progress",

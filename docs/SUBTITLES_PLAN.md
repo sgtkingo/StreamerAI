@@ -5,7 +5,8 @@ V **Settings → Services → Subtitle sources → Add More** lze nainstalovat
 Přihlášení ke zdroji videí Webshare se pro titulky nepřebírá. Po instalaci
 se k titulkům Webshare přihlaste zvlášť. Pro OpenSubtitles zadejte
 [klíč aplikace](https://www.opensubtitles.com/en/consumers). Překlad lze zapnout v **Agents → AI subtitle translation**.
-Automatický přepis zvuku zůstává experimentem.
+Přepis zvuku bez dostupných titulků se zapíná samostatně v podsekci
+**Whisper audio transcription**.
 
 ## Současný průchod přehrávačem
 
@@ -277,9 +278,7 @@ ke stejnému doporučení.
 
 ### Oprava přepisu lokálním modelem na Showracku
 
-Pod **Agents → AI subtitle translation → Whisper audio transcription** je
-zatím pouze popis připravované funkce. Následující experiment běží odděleně
-od přehrávače. Vstupem je stejných 72 úseků faster-whisper bez VAD a bez
+Tento experiment s úpravou přepisu běží odděleně od přehrávače. Vstupem je stejných 72 úseků faster-whisper bez VAD a bez
 návaznosti na předchozí text z měření na Showracku (81,62 s).
 
 [Skript](../scripts/experiments/refine.py) posílá místní Ollamě po osmi úsecích.
@@ -334,30 +333,45 @@ mezi nástroji liší.
 
 ## Fáze 3 – přepis mluveného slova
 
-Přepis spustit až při chybějící použitelné textové předloze a po zapnutí
-uživatelem. Nejdřív vytvářet titulky v jazyce řeči. Překlad do češtiny nebo
-slovenštiny případně provede fáze 2.
+Vlastník otevře **Agents → AI subtitle translation → Whisper audio transcription**,
+zvolí **Enable audio transcription** a potvrdí velikost stahování. Poté může stránku
+opustit. Průběh stahování, instalace a ověřování je vidět i po návratu.
+Přepis funguje nezávisle na překladu i hlasovém vyhledávání.
 
-| Řešení | Doporučené využití |
-| --- | --- |
-| [whisper.cpp](https://github.com/ggml-org/whisper.cpp) | První lokální prototyp. StreamerAI již [distribuuje whisper-cli](../scripts/distribution/speech-runtime.mjs) a umí ověřit vícejazyčný model. [CLI podporuje JSON, SRT i VTT](https://github.com/ggml-org/whisper.cpp/blob/master/examples/cli/README.md). Pro časování použít JSON. Detekce řeči vyžaduje samostatný model VAD. |
-| [faster-whisper](https://github.com/SYSTRAN/faster-whisper) | Po testu CPU INT8 porovnat na serveru s GPU. Podporuje časy slov a filtr detekce řeči. Pro běh ve zvláštním procesu lze vyzkoušet [Whisper ASR Webservice](https://ahmetoner.com/whisper-asr-webservice/endpoints/) s `POST /asr?task=transcribe&output=json`. Náklady navíc tvoří služba, model a kompatibilita ovladačů. |
+- Server jednorázově stáhne přibližně 635 MB na Windows x64 nebo 671 MB na
+  Linuxu x64. Součástí je [přenosný Python](https://github.com/astral-sh/python-build-standalone),
+  [faster-whisper](https://github.com/SYSTRAN/faster-whisper) a
+  [vícejazyčný model Small](https://huggingface.co/Systran/faster-whisper-small).
+  [Seznam balíčků](../apps/server/src/services/faster-whisper-lock.json)
+  určuje verze, přesné velikosti a SHA-256. Instalace kontroluje všechny soubory,
+  používá pouze stažené binární balíčky a před zpřístupněním načte model.
+  Adresář `transcription` v datovém úložišti musí umožňovat spouštění programů.
+  V Dockeru používejte trvalý svazek s daty serveru.
+- Pokud chybějí veškeré titulky a existuje zvuková stopa, v nabídce
+  **Subtitles** zvolte tyrkysový blesk **Generate subtitles**. Žlutý blesk
+  zůstává vyhrazený překladu. Vložené stopy včetně obrazových a vynucených,
+  dohledané externí titulky i soubor otevřený v prohlížeči nabídku přepisu skryjí.
+- [Přepis](../apps/server/src/services/subtitle-transcription.ts) čte vybranou
+  zvukovou stopu znovu od začátku přes FFmpeg, takže síťový zdroj může
+  přenést další kopii videa. Převádí ji na mono PCM 16 kHz a posílá přes rouru
+  lokálnímu procesu. Známý jazyk určuje stopa, jinak ho odhaduje model.
+  Používáme CPU INT8, čtyři vlákna, šířku hledání 5, časování slov,
+  `condition_on_previous_text=False` a `vad_filter=False`.
+  Přepis nepoužívá překladač, kontextový model ani popis filmu.
+- První dávka pokrývá 30 sekund, další po 120 sekundách. Na okrajích používáme
+  dvě sekundy zvuku navíc a slova přiřazujeme podle jejich středu. Prohlížeč
+  zobrazuje hotové úseky průběžně. Po přetočení dopředu mohou titulky chvíli chybět.
+  Volba **Off**, změna zvuku nebo ukončení přehrávání zruší nedokončenou práci.
+  Hotový přepis lze znovu vybrat pro stejnou zvukovou stopu během přehrávání.
+  Server zvuk ani přepis neukládá na disk.
 
-[Hlasové vyhledávání](../apps/server/src/services/speech.ts) dnes přijímá nejvýše
-30 sekund zvuku a vrací prostý text bez časů. Zachovat jeho limit. Znovu použít
-instalaci nástroje a správu modelu, pro film vytvořit samostatnou úlohu.
-
-- Přes [FFmpeg](../apps/server/src/services/playback-media-engine.ts) vybrat konkrétní
-  zvukovou stopu a po částech převést na mono PCM 16 kHz, 16 bitů. První pokus
-  s úseky po 30 sekundách a překryvem 2 sekundy. Pracovat s časem prvního
-  dekódovaného vzorku kvůli posunu zvuku proti videu. Službě mimo server
-  předávat jen potřebný zvuk, nikdy soukromý odkaz, cestu nebo token.
-- Z časů segmentů vytvořit absolutní milisekundy, sjednotit překryvy a dělit
-  věty podle pauz a čitelnosti. Otestovat ticho, hudbu, překrývající se řeč,
-  změny jazyků a přetočení doprostřed věty. Výstup označit jako automatický přepis.
-- Na pomalém stroji nabídnout zpracování předem. Pro průběžný režim změřit
-  poměr doby zpracování k délce zvuku včetně případného překladu. Pokud
-  dlouhodobě dosahuje 1 nebo více, přehrávání by přípravu titulků dohnalo.
+Při zkoušce přes HTTP na místním Windows x64 se stejnou kopií Tears of Steel
+dorazila první půlminuta po 5,66 s. Celých 734,09 s zvuku bylo hotovo za
+125,13 s v sedmi dávkách. Vzniklo 82 časovaných úseků, WER oproti SRT bylo
+24,8 % (90 odchylek z 363 slov), v závěru zůstalo jedno slovo navíc.
+Na stroji současně běžely testy. Jde o jeden běh, s jiným zvukem či vytížením
+se mohou čas a přesnost lišit. Jednorázové stažení a načtení modelu jsme
+ověřili na Windows x64 i v linuxovém kontejneru x64.
 
 ## Společné provozní podmínky a vyhodnocení
 

@@ -9,6 +9,7 @@ import {
   agentSelectionKey,
 } from "../src/integrations/agent-router.js";
 import { writeHouseholdSetting } from "../src/stores/household-settings.js";
+import type { SubtitleTranscriber } from "../src/services/subtitle-transcription.js";
 import { createApp } from "../src/app.js";
 import { InMemoryPlaybackTicketStore } from "../src/services/playback-ticket-store.js";
 import { NonPersistentMemoryIntegrationStateStore } from "../src/stores/integration-state-store.js";
@@ -47,7 +48,10 @@ afterEach(async () => {
   for (const cleanup of close.splice(0)) await cleanup();
 });
 
-async function setup(installWebshare = true) {
+async function setup(
+  installWebshare = true,
+  subtitleTranscriber?: SubtitleTranscriber,
+) {
   const database = openStreamerDatabase({ filename: ":memory:" });
   const tickets = new InMemoryPlaybackTicketStore();
   const state = new NonPersistentMemoryIntegrationStateStore();
@@ -105,6 +109,7 @@ async function setup(installWebshare = true) {
   );
   const app = createApp({
     inferenceFetch: inference,
+    subtitleTranscriber,
     database,
     environment: "test",
     logger: false,
@@ -220,6 +225,147 @@ function result(
   };
 }
 const apiRoot = "https://api.opensubtitles.com/api/v1/";
+
+describe("audio transcription during playback", () => {
+  function stub() {
+    return {
+      status: () => ({
+        ready: true,
+        state: "ready" as const,
+        supported: true,
+        totalBytes: 10,
+        receivedBytes: 10,
+        modelBytes: 7,
+      }),
+      prepare: vi.fn(async () => undefined),
+      close: async () => undefined,
+      transcribe: vi.fn<SubtitleTranscriber["transcribe"]>(async function* () {
+        yield {
+          type: "progress" as const,
+          through: 20,
+          cues: [{ start: 0, end: 4, text: "Local transcript" }],
+        };
+        yield { type: "complete" as const };
+      }),
+    };
+  }
+  const body = { audioStreamIndex: 1 };
+  it("only transcribes the audio track offered by an active grant and never downloads on playback", async () => {
+    const worker = stub();
+    const { app, grant, info } = await setup(false, worker);
+    const base = grant();
+    const start = (payload = body) =>
+      app.inject({
+        method: "POST",
+        url: base + "/subtitles/transcribe",
+        payload,
+      });
+    expect((await start()).statusCode).toBe(409);
+    expect((await app.inject(base + "/manifest")).json().transcription).toBe(
+      "ready",
+    );
+    expect((await start({ audioStreamIndex: 900 })).statusCode).toBe(409);
+    expect(worker.transcribe).not.toHaveBeenCalled();
+    const result = await start();
+    expect(result.statusCode).toBe(200);
+    expect(result.headers["content-type"]).toContain("application/x-ndjson");
+    expect(result.headers["cache-control"]).toContain("no-store");
+    expect(
+      result.body
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line)),
+    ).toMatchObject([
+      { type: "progress", through: 20, cues: [{ text: "Local transcript" }] },
+      { type: "complete" },
+    ]);
+    expect(worker.transcribe.mock.calls[0]![1]).toEqual(audio);
+    expect(worker.prepare).not.toHaveBeenCalled();
+    info.subtitleTracks.push(embedded);
+    const second = grant();
+    expect((await start()).statusCode).toBe(404);
+    expect(
+      (await app.inject(second + "/manifest")).json().transcription,
+    ).toBeUndefined();
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: second + "/subtitles/transcribe",
+          payload: body,
+        })
+      ).statusCode,
+    ).toBe(409);
+    expect(worker.transcribe).toHaveBeenCalledOnce();
+  });
+  it("does not offer transcription for image subtitles, silent videos or unprepared models", async () => {
+    const worker = stub();
+    const { app, info, grant } = await setup(false, worker);
+    const manifest = async () =>
+      (await app.inject(grant() + "/manifest")).json();
+    Object.assign(info, { hasNonTextSubtitles: true });
+    expect((await manifest()).transcription).toBeUndefined();
+    Object.assign(info, { hasNonTextSubtitles: false });
+    const ready = worker.status();
+    worker.status = () => ({ ...ready, ready: false });
+    expect((await manifest()).transcription).toBe("setup");
+    info.audioTracks.length = 0;
+    expect((await manifest()).transcription).toBeUndefined();
+    expect(worker.prepare).not.toHaveBeenCalled();
+  });
+  it("keeps an existing external track and requires explicit model setup", async () => {
+    const worker = stub();
+    const { grant, app } = await setup(true, worker);
+    const m = (await app.inject(grant() + "/manifest")).json();
+    expect(m.externalSubtitleTracks.length).toBeGreaterThan(0);
+    expect(m.transcription).toBeUndefined();
+    expect(worker.prepare).not.toHaveBeenCalled();
+    const prep = await app.inject({
+      method: "POST",
+      url: "/api/v1/admin/transcription/prepare",
+      payload: {},
+    });
+    expect(prep.statusCode).toBe(202);
+    expect(worker.prepare).toHaveBeenCalledOnce();
+  });
+  it("cancels work on revoke, rejects concurrent jobs and redacts worker errors", async () => {
+    const worker = stub();
+    const { app, grant } = await setup(false, worker);
+    const base = grant();
+    await app.inject(base + "/manifest");
+    const start = () =>
+      app.inject({
+        method: "POST",
+        url: base + "/subtitles/transcribe",
+        payload: body,
+      });
+    let aborted = false;
+    worker.transcribe.mockImplementationOnce(
+      async function* (_source, _audio, signal) {
+        yield { type: "progress" as const, through: 1, cues: [] };
+        await new Promise<void>((resolve) =>
+          signal.addEventListener(
+            "abort",
+            () => {
+              aborted = true;
+              resolve();
+            },
+            { once: true },
+          ),
+        );
+        throw Error("SECRET_URL");
+      },
+    );
+    const pending = start().then((response) => response.body);
+    await vi.waitFor(() => expect(worker.transcribe).toHaveBeenCalledOnce());
+    expect((await start()).statusCode).toBe(429);
+    await app.inject({ method: "DELETE", url: base });
+    const data = await pending;
+    expect(aborted).toBe(true);
+    expect(data).not.toContain("SECRET_URL");
+    expect(data).toContain('"failed"');
+  });
+});
 
 describe("subtitle translation harness", () => {
   const url = "/api/v1/admin/subtitle-translation";

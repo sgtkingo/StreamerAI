@@ -284,6 +284,13 @@ export class FfmpegPlaybackMediaEngine implements PlaybackMediaEngine {
           language: safeText(item.tags?.language, 16),
           title: safeText(item.tags?.title),
         })),
+      ...(streams.some(
+        (stream) =>
+          stream.codec_type === "subtitle" &&
+          !TEXT_SUBTITLE_CODECS.has(stream.codec_name ?? ""),
+      )
+        ? { hasNonTextSubtitles: true }
+        : {}),
       subtitleTracks: streams
         .filter(
           (item) =>

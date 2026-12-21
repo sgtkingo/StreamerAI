@@ -102,6 +102,20 @@ The original remains selectable. Translation uses 30-second windows with
 15 seconds of prefetch and requires an existing text track. Seeking or
 selecting another track cancels outstanding requests.
 
+## Generate subtitles from audio
+
+The owner can enable **Whisper audio transcription** under **Agents → AI subtitle translation**.
+Confirm the one-time download and wait for **Ready**. Voice search and AI
+translation have independent settings.
+
+When there is audio but no embedded, external or browser-loaded subtitle track,
+select the teal lightning bolt **Generate subtitles** in **Subtitles**. The home
+server reads the selected audio from the start and sends timed captions in the
+spoken language. A percentage shows progress when duration is known.
+A seek can move ahead of the transcript. Select **Cancel transcription** or
+**Off** to stop. Changing audio and closing the player also cancel processing.
+Completed captions stay in the current player for the current audio track.
+
 ## External subtitles
 
 The server and player use the [same playback preferences](../packages/contracts/src/playback-preferences.ts).

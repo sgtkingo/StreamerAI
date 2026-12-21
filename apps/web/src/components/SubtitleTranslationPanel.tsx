@@ -4,6 +4,7 @@ import {
   type SubtitleTranslationSettings,
 } from "@streamer-ai/contracts";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
+import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
 import { AdminStatus } from "./AdminUI";
 
 export function SubtitleTranslationPanel({
@@ -235,18 +236,7 @@ export function SubtitleTranslationPanel({
           )}
         </p>
       )}
-      <section className="harness-settings" aria-labelledby="whisper-title">
-        <div className="harness-settings__header">
-          <h3 id="whisper-title">Whisper audio transcription</h3>
-          <AdminStatus tone="neutral">In development</AdminStatus>
-        </div>
-        <p className="settings-note">
-          When no usable text track exists, Whisper could transcribe the audio
-          before translation. We’re testing local corrections using earlier
-          dialogue and the film synopsis. Audio transcription is unavailable
-          during playback.
-        </p>
-      </section>
+      <TranscriptionSetupPanel api={api} />
     </section>
   );
 }

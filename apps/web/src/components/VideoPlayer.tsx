@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranscription, SubtitleBolt } from "./useTranscription";
 import { useUpdateSave } from "./updateSave";
 import {
   fullEmbeddedSubtitle,
@@ -739,7 +740,38 @@ export function VideoPlayer({
       currentSubtitleWindowStartMs + windowMs < duration * 1_000)
       ? currentSubtitleWindowStartMs + windowMs
       : null;
-  const captionText = subtitleTextAt(subtitleCues, captionPosition);
+  const transcriptionOffer =
+    info &&
+    !info.hasNonTextSubtitles &&
+    !info.subtitleTracks.length &&
+    !externalSubtitleTracks.length &&
+    !localSubtitles.length &&
+    selectedAudio !== null
+      ? info.transcription
+      : undefined;
+  const generatedTrack = "transcribed:" + grant.grantId + ":" + selectedAudio;
+  const generating =
+    selectedSubtitle === generatedTrack && transcriptionOffer === "ready";
+  const { result: generated, retry: retryGeneration } = useTranscription(
+    grant.url,
+    selectedAudio,
+    generating && !closing,
+  );
+  const processing = generated?.state === "running";
+  const transcriptionProgress =
+    processing && duration > 0
+      ? Math.min(99, Math.floor((generated.through / duration) * 100)) + "%"
+      : null;
+  const captionText = subtitleTextAt(
+    generating ? (generated?.cues ?? []) : subtitleCues,
+    captionPosition,
+  );
+  const captionError =
+    generated?.state === "error"
+      ? "Audio transcription failed. Select Generate subtitles to retry."
+      : generated?.state === "empty"
+        ? "No speech was detected in the selected audio."
+        : subtitleError;
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1009,6 +1041,7 @@ export function VideoPlayer({
     pauseResumePendingRef.current = false;
     setShowPauseBurst(false);
     setMediaLoading(true);
+    if (audio !== selectedAudio && generating) setSelectedSubtitle("off");
     setSelectedAudio(audio);
     setPosition(at);
     setCaptionPosition(at);
@@ -1477,13 +1510,13 @@ export function VideoPlayer({
                 Could not start that episode: {episodeError}
               </p>
             )}
-            {subtitleError && (
+            {captionError && (
               <p
                 id="video-player-subtitle-error"
                 className="video-player__subtitle-error"
                 role="alert"
               >
-                {subtitleError}
+                {captionError}
               </p>
             )}
             {duration > 0 && (
@@ -1754,19 +1787,23 @@ export function VideoPlayer({
               <div className="video-player__menu-anchor">
                 <button
                   type="button"
-                  className={`video-player__text-button video-player__subtitle-toggle${subtitleLoading ? " is-loading" : ""}`}
+                  className={`video-player__text-button video-player__subtitle-toggle${subtitleLoading || processing ? " is-loading" : ""}`}
                   onClick={() => {
                     if (menu !== "subtitles") void lookupSubtitles("manual");
                     setMenu(menu === "subtitles" ? null : "subtitles");
                   }}
                   aria-expanded={menu === "subtitles"}
-                  aria-busy={subtitleLoading}
+                  aria-busy={subtitleLoading || processing}
                   aria-describedby={
-                    subtitleError ? "video-player-subtitle-error" : undefined
+                    captionError ? "video-player-subtitle-error" : undefined
                   }
                 >
-                  <span>Subtitles</span>
-                  {subtitleError && (
+                  {transcriptionOffer === "ready" && <SubtitleBolt audio />}
+                  <span>
+                    Subtitles
+                    {processing ? " · " + (transcriptionProgress ?? "…") : ""}
+                  </span>
+                  {captionError && (
                     <span
                       className="video-player__subtitle-warning"
                       aria-hidden="true"
@@ -1793,6 +1830,45 @@ export function VideoPlayer({
                     >
                       Off
                     </button>
+                    {transcriptionOffer === "ready" && (
+                      <button
+                        type="button"
+                        className={generating ? "is-selected" : ""}
+                        aria-pressed={generating}
+                        onClick={() => {
+                          if (processing) {
+                            selectSubtitle("off");
+                            return;
+                          }
+                          setSubtitleError("");
+                          if (generating && generated?.state !== "complete")
+                            retryGeneration();
+                          selectSubtitle(generatedTrack);
+                        }}
+                      >
+                        <span className="video-player__translation">
+                          <SubtitleBolt audio />
+                          {processing
+                            ? "Cancel transcription"
+                            : generated?.state === "complete"
+                              ? "Generated subtitles"
+                              : "Generate subtitles"}
+                        </span>
+                        <small>
+                          {processing
+                            ? `Transcribing audio ${transcriptionProgress ?? "…"}`
+                            : generated?.state === "complete"
+                              ? "Faster-whisper · Ready"
+                              : "From selected audio · Runs locally and may take a few minutes"}
+                        </small>
+                      </button>
+                    )}
+                    {transcriptionOffer === "setup" && (
+                      <span>
+                        To generate subtitles from audio, enable Whisper in
+                        Agents → AI subtitle translation.
+                      </span>
+                    )}
                     {plan && aiTrack && (
                       <button
                         type="button"
@@ -1801,15 +1877,7 @@ export function VideoPlayer({
                         onClick={() => selectSubtitle(aiTrack)}
                       >
                         <span className="video-player__translation">
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="currentColor"
-                            aria-hidden="true"
-                          >
-                            <path d="M14 2 3 14h7l-1 8 12-13h-8z" />
-                          </svg>
+                          <SubtitleBolt />
                           AI translation · {plan.from.toUpperCase()} →{" "}
                           {plan.to.toUpperCase()}
                         </span>

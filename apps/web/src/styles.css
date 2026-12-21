@@ -8517,7 +8517,11 @@ textarea:not(:disabled):hover {
   align-items: center;
   gap: 6px;
 }
-.video-player__translation svg {
+.video-player__audio-bolt {
+  color: #52e4ce;
+  flex-shrink: 0;
+}
+.video-player__translation-bolt {
   color: #ffce52;
   flex-shrink: 0;
 }

@@ -5,7 +5,42 @@ import { DEFAULT_SUBTITLE_TRANSLATION } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { SubtitleTranslationPanel } from "./SubtitleTranslationPanel";
 
-it("offers the selected agent for manual translation and labels Whisper as in development", async () => {
+it("downloads transcription once after confirmation even with translation disabled", async () => {
+  const user = userEvent.setup();
+  const idle = {
+    state: "idle",
+    supported: true,
+    ready: false,
+    totalBytes: 635000000,
+    modelBytes: 486000000,
+    receivedBytes: 0,
+  };
+  const ready = { ...idle, state: "ready", ready: true };
+  const prepare = vi.fn(async () => ready);
+  const api = {
+    getSubtitleTranslation: async () => DEFAULT_SUBTITLE_TRANSLATION,
+    saveSubtitleTranslation: vi.fn(),
+    getTranscriptionSetup: vi
+      .fn()
+      .mockResolvedValueOnce(idle)
+      .mockResolvedValue(ready),
+    prepareTranscription: prepare,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  await user.click(
+    await screen.findByRole("button", { name: /Enable audio transcription/ }),
+  );
+  expect(prepare).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: /Allow download/ }));
+  expect(
+    await screen.findByText("Faster-whisper Small is ready"),
+  ).toBeVisible();
+  expect(prepare).toHaveBeenCalledOnce();
+  expect(screen.getByRole("checkbox")).not.toBeChecked();
+  expect(api.saveSubtitleTranslation).not.toHaveBeenCalled();
+});
+
+it("offers the selected agent for manual translation", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const api = {
@@ -14,8 +49,6 @@ it("offers the selected agent for manual translation and labels Whisper as in de
   } as unknown as StreamerApi;
   render(<SubtitleTranslationPanel api={api} />);
   await user.click(await screen.findByRole("checkbox"));
-  expect(screen.getByRole("heading", { name: /Whisper/ })).toBeVisible();
-  expect(screen.getByText("In development")).toBeVisible();
   await user.selectOptions(
     screen.getByLabelText("Translation engine"),
     "agent",
