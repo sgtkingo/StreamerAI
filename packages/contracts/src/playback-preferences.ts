@@ -78,6 +78,8 @@ export function preferredSubtitle(
     usableExternalSubtitle(track, desired),
   );
   if (external) return `external:${external.fileId}`;
+  if (info.subtitleTranslation?.to === desired)
+    return `ai:${desired}:${info.subtitleTranslation.trackId}`;
   const forced =
     info.seekable !== false &&
     info.subtitleTracks.find(

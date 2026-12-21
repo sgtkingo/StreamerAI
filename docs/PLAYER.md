@@ -88,6 +88,15 @@ the same cue across adjacent windows and renders against the absolute media
 clock. Local SRT, VTT, ASS, and SSA upload remains available; native `<track>`
 placement is not used. Cue text is updated from media `timeupdate` events.
 
+## AI subtitle translation
+
+When enabled in **Agents**, the [subtitle translation harness](SUBTITLES_PLAN.md)
+runs after subtitle lookup. It follows title and profile language preferences.
+The menu identifies the translated track by its source and target languages.
+The original remains selectable. Translation uses 30-second windows with
+15 seconds of prefetch and requires an existing text track. Seeking or
+selecting another track cancels outstanding requests.
+
 ## External subtitles
 
 The server and player use the [same playback preferences](../packages/contracts/src/playback-preferences.ts).

@@ -1,8 +1,10 @@
-import type { FastifyInstance } from "fastify";
+import type { SubtitleTranslationHarness } from "../services/subtitle-translation.js";
+import type { FastifyInstance, FastifyReply } from "fastify";
 import { fileURLToPath } from "node:url";
 import type {
   ExternalSubtitleTrack,
   MediaLanguage,
+  SubtitleWindow,
 } from "@streamer-ai/contracts";
 import { PlaybackMediaError } from "../services/playback-media-engine.js";
 import {
@@ -41,6 +43,7 @@ export function registerPlaybackRoutes(
   refreshSource: (ticket: PlaybackTicketRecord) => Promise<string>,
   playback?: MediaPlaybackLookup | ExternalSubtitleSource,
   multiSourceSubtitles?: MultiSourceExternalSubtitleService,
+  translator?: SubtitleTranslationHarness,
 ): void {
   const playbackFor =
     typeof playback === "function" ? playback : legacyMediaPlayback(playback);
@@ -52,6 +55,7 @@ export function registerPlaybackRoutes(
   const externalAbort = new Map<string, AbortController>();
   let activeMedia: { grantId: string; stop: () => void } | null = null;
   const unsubscribeRevocation = ticketStore.onRevoke?.(() => {
+    translator?.reset();
     activeMedia?.stop();
     activeMedia = null;
     for (const controller of externalAbort.values()) controller.abort();
@@ -90,6 +94,7 @@ export function registerPlaybackRoutes(
     unsubscribeRevocation?.();
     activeMedia?.stop();
     for (const controller of externalAbort.values()) controller.abort();
+    translator?.reset();
     subtitleService.close();
   });
   const externalFor = (
@@ -228,11 +233,12 @@ export function registerPlaybackRoutes(
             ? ticket.variantId
             : null,
         };
-        const desired = multiSourceSubtitles?.missingLanguage(
+        const preferences = multiSourceSubtitles?.subtitlePreferences(
           ticket,
           manifest,
           audioStreamIndex,
         );
+        const desired = preferences?.desired;
         const existing = await externalFor(ticket, desired);
         const discovery = multiSourceSubtitles
           ? await multiSourceSubtitles.findMissing(
@@ -254,9 +260,16 @@ export function registerPlaybackRoutes(
           },
           "Playback media inspected",
         );
+        const result = { ...manifest, ...discovery };
+        const translation = translator?.offer(
+          ticket,
+          result,
+          desired,
+          preferences?.audioLanguage,
+        );
         return reply
           .header("cache-control", "no-store, private")
-          .send({ ...manifest, ...discovery });
+          .send({ ...result, ...translation });
       } catch (error) {
         request.log.error(
           { code: "PLAYBACK_MANIFEST_FAILED", phase, ...safeFailure(error) },
@@ -512,6 +525,21 @@ export function registerPlaybackRoutes(
     },
   );
 
+  const sendWindow = async (
+    reply: FastifyReply,
+    ticket: PlaybackTicketRecord,
+    result: SubtitleWindow,
+    translate: string | undefined,
+    signal: AbortSignal,
+  ) => {
+    if (translate) {
+      if (!translator) return reply.code(404).send(errorResponse);
+      result = await translator.translate(ticket, result, translate, signal);
+      if (!ticketStore.get(ticket.grantId))
+        return reply.code(404).send(expiredResponse);
+    }
+    return reply.header("cache-control", "no-store, private").send(result);
+  };
   const subtitleQuerySchema = {
     type: "object",
     required: ["startMs"],
@@ -519,6 +547,7 @@ export function registerPlaybackRoutes(
     properties: {
       startMs: { type: "string", pattern: "^[0-9]{1,8}$" },
       durationMs: { type: "string", pattern: "^[0-9]{1,6}$" },
+      translate: { type: "string", pattern: "^[a-z]{2}$" },
     },
   } as const;
   const subtitleFailureResponse = (code: string, message: string) => ({
@@ -585,9 +614,10 @@ export function registerPlaybackRoutes(
       };
       const ticket = ticketStore.get(grantId);
       if (!ticket) return reply.code(404).send(expiredResponse);
-      const { startMs, durationMs } = request.query as {
+      const { startMs, durationMs, translate } = request.query as {
         startMs: string;
         durationMs?: string;
+        translate?: string;
       };
       const controller = new AbortController();
       const onClose = () => controller.abort();
@@ -670,7 +700,14 @@ export function registerPlaybackRoutes(
           },
           "Playback subtitle window ready",
         );
-        return reply.header("cache-control", "no-store, private").send(result);
+        if (translate) phase = "translate";
+        return await sendWindow(
+          reply,
+          ticket,
+          result,
+          translate,
+          controller.signal,
+        );
       } catch (error) {
         const failure = subtitleFailure(error, request, phase);
         return reply.code(failure.status).send(failure.body);
@@ -711,9 +748,10 @@ export function registerPlaybackRoutes(
         ticket && playbackFor(ticket.providerId)?.siblingSubtitles;
       if (!ticket || (!externalSubtitleSource && !multiSourceSubtitles))
         return reply.code(404).send(expiredResponse);
-      const { startMs, durationMs } = request.query as {
+      const { startMs, durationMs, translate } = request.query as {
         startMs: string;
         durationMs?: string;
+        translate?: string;
       };
       const controller = new AbortController();
       const onClose = () => controller.abort();
@@ -766,7 +804,14 @@ export function registerPlaybackRoutes(
           },
           "Playback subtitle window ready",
         );
-        return reply.header("cache-control", "no-store, private").send(result);
+        if (translate) phase = "translate";
+        return await sendWindow(
+          reply,
+          ticket,
+          result,
+          translate,
+          controller.signal,
+        );
       } catch (error) {
         const failure = subtitleFailure(error, request, phase);
         return reply.code(failure.status).send(failure.body);

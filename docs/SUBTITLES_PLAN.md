@@ -4,8 +4,8 @@ V **Settings → Services → Subtitle sources → Add More** lze nainstalovat
 **Webshare Subtitles** a **OpenSubtitles**. Každý doplněk má vlastní připojení.
 Přihlášení ke zdroji videí Webshare se pro titulky nepřebírá. Po instalaci
 se k titulkům Webshare přihlaste zvlášť. Pro OpenSubtitles zadejte
-[klíč aplikace](https://www.opensubtitles.com/en/consumers). Překlad
-a přepis jsme vyzkoušeli samostatně na Showracku.
+[klíč aplikace](https://www.opensubtitles.com/en/consumers). Překlad lze zapnout v **Agents → AI subtitle translation**.
+Automatický přepis zvuku zůstává experimentem.
 
 ## Současný průchod přehrávačem
 
@@ -144,9 +144,40 @@ pracovní adresář. Na Showracku zůstaly výstupy v `~/StreamerAI-subtitles-20
 
 ## Fáze 2 – překlad existujících titulků
 
-**Doporučení pro první prototyp** je vlastní malá služba nad existujícími
-časovanými úseky a lokální inferencí. Uživatel tak může začít se stávajícím
-serverem. Pro další srovnání přidat delší dialogy s více postavami.
+V **Agents → AI subtitle translation** může správce zapnout samostatný
+[překladový modul](../apps/server/src/services/subtitle-translation.ts) pro
+domácnost. Výchozí stav je vypnuto. Je možné zadat vlastní nainstalovaný
+model, případně ponechat model nastavený pro Ollamu. Velikost dávky je
+1 až 16 replik, výchozí hodnota 8. Nastavení vyhledávacího agenta se nemění.
+
+Cílový jazyk určuje titul nebo profil podle zvoleného zvuku. Volba **Off**
+má přednost. Po neúspěšném dohledání hotových titulků se vybere dostupná
+textová stopa ve známém jazyce. Přednost má jazyk zvuku a potom angličtina.
+Vynucené, nejisté a obrazové stopy se vynechají. Soubor načtený ručně
+v prohlížeči zůstává v prohlížeči. Pokud žádná předloha nevyhovuje,
+přehrávač překlad nenabídne.
+
+Přehrávač požaduje 30sekundové úseky a od poloviny připravuje následující.
+Před odesláním replik server přes `/api/show` ověří místní model.
+Doporučujeme používat vlastní důvěryhodnou instanci Ollamy. Překlad
+nepřepíná na cloud. Do `/api/chat` jdou pouze jazykové pokyny, očíslované
+texty a nejvýše dvě předcházející repliky ze stejného úseku. Časy doplňuje
+server. Při chybě formátu nebo pořadí se dávka jednou rozdělí. Při dalším
+selhání přehrávač zobrazí chybu a uživatel může zvolit originál. Výsledky zůstávají
+v paměti nejvýše pro 512 replik jednoho přehrávání. Zrušení přehrávání nebo
+změna nastavení zruší i běžící požadavky.
+
+Při zkoušce na filmu Tears of Steel místní Qwen3.5 4B zpracoval 76 replik
+v 18 požadavcích na překlad. Ověřili jsme zachování časů a shodu replik
+přes hranice úseků. V oslovení postav zůstaly chyby ve skloňování.
+
+### Kdy se hodí Lingarr
+
+Pro dávkové doplňování knihovny před sledováním nabízí Lingarr hotové
+[napojení na Sonarr a Radarr, frontu pracovních úloh a pořadí záložních překladačů](https://github.com/lingarr-translate/lingarr/blob/main/Settings.MD).
+Pro průběžný překlad ve StreamerAI lze vlastnímu modulu předat jen právě
+potřebný úsek a přerušit výpočet při změně stopy. Při stejném modelu nelze
+z použití Lingarr samotného vyvozovat kvalitnější češtinu.
 
 | Varianta | Přínos | Co ověřit před nasazením |
 | --- | --- | --- |
@@ -154,14 +185,14 @@ serverem. Pro další srovnání přidat delší dialogy s více postavami.
 | [Lingarr](https://github.com/lingarr-translate/lingarr) jako volitelná samostatná služba | Nabízí lokální i vzdálené překladače. [HTTP API](https://lingarr.com/developers/http-api.html) umožňuje předat dávku textů přes `POST /api/Translate/content` bez připojení adresáře s filmy. | Ověřit mapování vrácených řádků, chování při zrušení, ukládání obsahu a provoz dalšího procesu na Windows i v Dockeru. |
 | Externí překlad | [DeepL API](https://developers.deepl.com/api-reference/translate/request-translation) přijímá pole textů a [kontext okolních vět](https://developers.deepl.com/docs/learning-how-tos/examples-and-guides/how-to-use-context-parameter). Alternativou je vzdálený jazykový model se stejnou kontrolou výsledku jako u lokální inference. | Pouze po výslovném zapnutí pro daného poskytovatele. Předem odhadnout objem a cenu, nastavit rozpočet, časový limit a pravidla uchování dat. Z lokální chyby automaticky nepřecházet do cloudu. |
 
-### Návrh zpracování
+### Další vývoj
 
 1. Když není dostupná úplná stopa v cílovém jazyce, vybrat úplnou výchozí
    stopu odpovídající verzi filmu. Preferovat jazyk dialogu. Vynechat stopy
    pouze pro nápisy. Text získat přes [SubtitleService](../apps/server/src/services/subtitle-service.ts).
    Obrazové PGS a VobSub by vyžadovaly samostatné OCR.
 2. Ponechat časy a formátování na serveru. Přidělit každému úseku stabilní
-   identifikátor. Poslat dávku například 10–20 replik a několik okolních vět
+   identifikátor. Poslat dávku například 8 replik a několik okolních vět
    pouze jako kontext. Velikost přizpůsobit rozpočtu tokenů. Požadovat jen
    dvojice `{id, text}`. Pro stejnou epizodu sdílet slovník jmen a oslovení.
    Vstupní text zpracovávat jako data bez možnosti volat nástroje.
@@ -173,6 +204,59 @@ serverem. Pro další srovnání přidat delší dialogy s více postavami.
    překládat jen jednou. Hotovou stopu označit jako strojový překlad, uvést
    zdrojový jazyk a zachovat volbu originálu. Po přepnutí jazyka respektovat
    novou volbu, i když původní úloha doběhne později.
+
+## Filmový test na místním počítači
+
+[Film Tears of Steel od Blender Foundation](https://mango.blender.org/download/)
+jsme stáhli přes [OfflineDownloadManager](../apps/server/src/services/offline-download-manager.ts)
+v izolované instanci Streameru s dočasným adaptérem pro jedinou
+[oficiální kopii 720p](https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov).
+[Anglické titulky](https://download.blender.org/demo/movies/ToS/subtitles/TOS-en.srt)
+pocházejí ze stejného zdroje. Přístup SSH na Showrack se při přenosu přerušil.
+Všech osm níže uvedených běhů proto proběhlo na místním Intel Core i7-13700H
+se čtyřmi vlákny CPU. Měření na syntetickém dialogu výše proběhlo na jiném stroji.
+
+Délka zvuku byla 734,09 s. Poslední ze 76 replik SRT končí v čase 09:27.
+Sloupec „Závěr“ počítá slova v úsecích začínajících od 09:30, tedy po třech
+sekundách rezervy. WER je počet vložení, vynechání a záměn slov dělený
+363 slovy reference po normalizaci. Vložená slova mohou zvýšit WER nad 100 %.
+Filmové titulky mohou věty krátit, proto WER zde vyjadřuje odchylku od SRT.
+Před závěrem porovnáváme jen výstup s počátkem úseku před 09:30.
+
+| Nástroj | Varianta | Doba | WER celkem | WER před závěrem | Závěr |
+| --- | --- | ---: | ---: | ---: | ---: |
+| whisper.cpp | Bez VAD | 175,24 s | 187,3 % | 28,9 % | 576 |
+| whisper.cpp | Bez VAD a předchozího textu | 147,87 s | 35,0 % | 32,0 % | 11 |
+| whisper.cpp | Výchozí VAD | 30,83 s | 46,3 % | 46,3 % | 0 |
+| whisper.cpp | Citlivější VAD | 42,33 s | 35,8 % | 35,8 % | 0 |
+| faster-whisper | Bez VAD | 98,90 s | 27,0 % | 25,6 % | 5 |
+| faster-whisper | Bez VAD a předchozího textu | **85,13 s** | **22,6 %** | **22,3 %** | 1 |
+| faster-whisper | Výchozí VAD | 29,83 s | 39,7 % | 39,7 % | 0 |
+| faster-whisper | Citlivější VAD | 30,09 s | 33,1 % | 33,1 % | 0 |
+
+**Pro další filmový pilot doporučujeme faster-whisper s vypnutým přebíráním
+předchozího textu.** Na této ukázce se nejvíce přiblížil referenci. Původní
+whisper.cpp opakoval během závěru dřívější repliku. Detekce řeči (VAD) závěr
+vyčistila u obou nástrojů a zrychlila běh, ale za cenu chybějících slov.
+Pro stroje se stávajícím whisper.cpp stojí za zkoušku citlivější VAD.
+Před výběrem výchozího režimu je potřeba více filmů i ruční kontrola
+časování. Každý údaj je jeden běh na sdíleném počítači. Rozdíly v čase
+zahrnují zatížení stroje, načtení modelu i rozdílnou kvantizaci.
+
+### Opakování filmového testu
+
+Ve složce se stejnými modely jako v předchozím pokusu uložit anglické titulky
+jako `tos.srt`. Převést zvuk přes `ffmpeg -i tears_of_steel_720p.mov -vn -ac 1 -ar 16000 -c:a pcm_s16le tos.wav`.
+Pro whisper.cpp stáhnout [Silero VAD 6.2.0](https://huggingface.co/ggml-org/whisper-vad/tree/main)
+jako `silero.bin`. Spustit [film.py](../scripts/experiments/film.py) ve stejném
+prostředí Pythonu. Výstupní JSON obsahuje metriky a segmenty. Do repozitáře
+se neukládá médium ani přepis.
+
+Oba nástroje mají nastaven jazyk `en` a šířku hledání 5. Pro omezení návaznosti
+používáme `-mc 0` u whisper.cpp a `condition_on_previous_text=False`
+u faster-whisper. Citlivější VAD používá práh 0,2, minimum řeči 120 ms,
+minimum ticha 700 ms a rozšíření okrajů o 400 ms. Výchozí hodnoty VAD se
+mezi nástroji liší.
 
 ## Fáze 3 – přepis mluveného slova
 
@@ -203,7 +287,7 @@ instalaci nástroje a správu modelu, pro film vytvořit samostatnou úlohu.
 
 ## Společné provozní podmínky a vyhodnocení
 
-Obě budoucí fáze provozovat mimo požadavek na manifest. Stav úlohy vázat na
+Obě fáze provozovat mimo požadavek na manifest. Stav úlohy vázat na
 oprávnění k přehrávání, revizi média, zdrojovou stopu, jazyky, model a verzi
 nastavení. Omezit počet souběžných úloh, dát přednost přehrávání a při přetočení
 zrušit nepotřebnou práci. Výsledek bez stabilního ID média ponechat jen po dobu

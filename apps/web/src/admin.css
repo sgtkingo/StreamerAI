@@ -1234,6 +1234,18 @@ header .connection-icon {
 .admin-content .admin-connection-detail {
   font-size: 12px;
 }
+.subtitle-translation form {
+  display: grid;
+  gap: 16px;
+  margin-top: 16px;
+}
+.subtitle-translation form button {
+  justify-self: start;
+}
+.subtitle-translation .admin-toggle small {
+  display: block;
+  margin-top: 4px;
+}
 .harness-settings {
   display: grid;
   gap: 18px;

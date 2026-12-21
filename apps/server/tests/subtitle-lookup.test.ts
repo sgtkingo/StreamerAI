@@ -91,7 +91,15 @@ async function setup(installWebshare = true) {
     subtitleTracks: [] as Array<typeof embedded & { forced?: boolean }>,
   };
   const probe = vi.fn(async () => info);
+  const inference =
+    vi.fn<import("../src/integrations/ollama-preflight.js").InferenceFetch>();
+  const extract = vi.fn(async () =>
+    Buffer.from(
+      "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nHello!\n\n00:00:05.000 --> 00:00:07.000\nGoodbye!\n",
+    ),
+  );
   const app = createApp({
+    inferenceFetch: inference,
     database,
     environment: "test",
     logger: false,
@@ -103,7 +111,7 @@ async function setup(installWebshare = true) {
       probe,
       stream: vi.fn(),
       thumbnail: vi.fn(),
-      subtitle: vi.fn(),
+      subtitle: extract,
     },
   });
   close.push(async () => {
@@ -180,6 +188,7 @@ async function setup(installWebshare = true) {
     grant,
     info,
     probe,
+    inference,
     database,
     fetch,
     state,
@@ -206,6 +215,158 @@ function result(
   };
 }
 const apiRoot = "https://api.opensubtitles.com/api/v1/";
+
+describe("subtitle translation harness", () => {
+  const url = "/api/v1/admin/subtitle-translation";
+  const config = { enabled: true, model: "test:4b", batchSize: 8 };
+  const localModel = () =>
+    Response.json({ model_info: { "general.architecture": "qwen35" } });
+  const answer = (lines: unknown) =>
+    Response.json({ message: { content: JSON.stringify(lines) } });
+  it("only translates a missing language on an authorized track, preserving cue times and the original", async () => {
+    const { app, grant, info, inference, set } = await setup(false);
+    info.subtitleTracks.push({ ...embedded, language: "eng" });
+    const save = (payload: typeof config) =>
+      app.inject({ method: "PUT", url, payload });
+    expect((await app.inject(url)).json().enabled).toBe(false);
+    expect(
+      (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
+    ).toBeUndefined();
+    expect((await save({ ...config, model: "test:cloud" })).statusCode).toBe(
+      400,
+    );
+    expect((await save({ ...config, batchSize: 0 })).statusCode).toBe(400);
+    expect((await save(config)).json()).toEqual(config);
+    expect((await app.inject(url)).json()).toEqual(config);
+    set({ autoFindSubtitles: true }, "off");
+    expect(
+      (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
+    ).toBeUndefined();
+    set({ autoFindSubtitles: true }, "cs");
+    const base = grant();
+    const manifest = PlaybackMediaInfoSchema.parse(
+      (await app.inject(base + "/manifest")).json(),
+    );
+    expect(manifest.subtitleTranslation).toEqual({
+      from: "en",
+      to: "cs",
+      trackId: "embedded:3",
+    });
+    const window = base + "/subtitles/3/window?startMs=0&durationMs=30000";
+    expect((await app.inject(window + "&translate=de")).statusCode).not.toBe(
+      200,
+    );
+    expect(inference).not.toHaveBeenCalled();
+    inference
+      .mockResolvedValueOnce(localModel())
+      .mockResolvedValueOnce(answer([{ id: 1, text: "bad order" }]))
+      .mockResolvedValueOnce(answer([{ id: 0, text: "Ahoj!" }]))
+      .mockResolvedValueOnce(answer([{ id: 1, text: "Sbohem!" }]));
+    const translated = await app.inject(window + "&translate=cs");
+    expect(translated.json().cues).toMatchObject([
+      { startMs: 2000, endMs: 4000, text: "Ahoj!" },
+      { startMs: 5000, endMs: 7000, text: "Sbohem!" },
+    ]);
+    const [endpoint, options] = inference.mock.calls[1]!;
+    expect(endpoint).toMatch(/\/api\/chat$/);
+    expect(options.redirect).toBe("manual");
+    expect(JSON.parse(options.body!)).toMatchObject({
+      model: "test:4b",
+      think: false,
+      stream: false,
+    });
+    expect(options.body).not.toMatch(/private|startMs|endMs|Film.2020/);
+    await app.inject(window + "&translate=cs");
+    expect((await app.inject(window)).json().cues[0].text).toBe("Hello!");
+    expect(inference).toHaveBeenCalledTimes(4);
+    await save({ ...config, enabled: false });
+    expect((await app.inject(window + "&translate=cs")).statusCode).not.toBe(
+      200,
+    );
+    expect(inference).toHaveBeenCalledTimes(4);
+  });
+  it("skips forced-only sources and aborts active inference on grant revocation", async () => {
+    const { app, grant, info, inference } = await setup(false);
+    await app.inject({ method: "PUT", url, payload: config });
+    info.subtitleTracks.push({ ...embedded, language: "eng", forced: true });
+    expect(
+      (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
+    ).toBeUndefined();
+    info.subtitleTracks[0]!.forced = false;
+    const base = grant();
+    await app.inject(base + "/manifest");
+    inference
+      .mockResolvedValueOnce(localModel())
+      .mockImplementationOnce(
+        async (_url, { signal }) =>
+          new Promise((_resolve, reject) =>
+            signal.addEventListener(
+              "abort",
+              () => reject(new Error("cancelled")),
+              { once: true },
+            ),
+          ),
+      );
+    const request = app
+      .inject(base + "/subtitles/3/window?startMs=0&translate=cs")
+      .then((response) => response.statusCode);
+    await vi.waitFor(() => expect(inference).toHaveBeenCalledTimes(2));
+    await app.inject({ method: "DELETE", url: base });
+    expect(await request).not.toBe(200);
+    expect(inference.mock.calls[1]![1].signal.aborted).toBe(true);
+    expect(inference).toHaveBeenCalledTimes(2);
+  });
+  it("never passes cues to an Ollama alias for a remote model", async () => {
+    const { app, grant, info, inference } = await setup(false);
+    info.subtitleTracks.push({ ...embedded, language: "eng" });
+    await app.inject({ method: "PUT", url, payload: config });
+    const base = grant();
+    await app.inject(base + "/manifest");
+    inference.mockResolvedValueOnce(
+      Response.json({
+        model_info: { "general.architecture": "qwen35" },
+        remote_host: "https://example.com",
+      }),
+    );
+    expect(
+      (await app.inject(base + "/subtitles/3/window?startMs=0&translate=cs"))
+        .statusCode,
+    ).toBe(502);
+    expect(inference).toHaveBeenCalledOnce();
+    expect(inference.mock.calls[0]![0]).toMatch(/\/api\/show$/);
+    expect(JSON.parse(inference.mock.calls[0]![1].body!)).toEqual({
+      model: config.model,
+    });
+  });
+  it("prefers real subtitles and preserves external originals on a bad model response", async () => {
+    const { app, grant, inference, set, fetch } = await setup();
+    await app.inject({ method: "PUT", url, payload: config });
+    expect(
+      (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
+    ).toBeUndefined();
+    set({ autoFindSubtitles: true }, "de");
+    const base = grant();
+    const plan = (await app.inject(base + "/manifest")).json()
+      .subtitleTranslation;
+    expect(plan).toMatchObject({ from: "en", to: "de" });
+    const path =
+      base +
+      "/subtitles/external/" +
+      plan.trackId.slice(9) +
+      "/window?startMs=0";
+    fetch.mockResolvedValueOnce(
+      new Response(
+        "<response><status>OK</status><name>Film.2020.en.srt</name><type>srt</type><size>400</size><available>1</available><password>0</password><copyrighted>0</copyrighted></response>",
+      ),
+    );
+    inference
+      .mockResolvedValueOnce(localModel())
+      .mockImplementation(async () => answer([]));
+    expect((await app.inject(path + "&translate=de")).statusCode).toBe(502);
+    expect(inference).toHaveBeenCalledTimes(3);
+    expect((await app.inject(path)).statusCode).toBe(200);
+  });
+});
 
 describe("optional subtitle services", () => {
   it("keeps subtitle and video accounts and their install states independent", async () => {

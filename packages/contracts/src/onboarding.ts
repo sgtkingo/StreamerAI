@@ -101,6 +101,27 @@ export const MediaLanguageSchema = z.enum([
 ]);
 export type MediaLanguage = z.infer<typeof MediaLanguageSchema>;
 
+export const SubtitleTranslationSettingsSchema = z
+  .object({
+    enabled: z.boolean(),
+    model: z
+      .string()
+      .trim()
+      .max(160)
+      .regex(/^(?:[a-zA-Z0-9][a-zA-Z0-9._:/-]*)?$/)
+      .refine((value) => !/(?:^|[:-])cloud(?:$|:)/i.test(value)),
+    batchSize: z.number().int().min(1).max(16),
+  })
+  .strict();
+export type SubtitleTranslationSettings = z.infer<
+  typeof SubtitleTranslationSettingsSchema
+>;
+export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
+  enabled: false,
+  model: "",
+  batchSize: 8,
+};
+
 /** A null selection follows the corresponding profile preference. */
 export const TitleLanguagesSchema = z
   .object({

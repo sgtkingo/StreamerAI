@@ -197,7 +197,7 @@ export class MultiSourceExternalSubtitleService {
     return this.#selections.get(grantId)?.tracks.get(fileId)?.track;
   }
 
-  missingLanguage(
+  subtitlePreferences(
     ticket: PlaybackTicketRecord,
     info: PlaybackMediaInfo,
     audioIndex?: number,
@@ -211,7 +211,7 @@ export class MultiSourceExternalSubtitleService {
         : info.audioTracks.find((track) => track.streamIndex === audioIndex);
     const desired = preferredSubtitleLanguage(playback, audio, titleLanguages);
     if (desired === "off" || fullEmbeddedSubtitle(info, desired)) return;
-    return desired;
+    return { desired, audioLanguage: audio?.language };
   }
 
   async discover(

@@ -12,6 +12,7 @@ import {
 import type {
   DiscoveryRequest,
   HarnessSettings,
+  SubtitleTranslationSettings,
   ModelKeepAlive,
   BuiltinInferenceStatus,
   AutoAgentJob,
@@ -459,6 +460,10 @@ export interface AccountConnections {
 export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
+  getSubtitleTranslation?(): Promise<SubtitleTranslationSettings>;
+  saveSubtitleTranslation?(
+    settings: SubtitleTranslationSettings,
+  ): Promise<SubtitleTranslationSettings>;
   getHarnessSettings?(): Promise<HarnessSettings>;
   getModelKeepAlive?(): Promise<ModelKeepAlive>;
   saveModelKeepAlive?(value: ModelKeepAlive): Promise<ModelKeepAlive>;
@@ -1430,6 +1435,13 @@ export const apiClient: StreamerApi = {
     request("/plugins/actions", {
       method: "POST",
       body: JSON.stringify(action),
+    }),
+  getSubtitleTranslation: () =>
+    request<SubtitleTranslationSettings>("/admin/subtitle-translation"),
+  saveSubtitleTranslation: (settings) =>
+    request<SubtitleTranslationSettings>("/admin/subtitle-translation", {
+      method: "PUT",
+      body: JSON.stringify(settings),
     }),
   getHarnessSettings: () => request<HarnessSettings>("/admin/harness"),
   getModelKeepAlive: () =>

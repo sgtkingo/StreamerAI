@@ -123,6 +123,62 @@ afterEach(() => {
 });
 
 describe("VideoPlayer output and episode flow", () => {
+  it("uses the offered translation for a missing language and keeps the original selectable", async () => {
+    const fetchWindow = vi
+      .fn()
+      .mockImplementation(async () =>
+        Response.json({ ...subtitleWindow(0), endMs: 30000 }),
+      );
+    vi.stubGlobal("fetch", fetchWindow);
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            subtitleTracks: [
+              {
+                ...manifest.subtitleTracks[0],
+                language: "en",
+                title: "English original",
+              },
+            ],
+            subtitleTranslation: {
+              trackId: "embedded:3",
+              from: "en",
+              to: "cs",
+            },
+          }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, titleLanguages: { audio: "en", subtitles: "cs" } }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() =>
+      expect(fetchWindow).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "/subtitles/3/window?translate=cs&startMs=0&durationMs=30000",
+        ),
+        expect.anything(),
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    expect(screen.getByRole("button", { name: /AI translation/ })).toHaveClass(
+      "is-selected",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "English original" }));
+    await waitFor(() =>
+      expect(fetchWindow).toHaveBeenLastCalledWith(
+        expect.stringContaining(
+          "/subtitles/3/window?startMs=0&durationMs=120000",
+        ),
+        expect.anything(),
+      ),
+    );
+  });
   it.each([false, true])(
     "keeps the title's Czech subtitles when switching from Japanese audio (profile auto subtitles %s)",
     async (autoFindSubtitles) => {

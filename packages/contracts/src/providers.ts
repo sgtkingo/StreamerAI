@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { TitleLanguagesSchema } from "./onboarding.js";
+import { MediaLanguageSchema, TitleLanguagesSchema } from "./onboarding.js";
 
 import {
   CatalogTitleSchema,
@@ -384,6 +384,14 @@ export const PlaybackMediaInfoSchema = z
     externalSubtitleTracks: z
       .array(ExternalSubtitleTrackSchema)
       .max(20)
+      .optional(),
+    subtitleTranslation: z
+      .object({
+        trackId: z.string().min(1).max(260),
+        from: MediaLanguageSchema,
+        to: MediaLanguageSchema,
+      })
+      .strict()
       .optional(),
     subtitleLookup: z.enum(["audio", "audio-and-manual"]).optional(),
     seekable: z.boolean().nullable().optional(),

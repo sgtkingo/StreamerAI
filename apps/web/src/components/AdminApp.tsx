@@ -24,6 +24,7 @@ import {
 import { ServiceManager } from "./ServiceManager";
 import { clearPluginLink, readPluginLink } from "./pluginCatalog";
 import { AgentBackendSettings } from "./AgentBackendSettings";
+import { SubtitleTranslationPanel } from "./SubtitleTranslationPanel";
 import { SpeechSetup } from "./SpeechSetup";
 import { ConnectionSettings } from "./ConnectionSettings";
 import { SupportPanel } from "./SupportPanel";
@@ -641,6 +642,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               ) : (
                 <p>Create a profile before choosing an agent.</p>
               )}
+              <SubtitleTranslationPanel api={api} profileId={first?.id} />
               <SpeechSetup api={api} />
             </>
           )}

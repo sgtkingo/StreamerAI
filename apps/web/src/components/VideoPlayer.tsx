@@ -697,30 +697,40 @@ export function VideoPlayer({
   const selectedLocal = localSubtitles.find(
     (track) => selectedSubtitle === `local:${track.id}`,
   );
+  const plan = info?.subtitleTranslation;
+  const aiTrack = plan ? `ai:${plan.to}:${plan.trackId}` : null;
+  const translating = plan && selectedSubtitle === aiTrack ? plan : null;
+  const sourceTrack = translating?.trackId ?? selectedSubtitle;
+  const windowMs = translating ? 30_000 : SUBTITLE_WINDOW_MS;
   const selectedEmbedded = info?.subtitleTracks.find(
-    (track) => selectedSubtitle === `embedded:${track.streamIndex}`,
+    (track) => sourceTrack === `embedded:${track.streamIndex}`,
   );
   const externalSubtitleTracks = info?.externalSubtitleTracks ?? [];
   const selectedExternal = externalSubtitleTracks.find(
-    (track) => selectedSubtitle === `external:${track.fileId}`,
+    (track) => sourceTrack === `external:${track.fileId}`,
   );
-  const remoteSubtitleUrl = selectedEmbedded
+  const sourceSubtitleUrl = selectedEmbedded
     ? `${grant.url}/subtitles/${selectedEmbedded.streamIndex}/window`
     : selectedExternal
       ? `${grant.url}/subtitles/external/${encodeURIComponent(selectedExternal.fileId)}/window`
       : null;
+  const remoteSubtitleUrl =
+    sourceSubtitleUrl && translating
+      ? sourceSubtitleUrl + "?translate=" + translating.to
+      : sourceSubtitleUrl;
   const subtitleLookupPosition =
     duration > 0 ? Math.min(position, Math.max(0, duration - 0.001)) : position;
   const currentSubtitleWindowStartMs = canonicalSubtitleWindowStart(
     subtitleLookupPosition,
+    windowMs,
   );
   const nextSubtitleWindowStartMs =
     remoteSubtitleUrl &&
     position * 1_000 - currentSubtitleWindowStartMs >=
-      SUBTITLE_WINDOW_MS * 0.8 &&
+      windowMs * (translating ? 0.5 : 0.8) &&
     (duration <= 0 ||
-      currentSubtitleWindowStartMs + SUBTITLE_WINDOW_MS < duration * 1_000)
-      ? currentSubtitleWindowStartMs + SUBTITLE_WINDOW_MS
+      currentSubtitleWindowStartMs + windowMs < duration * 1_000)
+      ? currentSubtitleWindowStartMs + windowMs
       : null;
   const captionText = subtitleTextAt(subtitleCues, captionPosition);
 
@@ -766,20 +776,23 @@ export function VideoPlayer({
         subtitleGenerationRef.current === generation &&
         subtitleTrackUrlRef.current === url &&
         subtitleWindowStartRef.current === startMs;
-      const timeout = window.setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-        if (isCurrent()) {
-          setSubtitleLoading(false);
-          setSubtitleError(
-            "Preparing this subtitle window is taking too long. Try another track or load a local file.",
-          );
-        }
-      }, 30_000);
+      const timeout = window.setTimeout(
+        () => {
+          timedOut = true;
+          controller.abort();
+          if (isCurrent()) {
+            setSubtitleLoading(false);
+            setSubtitleError(
+              "Preparing this subtitle window is taking too long. Try another track or load a local file.",
+            );
+          }
+        },
+        translating ? 55_000 : 30_000,
+      );
       void (async () => {
         try {
           const response = await fetch(
-            `${url}?startMs=${startMs}&durationMs=${SUBTITLE_WINDOW_MS}`,
+            `${url}${translating ? "&" : "?"}startMs=${startMs}&durationMs=${windowMs}`,
             { credentials: "same-origin", signal: controller.signal },
           );
           if (!response.ok) throw new Error("Subtitle download failed.");
@@ -795,6 +808,7 @@ export function VideoPlayer({
             nearbySubtitleCues(
               subtitleWindowsRef.current,
               subtitleWindowStartRef.current,
+              windowMs,
             ),
           );
           if (isCurrent()) {
@@ -805,7 +819,9 @@ export function VideoPlayer({
           if (controller.signal.aborted || timedOut || !isCurrent()) return;
           setSubtitleLoading(false);
           setSubtitleError(
-            "These subtitles could not be loaded. Choose another track or a local file.",
+            translating
+              ? "AI subtitle translation failed. Choose the original track or try again."
+              : "These subtitles could not be loaded. Choose another track or a local file.",
           );
         } finally {
           window.clearTimeout(timeout);
@@ -814,7 +830,7 @@ export function VideoPlayer({
         }
       })();
     },
-    [],
+    [translating, windowMs],
   );
 
   const invalidateSubtitleRequests = useCallback(() => {
@@ -838,13 +854,14 @@ export function VideoPlayer({
       return;
     }
     for (const startMs of subtitleWindowsRef.current.keys()) {
-      if (Math.abs(startMs - currentSubtitleWindowStartMs) > SUBTITLE_WINDOW_MS)
+      if (Math.abs(startMs - currentSubtitleWindowStartMs) > windowMs)
         subtitleWindowsRef.current.delete(startMs);
     }
     setSubtitleCues(
       nearbySubtitleCues(
         subtitleWindowsRef.current,
         currentSubtitleWindowStartMs,
+        windowMs,
       ),
     );
     setSubtitleError("");
@@ -863,6 +880,7 @@ export function VideoPlayer({
     requestSubtitleWindow,
     invalidateSubtitleRequests,
     selectedLocal,
+    windowMs,
     subtitleSeekVersion,
   ]);
 
@@ -909,7 +927,13 @@ export function VideoPlayer({
     try {
       const result = await api.getPlaybackManifest(grant.grantId, lookup);
       if (choice !== subtitleChoiceRef.current) return;
-      setInfo(result);
+      // Browsing Webshare suggestions must not replace the translation for
+      // an audio track the viewer switched to after the initial manifest.
+      setInfo(
+        lookup === "manual" && translating
+          ? { ...result, subtitleTranslation: translating }
+          : result,
+      );
       if (lookup !== "manual") {
         setSelectedSubtitle(
           preferredSubtitle(result, preferences, audio, grant.titleLanguages),
@@ -1762,6 +1786,16 @@ export function VideoPlayer({
                     >
                       Off
                     </button>
+                    {plan && aiTrack && (
+                      <button
+                        type="button"
+                        className={translating ? "is-selected" : ""}
+                        onClick={() => selectSubtitle(aiTrack)}
+                      >
+                        AI translation · {plan.from.toUpperCase()} →{" "}
+                        {plan.to.toUpperCase()}
+                      </button>
+                    )}
                     {info.subtitleTracks.map((track, index) => (
                       <button
                         type="button"

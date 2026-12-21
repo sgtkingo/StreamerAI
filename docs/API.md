@@ -474,6 +474,19 @@ used only during the request to calculate Webshare's documented legacy
 allow-listed connection result as TMDB and never contain the password, digest,
 salt, WST or account identifier.
 
+## AI subtitle translation
+
+Household owners can read or replace settings at `GET` and `PUT /admin/subtitle-translation`.
+The default is `{"enabled":false,"model":"","batchSize":8}`. An empty model
+uses the configured Ollama model. Valid batch sizes range from 1 to 16.
+
+When a preferred language is missing, the grant manifest may include
+`subtitleTranslation` with `trackId`, `from` and `to`. Append `&translate=cs`
+to a subtitle window query for the offered track to request Czech when
+`to` is `cs`. The response preserves the source timing and track identity.
+Omitting the parameter always reads the original. Clients cannot supply
+text or a model endpoint through the playback API.
+
 ## Optional subtitle connections
 
 Install each service from **Subtitle sources** first. All four routes accept

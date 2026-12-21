@@ -3,11 +3,14 @@ import type { SubtitleCue } from "./webvtt";
 
 export const SUBTITLE_WINDOW_MS = 120_000;
 
-export function canonicalSubtitleWindowStart(seconds: number): number {
+export function canonicalSubtitleWindowStart(
+  seconds: number,
+  windowMs = SUBTITLE_WINDOW_MS,
+): number {
   const milliseconds = Number.isFinite(seconds)
     ? Math.max(0, Math.floor(seconds * 1_000))
     : 0;
-  return Math.floor(milliseconds / SUBTITLE_WINDOW_MS) * SUBTITLE_WINDOW_MS;
+  return Math.floor(milliseconds / windowMs) * windowMs;
 }
 
 export function parseSubtitleWindow(
@@ -56,13 +59,14 @@ export function parseSubtitleWindow(
 export function nearbySubtitleCues(
   windows: ReadonlyMap<number, SubtitleWindow>,
   currentStartMs: number,
+  windowMs = SUBTITLE_WINDOW_MS,
 ): SubtitleCue[] {
   const cues: SubtitleCue[] = [];
   const seen = new Set<string>();
   for (const startMs of [
-    currentStartMs - SUBTITLE_WINDOW_MS,
+    currentStartMs - windowMs,
     currentStartMs,
-    currentStartMs + SUBTITLE_WINDOW_MS,
+    currentStartMs + windowMs,
   ]) {
     for (const cue of windows.get(startMs)?.cues ?? []) {
       const key = JSON.stringify([cue.startMs, cue.endMs, cue.text]);

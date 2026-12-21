@@ -5,6 +5,8 @@ import Fastify, {
 } from "fastify";
 import {
   DEFAULT_HARNESS_SETTINGS,
+  DEFAULT_SUBTITLE_TRANSLATION,
+  SubtitleTranslationSettingsSchema,
   DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
   ModelKeepAliveSchema,
   HarnessSettingsSchema,
@@ -12,6 +14,7 @@ import {
   type SourceSelectionContext,
 } from "@streamer-ai/contracts";
 import { createHash, randomUUID } from "node:crypto";
+import { SubtitleTranslationHarness } from "./services/subtitle-translation.js";
 import { titleLanguages } from "./services/title-languages.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -1354,6 +1357,47 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localAccess.isOwner(request) ||
       (!localAccess.enabled && environment !== "production"),
   );
+  const translationKey = (id: string) => "agent.subtitle-translation." + id;
+  const readTranslation = (id: string) => {
+    const saved = SubtitleTranslationSettingsSchema.safeParse(
+      database.settings.get(translationKey(id)),
+    );
+    return saved.success ? saved.data : DEFAULT_SUBTITLE_TRANSLATION;
+  };
+  const translator = new SubtitleTranslationHarness(
+    inferenceFetcher,
+    (profileId) => {
+      const account = database.profiles.getRequired(profileId).accountId;
+      const settings = readTranslation(account);
+      const config = configForProfile(profileId);
+      return {
+        ...settings,
+        baseUrl: config.baseUrl,
+        model: settings.model || config.model,
+        keepAliveMinutes: keepAliveMinutes(profileId),
+      };
+    },
+  );
+  app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    return readTranslation(accountAuth.account(request).id);
+  });
+  app.put("/api/v1/admin/subtitle-translation", async (request, reply) => {
+    const parsed = SubtitleTranslationSettingsSchema.safeParse(request.body);
+    if (!parsed.success)
+      return reply.code(400).send({
+        error: {
+          code: "INVALID_TRANSLATION_SETTINGS",
+          message: "Choose a local Ollama model and a batch of 1 to 16 lines.",
+        },
+      });
+    database.settings.set(
+      translationKey(accountAuth.account(request).id),
+      parsed.data,
+    );
+    translator.reset();
+    return parsed.data;
+  });
   registerPlaybackRoutes(
     app,
     playbackTicketStore,
@@ -1435,6 +1479,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
           "Subtitle source unavailable",
         ),
     }),
+    translator,
   );
   const managedOllama = new ManagedOllama(
     resolve(runtimeConfig.server.dataDir, "inference"),
