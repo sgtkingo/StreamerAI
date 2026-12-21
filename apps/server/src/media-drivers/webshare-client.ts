@@ -364,6 +364,7 @@ export class WebshareClient {
       limit?: number;
       offset?: number;
       sort?: "recent" | "rating" | "largest" | "smallest";
+      category?: "video" | "all";
     },
     signal?: AbortSignal,
   ): Promise<{ total: number | null; items: WebshareSearchItem[] }> {
@@ -382,7 +383,7 @@ export class WebshareClient {
         sort: input.sort ?? "rating",
         limit: String(limit),
         offset: String(offset),
-        category: "video",
+        ...(input.category === "all" ? {} : { category: "video" }),
       },
       false,
       true,

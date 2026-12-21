@@ -19,6 +19,7 @@ and approved future decisions remain authoritative in [`../instructions`](../ins
 - [`CLOUD_AUTH.md`](CLOUD_AUTH.md) - Cloudflare Worker/D1 setup and operations.
 - [`TITLE_DETAILS.md`](TITLE_DETAILS.md) - film details, progressive episode discovery, and exact-episode playback.
 - [`PLAYER.md`](PLAYER.md) - audio outputs, subtitles, seek timing and series autoplay.
+- [`SUBTITLES_PLAN.md`](SUBTITLES_PLAN.md) - Webshare lookup, additional providers and the proposal for subtitle translation and speech transcription (Czech).
 - [`PROFILES.md`](PROFILES.md) - viewer onboarding, appearance and device context.
 - [`ADAPTIVE_THEMES_PLAN.md`](ADAPTIVE_THEMES_PLAN.md) - implemented seasonal,
   weather-aware day/night themes, ambient backgrounds and appearance/time settings.

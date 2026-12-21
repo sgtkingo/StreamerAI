@@ -59,7 +59,13 @@ export const webshareService: MediaServiceFactory = ({
     }),
     downloads: new WebshareDownloadProvider(client),
     playback: websharePlayback(
-      externalSubtitleSource ?? new WebshareExternalSubtitleService(client),
+      externalSubtitleSource,
+      externalSubtitleSource
+        ? undefined
+        : new WebshareExternalSubtitleService(
+            client,
+            () => searchLimit?.("webshare") ?? 100,
+          ),
     ),
     registerRoutes: (app) =>
       registerWebshareRoutes(app, {

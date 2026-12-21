@@ -975,6 +975,90 @@ describe("VideoPlayer output and episode flow", () => {
     expect(screen.getByText("Current line")).toBeInTheDocument();
   });
 
+  it.each([false, true])(
+    "looks up missing subtitles after an audio switch, respecting a later Off choice (%s)",
+    async (turnOff) => {
+      const initial: PlaybackMediaInfo = {
+        ...manifest,
+        subtitleTracks: [],
+        audioTracks: [
+          ...manifest.audioTracks,
+          {
+            ...manifest.audioTracks[0]!,
+            streamIndex: 4,
+            language: "ces",
+            title: "Czech audio",
+          },
+        ],
+        subtitleLookup: "audio-and-manual",
+      };
+      const result = {
+        ...initial,
+        subtitleLookup: undefined,
+        externalSubtitleTracks: [
+          {
+            fileId: "sub_cs",
+            filename: "Example.cs.srt",
+            extension: "srt" as const,
+            language: "cs",
+            forced: false,
+            default: false,
+            matchScore: 0.97,
+            matchType: "language" as const,
+          },
+        ],
+      };
+      let finish!: (info: PlaybackMediaInfo) => void;
+      const pending = new Promise<PlaybackMediaInfo>((resolve) => {
+        finish = resolve;
+      });
+      const getPlaybackManifest = vi
+        .fn()
+        .mockResolvedValueOnce(initial)
+        .mockReturnValue(pending);
+      const fetchWindow = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => subtitleWindow(0, [], "external:sub_cs"),
+      });
+      vi.stubGlobal("fetch", fetchWindow);
+      render(
+        <VideoPlayer
+          api={api({ getPlaybackManifest })}
+          profileId="default"
+          title={baseTitle}
+          grant={grant}
+          preferences={{
+            ...DEFAULT_PLAYBACK_PREFERENCES,
+            autoFindSubtitles: true,
+          }}
+          onPlayEpisode={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "Audio" }));
+      fireEvent.click(screen.getByRole("button", { name: /English 5.1/ }));
+      expect(getPlaybackManifest).toHaveBeenLastCalledWith(grant.grantId, 2);
+      const video = document.querySelector("video")!;
+      if (turnOff) {
+        fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+        fireEvent.click(screen.getByRole("button", { name: "Off" }));
+      }
+      await act(async () => {
+        finish(result);
+        await pending;
+      });
+      expect(document.querySelector("video")).toBe(video);
+      if (turnOff) expect(fetchWindow).not.toHaveBeenCalled();
+      else
+        await waitFor(() =>
+          expect(fetchWindow).toHaveBeenCalledWith(
+            expect.stringContaining("/subtitles/external/sub_cs/window?"),
+            expect.anything(),
+          ),
+        );
+    },
+  );
+
   it("loads an external subtitle track from its manifest file ID", async () => {
     const fetchWindow = vi.fn().mockResolvedValue({
       ok: true,

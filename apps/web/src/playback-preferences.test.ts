@@ -34,6 +34,47 @@ const media: PlaybackMediaInfo = {
 };
 
 describe("profile playback preferences", () => {
+  it("uses only a confident full match for the audio language and prefers playable embedded text", () => {
+    const preferences = {
+      ...DEFAULT_PLAYBACK_PREFERENCES,
+      autoFindSubtitles: true,
+    };
+    const english = media.audioTracks[0];
+    const file = {
+      fileId: "full",
+      filename: "movie.cs.srt",
+      language: "cz",
+      extension: "srt" as const,
+      matchType: "normalized" as const,
+      matchScore: 0.88,
+      forced: false,
+      default: false,
+    };
+    const info: PlaybackMediaInfo = {
+      ...media,
+      subtitleTracks: [],
+      externalSubtitleTracks: [
+        { ...file, fileId: "unknown", language: null },
+        { ...file, fileId: "forced", forced: true },
+        { ...file, fileId: "typo", matchType: "fuzzy" },
+        { ...file, fileId: "wrong-language", language: "en" },
+      ],
+    };
+    expect(preferredSubtitle(info, preferences, english)).toBe("off");
+    info.externalSubtitleTracks!.push(file);
+    expect(preferredSubtitle(info, preferences, english)).toBe("external:full");
+    expect(preferredSubtitle(info, preferences, media.audioTracks[1])).toBe(
+      "off",
+    );
+    info.subtitleTracks = [{ ...media.subtitleTracks[0]!, forced: true }];
+    expect(preferredSubtitle(info, preferences, english)).toBe("external:full");
+    info.subtitleTracks.push({ ...media.subtitleTracks[0]!, streamIndex: 4 });
+    expect(preferredSubtitle(info, preferences, english)).toBe("embedded:4");
+    expect(
+      preferredSubtitle({ ...info, seekable: false }, preferences, english),
+    ).toBe("external:full");
+  });
+
   it("uses a matching external track for an explicit subtitle choice when only forced text is embedded", () => {
     const info: PlaybackMediaInfo = {
       ...media,

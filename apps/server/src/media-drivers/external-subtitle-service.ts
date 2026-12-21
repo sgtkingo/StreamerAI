@@ -1,6 +1,9 @@
 import { MAX_EXTERNAL_SUBTITLE_BYTES } from "../integrations/media-playback.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
-import type { WebshareClient } from "./webshare-client.js";
+import type {
+  WebshareClient,
+  WebshareSimilarSubtitleItem,
+} from "./webshare-client.js";
 
 export type ExternalSubtitleExtension = "srt" | "vtt" | "ass" | "ssa";
 export type ExternalSubtitleMatchType =
@@ -207,11 +210,13 @@ function nameShape(stem: string): NameShape {
   // Do not infer an episode from a bare number: it could be a movie year.
   const episodeMatches = [
     ...normalized.matchAll(
-      /(?:^|[^a-z0-9])(?:s(\d{1,2})e(\d{1,2})|(\d{1,2})x(\d{1,2}))(?=$|[^a-z0-9])/g,
+      /(?:^|[^a-z0-9])(?:s(\d{1,2})[ ._-]*e(\d{1,3})|(\d{1,2})x(\d{1,3}))(?=$|[^a-z0-9])/g,
     ),
   ];
   const hasEpisodeSyntax =
-    /(?:^|[^a-z0-9])(?:s\d{1,2}e\d{1,2}|\d{1,2}x\d{1,2})/i.test(normalized);
+    /(?:^|[^a-z0-9])(?:s\d{1,2}[ ._-]*e\d{1,3}|\d{1,2}x\d{1,3})/i.test(
+      normalized,
+    );
   const episodeMatch =
     episodeMatches.length === 1 ? episodeMatches[0] : undefined;
   const season = episodeMatch?.[1] ?? episodeMatch?.[3];
@@ -381,9 +386,26 @@ function decodeSubtitle(bytes: Buffer): string {
   }
 }
 
+/** Keep release tags out of the general search. Validate against the full filename locally. */
+function subtitleQuery(stem: string) {
+  const { title, episode, year, hasEpisodeSyntax } = nameShape(stem);
+  if (!title.length || (hasEpisodeSyntax && !episode)) return null;
+  if (episode) {
+    const [season, number] = episode.split(":");
+    return [
+      ...title,
+      `S${season!.padStart(2, "0")}E${number!.padStart(2, "0")}`,
+    ].join(" ");
+  }
+  return year ? [...title, year].join(" ") : title.join(" ");
+}
+
 /** Grant ownership of discovered IDs is enforced by the playback route. */
 export class WebshareExternalSubtitleService {
-  constructor(private readonly client: SubtitleClient) {}
+  constructor(
+    private readonly client: SubtitleClient,
+    private readonly searchLimit = () => 100,
+  ) {}
 
   async discover(
     mediaFileId: string,
@@ -396,8 +418,38 @@ export class WebshareExternalSubtitleService {
     const client = this.client.forProfile(profileId);
     const filename =
       mediaFilename ?? (await client.fileInfo(mediaFileId, signal)).name;
-    if (!splitFilename(filename)) return [];
+    if (!splitFilename(filename) || /[:?#]/.test(filename)) return [];
     const items = await client.similarSubtitles(filename, signal);
+    return this.matches(filename, items, mediaFileId);
+  }
+
+  /** Search all categories. A video-only search excludes standalone subtitles. */
+  async discoverByFilename(
+    filename: string,
+    signal: AbortSignal,
+    profileId: string,
+  ): Promise<ExternalSubtitleCandidate[]> {
+    const media = splitFilename(filename);
+    if (!media || /[:?#]/.test(filename)) return [];
+    const query = subtitleQuery(media.stem);
+    if (!query) return [];
+    const client = this.client.forProfile(profileId);
+    if (!(await client.hasCredential())) return [];
+    const result = await client.search(
+      { query, category: "all", sort: "smallest", limit: this.searchLimit() },
+      signal,
+    );
+    return this.matches(
+      filename,
+      result.items.filter((item) => !item.passwordProtected),
+    );
+  }
+
+  private matches(
+    filename: string,
+    items: WebshareSimilarSubtitleItem[],
+    mediaFileId?: string,
+  ) {
     const byFileId = new Map<string, ExternalSubtitleCandidate>();
     for (const item of items) {
       if (
@@ -431,7 +483,7 @@ export class WebshareExternalSubtitleService {
           left.filename.localeCompare(right.filename) ||
           left.fileId.localeCompare(right.fileId),
       )
-      .slice(0, 20);
+      .slice(0, 100);
   }
 
   async load(

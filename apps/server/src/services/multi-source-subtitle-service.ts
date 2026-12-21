@@ -2,19 +2,28 @@ import { createHash, randomUUID } from "node:crypto";
 import {
   assertConnectorAttribution,
   ExternalSubtitleTrackSchema,
+  fullEmbeddedSubtitle,
+  preferredAudioTrack,
+  preferredSubtitleLanguage,
+  usableExternalSubtitle,
   SubtitleAssetSchema,
   SubtitleCandidateSchema,
   SubtitleSearchRequestSchema,
   type ExternalSubtitleTrack,
+  type MediaLanguage,
+  type PlaybackMediaInfo,
+  type PlaybackPreferences,
   type ProviderContext,
   type ProviderRegistry,
   type SubtitleCandidate,
   type SubtitleProvider,
+  type TitleLanguages,
 } from "@streamer-ai/contracts";
 import {
   legacyMediaPlayback,
   MAX_EXTERNAL_SUBTITLE_BYTES,
   type ExternalSubtitleSource,
+  type FilenameSubtitleSource,
   type MediaPlaybackLookup,
 } from "../integrations/media-playback.js";
 import type { PlaybackTicketRecord } from "./playback-ticket-store.js";
@@ -29,7 +38,18 @@ type TitleIdentity = {
   year: number | null;
 };
 
+interface FilenameProvider {
+  id: string;
+  source: FilenameSubtitleSource;
+}
+
 type Selection =
+  | {
+      kind: "filename";
+      track: ExternalSubtitleTrack;
+      source: FilenameSubtitleSource;
+      originalId: string;
+    }
   | {
       kind: "sibling";
       track: ExternalSubtitleTrack;
@@ -45,6 +65,11 @@ type Selection =
 export interface MultiSourceSubtitleOptions {
   /** Resolve sibling-file subtitles only for the provider that issued this grant. */
   playbackFor?: MediaPlaybackLookup;
+  filenameProviderFor?: (profileId: string) => FilenameProvider | undefined;
+  preferencesFor?: (ticket: PlaybackTicketRecord) => {
+    playback: PlaybackPreferences;
+    titleLanguages?: TitleLanguages;
+  };
   /** @deprecated Pass a provider-scoped playbackFor resolver. */
   legacy?: ExternalSubtitleSource;
   providers: ProviderRegistry<SubtitleProvider>;
@@ -60,13 +85,17 @@ export interface MultiSourceSubtitleOptions {
   now?: () => Date;
 }
 
-function opaqueTrackId(grantId: string, candidate: SubtitleCandidate): string {
+function opaqueTrackId(
+  grantId: string,
+  providerId: string,
+  candidateId: string,
+): string {
   return `sub_${createHash("sha256")
     .update(grantId)
     .update("\0")
-    .update(candidate.ref.providerId)
+    .update(providerId)
     .update("\0")
-    .update(candidate.ref.candidateId)
+    .update(candidateId)
     .digest("base64url")}`;
 }
 
@@ -104,13 +133,30 @@ function episodeMatches(
   )
     return true;
   const explicit =
-    /\bS(\d{1,2})[ ._-]*E(\d{1,3})\b/i.exec(releaseName) ??
-    /\b(\d{1,2})x(\d{1,3})\b/i.exec(releaseName);
+    /(?:^|[^a-z0-9])S(\d{1,2})[ ._-]*E(\d{1,3})(?![a-z0-9])/i.exec(
+      releaseName,
+    ) ?? /(?:^|[^a-z0-9])(\d{1,2})x(\d{1,3})(?![a-z0-9])/i.exec(releaseName);
   if (!explicit) return true;
   return (
     Number(explicit[1]) === ticket.seasonNumber &&
     Number(explicit[2]) === ticket.episodeNumber
   );
+}
+
+function rank(selections: Selection[], desired?: MediaLanguage) {
+  const priority = (item: Selection) =>
+    Number(
+      desired !== undefined && usableExternalSubtitle(item.track, desired),
+    );
+  return selections
+    .sort(
+      (left, right) =>
+        priority(right) - priority(left) ||
+        right.track.matchScore - left.track.matchScore ||
+        left.track.filename.localeCompare(right.track.filename) ||
+        left.track.fileId.localeCompare(right.track.fileId),
+    )
+    .slice(0, MAX_TRACKS);
 }
 
 /**
@@ -121,7 +167,14 @@ export class MultiSourceExternalSubtitleService {
   readonly #options: MultiSourceSubtitleOptions;
   readonly #playbackFor: MediaPlaybackLookup;
   readonly #now: () => Date;
-  readonly #selections = new Map<string, Map<string, Selection>>();
+  readonly #selections = new Map<
+    string,
+    {
+      tracks: Map<string, Selection>;
+      suggestions?: Promise<Selection[]>;
+      lookup?: Promise<Selection[]>;
+    }
+  >();
 
   constructor(options: MultiSourceSubtitleOptions) {
     this.#options = options;
@@ -134,9 +187,31 @@ export class MultiSourceExternalSubtitleService {
     this.#selections.delete(grantId);
   }
 
+  trackFor(grantId: string, fileId: string) {
+    return this.#selections.get(grantId)?.tracks.get(fileId)?.track;
+  }
+
+  missingLanguage(
+    ticket: PlaybackTicketRecord,
+    info: PlaybackMediaInfo,
+    audioIndex?: number,
+  ) {
+    const choices = this.#options.preferencesFor?.(ticket);
+    if (!choices) return;
+    const { playback, titleLanguages } = choices;
+    const audio =
+      audioIndex === undefined
+        ? preferredAudioTrack(info, playback, titleLanguages)
+        : info.audioTracks.find((track) => track.streamIndex === audioIndex);
+    const desired = preferredSubtitleLanguage(playback, audio, titleLanguages);
+    if (desired === "off" || fullEmbeddedSubtitle(info, desired)) return;
+    return desired;
+  }
+
   async discover(
     ticket: PlaybackTicketRecord,
     signal?: AbortSignal,
+    desired?: MediaLanguage,
   ): Promise<ExternalSubtitleTrack[]> {
     if (signal?.aborted) throw new Error("Subtitle discovery cancelled.");
     const title = this.#options.titleForTicket(ticket);
@@ -166,7 +241,9 @@ export class MultiSourceExternalSubtitleService {
 
     if (title) {
       for (const provider of this.#options.providers.list()) {
-        searches.push(this.#searchProvider(provider, ticket, title, signal));
+        searches.push(
+          this.#searchProvider(provider, ticket, title, signal, desired),
+        );
       }
     }
 
@@ -178,20 +255,103 @@ export class MultiSourceExternalSubtitleService {
       if (!previous || previous.track.matchScore < selection.track.matchScore)
         unique.set(selection.track.fileId, selection);
     }
-    const ranked = [...unique.values()]
-      .sort(
-        (left, right) =>
-          right.track.matchScore - left.track.matchScore ||
-          left.track.filename.localeCompare(right.track.filename) ||
-          left.track.fileId.localeCompare(right.track.fileId),
-      )
-      .slice(0, MAX_TRACKS);
+    const ranked = rank([...unique.values()], desired);
     this.#selections.clear();
-    this.#selections.set(
-      ticket.grantId,
-      new Map(ranked.map((selection) => [selection.track.fileId, selection])),
-    );
+    this.#selections.set(ticket.grantId, {
+      tracks: new Map(
+        ranked.map((selection) => [selection.track.fileId, selection]),
+      ),
+    });
     return ranked.map((selection) => selection.track);
+  }
+
+  /** Share both stages across repeated manifests and later audio switches. */
+  async findMissing(
+    ticket: PlaybackTicketRecord,
+    existing: ExternalSubtitleTrack[],
+    desired: MediaLanguage | undefined,
+    manual: boolean,
+    signal?: AbortSignal,
+  ): Promise<{
+    externalSubtitleTracks: ExternalSubtitleTrack[];
+    subtitleLookup?: PlaybackMediaInfo["subtitleLookup"];
+  }> {
+    const base = { externalSubtitleTracks: existing };
+    const grant = this.#selections.get(ticket.grantId);
+    const filename = ticket.sourceFilename;
+    if (!grant || !filename || signal?.aborted) return base;
+    const provider = this.#options.filenameProviderFor?.(ticket.profileId);
+    if (!provider) return base;
+    const { id, source } = provider;
+    const own = id === ticket.providerId;
+    const merged = new Map(grant.tracks);
+    const missing = () =>
+      desired &&
+      ![...merged.values()].some(({ track }) =>
+        usableExternalSubtitle(track, desired),
+      );
+    const active = () =>
+      !signal?.aborted &&
+      this.#options.filenameProviderFor?.(ticket.profileId)?.source === source;
+    const deadline = AbortSignal.timeout(SEARCH_DEADLINE_MS);
+    const bounded = signal ? AbortSignal.any([signal, deadline]) : deadline;
+    if (own && (manual || missing())) {
+      grant.suggestions ??= this.#filenameMatches(ticket, provider, () =>
+        source.discover(ticket.variantId, filename, bounded, ticket.profileId),
+      );
+      for (const match of await grant.suggestions)
+        merged.set(match.track.fileId, match);
+    }
+    if (!active()) return base;
+    if (!bounded.aborted && (missing() || (manual && own && !merged.size))) {
+      grant.lookup ??= this.#filenameMatches(ticket, provider, () =>
+        source.discoverByFilename(filename, bounded, ticket.profileId),
+      );
+      for (const match of await grant.lookup)
+        merged.set(match.track.fileId, match);
+    }
+    if (!active()) return base;
+    const ranked = rank([...merged.values()], desired);
+    for (const selection of ranked)
+      grant.tracks.set(selection.track.fileId, selection);
+    const externalSubtitleTracks = ranked.map((selection) => selection.track);
+    // At the manifest limit an audio switch may need to re-rank cached matches.
+    if (grant.lookup && ranked.length < MAX_TRACKS)
+      return { externalSubtitleTracks };
+    return {
+      externalSubtitleTracks,
+      subtitleLookup: own && !grant.suggestions ? "audio-and-manual" : "audio",
+    };
+  }
+
+  async #filenameMatches(
+    ticket: PlaybackTicketRecord,
+    { id, source }: FilenameProvider,
+    search: () => Promise<ExternalSubtitleTrack[]>,
+  ): Promise<Selection[]> {
+    try {
+      const items = await search();
+      return items.slice(0, 100).flatMap((item): Selection[] => {
+        const parsed = ExternalSubtitleTrackSchema.safeParse(item);
+        if (!parsed.success || !episodeMatches(parsed.data.filename, ticket))
+          return [];
+        const originalId = parsed.data.fileId;
+        if (id === ticket.providerId && originalId === ticket.variantId)
+          return [];
+        const fileId = opaqueTrackId(ticket.grantId, id, originalId);
+        return [
+          {
+            kind: "filename",
+            source,
+            originalId,
+            track: { ...parsed.data, fileId },
+          },
+        ];
+      });
+    } catch {
+      this.#options.onProviderFailure?.(id, "search");
+      return [];
+    }
   }
 
   async load(
@@ -199,9 +359,23 @@ export class MultiSourceExternalSubtitleService {
     track: ExternalSubtitleTrack,
     signal?: AbortSignal,
   ): Promise<{ filename: string; content: string }> {
-    const selection = this.#selections.get(ticket.grantId)?.get(track.fileId);
+    const selection = this.#selections
+      .get(ticket.grantId)
+      ?.tracks.get(track.fileId);
     if (!selection || selection.track.filename !== track.filename)
       throw new Error("Subtitle track is not part of the playback grant.");
+    if (selection.kind === "filename") {
+      if (
+        this.#options.filenameProviderFor?.(ticket.profileId)?.source !==
+        selection.source
+      )
+        throw new Error("Subtitle source is unavailable.");
+      return selection.source.load(
+        selection.originalId,
+        signal,
+        ticket.profileId,
+      );
+    }
     if (selection.kind === "sibling") {
       if (
         this.#playbackFor(ticket.providerId)?.siblingSubtitles !==
@@ -256,6 +430,7 @@ export class MultiSourceExternalSubtitleService {
     ticket: PlaybackTicketRecord,
     title: TitleIdentity,
     signal?: AbortSignal,
+    desired?: MediaLanguage,
   ): Promise<Selection[]> {
     const providerId = provider.descriptor().id;
     try {
@@ -269,7 +444,7 @@ export class MultiSourceExternalSubtitleService {
         year: title.year,
         seasonNumber: ticket.seasonNumber ?? null,
         episodeNumber: ticket.episodeNumber ?? null,
-        languages: [...new Set([locale, "en"])],
+        languages: desired ? [desired] : [...new Set([locale, "en"])],
         mediaHash: null,
         releaseName:
           ticket.sourceFilename && ticket.sourceFilename.length <= 500
@@ -306,7 +481,11 @@ export class MultiSourceExternalSubtitleService {
         const candidate = parsed.data;
         const score = trackScore(candidate);
         const track: ExternalSubtitleTrack = {
-          fileId: opaqueTrackId(ticket.grantId, candidate),
+          fileId: opaqueTrackId(
+            ticket.grantId,
+            providerId,
+            candidate.ref.candidateId,
+          ),
           filename: safeFilename(candidate, title.title),
           extension: candidate.format,
           language: candidate.language,

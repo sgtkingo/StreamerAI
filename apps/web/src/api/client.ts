@@ -913,7 +913,10 @@ export interface StreamerApi {
     episode?: EpisodeSelection,
     sourceId?: string,
   ): Promise<PlaybackCheckResult>;
-  getPlaybackManifest(grantId: string): Promise<PlaybackMediaInfo>;
+  getPlaybackManifest(
+    grantId: string,
+    lookup?: number | "manual",
+  ): Promise<PlaybackMediaInfo>;
   closePlayback(grantId: string): Promise<void>;
   savePlaybackProgress(
     grantId: string,
@@ -2154,9 +2157,14 @@ export const apiClient: StreamerApi = {
         body: JSON.stringify({ titleId, ...episode, sourceId }),
       },
     ),
-  getPlaybackManifest: (grantId) =>
+  getPlaybackManifest: (grantId, lookup) =>
     request<PlaybackMediaInfo>(
-      `/playback/grants/${encodeURIComponent(grantId)}/manifest`,
+      `/playback/grants/${encodeURIComponent(grantId)}/manifest` +
+        (lookup === "manual"
+          ? "?subtitles=manual"
+          : lookup === undefined
+            ? ""
+            : `?audioStreamIndex=${lookup}`),
     ),
   closePlayback: (grantId) =>
     request<void>(`/playback/grants/${encodeURIComponent(grantId)}`, {

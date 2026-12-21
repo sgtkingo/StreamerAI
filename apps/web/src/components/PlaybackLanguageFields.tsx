@@ -104,8 +104,10 @@ export function PlaybackLanguageFields({
             <span>
               Automatically find subtitles{" "}
               <InfoTip label="About automatically finding subtitles">
-                The player looks for matching subtitles in the video itself. It
-                won’t search online.
+                If the video lacks full subtitles in your chosen language, the
+                server can search connected services. Webshare receives the
+                title and year or episode for other sources, including local
+                files.
               </InfoTip>
             </span>
           </label>

@@ -48,8 +48,8 @@ const languageAliases: Record<string, string> = {
   pol: "pl",
 };
 
-function language(value: string): string {
-  const code = value.trim().toLowerCase().split(/[-_]/)[0] ?? "";
+export function mediaLanguageCode(value: string | null): string {
+  const code = value?.trim().toLowerCase().split(/[-_]/)[0] ?? "";
   return languageAliases[code] ?? code;
 }
 
@@ -59,10 +59,12 @@ export function sourceLanguageTier(
   playback: SourceSelectionContext["playback"],
 ): number {
   const audio = (source.format?.audioLanguages ?? [])
-    .map(language)
+    .map(mediaLanguageCode)
     .filter((value) => value && value !== "und" && value !== "unknown");
-  if (audio.includes(language(playback.primaryAudioLanguage))) return 3;
-  if (audio.includes(language(playback.secondaryAudioLanguage))) return 2;
+  if (audio.includes(mediaLanguageCode(playback.primaryAudioLanguage)))
+    return 3;
+  if (audio.includes(mediaLanguageCode(playback.secondaryAudioLanguage)))
+    return 2;
   return audio.length === 0 ? 1 : 0;
 }
 
@@ -193,11 +195,14 @@ export function titleLanguageScore(
   const { audio, subtitles } = preferred;
   const format = source.format;
   const audioMatch =
-    audio && format?.audioLanguages?.some((code) => language(code) === audio);
+    audio &&
+    format?.audioLanguages?.some((code) => mediaLanguageCode(code) === audio);
   const subtitleMatch =
     subtitles &&
     subtitles !== "off" &&
-    format?.subtitleLanguages?.some((code) => language(code) === subtitles);
+    format?.subtitleLanguages?.some(
+      (code) => mediaLanguageCode(code) === subtitles,
+    );
   return (audioMatch ? 2 : 0) + (subtitleMatch ? 1 : 0);
 }
 

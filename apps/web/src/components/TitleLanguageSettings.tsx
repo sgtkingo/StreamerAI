@@ -124,6 +124,9 @@ export function TitleLanguageSettings({
                 ? "Applies to all episodes of this series"
                 : "Applies to this movie"}{" "}
               for this profile only.
+              {draft.subtitles &&
+                draft.subtitles !== "off" &&
+                " If subtitles are missing, connected services can search for this title, including for local files."}
             </p>
             <div className="title-languages__fields">
               <label className="field">

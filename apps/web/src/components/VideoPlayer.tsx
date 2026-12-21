@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUpdateSave } from "./updateSave";
+import {
+  fullEmbeddedSubtitle,
+  preferredSubtitleLanguage,
+  usableExternalSubtitle,
+} from "@streamer-ai/contracts";
 import type {
   CatalogTitle,
   PlaybackGrant,
@@ -130,6 +135,10 @@ export function VideoPlayer({
   const subtitleWindowsRef = useRef(new Map<number, SubtitleWindow>());
   const subtitleRequestsRef = useRef(new Map<number, AbortController>());
   const subtitleGenerationRef = useRef(0);
+  const subtitleChoiceRef = useRef(0);
+  const invalidateSubtitleChoice = useCallback(() => {
+    subtitleChoiceRef.current++;
+  }, []);
   const subtitleTrackUrlRef = useRef<string | null>(null);
   const subtitleWindowStartRef = useRef(0);
   const [info, setInfo] = useState<PlaybackMediaInfo | null>(null);
@@ -375,6 +384,7 @@ export function VideoPlayer({
       });
     return () => {
       active = false;
+      invalidateSubtitleChoice();
       // StrictMode replays effects in development; do not revoke that live grant.
       cleanupTimerRef.current = setTimeout(() => {
         cleanupTimerRef.current = null;
@@ -395,7 +405,7 @@ export function VideoPlayer({
           .catch(() => undefined);
       }, 0);
     };
-  }, [api, grant.grantId, applyManifest]);
+  }, [api, grant.grantId, applyManifest, invalidateSubtitleChoice]);
 
   useEffect(() => {
     if (!resumePrompt || resumeChosen || resumeCountdown <= 0) return;
@@ -870,7 +880,48 @@ export function VideoPlayer({
     subtitleSeekVersion,
   ]);
 
+  // A deferred search must not restart playback or undo a newer manual choice.
+  const lookupSubtitles = async (lookup: number | "manual") => {
+    if (
+      !info?.subtitleLookup ||
+      (lookup === "manual" && info.subtitleLookup !== "audio-and-manual")
+    )
+      return;
+    const audio = info.audioTracks.find(
+      (track) => track.streamIndex === lookup,
+    );
+    if (lookup !== "manual") {
+      const desired = preferredSubtitleLanguage(
+        preferences,
+        audio,
+        grant.titleLanguages,
+      );
+      if (
+        desired === "off" ||
+        fullEmbeddedSubtitle(info, desired) ||
+        info.externalSubtitleTracks?.some((track) =>
+          usableExternalSubtitle(track, desired),
+        )
+      )
+        return;
+    }
+    const choice = subtitleChoiceRef.current;
+    try {
+      const result = await api.getPlaybackManifest(grant.grantId, lookup);
+      if (choice !== subtitleChoiceRef.current) return;
+      setInfo(result);
+      if (lookup !== "manual") {
+        setSelectedSubtitle(
+          preferredSubtitle(result, preferences, audio, grant.titleLanguages),
+        );
+      }
+    } catch {
+      // The current manifest and any local subtitles remain usable.
+    }
+  };
+
   const selectSubtitle = (trackId: string) => {
+    invalidateSubtitleChoice();
     if (trackId !== selectedSubtitle) {
       invalidateSubtitleRequests();
       setSelectedSubtitle(trackId);
@@ -1010,6 +1061,7 @@ export function VideoPlayer({
       const url = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
       const track = { id: crypto.randomUUID(), name: file.name, url };
       localUrlsRef.current.add(url);
+      invalidateSubtitleChoice();
       setLocalSubtitles((current) => [...current, track]);
       invalidateSubtitleRequests();
       setSelectedSubtitle(`local:${track.id}`);
@@ -1628,6 +1680,7 @@ export function VideoPlayer({
                         }
                         onClick={() => {
                           const mediaTime = videoRef.current?.currentTime;
+                          invalidateSubtitleChoice();
                           restartAt(
                             mediaTime !== undefined &&
                               Number.isFinite(mediaTime)
@@ -1648,6 +1701,7 @@ export function VideoPlayer({
                               invalidateSubtitleRequests();
                               setSelectedSubtitle(preferred);
                             }
+                            void lookupSubtitles(track.streamIndex);
                           }
                           setMenu(null);
                         }}
@@ -1670,9 +1724,10 @@ export function VideoPlayer({
                 <button
                   type="button"
                   className={`video-player__text-button video-player__subtitle-toggle${subtitleLoading ? " is-loading" : ""}`}
-                  onClick={() =>
-                    setMenu(menu === "subtitles" ? null : "subtitles")
-                  }
+                  onClick={() => {
+                    if (menu !== "subtitles") void lookupSubtitles("manual");
+                    setMenu(menu === "subtitles" ? null : "subtitles");
+                  }}
                   aria-expanded={menu === "subtitles"}
                   aria-busy={subtitleLoading}
                   aria-describedby={

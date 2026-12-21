@@ -26,16 +26,19 @@ PINs can be changed or removed in Settings.
 
 Settings saves interface locale, appearance and playback language/subtitle
 preferences per viewer. The player prefers the configured primary audio,
-then secondary audio, then the first track. When automatic subtitles are
-enabled it selects matching embedded text subtitles according to the chosen
-audio track. Preferences saves genres and a free-form taste prompt.
+then secondary audio, then the first track. **Automatically find subtitles**
+uses the subtitle language assigned to the selected audio language. The
+player prefers complete embedded text, then a reliable external match.
+If the language is missing, a connected Webshare account can look up
+subtitles even for local media. See [what is sent](PLAYER.md#external-subtitles).
+Preferences saves genres and a free-form taste prompt.
 
 Open **Audio & subtitles** on a movie or series to change either choice for
 this profile on the home server. The choice applies to every episode and
 device using that profile. **Profile default** follows later profile changes.
 **Use profile defaults** removes both choices. With a specific subtitle
-language, the player tries embedded text tracks and then matching subtitle
-files from the playback manifest. **Off** disables automatic subtitles for
+language, the player requests that language even if the profile's automatic
+selection is disabled. **Off** disables automatic subtitles for
 this title. When the selected audio is missing, the usual profile order applies.
 
 The onboarding profile step includes playback-language settings, the full theme

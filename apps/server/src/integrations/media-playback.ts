@@ -16,6 +16,15 @@ export interface ExternalSubtitleSource {
   ): Promise<{ filename: string; content: string }>;
 }
 
+/** A filename search must never receive another provider's variant ID or URL. */
+export interface FilenameSubtitleSource extends ExternalSubtitleSource {
+  discoverByFilename(
+    filename: string,
+    signal: AbortSignal,
+    profileId: string,
+  ): Promise<ExternalSubtitleTrack[]>;
+}
+
 /** Playback behavior is scoped to the adapter that issued the grant. */
 export interface MediaPlayback {
   /** Omit to refresh on each subsequent request. Explicit retries always refresh. */
@@ -23,6 +32,7 @@ export interface MediaPlayback {
   /** Only stable, public variant IDs may be returned in a player manifest. */
   readonly variantIsSourceVersion?: boolean;
   readonly siblingSubtitles?: ExternalSubtitleSource;
+  readonly filenameSubtitles?: FilenameSubtitleSource;
 }
 
 export type MediaPlaybackLookup = (
@@ -31,11 +41,13 @@ export type MediaPlaybackLookup = (
 
 export function websharePlayback(
   siblingSubtitles?: ExternalSubtitleSource,
+  filenameSubtitles?: FilenameSubtitleSource,
 ): MediaPlayback {
   return {
     sourceCacheMs: 60_000,
     variantIsSourceVersion: true,
     siblingSubtitles,
+    filenameSubtitles,
   };
 }
 

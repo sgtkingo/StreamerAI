@@ -313,11 +313,12 @@ selection, canonical identity, Library, and user-visible fallback behavior.
 
 TMDB metadata and Webshare media are the working built-in source adapters.
 Planned integrations shown during setup are placeholders until an adapter,
-verified connection flow, and source-specific tests are merged. Playback now
-aggregates registered external subtitle adapters with Webshare sibling files,
-then fetches the selected subtitle through the existing grant and window API.
-OpenSubtitles and Titulky.com remain placeholders; no concrete adapter for
-either service is installed.
+verified connection flow, and source-specific tests are merged. Playback
+aggregates registered subtitle adapters and can [look up missing languages
+through Webshare](PLAYER.md#external-subtitles) for other media sources.
+It fetches the selected file through the grant and window API. OpenSubtitles
+and Titulky.com remain placeholders. See the [provider assessment and
+translation proposal](SUBTITLES_PLAN.md).
 
 During one search, the coordinator can group equivalent metadata candidates
 and try another provider when validation fails. Across searches, the current

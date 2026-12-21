@@ -16,7 +16,9 @@ flowchart LR
   Browser --> Media[Media endpoint]
   Browser --> Subtitles[Subtitle window endpoints]
   Manifest --> FFprobe
-  Manifest --> Discovery[Webshare similar_files]
+  FFprobe --> Discovery[Check preferred subtitle language]
+  Discovery --> Providers[Existing subtitle sources]
+  Providers -->|Missing language| Webshare[Webshare suggestions and search]
   Media --> FFmpeg
   FFmpeg --> FMP4[Fragmented MP4 to browser]
   Subtitles --> Service[SubtitleService]
@@ -45,8 +47,9 @@ tracks with more than two channels are downmixed to stereo. Output remains
 fragmented MP4 (`frag_keyframe`, `empty_moov`, `default_base_moof`, one-second
 fragment target). The generated stream has no browser-facing byte-range seek.
 Seeking or changing audio stops the previous stream and starts a new one at the
-absolute title position. Subtitle selection and cached windows survive an audio
-restart. A stream with no output for three minutes is terminated and logged as
+absolute title position. Title-specific subtitle choices survive an audio
+switch. With profile automation enabled, the player follows the new audio
+language. A stream with no output for three minutes is terminated and logged as
 timed out; active movie-length streams continue as long as output progresses.
 After a playback failure, the player can request a new stream from its last
 known position with `refresh=1`, which bypasses the short private-link cache.
@@ -86,15 +89,31 @@ placement is not used. Cue text is updated from media `timeupdate` events.
 
 ## External subtitles
 
-For Webshare grants, discovery uses one `similar_files` metadata request and its
-subtitle group. The provider offers filename-related suggestions, not a
-guaranteed listing of the media file's directory. Candidates must have
+The server and player use the [same playback preferences](../packages/contracts/src/playback-preferences.ts).
+An explicit movie or series subtitle choice overrides the profile. Otherwise
+automatic lookup uses the selected primary or secondary audio language.
+A complete seekable embedded text track or a reliable full external track
+in the requested language satisfies the preference. Forced-only tracks may
+contain just signs. Fuzzy matches and unknown languages remain manual choices.
+
+The connected Webshare service can fill a gap on any source with a usable
+filename. For its own grants it first asks `similar_files` about the basename.
+If its subtitle group lacks a match, it searches across file types, smallest
+first. Other sources, including local files, go directly to that search.
+The query contains the normalized title inferred from the filename and the
+year or episode marker when available. Direct video URLs, paths, and other
+providers' IDs stay private. Each stage runs at most once per grant. Opening
+the subtitle menu on a Webshare grant can request deferred suggestions even
+when automatic selection is off. Provider failures leave playback available.
+
+Webshare candidates must have
 SRT/VTT/ASS/SSA extensions, be at most 5 MiB, and match the selected release
 conservatively. The matcher recognizes language and forced/default suffixes,
 removes common release tokens, and requires the same episode number for TV or
 year for movie normalization. Potentially unrelated files are omitted. The
-manifest exposes candidate ID, filename, format, language, status, and match
-score. No direct subtitle URL is sent to the browser.
+manifest exposes a grant-scoped file ID, filename, format, language, status
+and match score. The best 20 tracks are returned with full preferred matches
+first. No direct subtitle URL is sent to the browser.
 
 `GET /api/v1/playback/grants/:id/subtitles/external/:fileId/window?startMs=<ms>`
 requires the file ID to be in that grant's discovered candidates. On first use,

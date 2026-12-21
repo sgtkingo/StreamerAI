@@ -385,6 +385,7 @@ export const PlaybackMediaInfoSchema = z
       .array(ExternalSubtitleTrackSchema)
       .max(20)
       .optional(),
+    subtitleLookup: z.enum(["audio", "audio-and-manual"]).optional(),
     seekable: z.boolean().nullable().optional(),
     sourceSizeBytes: z.number().int().nonnegative().nullable().optional(),
     sourceVersion: z.string().trim().min(1).max(240).nullable().optional(),

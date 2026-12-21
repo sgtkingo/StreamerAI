@@ -405,9 +405,12 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   );
   const playbackFor = (id: string) => {
     const policy = mediaServices.playbackFor(id);
-    if (!policy?.siblingSubtitles || bundled.siblingSubtitles(id))
-      return policy;
-    return { ...policy, siblingSubtitles: undefined };
+    if (!policy || bundled.siblingSubtitles(id)) return policy;
+    return {
+      ...policy,
+      siblingSubtitles: undefined,
+      filenameSubtitles: undefined,
+    };
   };
   const metadata = new AdapterRegistry("metadata", [
     new TmdbMetadataProvider({
@@ -446,6 +449,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     );
   const mediaSourceMode = (profileId: string) =>
     sourcePreferences.mode(profileId);
+  const playbackPreferences = (saved: unknown) =>
+    PlaybackPreferencesSchema.safeParse(saved ?? {}).data ??
+    PlaybackPreferencesSchema.parse({});
   const sourceSelectionContext = (
     profileId: string,
     title: string,
@@ -484,9 +490,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
             );
         };
       })(),
-      playback:
-        PlaybackPreferencesSchema.safeParse(profile?.preferences.playback ?? {})
-          .data ?? PlaybackPreferencesSchema.parse({}),
+      playback: playbackPreferences(profile?.preferences.playback),
       displayHeight: requestDisplayHeight(),
       preferences: {
         ...sourcePreferences.get(profileId),
@@ -1372,6 +1376,21 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     playbackFor,
     new MultiSourceExternalSubtitleService({
       playbackFor,
+      filenameProviderFor: (profileId) => {
+        const id = "webshare";
+        const source = playbackFor(id)?.filenameSubtitles;
+        return source &&
+          stores.integrationStateStore.isConfigured(id, profileId)
+          ? { id, source }
+          : undefined;
+      },
+      preferencesFor: (ticket) => {
+        const profile = database.profiles.get(ticket.profileId);
+        return {
+          playback: playbackPreferences(profile?.preferences.playback),
+          titleLanguages: titleLanguages(profile, ticket.titleId),
+        };
+      },
       get providers() {
         return runtime.subtitles;
       },

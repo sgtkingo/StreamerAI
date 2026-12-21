@@ -1,6 +1,9 @@
 import type { FastifyInstance } from "fastify";
 import { fileURLToPath } from "node:url";
-import type { ExternalSubtitleTrack } from "@streamer-ai/contracts";
+import type {
+  ExternalSubtitleTrack,
+  MediaLanguage,
+} from "@streamer-ai/contracts";
 import { PlaybackMediaError } from "../services/playback-media-engine.js";
 import {
   SubtitleService,
@@ -89,7 +92,10 @@ export function registerPlaybackRoutes(
     for (const controller of externalAbort.values()) controller.abort();
     subtitleService.close();
   });
-  const externalFor = (ticket: PlaybackTicketRecord) => {
+  const externalFor = (
+    ticket: PlaybackTicketRecord,
+    desired?: MediaLanguage,
+  ) => {
     const externalSubtitleSource = playbackFor(
       ticket.providerId,
     )?.siblingSubtitles;
@@ -106,7 +112,7 @@ export function registerPlaybackRoutes(
     const controller = new AbortController();
     const job = (
       multiSourceSubtitles
-        ? multiSourceSubtitles.discover(ticket, controller.signal)
+        ? multiSourceSubtitles.discover(ticket, controller.signal, desired)
         : externalSubtitleSource!.discover(
             ticket.variantId,
             ticket.sourceFilename!,
@@ -167,39 +173,90 @@ export function registerPlaybackRoutes(
 
   app.get(
     "/api/v1/playback/grants/:grantId/manifest",
-    { schema: { params: paramsSchema } },
+    {
+      schema: {
+        params: paramsSchema,
+        querystring: {
+          type: "object",
+          properties: {
+            audioStreamIndex: { type: "integer", minimum: 0 },
+            subtitles: { type: "string", enum: ["manual"] },
+          },
+        },
+      },
+    },
     async (request, reply) => {
       const { grantId } = request.params as { grantId: string };
+      const { audioStreamIndex, subtitles } = request.query as {
+        audioStreamIndex?: number;
+        subtitles?: "manual";
+      };
       const ticket = ticketStore.get(grantId);
       if (!ticket) return reply.code(404).send(expiredResponse);
       let phase = "source";
       try {
-        const discovery = externalFor(ticket);
-        const sourceUrl = await sourceFor(ticket);
+        let probe =
+          subtitles || audioStreamIndex !== undefined
+            ? mediaInfo.get(grantId)
+            : undefined;
+        if (!probe) {
+          const sourceUrl = await sourceFor(ticket);
+          probe = infoFor(grantId, sourceUrl);
+        }
         phase = "probe";
-        const info = await infoFor(grantId, sourceUrl);
-        const discovered = await discovery;
+        const info = await probe;
+        if (!ticketStore.get(grantId))
+          return reply.code(404).send(expiredResponse);
+        if (
+          audioStreamIndex !== undefined &&
+          !info.audioTracks.some(
+            (track) => track.streamIndex === audioStreamIndex,
+          )
+        )
+          return reply.code(400).send({
+            error: {
+              code: "INVALID_AUDIO_TRACK",
+              message: "Unknown audio stream.",
+            },
+          });
+        phase = "discovery";
         const manifest: PlaybackMediaInfo = {
           ...info,
-          seekable: ticket.supportsHttpRange ?? null,
+          seekable: ticket.supportsHttpRange ?? info.seekable ?? null,
           sourceSizeBytes: ticket.sourceSizeBytes ?? null,
           sourceVersion: playbackFor(ticket.providerId)?.variantIsSourceVersion
             ? ticket.variantId
             : null,
-          externalSubtitleTracks: discovered,
         };
+        const desired = multiSourceSubtitles?.missingLanguage(
+          ticket,
+          manifest,
+          audioStreamIndex,
+        );
+        const existing = await externalFor(ticket, desired);
+        const discovery = multiSourceSubtitles
+          ? await multiSourceSubtitles.findMissing(
+              ticket,
+              existing,
+              desired,
+              subtitles === "manual",
+              externalAbort.get(grantId)?.signal,
+            )
+          : { externalSubtitleTracks: existing };
+        if (!ticketStore.get(grantId))
+          return reply.code(404).send(expiredResponse);
         request.log.info(
           {
             code: "PLAYBACK_MANIFEST_READY",
             audioTrackCount: info.audioTracks.length,
             subtitleTrackCount: info.subtitleTracks.length,
-            externalSubtitleTrackCount: discovered.length,
+            externalSubtitleTrackCount: discovery.externalSubtitleTracks.length,
           },
           "Playback media inspected",
         );
         return reply
           .header("cache-control", "no-store, private")
-          .send(manifest);
+          .send({ ...manifest, ...discovery });
       } catch (error) {
         request.log.error(
           { code: "PLAYBACK_MANIFEST_FAILED", phase, ...safeFailure(error) },
@@ -665,14 +722,15 @@ export function registerPlaybackRoutes(
       const startedAt = Date.now();
       const cacheHitsBefore = subtitleService.stats.cacheHits;
       try {
-        const candidates = await externalFor(ticket);
-        const candidate = candidates.find((item) => item.fileId === fileId);
+        const candidate = multiSourceSubtitles
+          ? multiSourceSubtitles.trackFor(grantId, fileId)
+          : (await externalFor(ticket)).find((item) => item.fileId === fileId);
         if (!candidate) {
           return reply.code(404).send(errorResponse);
         }
         phase = "probe";
-        const sourceUrl = await sourceFor(ticket);
-        const info = await infoFor(grantId, sourceUrl);
+        const info = await (mediaInfo.get(grantId) ??
+          infoFor(grantId, await sourceFor(ticket)));
         phase = "download";
         const result = await subtitleService.getExternalWindow({
           mediaIdentity: subtitleMediaIdentity(ticket),

@@ -99,6 +99,38 @@ function service(
 }
 
 describe("multi-source subtitle discovery", () => {
+  it("requests the missing language from enabled providers and skips filename search when already covered", async () => {
+    const { record } = ticket();
+    const search = vi
+      .fn()
+      .mockResolvedValue([
+        { ...candidate("pack", "entry-1"), language: "slk" },
+      ]);
+    const source = {
+      discover: vi.fn(),
+      discoverByFilename: vi.fn(),
+      load: vi.fn(),
+    };
+    const service = new MultiSourceExternalSubtitleService({
+      providers: new AdapterRegistry("subtitle", [
+        subtitleProvider("pack", search),
+      ]),
+      titleForTicket: () => ({ kind: "series", title: "Film", year: 2020 }),
+      localeForProfile: () => "en",
+      isEnabled: async () => true,
+      filenameProviderFor: () => ({ id: "webshare", source }),
+    });
+    const existing = await service.discover(record, undefined, "sk");
+    const result = await service.findMissing(record, existing, "sk", false);
+    expect(search).toHaveBeenCalledWith(
+      expect.objectContaining({ languages: ["sk"] }),
+      expect.anything(),
+    );
+    expect(result.externalSubtitleTracks).toMatchObject([{ language: "slk" }]);
+    expect(source.discover).not.toHaveBeenCalled();
+    expect(source.discoverByFilename).not.toHaveBeenCalled();
+  });
+
   it("keeps sibling subtitles, isolates a failed provider and rejects the wrong episode", async () => {
     const { record } = ticket();
     const sibling = {
