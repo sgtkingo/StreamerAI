@@ -266,6 +266,7 @@ export function registerPlaybackRoutes(
           result,
           desired,
           preferences?.audioLanguage,
+          preferences?.manualTarget,
         );
         return reply
           .header("cache-control", "no-store, private")
@@ -530,11 +531,18 @@ export function registerPlaybackRoutes(
     ticket: PlaybackTicketRecord,
     result: SubtitleWindow,
     translate: string | undefined,
+    agent: string | undefined,
     signal: AbortSignal,
   ) => {
     if (translate) {
       if (!translator) return reply.code(404).send(errorResponse);
-      result = await translator.translate(ticket, result, translate, signal);
+      result = await translator.translate(
+        ticket,
+        result,
+        translate,
+        signal,
+        agent,
+      );
       if (!ticketStore.get(ticket.grantId))
         return reply.code(404).send(expiredResponse);
     }
@@ -548,6 +556,7 @@ export function registerPlaybackRoutes(
       startMs: { type: "string", pattern: "^[0-9]{1,8}$" },
       durationMs: { type: "string", pattern: "^[0-9]{1,6}$" },
       translate: { type: "string", pattern: "^[a-z]{2}$" },
+      agent: { type: "string", pattern: "^[a-z0-9-]{1,64}$" },
     },
   } as const;
   const subtitleFailureResponse = (code: string, message: string) => ({
@@ -614,10 +623,11 @@ export function registerPlaybackRoutes(
       };
       const ticket = ticketStore.get(grantId);
       if (!ticket) return reply.code(404).send(expiredResponse);
-      const { startMs, durationMs, translate } = request.query as {
+      const { startMs, durationMs, translate, agent } = request.query as {
         startMs: string;
         durationMs?: string;
         translate?: string;
+        agent?: string;
       };
       const controller = new AbortController();
       const onClose = () => controller.abort();
@@ -706,6 +716,7 @@ export function registerPlaybackRoutes(
           ticket,
           result,
           translate,
+          agent,
           controller.signal,
         );
       } catch (error) {
@@ -748,10 +759,11 @@ export function registerPlaybackRoutes(
         ticket && playbackFor(ticket.providerId)?.siblingSubtitles;
       if (!ticket || (!externalSubtitleSource && !multiSourceSubtitles))
         return reply.code(404).send(expiredResponse);
-      const { startMs, durationMs, translate } = request.query as {
+      const { startMs, durationMs, translate, agent } = request.query as {
         startMs: string;
         durationMs?: string;
         translate?: string;
+        agent?: string;
       };
       const controller = new AbortController();
       const onClose = () => controller.abort();
@@ -810,6 +822,7 @@ export function registerPlaybackRoutes(
           ticket,
           result,
           translate,
+          agent,
           controller.signal,
         );
       } catch (error) {

@@ -210,7 +210,12 @@ export class MultiSourceExternalSubtitleService {
         ? preferredAudioTrack(info, playback, titleLanguages)
         : info.audioTracks.find((track) => track.streamIndex === audioIndex);
     const desired = preferredSubtitleLanguage(playback, audio, titleLanguages);
-    if (desired === "off" || fullEmbeddedSubtitle(info, desired)) return;
+    if (desired === "off")
+      return {
+        manualTarget: playback.primaryAudioLanguage,
+        audioLanguage: audio?.language,
+      };
+    if (fullEmbeddedSubtitle(info, desired)) return;
     return { desired, audioLanguage: audio?.language };
   }
 

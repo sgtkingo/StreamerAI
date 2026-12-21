@@ -103,6 +103,8 @@ export type MediaLanguage = z.infer<typeof MediaLanguageSchema>;
 
 export const SubtitleTranslationSettingsSchema = z
   .object({
+    engine: z.enum(["ollama", "agent"]).optional(),
+    manualOnly: z.boolean().optional(),
     enabled: z.boolean(),
     model: z
       .string()

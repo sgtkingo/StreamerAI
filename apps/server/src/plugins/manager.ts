@@ -28,6 +28,7 @@ const reservationIds = new Set([
   "csfd",
   "opensubtitles",
   "titulky-com",
+  "lingarr",
   "brave-search",
   "google-search",
   "google-drive",

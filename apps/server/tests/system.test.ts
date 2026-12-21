@@ -259,7 +259,15 @@ describe("system API", () => {
     });
     const integrationBody = integrations.json();
     expect(integrationBody.persistence).toBe("memory");
-    expect(integrationBody.items).toHaveLength(12);
+    expect(integrationBody.items).toHaveLength(13);
+    expect(integrationBody.items).toContainEqual(
+      expect.objectContaining({
+        id: "lingarr",
+        category: "subtitle",
+        planned: true,
+        configured: false,
+      }),
+    );
     for (const id of [
       "ftp",
       "ftps",

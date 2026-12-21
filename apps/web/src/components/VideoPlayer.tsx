@@ -698,7 +698,9 @@ export function VideoPlayer({
     (track) => selectedSubtitle === `local:${track.id}`,
   );
   const plan = info?.subtitleTranslation;
-  const aiTrack = plan ? `ai:${plan.to}:${plan.trackId}` : null;
+  const aiTrack = plan
+    ? `ai:${plan.to}:${plan.trackId}${plan.agent ? ":" + plan.agent : ""}`
+    : null;
   const translating = plan && selectedSubtitle === aiTrack ? plan : null;
   const sourceTrack = translating?.trackId ?? selectedSubtitle;
   const windowMs = translating ? 30_000 : SUBTITLE_WINDOW_MS;
@@ -716,7 +718,12 @@ export function VideoPlayer({
       : null;
   const remoteSubtitleUrl =
     sourceSubtitleUrl && translating
-      ? sourceSubtitleUrl + "?translate=" + translating.to
+      ? sourceSubtitleUrl +
+        "?translate=" +
+        translating.to +
+        (translating.agent
+          ? "&agent=" + encodeURIComponent(translating.agent)
+          : "")
       : sourceSubtitleUrl;
   const subtitleLookupPosition =
     duration > 0 ? Math.min(position, Math.max(0, duration - 0.001)) : position;
@@ -1790,10 +1797,28 @@ export function VideoPlayer({
                       <button
                         type="button"
                         className={translating ? "is-selected" : ""}
+                        aria-pressed={!!translating}
                         onClick={() => selectSubtitle(aiTrack)}
                       >
-                        AI translation · {plan.from.toUpperCase()} →{" "}
-                        {plan.to.toUpperCase()}
+                        <span className="video-player__translation">
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="currentColor"
+                            aria-hidden="true"
+                          >
+                            <path d="M14 2 3 14h7l-1 8 12-13h-8z" />
+                          </svg>
+                          AI translation · {plan.from.toUpperCase()} →{" "}
+                          {plan.to.toUpperCase()}
+                        </span>
+                        {plan.agent && (
+                          <small>
+                            {plan.agent} · Sends text to the agent. Charges may
+                            apply.
+                          </small>
+                        )}
                       </button>
                     )}
                     {info.subtitleTracks.map((track, index) => (

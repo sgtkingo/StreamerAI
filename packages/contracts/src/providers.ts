@@ -388,6 +388,8 @@ export const PlaybackMediaInfoSchema = z
     subtitleTranslation: z
       .object({
         trackId: z.string().min(1).max(260),
+        manualOnly: z.literal(true).optional(),
+        agent: z.string().min(1).max(64).optional(),
         from: MediaLanguageSchema,
         to: MediaLanguageSchema,
       })

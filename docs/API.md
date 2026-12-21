@@ -479,12 +479,19 @@ salt, WST or account identifier.
 Household owners can read or replace settings at `GET` and `PUT /admin/subtitle-translation`.
 The default is `{"enabled":false,"model":"","batchSize":8}`. An empty model
 uses the configured Ollama model. Valid batch sizes range from 1 to 16.
+Optional `engine` is `ollama` (default) or `agent` (follow the selected API or CLI).
+Optional `manualOnly: true` disables automatic translation with dedicated Ollama.
+The selected agent always requires manual activation. Its provider may receive
+subtitle text and charge for usage. Disabled and MCP modes cannot translate.
 
 When a preferred language is missing, the grant manifest may include
 `subtitleTranslation` with `trackId`, `from` and `to`. Append `&translate=cs`
 to a subtitle window query for the offered track to request Czech when
 `to` is `cs`. The response preserves the source timing and track identity.
-Omitting the parameter always reads the original. Clients cannot supply
+Omitting the parameter always reads the original. A `manualOnly` offer must
+only be requested after the viewer selects the translation. If the manifest
+includes an `agent`, also send its exact provider ID as `&agent=...`. Changes
+to agent selection invalidate the previous offer. Clients cannot supply
 text or a model endpoint through the playback API.
 
 ## Optional subtitle connections

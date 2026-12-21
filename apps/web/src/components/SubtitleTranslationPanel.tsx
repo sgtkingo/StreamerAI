@@ -101,8 +101,8 @@ export function SubtitleTranslationPanel({
         </AdminStatus>
       </div>
       <p className="settings-note">
-        This harness uses the home server’s Ollama connection independently of
-        the search agent. Changes apply to all profiles on the next playback.
+        Choose a dedicated Ollama model or follow the selected agent. Changes
+        apply to all profiles on the next playback.
       </p>
       {draft && (
         <form
@@ -123,34 +123,78 @@ export function SubtitleTranslationPanel({
             <span>
               <strong>Translate missing subtitles</strong>
               <small>
-                Use the language selected for the title or audio track. If a
-                full translation is missing, send short batches of existing
-                subtitle text to Ollama. The original stays available in the
-                player.
+                Use the lightning bolt in the player's Subtitles menu. When
+                subtitles are off, the primary audio language is the translation
+                target. The original stays available.
               </small>
             </span>
           </label>
+          <label className="field">
+            <span>Translation engine</span>
+            <select
+              disabled={busy}
+              value={draft.engine ?? "ollama"}
+              onChange={(event) =>
+                setDraft({
+                  ...draft,
+                  engine: event.target.value === "agent" ? "agent" : "ollama",
+                })
+              }
+            >
+              <option value="ollama">Dedicated local Ollama</option>
+              <option value="agent">Selected agent (API or CLI)</option>
+            </select>
+          </label>
+          {draft.engine === "agent" ? (
+            <p className="settings-note">
+              Starts only when you select the lightning bolt. Subtitle text and
+              recent lines go to the current agent’s provider and may incur
+              charges. Changing agents changes the destination. MCP and disabled
+              agents cannot translate.
+            </p>
+          ) : (
+            <label className="field">
+              <span>Start translation</span>
+              <select
+                disabled={busy}
+                value={draft.manualOnly ? "manual" : "auto"}
+                onChange={(event) =>
+                  setDraft({
+                    ...draft,
+                    manualOnly: event.target.value === "manual",
+                  })
+                }
+              >
+                <option value="auto">
+                  Automatically for missing preferred subtitles
+                </option>
+                <option value="manual">Only with the lightning bolt</option>
+              </select>
+            </label>
+          )}
           <datalist id="subtitle-local-models">
             {models.map((model) => (
               <option key={model} value={model} />
             ))}
           </datalist>
           <div className="settings-field-grid">
-            <label className="field">
-              <span>Ollama model</span>
-              <input
-                type="text"
-                autoComplete="off"
-                disabled={busy}
-                maxLength={160}
-                list="subtitle-local-models"
-                placeholder="Use configured Ollama model"
-                value={draft.model}
-                onChange={(event) =>
-                  setDraft({ ...draft, model: event.target.value })
-                }
-              />
-            </label>
+            {draft.engine !== "agent" && (
+              <label className="field">
+                <span>Ollama model</span>
+                <input
+                  type="text"
+                  autoComplete="off"
+                  disabled={busy}
+                  maxLength={160}
+                  list="subtitle-local-models"
+                  placeholder="Use configured Ollama model"
+                  value={draft.model}
+                  onChange={(event) =>
+                    setDraft({ ...draft, model: event.target.value })
+                  }
+                />
+              </label>
+            )}
             <label className="field">
               <span>Lines per batch</span>
               <select
@@ -169,9 +213,8 @@ export function SubtitleTranslationPanel({
             </label>
           </div>
           <p className="settings-note">
-            Use an installed local model. Smaller batches can shorten the wait
-            on slower servers. Translation needs a text track and can make
-            mistakes.
+            Smaller batches can shorten the wait on slower servers. Translation
+            needs a text track and can make mistakes.
           </p>
           <button
             className="button button--secondary"
@@ -192,6 +235,18 @@ export function SubtitleTranslationPanel({
           )}
         </p>
       )}
+      <section className="harness-settings" aria-labelledby="whisper-title">
+        <div className="harness-settings__header">
+          <h3 id="whisper-title">Whisper audio transcription</h3>
+          <AdminStatus tone="neutral">In development</AdminStatus>
+        </div>
+        <p className="settings-note">
+          When no usable text track exists, Whisper could transcribe the audio
+          before translation. We’re testing local corrections using earlier
+          dialogue and the film synopsis. Audio transcription is unavailable
+          during playback.
+        </p>
+      </section>
     </section>
   );
 }

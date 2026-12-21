@@ -4,6 +4,11 @@ import {
   PlaybackMediaInfoSchema,
   type PlaybackPreferences,
 } from "@streamer-ai/contracts";
+import {
+  AgentRouter,
+  agentSelectionKey,
+} from "../src/integrations/agent-router.js";
+import { writeHouseholdSetting } from "../src/stores/household-settings.js";
 import { createApp } from "../src/app.js";
 import { InMemoryPlaybackTicketStore } from "../src/services/playback-ticket-store.js";
 import { NonPersistentMemoryIntegrationStateStore } from "../src/stores/integration-state-store.js";
@@ -223,6 +228,87 @@ describe("subtitle translation harness", () => {
     Response.json({ model_info: { "general.architecture": "qwen35" } });
   const answer = (lines: unknown) =>
     Response.json({ message: { content: JSON.stringify(lines) } });
+  it.each([
+    ["api", "openai"],
+    ["local", "codex"],
+    ["local", "claude"],
+  ])(
+    "uses a manual %s agent offer for %s without sending times or tools",
+    async (mode, provider) => {
+      const { app, info, grant, database, inference } = await setup(false);
+      info.subtitleTracks.push({ ...embedded, language: "eng" });
+      const select = (model: string) =>
+        writeHouseholdSetting(database, agentSelectionKey, "default", {
+          mode,
+          provider,
+          model,
+        });
+      select("test-model");
+      const generate = vi
+        .spyOn(AgentRouter.prototype, "generateStructured")
+        .mockResolvedValue({
+          finishReason: "completed",
+          model: "test-model",
+          inputTokens: null,
+          outputTokens: null,
+          output: {
+            lines: [
+              { id: 0, text: "Ahoj!" },
+              { id: 1, text: "Sbohem!" },
+            ],
+          },
+          provenance: {
+            providerId: provider!,
+            retrievedAt: new Date().toISOString(),
+            connectorVersion: "1",
+            confidence: 1,
+            validationState: "unverified",
+            expiresAt: null,
+          },
+        });
+      try {
+        await app.inject({
+          method: "PUT",
+          url,
+          payload: { ...config, engine: "agent" },
+        });
+        const base = grant();
+        const offered = (await app.inject(base + "/manifest")).json()
+          .subtitleTranslation;
+        expect(offered).toMatchObject({
+          manualOnly: true,
+          agent: provider,
+          to: "cs",
+        });
+        const path = base + "/subtitles/3/window?startMs=0&translate=cs";
+        expect((await app.inject(path)).statusCode).not.toBe(200);
+        expect(generate).not.toHaveBeenCalled();
+        const selected = path + "&agent=" + provider;
+        expect((await app.inject(selected)).json().cues[0]).toMatchObject({
+          text: "Ahoj!",
+          startMs: 2000,
+        });
+        expect(generate).toHaveBeenCalledOnce();
+        const [input, ctx] = generate.mock.calls[0]!;
+        expect(input).toMatchObject({
+          model: "test-model",
+          allowedToolNames: [],
+          outputSchemaName: "subtitle_translation",
+        });
+        expect(JSON.stringify(input.messages)).not.toMatch(
+          /startMs|Film.2020|private/,
+        );
+        expect(ctx.profileId).toBe("default");
+        select("other-model");
+        expect((await app.inject(selected)).statusCode).not.toBe(200);
+        expect(generate).toHaveBeenCalledOnce();
+        expect(inference).not.toHaveBeenCalled();
+      } finally {
+        generate.mockRestore();
+      }
+    },
+  );
+
   it("only translates a missing language on an authorized track, preserving cue times and the original", async () => {
     const { app, grant, info, inference, set } = await setup(false);
     info.subtitleTracks.push({ ...embedded, language: "eng" });
@@ -241,7 +327,7 @@ describe("subtitle translation harness", () => {
     set({ autoFindSubtitles: true }, "off");
     expect(
       (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
-    ).toBeUndefined();
+    ).toMatchObject({ manualOnly: true, from: "en", to: "cs" });
     set({ autoFindSubtitles: true }, "cs");
     const base = grant();
     const manifest = PlaybackMediaInfoSchema.parse(

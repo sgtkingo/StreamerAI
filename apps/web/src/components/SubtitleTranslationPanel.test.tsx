@@ -5,6 +5,33 @@ import { DEFAULT_SUBTITLE_TRANSLATION } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { SubtitleTranslationPanel } from "./SubtitleTranslationPanel";
 
+it("offers the selected agent for manual translation and labels Whisper as in development", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async (value) => value);
+  const api = {
+    getSubtitleTranslation: async () => DEFAULT_SUBTITLE_TRANSLATION,
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  await user.click(await screen.findByRole("checkbox"));
+  expect(screen.getByRole("heading", { name: /Whisper/ })).toBeVisible();
+  expect(screen.getByText("In development")).toBeVisible();
+  await user.selectOptions(
+    screen.getByLabelText("Translation engine"),
+    "agent",
+  );
+  expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
+  expect(screen.getByText(/may incur charges/)).toBeVisible();
+  await user.click(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  );
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({ engine: "agent", enabled: true }),
+    ),
+  );
+});
+
 it("saves the independent subtitle harness with an installed model and batch size", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);

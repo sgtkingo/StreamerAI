@@ -240,6 +240,7 @@ describe("official service reservations", () => {
       "imdb",
       "csfd",
       "titulky-com",
+      "lingarr",
       "brave-search",
       "google-search",
       "google-drive",

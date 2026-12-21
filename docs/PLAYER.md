@@ -92,7 +92,12 @@ placement is not used. Cue text is updated from media `timeupdate` events.
 
 When enabled in **Agents**, the [subtitle translation harness](SUBTITLES_PLAN.md)
 runs after subtitle lookup. It follows title and profile language preferences.
-The menu identifies the translated track by its source and target languages.
+Select the lightning bolt in **Subtitles** to translate the offered text track.
+The menu identifies the source and target languages. With subtitles off, only
+manual translation into the primary audio language is offered if missing.
+The household must enable translation first. Dedicated Ollama can start
+automatically or manually. The selected API or CLI agent always starts
+manually and may send dialogue to an external provider and incur charges.
 The original remains selectable. Translation uses 30-second windows with
 15 seconds of prefetch and requires an existing text track. Seeking or
 selecting another track cancels outstanding requests.

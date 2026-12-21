@@ -8512,6 +8512,15 @@ textarea:not(:disabled):hover {
 .video-player__menu small {
   color: #aaa;
 }
+.video-player__translation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.video-player__translation svg {
+  color: #ffce52;
+  flex-shrink: 0;
+}
 .video-player__menu .video-player__add-subtitle {
   margin-top: 6px;
   color: #fff;

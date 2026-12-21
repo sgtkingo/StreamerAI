@@ -123,6 +123,59 @@ afterEach(() => {
 });
 
 describe("VideoPlayer output and episode flow", () => {
+  it("starts agent translation only via the bolt in Subtitles", async () => {
+    const fetchWindow = vi
+      .fn()
+      .mockImplementation(async () =>
+        Response.json({ ...subtitleWindow(0), endMs: 30000 }),
+      );
+    vi.stubGlobal("fetch", fetchWindow);
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            subtitleTracks: [
+              {
+                ...manifest.subtitleTracks[0],
+                language: "en",
+                title: "English",
+              },
+            ],
+            subtitleTranslation: {
+              trackId: "embedded:3",
+              from: "en",
+              to: "cs",
+              manualOnly: true,
+              agent: "codex",
+            },
+          }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, titleLanguages: { audio: "en", subtitles: "cs" } }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    const bolt = await screen.findByRole("button", {
+      name: /AI translation.*codex/,
+    });
+    expect(bolt.querySelector("svg")).not.toBeNull();
+    expect(bolt).toHaveAttribute("aria-pressed", "false");
+    expect(fetchWindow).not.toHaveBeenCalled();
+    fireEvent.click(bolt);
+    await waitFor(() =>
+      expect(fetchWindow).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "/subtitles/3/window?translate=cs&agent=codex&startMs=0&durationMs=30000",
+        ),
+        expect.anything(),
+      ),
+    );
+  });
   it("uses the offered translation for a missing language and keeps the original selectable", async () => {
     const fetchWindow = vi
       .fn()

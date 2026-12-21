@@ -150,16 +150,25 @@ domácnost. Výchozí stav je vypnuto. Je možné zadat vlastní nainstalovaný
 model, případně ponechat model nastavený pro Ollamu. Velikost dávky je
 1 až 16 replik, výchozí hodnota 8. Nastavení vyhledávacího agenta se nemění.
 
+V režimu **Dedicated local Ollama** je k dispozici automatický i ruční start.
+Režim **Selected agent (API or CLI)** vždy čeká na výběr blesku v nabídce
+**Subtitles**. Použije stávající připojení a výběr modelu agenta včetně
+podporovaných API, Codex CLI a Claude CLI. Vypnutý agent ani MCP překlad
+nenabízejí. Poskytovatel může získat text a účtovat použití. Přehrávač proto
+u blesku uvádí poskytovatele. Po změně agenta je nutné načíst novou nabídku.
+Do požadavku nevkládáme historii chatu ani nástroje Streameru.
+
 Cílový jazyk určuje titul nebo profil podle zvoleného zvuku. Volba **Off**
-má přednost. Po neúspěšném dohledání hotových titulků se vybere dostupná
+brání automatickému spuštění. Pro ruční překlad se pak nabídne primární
+jazyk zvuku z profilu. Po neúspěšném dohledání hotových titulků se vybere dostupná
 textová stopa ve známém jazyce. Přednost má jazyk zvuku a potom angličtina.
 Vynucené, nejisté a obrazové stopy se vynechají. Soubor načtený ručně
 v prohlížeči zůstává v prohlížeči. Pokud žádná předloha nevyhovuje,
 přehrávač překlad nenabídne.
 
 Přehrávač požaduje 30sekundové úseky a od poloviny připravuje následující.
-Před odesláním replik server přes `/api/show` ověří místní model.
-Doporučujeme používat vlastní důvěryhodnou instanci Ollamy. Překlad
+U samostatné Ollamy server přes `/api/show` ověří místní model.
+Doporučujeme používat vlastní důvěryhodnou instanci Ollamy. Tento režim
 nepřepíná na cloud. Do `/api/chat` jdou pouze jazykové pokyny, očíslované
 texty a nejvýše dvě předcházející repliky ze stejného úseku. Časy doplňuje
 server. Při chybě formátu nebo pořadí se dávka jednou rozdělí. Při dalším
@@ -172,6 +181,9 @@ v 18 požadavcích na překlad. Ověřili jsme zachování časů a shodu replik
 přes hranice úseků. V oslovení postav zůstaly chyby ve skloňování.
 
 ### Kdy se hodí Lingarr
+
+Lingarr je v Marketplace ve skupině **Subtitles** označen jako **Planned**.
+Lze jej rezervovat. Instalace ani zpracování knihovny se zatím nespouštějí.
 
 Pro dávkové doplňování knihovny před sledováním nabízí Lingarr hotové
 [napojení na Sonarr a Radarr, frontu pracovních úloh a pořadí záložních překladačů](https://github.com/lingarr-translate/lingarr/blob/main/Settings.MD).
@@ -262,6 +274,48 @@ film 1,81× rychleji a vykázal 87 odchylek oproti 127 u whisper.cpp.
 Citlivější VAD odstranila slova v závěru. U faster-whisper ale zvýšila
 celkový počet odchylek na 118. Oba stroje tak pro tento film vedou
 ke stejnému doporučení.
+
+### Oprava přepisu lokálním modelem na Showracku
+
+Pod **Agents → AI subtitle translation → Whisper audio transcription** je
+zatím pouze popis připravované funkce. Následující experiment běží odděleně
+od přehrávače. Vstupem je stejných 72 úseků faster-whisper bez VAD a bez
+návaznosti na předchozí text z měření na Showracku (81,62 s).
+
+[Skript](../scripts/experiments/refine.py) posílá místní Ollamě po osmi úsecích.
+Kontrolní běh obsahuje jen aktuální dávku. Kontextová varianta přidává čtyři
+předchozí úseky a vlastní shrnutí [synopse od autorů](https://mango.blender.org/production/mango-synopsis/).
+Model může opravit chybu rozpoznání nebo doplnit chybějící slovo. Skript odmítá
+úpravy s více než dvěma změnami slov v úseku a nepřebírá od modelu časy.
+Referenční SRT se čte pouze při výpočtu skóre.
+
+| Úprava | Čas navíc | Změněné úseky | Odchylky / 363 slov | WER |
+| --- | ---: | ---: | ---: | ---: |
+| Samotný přepis | 0 s | 0 | 87 | 24,0 % |
+| Qwen3.5 4B, bez kontextu | 1,80 s | 0 | 87 | 24,0 % |
+| Qwen3.5 4B, s kontextem | 3,53 s | 2 | 89 | 24,5 % |
+| Qwen3.8 27B, bez kontextu | 156,39 s | 2 | 88 | 24,2 % |
+| Qwen3.8 27B, s kontextem | 203,19 s | 1 | 88 | 24,2 % |
+| Qwen3.5 4B, pouze jména s kontextem | 0,56 s | 4 | 84 | 23,1 % |
+
+Časy začínají po zahřátí modelu. Pro 27B jsme vynutili čtyři vlákna CPU,
+u 4B volila zařízení Ollama. Časy tedy nesrovnávají jen velikost modelu.
+Všech pět výstupů zachovalo časy všech 72 úseků. V závěru zůstala tři
+slova navíc. Přepis neměl k dispozici zvuk pro druhé rozpoznání chybějící řeči.
+
+Volná korektura měnila i správně rozpoznané výrazy. Po kontrole prvních výsledků
+jsme na témže filmu přidali průzkumnou variantu omezenou na jména. Model ze
+synopse získal jména Thom a Celia. Skript nabídl jen slova s velkým počátečním
+písmenem, shodným prvním písmenem a vzdáleností jednoho znaku.
+Model posoudil předchozí dialog a schválil čtyři opravy Tom → Thom.
+Odchylek vůči redakčnímu SRT ubyly tři. Jde o výsledek na jednom známém filmu.
+Pro další test doporučujeme ověřit opravy jmen na jiných filmech a u nejasných
+vět znovu rozpoznat příslušný zvuk. Automatické domýšlení replik nedoporučujeme.
+
+V adresáři s `film.py`, výsledkem `tos-faster-independent.json`, WAV a SRT
+spustit `python refine.py`, `python refine.py --large-cpu` a
+`python refine.py --names`. Vyžadují spuštěnou lokální Ollamu a příslušné modely.
+Při opakování se přepíší pouze výstupy `tos-edited-*.json` dané varianty.
 
 ### Opakování filmového testu
 

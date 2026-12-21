@@ -1377,6 +1377,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         keepAliveMinutes: keepAliveMinutes(profileId),
       };
     },
+    agent,
   );
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {
     reply.header("cache-control", "no-store");
