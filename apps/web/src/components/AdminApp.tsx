@@ -3,6 +3,7 @@ import type { ViewerProfile } from "@streamer-ai/contracts";
 import {
   apiClient,
   safeErrorMessage,
+  type AgentSelection,
   type AuthStatus,
   type StreamerApi,
 } from "../api/client";
@@ -104,6 +105,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   );
   const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [profiles, setProfiles] = useState<ViewerProfile[]>([]);
+  const [globalAgent, setGlobalAgent] = useState<AgentSelection | null>(null);
   const [revision, setRevision] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -637,12 +639,21 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               {first ? (
                 <section className="profile-page__section">
                   <h2>AI agent</h2>
-                  <AgentBackendSettings api={api} profileId={first.id} admin />
+                  <AgentBackendSettings
+                    api={api}
+                    profileId={first.id}
+                    onSelectionChange={setGlobalAgent}
+                    admin
+                  />
                 </section>
               ) : (
                 <p>Create a profile before choosing an agent.</p>
               )}
-              <SubtitleTranslationPanel api={api} profileId={first?.id} />
+              <SubtitleTranslationPanel
+                api={api}
+                profileId={first?.id}
+                globalAgent={first ? globalAgent : null}
+              />
               <SpeechSetup api={api} />
             </>
           )}

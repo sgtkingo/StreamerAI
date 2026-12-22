@@ -47,6 +47,10 @@ const paths = {
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",
   info: "M12 11v6m0-10h.01M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
+  captions:
+    "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM6 12h3m4 0h5M6 16h7m3 0h2",
+  waveform: "M2 10v4m4-8v12m4-15v18m4-13v8m4-11v14m4-9v4",
+  bolt: "M14 2 3 14h7l-1 8L21 9h-8Z",
   clock: "M12 7v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0Z",
 } as const;
 

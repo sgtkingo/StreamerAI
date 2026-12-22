@@ -264,16 +264,21 @@ export function AgentBackendSettings({
   api,
   profileId,
   onChanged,
+  onSelectionChange,
   admin = false,
   guideAtTop = false,
 }: {
   api: StreamerApi;
   profileId: string;
   onChanged?: (available: boolean) => void;
+  onSelectionChange?: (selection: AgentSelection | null) => void;
   admin?: boolean;
   guideAtTop?: boolean;
 }) {
   const [current, setCurrent] = useState<AgentSelection | null>(null);
+  useEffect(() => {
+    onSelectionChange?.(current);
+  }, [current, onSelectionChange]);
   const [loaded, setLoaded] = useState(false);
   const [side, setSide] = useState<Side>("local");
   const [localProvider, setLocalProvider] = useState<LocalProvider>(
@@ -455,6 +460,7 @@ export function AgentBackendSettings({
   useEffect(() => {
     let mounted = true;
     setLoaded(false);
+    setCurrent(null);
     void api
       .getAgentSelection(profileId)
       .then((status) => {

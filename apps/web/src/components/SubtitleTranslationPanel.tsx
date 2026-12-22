@@ -3,14 +3,47 @@ import {
   SubtitleTranslationSettingsSchema,
   type SubtitleTranslationSettings,
 } from "@streamer-ai/contracts";
-import { safeErrorMessage, type StreamerApi } from "../api/client";
+import {
+  safeErrorMessage,
+  type AgentSelection,
+  type StreamerApi,
+} from "../api/client";
 import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
-import { AdminStatus } from "./AdminUI";
+import { AdminIcon, AdminStatus } from "./AdminUI";
+
+const providerNames = {
+  builtin: "Built-in",
+  ollama: "Ollama",
+  custom: "Custom",
+  openai: "OpenAI",
+  anthropic: "Anthropic",
+  gemini: "Gemini",
+  grok: "Grok",
+  kimi: "Kimi",
+  deepseek: "DeepSeek",
+  codex: "Codex",
+  claude: "Claude",
+};
+
+function describeAgent(agent?: AgentSelection | null) {
+  if (!agent) return "Uses the global API or CLI connection";
+  if (agent.mode === "disabled") return "Global agent is off";
+  if (agent.mode === "mcp") return "MCP doesn’t support translation";
+  return [
+    providerNames[agent.provider],
+    agent.mode === "local" ? "CLI" : "API",
+    agent.effectiveModel || agent.model,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 export function SubtitleTranslationPanel({
   api,
   profileId,
+  globalAgent,
 }: {
+  globalAgent?: AgentSelection | null;
   api: StreamerApi;
   profileId?: string;
 }) {
@@ -42,6 +75,7 @@ export function SubtitleTranslationPanel({
   }, [api, profileId]);
   const [saved, setSaved] = useState<SubtitleTranslationSettings>();
   const [draft, setDraft] = useState<SubtitleTranslationSettings>();
+  const [justSaved, setJustSaved] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
@@ -65,19 +99,54 @@ export function SubtitleTranslationPanel({
     };
   }, [api, retry]);
   if (!api.getSubtitleTranslation || !api.saveSubtitleTranslation) return null;
+  const agent = draft?.engine === "agent";
+  const unavailable =
+    globalAgent &&
+    (!globalAgent.available ||
+      globalAgent.mode === "disabled" ||
+      globalAgent.mode === "mcp");
+  const invalidModel =
+    !agent &&
+    draft &&
+    !SubtitleTranslationSettingsSchema.shape.model.safeParse(draft.model)
+      .success;
+  const dirty =
+    saved &&
+    draft &&
+    (saved.enabled !== draft.enabled ||
+      (saved.engine ?? "ollama") !== (draft.engine ?? "ollama") ||
+      saved.batchSize !== draft.batchSize ||
+      (!agent &&
+        (saved.model !== draft.model.trim() ||
+          !!saved.manualOnly !== !!draft.manualOnly)));
+  function change(patch: Partial<SubtitleTranslationSettings>) {
+    setError("");
+    setJustSaved(false);
+    setDraft((current) => current && { ...current, ...patch });
+  }
   const save = async () => {
-    if (!api.saveSubtitleTranslation || busy) return;
-    const parsed = SubtitleTranslationSettingsSchema.safeParse(draft);
+    if (!api.saveSubtitleTranslation || busy || !dirty || invalidModel) return;
+    // In agent mode, keep the last saved local settings, not hidden edits.
+    const value = agent
+      ? {
+          ...saved,
+          enabled: draft.enabled,
+          engine: draft.engine,
+          batchSize: draft.batchSize,
+        }
+      : draft;
+    const parsed = SubtitleTranslationSettingsSchema.safeParse(value);
     if (!parsed.success) {
-      setError("Use a local model name or leave the field blank.");
+      setError("Check your subtitle settings and try again.");
       return;
     }
     setBusy(true);
     setError("");
     try {
-      const value = await api.saveSubtitleTranslation(parsed.data);
-      setSaved(value);
-      setDraft(value);
+      const result = await api.saveSubtitleTranslation(parsed.data);
+      setSaved(result);
+      setDraft(result);
+      setJustSaved(true);
     } catch (reason) {
       setError(safeErrorMessage(reason));
     } finally {
@@ -89,153 +158,233 @@ export function SubtitleTranslationPanel({
       className="profile-page__section subtitle-translation"
       aria-labelledby="subtitle-translation-title"
     >
-      <div className="harness-settings__header">
-        <h2 id="subtitle-translation-title">AI subtitle translation</h2>
-        <AdminStatus tone={saved?.enabled ? "success" : "neutral"}>
-          {saved
-            ? saved.enabled
-              ? "Enabled"
-              : "Off"
-            : error
-              ? "Unavailable"
-              : "Loading…"}
-        </AdminStatus>
-      </div>
-      <p className="settings-note">
-        Choose a dedicated Ollama model or use the global agent. Changes apply
-        to all profiles on the next playback.
-      </p>
-      {draft && (
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void save();
-          }}
-        >
-          <label className="admin-toggle">
-            <input
-              type="checkbox"
-              checked={draft.enabled}
-              disabled={busy}
-              onChange={(event) =>
-                setDraft({ ...draft, enabled: event.target.checked })
-              }
-            />
-            <span>
-              <strong>Translate missing subtitles</strong>
-              <small>
-                Use the lightning bolt in the player's Subtitles menu. When
-                subtitles are off, the primary audio language is the translation
-                target. The original stays available.
-              </small>
-            </span>
-          </label>
-          <label className="field">
-            <span>Translation engine</span>
-            <select
-              disabled={busy}
-              value={draft.engine ?? "ollama"}
-              onChange={(event) =>
-                setDraft({
-                  ...draft,
-                  engine: event.target.value === "agent" ? "agent" : "ollama",
-                })
-              }
-            >
-              <option value="ollama">Dedicated local Ollama</option>
-              <option value="agent">Same as global agent</option>
-            </select>
-          </label>
-          {draft.engine === "agent" ? (
-            <p className="settings-note">
-              Uses the global agent’s model and API or CLI connection. Selecting
-              the lightning bolt sends subtitle text and recent lines to the
-              current provider and may incur charges. MCP and disabled agents
-              cannot translate.
-            </p>
-          ) : (
-            <label className="field">
-              <span>Start translation</span>
-              <select
-                disabled={busy}
-                value={draft.manualOnly ? "manual" : "auto"}
-                onChange={(event) =>
-                  setDraft({
-                    ...draft,
-                    manualOnly: event.target.value === "manual",
-                  })
-                }
-              >
-                <option value="auto">
-                  Automatically for missing preferred subtitles
-                </option>
-                <option value="manual">Only with the lightning bolt</option>
-              </select>
-            </label>
-          )}
-          <datalist id="subtitle-local-models">
-            {models.map((model) => (
-              <option key={model} value={model} />
-            ))}
-          </datalist>
-          <div className="settings-field-grid">
-            {draft.engine !== "agent" && (
-              <label className="field">
-                <span>Ollama model</span>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="subtitle-header">
+          <span className="subtitle-icon">
+            <AdminIcon name="captions" />
+          </span>
+          <div className="admin-card-heading">
+            <h2 id="subtitle-translation-title">AI subtitle translation</h2>
+            {draft ? (
+              <label className="subtitle-switch">
+                {draft.enabled ? "Enabled" : "Off"}
                 <input
-                  type="text"
-                  autoComplete="off"
+                  className="connection-switch"
+                  type="checkbox"
+                  aria-label="Translate missing subtitles"
+                  checked={draft.enabled}
                   disabled={busy}
-                  maxLength={160}
-                  list="subtitle-local-models"
-                  placeholder="Use configured Ollama model"
-                  value={draft.model}
                   onChange={(event) =>
-                    setDraft({ ...draft, model: event.target.value })
+                    change({ enabled: event.target.checked })
                   }
                 />
               </label>
+            ) : (
+              <AdminStatus>{error ? "Unavailable" : "Loading…"}</AdminStatus>
             )}
-            <label className="field">
-              <span>Lines per batch</span>
-              <select
-                disabled={busy}
-                value={draft.batchSize}
-                onChange={(event) =>
-                  setDraft({ ...draft, batchSize: Number(event.target.value) })
-                }
-              >
-                {Array.from({ length: 16 }, (_, i) => (
-                  <option key={i + 1} value={i + 1}>
-                    {i + 1}
-                  </option>
-                ))}
-              </select>
-            </label>
           </div>
-          <p className="settings-note">
-            Smaller batches can shorten the wait on slower servers. Translation
-            needs a text track and can make mistakes.
+          <p>
+            Translate an existing text track when your preferred subtitle
+            language is missing.
           </p>
-          <button
-            className="button button--secondary"
-            type="submit"
-            disabled={busy || JSON.stringify(saved) === JSON.stringify(draft)}
-          >
-            {busy ? "Saving…" : "Save subtitle settings"}
-          </button>
-        </form>
-      )}
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          {!draft && (
-            <button type="button" onClick={() => setRetry(retry + 1)}>
-              Retry
+        </div>
+        {draft && (
+          <>
+            <fieldset disabled={busy}>
+              <legend>Translation engine</legend>
+              <div className="subtitle-engines">
+                <label>
+                  <AdminIcon name="devices" />
+                  <span>
+                    Dedicated local Ollama
+                    <small id="subtitle-local-note">
+                      Runs on your home server
+                    </small>
+                  </span>
+                  <input
+                    type="radio"
+                    name="subtitle-engine"
+                    aria-label="Dedicated local Ollama"
+                    aria-describedby="subtitle-local-note"
+                    checked={!agent}
+                    onChange={() => change({ engine: "ollama" })}
+                  />
+                </label>
+                <label>
+                  <AdminIcon name="agent" />
+                  <span>
+                    Same as global agent
+                    <small id="subtitle-agent-note">
+                      {describeAgent(globalAgent)}
+                    </small>
+                  </span>
+                  <input
+                    type="radio"
+                    name="subtitle-engine"
+                    aria-label="Same as global agent"
+                    aria-describedby="subtitle-agent-note"
+                    checked={agent}
+                    onChange={() => change({ engine: "agent" })}
+                  />
+                </label>
+              </div>
+            </fieldset>
+            <div className="subtitle-fields">
+              {agent ? (
+                <div className="subtitle-manual">
+                  <span>Start translation</span>
+                  <span>Manual only</span>
+                </div>
+              ) : (
+                <>
+                  <label className="field">
+                    <span>Ollama model</span>
+                    <input
+                      type="text"
+                      autoComplete="off"
+                      disabled={busy}
+                      maxLength={160}
+                      list="subtitle-local-models"
+                      placeholder="Use configured Ollama model"
+                      value={draft.model}
+                      aria-invalid={!!invalidModel}
+                      aria-describedby={
+                        invalidModel ? "subtitle-model-error" : undefined
+                      }
+                      onChange={(event) =>
+                        change({ model: event.target.value })
+                      }
+                    />
+                    <datalist id="subtitle-local-models">
+                      {models.map((model) => (
+                        <option key={model} value={model} />
+                      ))}
+                    </datalist>
+                  </label>
+                  <fieldset disabled={busy}>
+                    <legend>Start translation</legend>
+                    <div className="subtitle-start">
+                      <label>
+                        <input
+                          type="radio"
+                          name="subtitle-start"
+                          checked={!draft.manualOnly}
+                          onChange={() => change({ manualOnly: false })}
+                        />
+                        Automatic
+                      </label>
+                      <label>
+                        <input
+                          type="radio"
+                          name="subtitle-start"
+                          checked={!!draft.manualOnly}
+                          onChange={() => change({ manualOnly: true })}
+                        />
+                        Manual
+                      </label>
+                    </div>
+                  </fieldset>
+                </>
+              )}
+              <label className="field">
+                <span>Lines per batch</span>
+                <select
+                  disabled={busy}
+                  value={draft.batchSize}
+                  aria-describedby="subtitle-batch-hint"
+                  onChange={(event) =>
+                    change({ batchSize: Number(event.target.value) })
+                  }
+                >
+                  {Array.from({ length: 16 }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>
+                      {i + 1}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {invalidModel && (
+              <div role="alert" id="subtitle-model-error">
+                Use a local model name or leave the field blank.
+              </div>
+            )}
+            <div className="subtitle-help">
+              <AdminIcon name="bolt" />
+              <div>
+                {agent && unavailable && (
+                  <strong role="status">
+                    Connect an API or CLI under AI agent above to use this
+                    engine.
+                  </strong>
+                )}
+                {agent || draft.manualOnly
+                  ? "Use the yellow bolt in the player’s Subtitles menu."
+                  : "Starts automatically if your preferred subtitles are missing."}{" "}
+                {agent
+                  ? "Sending subtitles and recent lines to the provider may incur charges."
+                  : "With subtitles off, use the bolt to translate into the primary audio language."}
+                <span id="subtitle-batch-hint">
+                  Smaller batches can show the first lines sooner.
+                </span>
+              </div>
+            </div>
+          </>
+        )}
+        {error && (
+          <div role="alert">
+            {error}{" "}
+            {!draft && (
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => setRetry(retry + 1)}
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+        {draft && (
+          <div className="subtitle-actions">
+            <span role="status">
+              {dirty ? (
+                <AdminStatus tone="warning">Unsaved changes</AdminStatus>
+              ) : justSaved ? (
+                <AdminStatus tone="success">Settings saved</AdminStatus>
+              ) : (
+                <AdminIcon name="profiles" />
+              )}
+              All profiles · Applies on next playback
+            </span>
+            {dirty && (
+              <button
+                className="button button--ghost"
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  setDraft(saved);
+                  setError("");
+                }}
+              >
+                Discard
+              </button>
+            )}
+            <button
+              className="button button--primary"
+              type="submit"
+              disabled={busy || !dirty || !!invalidModel}
+            >
+              {busy ? "Saving…" : "Save subtitle settings"}
             </button>
-          )}
-        </p>
-      )}
+          </div>
+        )}
+      </form>
       <TranscriptionSetupPanel api={api} />
     </section>
   );

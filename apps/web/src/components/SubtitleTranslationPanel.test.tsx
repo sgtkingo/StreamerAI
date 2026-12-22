@@ -49,9 +49,14 @@ it("saves the global agent for manual translation and keeps local Ollama as the 
   } as unknown as StreamerApi;
   render(<SubtitleTranslationPanel api={api} />);
   await user.click(await screen.findByRole("checkbox"));
-  const engine = screen.getByLabelText("Translation engine");
-  expect(engine).toHaveDisplayValue("Dedicated local Ollama");
-  await user.selectOptions(engine, "Same as global agent");
+  expect(
+    screen.getByRole("radio", { name: "Dedicated local Ollama" }),
+  ).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
+  expect(
+    screen.queryByRole("radio", { name: "Automatic" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText("Manual only")).toBeVisible();
   expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
   expect(screen.getByText(/may incur charges/)).toBeVisible();
   await user.click(
@@ -76,6 +81,7 @@ it("saves the independent subtitle harness with an installed model and batch siz
   expect(toggle).not.toBeChecked();
   await user.click(toggle);
   await user.type(screen.getByLabelText("Ollama model"), "qwen3.5:4b");
+  await user.click(screen.getByRole("radio", { name: "Manual" }));
   await user.selectOptions(screen.getByLabelText("Lines per batch"), "4");
   await user.click(
     screen.getByRole("button", { name: "Save subtitle settings" }),
@@ -84,8 +90,104 @@ it("saves the independent subtitle harness with an installed model and batch siz
     expect(save).toHaveBeenCalledWith({
       enabled: true,
       model: "qwen3.5:4b",
+      manualOnly: true,
       batchSize: 4,
     }),
   );
   expect(await screen.findByText("Enabled")).toBeVisible();
+});
+
+it("tracks the saved global agent and warns about unsupported connections", async () => {
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      engine: "agent",
+      enabled: true,
+    }),
+    saveSubtitleTranslation: vi.fn(),
+  } as unknown as StreamerApi;
+  const agent = {
+    available: true,
+    code: "OK",
+    message: "",
+    model: "auto",
+    effectiveModel: "gpt-5.4",
+  };
+  const { rerender } = render(
+    <SubtitleTranslationPanel
+      api={api}
+      globalAgent={{ ...agent, mode: "api", provider: "openai" }}
+    />,
+  );
+  expect(await screen.findByText("OpenAI · API · gpt-5.4")).toBeVisible();
+  rerender(
+    <SubtitleTranslationPanel
+      api={api}
+      globalAgent={{ ...agent, mode: "local", provider: "codex" }}
+    />,
+  );
+  expect(screen.getByText("Codex · CLI · gpt-5.4")).toBeVisible();
+  rerender(
+    <SubtitleTranslationPanel
+      api={api}
+      globalAgent={{ ...agent, mode: "mcp", provider: "claude" }}
+    />,
+  );
+  expect(screen.getByText(/Connect an API or CLI/)).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  ).toBeDisabled();
+});
+
+it("discards changes and never saves hidden local edits when switching engines", async () => {
+  const user = userEvent.setup();
+  const saved = { ...DEFAULT_SUBTITLE_TRANSLATION, model: "qwen3.5:4b" };
+  const api = {
+    getSubtitleTranslation: async () => saved,
+    saveSubtitleTranslation: vi.fn(async (value) => value),
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const toggle = await screen.findByRole("checkbox");
+  await user.click(toggle);
+  await user.click(screen.getByRole("radio", { name: "Manual" }));
+  expect(screen.getByText("Unsaved changes")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(toggle).not.toBeChecked();
+  expect(screen.getByRole("radio", { name: "Automatic" })).toBeChecked();
+  await user.type(screen.getByLabelText("Ollama model"), "-cloud");
+  expect(screen.getByRole("alert")).toBeVisible();
+  const submit = screen.getByRole("button", { name: "Save subtitle settings" });
+  expect(submit).toBeDisabled();
+  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await user.click(submit);
+  expect(await screen.findByText("Settings saved")).toBeVisible();
+  expect(api.saveSubtitleTranslation).toHaveBeenCalledWith({
+    ...saved,
+    engine: "agent",
+  });
+  expect(submit).toBeDisabled();
+});
+
+it("keeps the draft available for retry after a save fails", async () => {
+  const user = userEvent.setup();
+  const save = vi
+    .fn(async (value) => value)
+    .mockRejectedValueOnce(new Error("offline"));
+  const api = {
+    getSubtitleTranslation: async () => DEFAULT_SUBTITLE_TRANSLATION,
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const toggle = await screen.findByRole("checkbox");
+  await user.click(toggle);
+  const submit = screen.getByRole("button", { name: "Save subtitle settings" });
+  await user.click(submit);
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(toggle).toBeChecked();
+  expect(submit).toBeEnabled();
+  await user.click(submit);
+  expect(await screen.findByText("Settings saved")).toBeVisible();
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });

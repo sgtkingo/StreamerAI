@@ -1234,17 +1234,300 @@ header .connection-icon {
 .admin-content .admin-connection-detail {
   font-size: 12px;
 }
+.subtitle-translation {
+  container: subtitles / inline-size;
+  --bolt: #ffce52;
+  --bolt-tint: #ffce5210;
+  font-size: 13px;
+}
 .subtitle-translation form {
   display: grid;
-  gap: 16px;
-  margin-top: 16px;
+  gap: 20px;
 }
-.subtitle-translation form button {
-  justify-self: start;
+.subtitle-header {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px 14px;
+  align-items: center;
 }
-.subtitle-translation .admin-toggle small {
+.subtitle-icon {
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  color: var(--bolt);
+  background: var(--bolt-tint);
+}
+.subtitle-icon svg {
+  width: 24px;
+  height: 24px;
+}
+.subtitle-header .admin-card-heading,
+.subtitle-translation p {
+  margin: 0;
+}
+.subtitle-switch,
+.subtitle-actions,
+.subtitle-actions > span,
+.subtitle-download,
+.subtitle-manual > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.subtitle-switch {
+  gap: 6px;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+.subtitle-switch input:checked {
+  border-color: var(--bolt);
+  background: var(--bolt);
+}
+.subtitle-switch input:checked::before {
+  background: #221d13;
+}
+.subtitle-translation fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.subtitle-translation legend,
+.subtitle-manual > span:first-child {
   display: block;
+  padding: 0;
+  margin-bottom: 9px;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+}
+.subtitle-engines,
+.subtitle-start {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.subtitle-engines label,
+.subtitle-start label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 10px;
+  border: 1px solid #39393e;
+  cursor: pointer;
+  background: #101012;
+  font-weight: 600;
+}
+.subtitle-engines label:hover,
+.subtitle-start label:hover {
+  background: #ffffff09;
+}
+.subtitle-engines label:has(:checked) {
+  border-color: #ffce52aa;
+  background: var(--bolt-tint);
+}
+.subtitle-engines .admin-icon {
+  color: var(--slate);
+  width: 21px;
+  height: 21px;
+}
+.subtitle-engines label:has(:checked) .admin-icon,
+.subtitle-help > .admin-icon {
+  color: var(--bolt);
+}
+.subtitle-engines small {
+  display: block;
+  margin-top: 5px;
+  overflow-wrap: anywhere;
+  color: var(--slate);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+.subtitle-engines input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  accent-color: var(--bolt);
+  margin: 0 0 0 auto;
+  cursor: pointer;
+}
+.subtitle-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(200px, 30%) 128px;
+  gap: 14px;
+}
+.subtitle-fields .field select,
+.subtitle-fields .field input {
+  font-size: 14px;
+  border-radius: 8px;
+  background: #0d0d0f;
+}
+.subtitle-fields .field input::placeholder {
+  color: #999fa9;
+}
+.subtitle-manual {
+  grid-column: span 2;
+}
+.subtitle-manual > span:last-child {
+  min-height: 48px;
+  font-weight: 600;
+}
+.subtitle-start {
+  border: 1px solid #39393e;
+  border-radius: 8px;
+  background: #0d0d0f;
+  gap: 3px;
+  padding: 4px;
+  height: 48px;
+}
+.subtitle-start label {
+  position: relative;
+  border: 0;
+  border-radius: 5px;
+  padding: 0;
+  justify-content: center;
+  color: var(--slate);
+  font-size: 12px;
+  background: transparent;
+}
+.subtitle-start label:has(:checked) {
+  color: var(--white);
+  background: #323236;
+}
+.subtitle-start input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.subtitle-start label:has(:focus-visible),
+.subtitle-engines label:has(:focus-visible),
+.subtitle-switch input:focus-visible {
+  outline: 2px solid white;
+  outline-offset: 2px;
+}
+.subtitle-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #c6c9ce;
+}
+.subtitle-help > .admin-icon {
+  margin-top: 2px;
+  fill: currentColor;
+}
+.subtitle-help span,
+.subtitle-help strong {
+  display: block;
+}
+.subtitle-help span {
+  color: var(--slate);
+}
+.subtitle-translation [role="alert"] {
+  color: #ff979d;
+}
+.subtitle-actions {
+  flex-wrap: wrap;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.subtitle-actions > span {
+  flex-wrap: wrap;
+  margin-right: auto;
+  font-size: 12px;
+  color: var(--slate);
+}
+.subtitle-transcription {
+  --bolt: #52e4ce;
+  --bolt-tint: #52e4ce10;
+  border-top: 1px solid var(--border);
+  margin-top: 22px;
+  padding-top: 22px;
+}
+.subtitle-setup {
+  padding: 16px;
+  margin-top: 16px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #ffffff03;
+}
+.subtitle-download {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.subtitle-download p {
   margin-top: 4px;
+}
+.subtitle-setup [role="alert"] {
+  margin-bottom: 10px;
+}
+.subtitle-setup .speech-setup__progress::-webkit-progress-value {
+  background: var(--bolt);
+}
+.subtitle-setup .speech-setup__progress::-moz-progress-bar {
+  background: var(--bolt);
+}
+@container subtitles (max-width: 620px) {
+  .subtitle-fields {
+    grid-template-columns: 1fr 112px;
+  }
+  .subtitle-fields .field:first-child {
+    grid-column: 1/-1;
+  }
+  .subtitle-manual {
+    grid-column: auto;
+  }
+}
+@container subtitles (max-width: 530px) {
+  .subtitle-header {
+    gap: 10px;
+  }
+  .subtitle-header p {
+    grid-column: 1/-1;
+  }
+  .subtitle-icon {
+    grid-row: auto;
+    width: 36px;
+    height: 36px;
+  }
+  .subtitle-header .admin-card-heading {
+    gap: 6px;
+    align-items: center;
+  }
+  .subtitle-engines {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .subtitle-engines label {
+    padding: 12px;
+  }
+  .subtitle-actions > span,
+  .subtitle-download .button {
+    width: 100%;
+  }
+  .subtitle-actions .button--primary {
+    flex: 1;
+  }
+}
+@container subtitles (max-width: 295px) {
+  .subtitle-fields {
+    grid-template-columns: 1fr;
+  }
+  .subtitle-manual > span:last-child {
+    min-height: 24px;
+  }
 }
 .harness-settings {
   display: grid;

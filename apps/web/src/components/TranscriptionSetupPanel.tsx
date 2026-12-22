@@ -54,41 +54,43 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
       ["downloading", "installing", "verifying"].includes(status.state));
   const downloading = status?.state === "downloading";
   return (
-    <section className="harness-settings" aria-labelledby="whisper-title">
-      <div className="harness-settings__header">
-        <h3 id="whisper-title">Whisper audio transcription</h3>
-        <AdminStatus
-          tone={
-            ready
-              ? "success"
-              : error || failed
-                ? "danger"
+    <section className="subtitle-transcription" aria-labelledby="whisper-title">
+      <div className="subtitle-header">
+        <span className="subtitle-icon">
+          <AdminIcon name="waveform" />
+        </span>
+        <div className="admin-card-heading">
+          <h3 id="whisper-title">Whisper audio transcription</h3>
+          <AdminStatus
+            tone={
+              ready
+                ? "success"
+                : error || failed
+                  ? "danger"
+                  : pending
+                    ? "warning"
+                    : "neutral"
+            }
+          >
+            {error || failed
+              ? "Needs attention"
+              : ready
+                ? "Ready"
                 : pending
-                  ? "warning"
-                  : "neutral"
-          }
-        >
-          {error || failed
-            ? "Needs attention"
-            : ready
-              ? "Ready"
-              : pending
-                ? "Setting up"
-                : !status
-                  ? "Loading…"
-                  : status.supported
-                    ? "Not enabled"
-                    : "Unavailable"}
-        </AdminStatus>
+                  ? "Setting up"
+                  : !status
+                    ? "Loading…"
+                    : status.supported
+                      ? "Not enabled"
+                      : "Unavailable"}
+          </AdminStatus>
+        </div>
+        <p>
+          No subtitles? Generate them locally from audio, even when translation
+          is off.
+        </p>
       </div>
-      <p className="settings-note">
-        When subtitles are missing, use the teal lightning bolt in the player's
-        Subtitles menu. Faster-whisper generates captions in the language of the
-        selected audio. It runs locally, even when translation is off.
-      </p>
-      <div
-        className={`speech-setup__panel${ready ? " is-ready" : failed ? " is-error" : ""}`}
-      >
+      <div className="subtitle-setup">
         {error ? (
           <p role="alert">
             Could not reach the server.{" "}
@@ -135,13 +137,13 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
             <p>You can leave this page while setup finishes.</p>
           </>
         ) : ready ? (
-          <div className="speech-setup__ready">
-            <AdminIcon name="check" />
+          <div className="subtitle-help">
+            <AdminIcon name="bolt" />
             <div>
               <strong>Faster-whisper Small is ready</strong>
               <p>
-                Available on all paired devices. Captions are kept only during
-                playback.
+                Select the teal bolt in the player’s Subtitles menu. Captions
+                stay in the audio language and last for this playback.
               </p>
             </div>
           </div>
@@ -153,21 +155,25 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
                 retry.
               </p>
             )}
-            <strong>One-time download · {mb(status.totalBytes)}</strong>
-            <p>
-              The multilingual Small model and its own runtime are separate from
-              Voice search.
-            </p>
-            <button
-              type="button"
-              className="button button--secondary"
-              onClick={() => setConfirm(true)}
-            >
-              <AdminIcon name="download" />
-              {failed
-                ? "Retry transcription setup"
-                : "Enable audio transcription"}
-            </button>
+            <div className="subtitle-download">
+              <div>
+                <strong>Faster-whisper Small</strong>
+                <p>
+                  One-time download · {mb(status.totalBytes)} · All paired
+                  devices
+                </p>
+              </div>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => setConfirm(true)}
+              >
+                <AdminIcon name="download" />
+                {failed
+                  ? "Retry transcription setup"
+                  : "Enable audio transcription"}
+              </button>
+            </div>
             {confirm && (
               <DownloadConfirmation
                 downloads={[
