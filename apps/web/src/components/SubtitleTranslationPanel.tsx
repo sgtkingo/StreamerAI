@@ -102,8 +102,8 @@ export function SubtitleTranslationPanel({
         </AdminStatus>
       </div>
       <p className="settings-note">
-        Choose a dedicated Ollama model or follow the selected agent. Changes
-        apply to all profiles on the next playback.
+        Choose a dedicated Ollama model or use the global agent. Changes apply
+        to all profiles on the next playback.
       </p>
       {draft && (
         <form
@@ -143,15 +143,15 @@ export function SubtitleTranslationPanel({
               }
             >
               <option value="ollama">Dedicated local Ollama</option>
-              <option value="agent">Selected agent (API or CLI)</option>
+              <option value="agent">Same as global agent</option>
             </select>
           </label>
           {draft.engine === "agent" ? (
             <p className="settings-note">
-              Starts only when you select the lightning bolt. Subtitle text and
-              recent lines go to the current agent’s provider and may incur
-              charges. Changing agents changes the destination. MCP and disabled
-              agents cannot translate.
+              Uses the global agent’s model and API or CLI connection. Selecting
+              the lightning bolt sends subtitle text and recent lines to the
+              current provider and may incur charges. MCP and disabled agents
+              cannot translate.
             </p>
           ) : (
             <label className="field">

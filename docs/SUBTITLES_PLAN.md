@@ -152,7 +152,7 @@ model, případně ponechat model nastavený pro Ollamu. Velikost dávky je
 1 až 16 replik, výchozí hodnota 8. Nastavení vyhledávacího agenta se nemění.
 
 V režimu **Dedicated local Ollama** je k dispozici automatický i ruční start.
-Režim **Selected agent (API or CLI)** vždy čeká na výběr blesku v nabídce
+Režim **Same as global agent** vždy čeká na výběr blesku v nabídce
 **Subtitles**. Použije stávající připojení a výběr modelu agenta včetně
 podporovaných API, Codex CLI a Claude CLI. Vypnutý agent ani MCP překlad
 nenabízejí. Poskytovatel může získat text a účtovat použití. Přehrávač proto

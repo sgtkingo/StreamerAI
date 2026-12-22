@@ -40,7 +40,7 @@ it("downloads transcription once after confirmation even with translation disabl
   expect(api.saveSubtitleTranslation).not.toHaveBeenCalled();
 });
 
-it("offers the selected agent for manual translation", async () => {
+it("saves the global agent for manual translation and keeps local Ollama as the default", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const api = {
@@ -49,10 +49,9 @@ it("offers the selected agent for manual translation", async () => {
   } as unknown as StreamerApi;
   render(<SubtitleTranslationPanel api={api} />);
   await user.click(await screen.findByRole("checkbox"));
-  await user.selectOptions(
-    screen.getByLabelText("Translation engine"),
-    "agent",
-  );
+  const engine = screen.getByLabelText("Translation engine");
+  expect(engine).toHaveDisplayValue("Dedicated local Ollama");
+  await user.selectOptions(engine, "Same as global agent");
   expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
   expect(screen.getByText(/may incur charges/)).toBeVisible();
   await user.click(
