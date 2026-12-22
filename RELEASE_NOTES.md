@@ -6,7 +6,22 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Find missing subtitles in your preferred languages with the Webshare
+  Subtitles and OpenSubtitles add-ons. Webshare subtitle lookup works
+  independently of the Webshare streaming add-on.
+- Translate existing text subtitles with a dedicated Ollama model or the
+  global agent. Use the yellow bolt in the player's Subtitles menu. Only
+  dedicated Ollama supports automatic translation.
+- When no subtitles are available, use the teal bolt to generate captions
+  locally from audio. Enable faster-whisper once in Agents for all devices.
+
+### Improved
+
+- Installed add-ons appear in their own groups. Add More opens the relevant
+  Marketplace category.
+- Profiles resume the latest unfinished episode even after a short watch.
 
 ## v0.28.1 (2026-12-20)
 
