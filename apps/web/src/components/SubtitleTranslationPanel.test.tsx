@@ -40,7 +40,7 @@ it("downloads transcription once after confirmation even with translation disabl
   expect(api.saveSubtitleTranslation).not.toHaveBeenCalled();
 });
 
-it("saves the global agent for manual translation and keeps local Ollama as the default", async () => {
+it("defaults to the global agent for manual translation", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const api = {
@@ -50,9 +50,8 @@ it("saves the global agent for manual translation and keeps local Ollama as the 
   render(<SubtitleTranslationPanel api={api} />);
   await user.click(await screen.findByRole("checkbox"));
   expect(
-    screen.getByRole("radio", { name: "Dedicated local Ollama" }),
+    screen.getByRole("radio", { name: "Same as global agent" }),
   ).toBeChecked();
-  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
   expect(
     screen.queryByRole("radio", { name: "Automatic" }),
   ).not.toBeInTheDocument();
@@ -80,6 +79,9 @@ it("saves the independent subtitle harness with an installed model and batch siz
   const toggle = await screen.findByRole("checkbox");
   expect(toggle).not.toBeChecked();
   await user.click(toggle);
+  await user.click(
+    screen.getByRole("radio", { name: "Dedicated local Ollama" }),
+  );
   await user.type(screen.getByLabelText("Ollama model"), "qwen3.5:4b");
   await user.click(screen.getByRole("radio", { name: "Manual" }));
   await user.selectOptions(screen.getByLabelText("Lines per batch"), "4");
@@ -89,6 +91,7 @@ it("saves the independent subtitle harness with an installed model and batch siz
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith({
       enabled: true,
+      engine: "ollama",
       model: "qwen3.5:4b",
       manualOnly: true,
       batchSize: 4,
@@ -141,7 +144,8 @@ it("tracks the saved global agent and warns about unsupported connections", asyn
 
 it("discards changes and never saves hidden local edits when switching engines", async () => {
   const user = userEvent.setup();
-  const saved = { ...DEFAULT_SUBTITLE_TRANSLATION, model: "qwen3.5:4b" };
+  // Older local settings did not store an engine.
+  const saved = { enabled: false, batchSize: 8, model: "qwen3.5:4b" };
   const api = {
     getSubtitleTranslation: async () => saved,
     saveSubtitleTranslation: vi.fn(async (value) => value),

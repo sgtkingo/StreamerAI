@@ -460,7 +460,10 @@ describe("subtitle translation harness", () => {
     info.subtitleTracks.push({ ...embedded, language: "eng" });
     const save = (payload: typeof config) =>
       app.inject({ method: "PUT", url, payload });
-    expect((await app.inject(url)).json().enabled).toBe(false);
+    expect((await app.inject(url)).json()).toMatchObject({
+      enabled: false,
+      engine: "agent",
+    });
     expect(
       (await app.inject(grant() + "/manifest")).json().subtitleTranslation,
     ).toBeUndefined();

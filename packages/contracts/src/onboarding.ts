@@ -119,6 +119,7 @@ export type SubtitleTranslationSettings = z.infer<
   typeof SubtitleTranslationSettingsSchema
 >;
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
+  engine: "agent",
   enabled: false,
   model: "",
   batchSize: 8,

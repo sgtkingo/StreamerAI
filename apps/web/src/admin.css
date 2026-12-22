@@ -1456,9 +1456,12 @@ header .connection-icon {
   margin-top: 22px;
   padding-top: 22px;
 }
-.subtitle-setup {
-  padding: 16px;
+.subtitle-transcription .subtitle-setup {
   margin-top: 16px;
+}
+.subtitle-setup,
+.subtitle-translation form .subtitle-help {
+  padding: 16px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #ffffff03;
