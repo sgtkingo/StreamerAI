@@ -29,6 +29,8 @@ describe("playback FFmpeg arguments", () => {
     const args = playbackMediaArguments("source.mkv", info, 1, 0);
     expect(option(args, "-c:v")).toBe("copy");
     expect(option(args, "-c:a")).toBe("aac");
+    expect(option(args, "-af")).toBe("aresample=async=1:first_pts=0");
+    expect(option(args, "-movflags")).toContain("+delay_moov");
     expect(option(args, "-ac")).toBe("2");
     expect(args).not.toContain("-ss");
     expect(args).not.toContain("-bf");
@@ -41,7 +43,15 @@ describe("playback FFmpeg arguments", () => {
     expect(args.indexOf("-ss")).toBeLessThan(args.indexOf("-i"));
     expect(option(args, "-c:v")).toBe("libx264");
     expect(option(args, "-c:a")).toBe("aac");
+    expect(option(args, "-af")).toBe("aresample=async=1:first_pts=0");
     expect(args).toContain("0:1");
+  });
+
+  it("keeps video-only playback free of audio filters", () => {
+    const args = playbackMediaArguments("source.mkv", info, null, 0);
+    expect(args).toContain("-an");
+    expect(args).not.toContain("-af");
+    expect(option(args, "-movflags")).toContain("+empty_moov");
   });
 
   it("still transcodes incompatible video at the beginning", () => {

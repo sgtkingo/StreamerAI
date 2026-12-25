@@ -70,7 +70,7 @@ function expectCueTime(
   expect(Math.abs(toMs(end!) - expectedEndMs)).toBeLessThan(100);
 }
 
-describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
+describe.skipIf(!hasFfmpeg)("FFmpeg playback and HTTP Range", () => {
   const mediaEngine = new FfmpegPlaybackMediaEngine(ffmpeg, ffprobe);
   let fixtureDir: string;
   let server: Server;
@@ -389,6 +389,102 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
     }
   }, 30_000);
 
+  async function renderPlayback(source: string, start: number) {
+    const output = `${source}-${start}.mp4`;
+    const info = await mediaEngine.probe(source);
+    const media = mediaEngine.stream(
+      source,
+      info,
+      info.audioTracks[0]!.streamIndex,
+      start,
+    );
+    const chunks: Buffer[] = [];
+    for await (const chunk of media.body) chunks.push(chunk as Buffer);
+    expect((await media.completion)?.status).toBe("ended");
+    await writeFile(output, Buffer.concat(chunks));
+    return output;
+  }
+
+  it("preserves delayed audio and mid-stream gaps in the decoded AAC samples", async () => {
+    const source = join(fixtureDir, "gaps.mkv");
+    await run(ffmpeg, [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-i",
+      "testsrc2=s=128x72:r=25:d=12",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=sample_rate=48000:duration=12",
+      "-af",
+      "aselect='gte(t,2.4)*not(between(t,6,8.4))'",
+      "-c:a",
+      "pcm_s16le",
+      "-c:v",
+      "libx264",
+      source,
+    ]);
+
+    for (const [start, expected] of [
+      [0, [0, 2.4, 6, 8.4]],
+      [5, [1, 3.4]],
+      [7, [0, 1.4]], // Seek into the gap.
+    ] as const) {
+      const output = await renderPlayback(source, start);
+      expect(Math.abs(await videoOffset(output))).toBeLessThan(1 / 25);
+      // Count decoded samples independently of packet timestamps. A jump
+      // in AAC timestamps alone must not stand in for the missing samples.
+      const { stderr } = await run(ffmpeg, [
+        "-hide_banner",
+        "-i",
+        output,
+        "-vn",
+        "-af",
+        "asetpts=N/SR/TB,silencedetect=n=-50dB:d=0.2",
+        "-f",
+        "null",
+        "-",
+      ]);
+      const edges = Array.from(
+        stderr.matchAll(/silence_(?:start|end): ([\d.]+)/g),
+        (match) => Number(match[1]),
+      );
+      expect(edges).toHaveLength(expected.length);
+      expected.forEach((time, index) => {
+        expect(Math.abs(edges[index]! - time)).toBeLessThan(0.05);
+      });
+    }
+  }, 30_000);
+
+  it("keeps the original video offset when copying H.264 at startup", async () => {
+    const source = join(fixtureDir, "late-video.mkv");
+    await run(ffmpeg, [
+      "-v",
+      "error",
+      "-f",
+      "lavfi",
+      "-itsoffset",
+      "2.4",
+      "-i",
+      "testsrc2=s=128x72:r=25:d=3",
+      "-f",
+      "lavfi",
+      "-i",
+      "sine=sample_rate=48000:duration=6",
+      "-fps_mode",
+      "passthrough",
+      "-c:v",
+      "libx264",
+      "-c:a",
+      "pcm_s16le",
+      source,
+    ]);
+    const output = await renderPlayback(source, 0);
+    expect(await videoOffset(output)).toBeCloseTo(2.4, 1);
+  }, 30_000);
+
   it.each([5, 24])(
     "starts sought H.264 video at %i fps and AAC audio at the same point",
     checkSeekSync,
@@ -397,7 +493,6 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
 
   async function checkSeekSync(fps: number) {
     const source = join(fixtureDir, `sync-source-${fps}.mkv`);
-    const output = join(fixtureDir, `sync-output-${fps}.mp4`);
     await run(ffmpeg, [
       "-hide_banner",
       "-loglevel",
@@ -435,17 +530,7 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
       "aac",
       source,
     ]);
-    const info = await mediaEngine.probe(source);
-    const media = mediaEngine.stream(
-      source,
-      info,
-      info.audioTracks[0]!.streamIndex,
-      9,
-    );
-    const chunks: Buffer[] = [];
-    for await (const chunk of media.body) chunks.push(chunk as Buffer);
-    expect((await media.completion)?.status).toBe("ended");
-    await writeFile(output, Buffer.concat(chunks));
+    const output = await renderPlayback(source, 9);
 
     const firstFrame = await run(ffmpeg, [
       "-hide_banner",
@@ -465,7 +550,10 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
     ]);
     // The keyframe before 9 s is red; the requested frame is blue.
     expect(firstFrame.stdout.charCodeAt(0)).toBeLessThan(55);
+    expect(Math.abs(await videoOffset(output))).toBeLessThan(1 / fps);
+  }
 
+  async function videoOffset(output: string) {
     const probed = JSON.parse(
       (
         await run(ffprobe, [
@@ -487,7 +575,7 @@ describe.skipIf(!hasFfmpeg)("FFmpeg subtitle windows over HTTP Range", () => {
       probed.streams.find((stream) => stream.codec_type === "audio")
         ?.start_time,
     );
-    expect(Math.abs(videoStart - audioStart)).toBeLessThan(1 / fps);
+    return videoStart - audioStart;
   }
 
   it("bounds empty MKV SubRip windows and limits populated extraction", async () => {

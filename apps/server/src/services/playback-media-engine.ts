@@ -167,6 +167,10 @@ export function playbackMediaArguments(
       `0:${audioTrack.streamIndex}`,
       "-c:a",
       "aac",
+      // Follow source timestamps relative to playback start (including -ss).
+      // Fill gaps with silence and trim overlaps before encoding continuous AAC.
+      "-af",
+      "aresample=async=1:first_pts=0",
       // Browser/device decoders vary on multichannel AAC. Decode every
       // source layout, but downmix 2.1/5.1/7.1 tracks to audible stereo.
       ...(audioTrack.channels > 2 ? ["-ac", "2"] : []),
@@ -196,13 +200,16 @@ export function playbackMediaArguments(
       "-pix_fmt",
       "yuv420p",
     );
-    // With an empty MP4 moov, B-frame reordering shifts the first video
-    // timestamp by two frames relative to AAC when resuming or seeking.
+    // Avoid B-frame reordering at the requested seek position.
     if (startSeconds > 0 && audioTrack) args.push("-bf", "0");
   }
+  // Wait for the first fragment so the MP4 edit lists can preserve the
+  // relative track starts, including video reordering and AAC encoder delay.
   args.push(
     "-movflags",
-    "+frag_keyframe+empty_moov+default_base_moof",
+    audioTrack
+      ? "+frag_keyframe+delay_moov+default_base_moof"
+      : "+frag_keyframe+empty_moov+default_base_moof",
     "-frag_duration",
     "1000000",
     "-f",
