@@ -943,6 +943,7 @@ export interface StreamerApi {
     progressPercent: number,
     positionSeconds?: number,
     durationSeconds?: number,
+    interruption?: "early-end" | "network",
   ): Promise<void>;
 }
 
@@ -2217,6 +2218,7 @@ export const apiClient: StreamerApi = {
     progressPercent,
     positionSeconds = 0,
     durationSeconds = 0,
+    interruption,
   ) =>
     request<void>(`/playback/grants/${encodeURIComponent(grantId)}/progress`, {
       method: "POST",
@@ -2224,6 +2226,7 @@ export const apiClient: StreamerApi = {
         progressPercent,
         positionSeconds,
         durationSeconds,
+        interruption,
       }),
     }),
 };

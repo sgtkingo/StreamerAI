@@ -42,6 +42,8 @@ import {
 import { parseWebVtt, subtitleTextAt, type SubtitleCue } from "./webvtt";
 
 const MEDIA_ERR_NETWORK = 2;
+const MAX_AUTO_RETRIES = 2;
+const RETRY_RESET_SECONDS = 30;
 
 interface LocalSubtitle {
   id: string;
@@ -129,6 +131,7 @@ export function VideoPlayer({
   const cleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pauseBurstTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoRetriesRef = useRef(0);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canAutoHideRef = useRef(false);
@@ -1053,6 +1056,16 @@ export function VideoPlayer({
     setPlaybackError("");
   };
 
+  const lastPlaybackPosition = () => {
+    const mediaTime = videoRef.current?.currentTime;
+    return Math.max(
+      positionSecondsRef.current,
+      mediaTime !== undefined && Number.isFinite(mediaTime)
+        ? sourceStart + Math.max(0, mediaTime)
+        : 0,
+    );
+  };
+
   const retryPlayback = () => {
     if (!info) {
       setLoadingError("");
@@ -1068,14 +1081,7 @@ export function VideoPlayer({
         });
       return;
     }
-    const mediaTime = videoRef.current?.currentTime;
-    const resumeAt = Math.max(
-      positionSecondsRef.current,
-      mediaTime !== undefined && Number.isFinite(mediaTime)
-        ? sourceStart + Math.max(0, mediaTime)
-        : 0,
-    );
-    restartAt(resumeAt);
+    restartAt(lastPlaybackPosition());
     setForceSourceRefresh(true);
     resumeAfterLoadRef.current = true;
     setHasEnded(false);
@@ -1089,6 +1095,44 @@ export function VideoPlayer({
         "This video could not be reloaded. Try again or return to StreamerAI.",
       );
     }, 30_000);
+  };
+
+  const recoverInterruption = (reason: "early-end" | "network") => {
+    const at = lastPlaybackPosition();
+    // The browser knows the length of this response only. Compare the
+    // absolute movie position with the manifest, allowing for muxer padding.
+    const tolerance = Math.min(3, duration * 0.05);
+    if (duration <= 0 || duration - at <= tolerance) return false;
+    if (reason === "network" && !startedRef.current) return false;
+
+    positionSecondsRef.current = at;
+    progressRef.current = (at / duration) * 100;
+    setPosition(at);
+    setPlaying(false);
+    void api
+      .savePlaybackProgress(
+        grant.grantId,
+        progressRef.current,
+        at,
+        duration,
+        reason,
+      )
+      .catch(() => undefined);
+
+    const canResume = info?.seekable ?? grant.supportsHttpRange;
+    if (autoRetriesRef.current < MAX_AUTO_RETRIES && canResume) {
+      autoRetriesRef.current++;
+      retryPlayback();
+    } else {
+      if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+      setRetryingPlayback(false);
+      setMediaLoading(false);
+      setPlaybackError(
+        `Playback stopped early at ${formatTime(at)}. Try reloading or choose another source.`,
+      );
+    }
+    return true;
   };
 
   const commitSeek = (seconds: number) => {
@@ -1214,6 +1258,9 @@ export function VideoPlayer({
               }
             }}
             onTimeUpdate={(event) => {
+              // Loading a new response alone does not prove recovery.
+              if (event.currentTarget.currentTime >= RETRY_RESET_SECONDS)
+                autoRetriesRef.current = 0;
               const at = sourceStart + event.currentTarget.currentTime;
               setPosition(at);
               setCaptionPosition(at);
@@ -1237,9 +1284,13 @@ export function VideoPlayer({
               }
             }}
             onEnded={() => {
+              if (closingRef.current || episodeSwitching || resumePrompt)
+                return;
+              if (recoverInterruption("early-end")) return;
               setPlaying(false);
               setHasEnded(true);
               if (duration > 0) {
+                positionSecondsRef.current = duration;
                 setPosition(duration);
                 setCaptionPosition(duration);
               }
@@ -1263,8 +1314,11 @@ export function VideoPlayer({
               setPlaybackError("");
             }}
             onError={(event) => {
-              if (event.currentTarget.error?.code === MEDIA_ERR_NETWORK)
+              if (closingRef.current || episodeSwitching) return;
+              if (event.currentTarget.error?.code === MEDIA_ERR_NETWORK) {
+                if (!resumePrompt && recoverInterruption("network")) return;
                 window.dispatchEvent(new Event(connectionInterrupted));
+              }
               setMediaLoading(false);
               if (retryTimerRef.current !== null) {
                 clearTimeout(retryTimerRef.current);

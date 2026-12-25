@@ -485,7 +485,9 @@ describe("VideoPlayer output and episode flow", () => {
     );
     await screen.findByRole("button", { name: "Skip forward 10 seconds" });
     await waitFor(() => expect(getTitleDetail).toHaveBeenCalledTimes(1));
-    fireEvent.ended(document.querySelector("video")!);
+    fireEvent.ended(document.querySelector("video")!, {
+      target: { currentTime: 120 },
+    });
     expect(getTitleDetail).toHaveBeenCalledTimes(1);
     expect(
       screen.queryByRole("group", { name: "Next episode" }),
@@ -533,7 +535,9 @@ describe("VideoPlayer output and episode flow", () => {
       screen.queryByText(/Preparing the selected subtitle track/i),
     ).toBeNull();
     expect(screen.queryByText(/could not be loaded/i)).not.toBeInTheDocument();
-    fireEvent.ended(document.querySelector("video")!);
+    fireEvent.ended(document.querySelector("video")!, {
+      target: { currentTime: 120 },
+    });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
@@ -789,6 +793,138 @@ describe("VideoPlayer output and episode flow", () => {
     vi.stubGlobal("matchMedia", () => ({ matches: true }));
     fireEvent.click(screen.getByRole("button", { name: "Close player" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["movie", "series"] as const)(
+    "recovers a truncated %s without marking it watched or advancing episodes",
+    async (kind) => {
+      const savePlaybackProgress = vi.fn().mockResolvedValue(undefined);
+      const getTitleDetail = vi
+        .fn()
+        .mockResolvedValue({ title: baseTitle, series: null, related: [] });
+      render(
+        <VideoPlayer
+          api={api({
+            getPlaybackManifest: vi
+              .fn()
+              .mockResolvedValue({ ...manifest, durationSeconds: 3600 }),
+            getTitleDetail,
+            savePlaybackProgress,
+          })}
+          profileId="default"
+          title={{ ...baseTitle, kind }}
+          episode={
+            kind === "series"
+              ? { seasonNumber: 1, episodeNumber: 1 }
+              : undefined
+          }
+          grant={grant}
+          preferences={DEFAULT_PLAYBACK_PREFERENCES}
+          onPlayEpisode={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      await screen.findByRole("button", { name: "Subtitles" });
+      const original = document.querySelector("video")!;
+      fireEvent.play(original);
+      original.currentTime = 1200;
+      fireEvent.timeUpdate(original);
+      fireEvent.pause(original);
+      fireEvent.ended(original);
+      const resumed = document.querySelector("video")!;
+      expect(resumed.getAttribute("src")).toContain(
+        "start=1200.000&audio=2&refresh=1",
+      );
+      expect(savePlaybackProgress).toHaveBeenLastCalledWith(
+        grant.grantId,
+        (1200 / 3600) * 100,
+        1200,
+        3600,
+        "early-end",
+      );
+      expect(getTitleDetail).toHaveBeenCalledTimes(kind === "series" ? 1 : 0);
+      expect(screen.queryByRole("group", { name: "Next episode" })).toBeNull();
+      fireEvent.canPlay(resumed);
+      fireEvent.play(resumed);
+      resumed.currentTime = 2399.5;
+      fireEvent.ended(resumed);
+      expect(savePlaybackProgress).toHaveBeenLastCalledWith(
+        grant.grantId,
+        100,
+        3600,
+        3600,
+      );
+    },
+  );
+
+  it("limits automatic retries even if the new response loads and then immediately ends", async () => {
+    render(
+      <VideoPlayer
+        api={api()}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("button", { name: "Subtitles" });
+    let video = document.querySelector("video")!;
+    fireEvent.play(video);
+    video.currentTime = 45;
+    fireEvent.timeUpdate(video);
+    Object.defineProperty(video, "error", { value: { code: 2 } });
+    fireEvent.error(video);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const next = document.querySelector("video")!;
+      expect(next).not.toBe(video);
+      expect(next.getAttribute("src")).toContain("start=45.000");
+      video = next;
+      fireEvent.loadedData(video);
+      fireEvent.canPlay(video);
+      fireEvent.play(video);
+      fireEvent.ended(video);
+    }
+    expect(document.querySelector("video")).toBe(video);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Playback stopped early at 0:45",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload and try continue" }),
+    );
+    expect(document.querySelector("video")).not.toBe(video);
+  });
+
+  it("keeps the stopped position without automatically seeking a non-seekable stream", async () => {
+    const savePlaybackProgress = vi.fn().mockResolvedValue(undefined);
+    render(
+      <VideoPlayer
+        api={api({ savePlaybackProgress })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, supportsHttpRange: false }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await screen.findByRole("button", { name: "Subtitles" });
+    const video = document.querySelector("video")!;
+    fireEvent.play(video);
+    video.currentTime = 60;
+    fireEvent.ended(video);
+    expect(document.querySelector("video")).toBe(video);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Playback stopped early at 1:00",
+    );
+    expect(savePlaybackProgress).toHaveBeenLastCalledWith(
+      grant.grantId,
+      50,
+      60,
+      120,
+      "early-end",
+    );
   });
 
   it("reloads a failed media stream from its last playback position", async () => {
@@ -1425,6 +1561,7 @@ describe("VideoPlayer output and episode flow", () => {
     await waitFor(() => expect(getTitleDetail).toHaveBeenCalledTimes(1));
     const video = document.querySelector("video")!;
     vi.useFakeTimers();
+    video.currentTime = 120;
     fireEvent.ended(video);
     await act(async () => {
       await Promise.resolve();

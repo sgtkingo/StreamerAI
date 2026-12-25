@@ -11,6 +11,7 @@ import {
 } from "../src/index.js";
 import type { PlaybackMediaEngine } from "../src/services/playback-media-engine.js";
 import { registerPlaybackRoutes } from "../src/routes/playback.js";
+import { createDiagnosticLogBuffer } from "../src/logging.js";
 import type { StreamerCore } from "../src/services/streamer-core.js";
 
 describe("in-app media gateway", () => {
@@ -516,7 +517,7 @@ describe("in-app media gateway", () => {
     await app.close();
   });
 
-  it("records a failed transcoder exit using numeric diagnostics only", async () => {
+  it("records transcoder failures and player interruptions without exposing the source", async () => {
     let output = "";
     const destination = new Writable({
       write(chunk, _encoding, callback) {
@@ -570,6 +571,26 @@ describe("in-app media gateway", () => {
     expect(output).toContain("PLAYBACK_STREAM_STARTED");
     expect(output).toContain("PLAYBACK_STREAM_FAILED");
     expect(output).toContain('"exitCode":1');
+    const interrupted = await app.inject({
+      method: "POST",
+      url: `/api/v1/playback/grants/${grantId}/progress`,
+      payload: {
+        progressPercent: 35,
+        positionSeconds: 21,
+        durationSeconds: 60,
+        interruption: "early-end",
+      },
+    });
+    expect(interrupted.statusCode).toBe(204);
+    expect(output).toContain("PLAYBACK_INTERRUPTED");
+    expect(output).toContain('"positionSeconds":21');
+    const diagnostics = createDiagnosticLogBuffer();
+    diagnostics.capture(output);
+    expect(diagnostics.snapshot()).toContainEqual({
+      code: "PLAYBACK_INTERRUPTED",
+      time: expect.any(String),
+      level: 40,
+    });
     expect(output).not.toContain("private-stream-token");
     expect(output).not.toContain(grantId);
     await app.close();

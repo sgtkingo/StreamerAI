@@ -200,7 +200,9 @@ describe.skipIf(!hasFfmpeg)("FFmpeg playback and HTTP Range", () => {
 
     server = createServer((request, response) => {
       const ext =
-        request.url === "/fixture.mkv" || request.url === "/delayed.mkv"
+        request.url === "/fixture.mkv" ||
+        request.url === "/delayed.mkv" ||
+        request.url === "/interrupted.mkv"
           ? "mkv"
           : request.url === "/fixture.mp4"
             ? "mp4"
@@ -230,9 +232,11 @@ describe.skipIf(!hasFfmpeg)("FFmpeg playback and HTTP Range", () => {
             ? { "content-range": `bytes ${start}-${end}/${size}` }
             : {}),
         });
+        // Advertise the full file but drop the first response one third in.
+        const cut = request.url === "/interrupted.mkv" && start === 0;
         const stream = createReadStream(join(fixtureDir, `fixture.${ext}`), {
           start,
-          end,
+          end: cut ? Math.floor(size / 3) - 1 : end,
           highWaterMark: 64 * 1024,
         });
         stream.on("data", (chunk: Buffer) => {
@@ -389,11 +393,15 @@ describe.skipIf(!hasFfmpeg)("FFmpeg playback and HTTP Range", () => {
     }
   }, 30_000);
 
-  async function renderPlayback(source: string, start: number) {
+  async function renderPlayback(
+    source: string,
+    start: number,
+    streamUrl = source,
+  ) {
     const output = `${source}-${start}.mp4`;
     const info = await mediaEngine.probe(source);
     const media = mediaEngine.stream(
-      source,
+      streamUrl,
       info,
       info.audioTracks[0]!.streamIndex,
       start,
@@ -404,6 +412,21 @@ describe.skipIf(!hasFfmpeg)("FFmpeg playback and HTTP Range", () => {
     await writeFile(output, Buffer.concat(chunks));
     return output;
   }
+
+  it("resumes a truncated HTTP response at the missing byte and plays to the end", async () => {
+    reads.length = 0;
+    const output = await renderPlayback(
+      join(fixtureDir, "fixture.mkv"),
+      0,
+      `http://127.0.0.1:${port}/interrupted.mkv`,
+    );
+    expect(
+      reads.some(({ start }) => start === Math.floor(sizes.get("mkv")! / 3)),
+    ).toBe(true);
+    const recovered = await mediaEngine.probe(output);
+    expect(recovered.durationSeconds).toBeGreaterThan(599);
+    expect(recovered.durationSeconds).toBeLessThan(601);
+  }, 30_000);
 
   it("preserves delayed audio and mid-stream gaps in the decoded AAC samples", async () => {
     const source = join(fixtureDir, "gaps.mkv");

@@ -394,6 +394,7 @@ export function registerPlaybackRoutes(
             progressPercent: { type: "number", minimum: 0, maximum: 100 },
             positionSeconds: { type: "number", minimum: 0 },
             durationSeconds: { type: "number", minimum: 0 },
+            interruption: { type: "string", enum: ["early-end", "network"] },
           },
         },
       },
@@ -406,13 +407,25 @@ export function registerPlaybackRoutes(
         progressPercent,
         positionSeconds = 0,
         durationSeconds = 0,
+        interruption,
       } = request.body as {
         progressPercent: number;
         positionSeconds?: number;
         durationSeconds?: number;
+        interruption?: "early-end" | "network";
       };
       if (!ticket.started && progressPercent !== 0)
         return reply.code(409).send(errorResponse);
+      if (interruption)
+        request.log.warn(
+          {
+            code: "PLAYBACK_INTERRUPTED",
+            interruption,
+            positionSeconds,
+            durationSeconds,
+          },
+          "Player reported an interrupted stream",
+        );
       core.recordPlaybackProgress(
         ticket.profileId,
         ticket.titleId,

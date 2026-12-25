@@ -159,6 +159,10 @@ export function playbackMediaArguments(
     (item) => item.streamIndex === audioStreamIndex,
   );
   const args = ["-hide_banner", "-loglevel", "error", "-nostdin"];
+  // Resume a dropped HTTP response at its byte offset. Leave streamed
+  // (non-seekable) inputs and the real end of the file alone.
+  if (/^https?:\/\//i.test(sourceUrl))
+    args.push("-reconnect", "1", "-reconnect_delay_max", "2");
   if (startSeconds > 0) args.push("-ss", startSeconds.toFixed(3));
   args.push("-i", sourceUrl, "-map", "0:v:0", "-sn", "-dn");
   if (audioTrack) {
