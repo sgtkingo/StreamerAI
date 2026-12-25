@@ -6,7 +6,12 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Fixed
+
+- Resume interrupted playback and avoid marking movies or episodes as complete
+  when a stream ends early.
+- Preserve audio timing when playback starts late or has gaps in fragmented MP4.
+- Default new subtitle translation settings to the global agent.
 
 ## v0.29.1 (2026-12-22)
 
