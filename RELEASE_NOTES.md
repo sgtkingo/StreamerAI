@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.29.2 (2026-12-25)
+
 ### Fixed
 
 - Resume interrupted playback and avoid marking movies or episodes as complete

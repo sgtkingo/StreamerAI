@@ -1,7 +1,7 @@
 {
   "name": "@streamer-ai/client",
   "productName": "StreamerAI Client",
-  "version": "0.29.1",
+  "version": "0.29.2",
   "private": true,
   "type": "module",
   "description": "A paired thin client for a StreamerAI home server.",
