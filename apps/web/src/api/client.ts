@@ -13,6 +13,7 @@ import type {
   DiscoveryRequest,
   DiscoveryPlan,
   HarnessSettings,
+  MovieGlossaryCatalog,
   SubtitleTranslationSettings,
   ModelKeepAlive,
   BuiltinInferenceStatus,
@@ -462,6 +463,7 @@ export interface AccountConnections {
 export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
+  getMovieGlossary?(): Promise<MovieGlossaryCatalog>;
   getSubtitleTranslation?(): Promise<SubtitleTranslationSettings>;
   saveSubtitleTranslation?(
     settings: SubtitleTranslationSettings,
@@ -1450,6 +1452,8 @@ export const apiClient: StreamerApi = {
       method: "POST",
       body: JSON.stringify(action),
     }),
+  getMovieGlossary: () =>
+    request<MovieGlossaryCatalog>("/admin/subtitle-translation/glossary"),
   getSubtitleTranslation: () =>
     request<SubtitleTranslationSettings>("/admin/subtitle-translation"),
   saveSubtitleTranslation: (settings) =>

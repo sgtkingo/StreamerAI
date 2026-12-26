@@ -49,6 +49,11 @@ export type SubtitleWork = NonNullable<ReturnType<typeof subtitleWork>>;
 export type Term = { source: string; target: string };
 export type SubtitleContextSource = {
   work(ticket: PlaybackTicketRecord): SubtitleWork | undefined;
+  offline?(
+    ticket: PlaybackTicketRecord,
+    from: MediaLanguage,
+    to: MediaLanguage,
+  ): Term[];
   lookup(
     work: SubtitleWork,
     from: MediaLanguage,
@@ -141,6 +146,15 @@ function valid(text: unknown): text is string {
   );
 }
 
+function validTerm({ source, target }: Term) {
+  return (
+    valid(source) &&
+    valid(target) &&
+    source !== target &&
+    target.length <= 2 * source.length + 8
+  );
+}
+
 function contains(line: string, term: string, fold = false) {
   if (!fold && !line.includes(term)) return false;
   // The whitelist excludes regex syntax. Japanese does not require word separators.
@@ -157,17 +171,18 @@ export class SubtitleGlossary {
   private readonly seen = new Map<string, number>();
   private readonly preferred = new Set<string>();
 
-  constructor(pairs: Term[], preferred: Term[] = []) {
+  constructor(pairs: Term[], preferred: Term[] = [], local: Term[] = []) {
+    // Pack entries are full names only. Shared surnames can have different
+    // Czech forms, for example Lily Potter and Harry Potter.
+    const exact = new Map<string, Term>();
+    for (const pair of local) {
+      if (validTerm(pair)) exact.set(pair.source.toLowerCase(), pair);
+    }
     const aliases: Term[] = [];
     const ambiguous = new Set<string>();
-    for (const { source, target } of pairs) {
-      if (
-        !valid(source) ||
-        !valid(target) ||
-        source === target ||
-        target.length > 2 * source.length + 8
-      )
-        continue;
+    for (const pair of pairs) {
+      if (!validTerm(pair) || exact.has(pair.source.toLowerCase())) continue;
+      const { source, target } = pair;
       if (this.terms.has(source) && this.terms.get(source)?.target !== target)
         ambiguous.add(source);
       this.terms.set(source, { source, target });
@@ -192,6 +207,7 @@ export class SubtitleGlossary {
       else this.terms.set(pair.source, pair);
     }
     for (const key of ambiguous) this.terms.delete(key);
+    for (const pair of exact.values()) this.terms.set(pair.source, pair);
     for (const pair of preferred) this.preferred.add(pair.source.toLowerCase());
     for (const source of this.terms.keys()) {
       if (this.preferred.has(source.toLowerCase())) this.terms.delete(source);

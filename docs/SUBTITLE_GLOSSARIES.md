@@ -1,15 +1,82 @@
 # Filmové slovníčky pro překlad titulků
 
-Experiment pro angličtinu → češtinu. Silnější model může levně projít návrhy
-pro celou sérii najednou. Nejspolehlivější přínos v pilotu měl menší model
-při překladu vět, když dostal vybrané české jméno přímo u repliky. Přínos
-velkého modelu při samotném výběru hesel zatím není prokázaný.
+## Zapnutí v administraci
 
-Výstupem je lokální zkušební balíček. [Přehrávač](SUBTITLES_PLAN.md) jej
-zatím nestahuje ani nečte. Experiment se týká překladu textových titulků.
-Přepis zvukové stopy přes Whisper se nemění.
+V **Admin → Agent → AI subtitle translation** zapněte překlad a **Use title
+context**. Volba **Offline movie glossary** přidává k anglickým replikám
+česká jména. Funkce je ve výchozím stavu vypnutá. Změnu uložte přes
+**Save subtitle settings**. Nastavení platí od dalšího přehrávání pro všechny
+profily v účtu. Při změně překladače se souhlas resetuje.
 
-## Co jsme naměřili na Showracku
+V **Browse glossary** lze i před zapnutím hledat podle anglického názvu
+filmu, roku nebo hesla v obou jazycích. Hledání funguje i bez diakritiky.
+Katalog se po otevření načte z vlastního serveru. Vyhledávací dotaz zůstane
+v prohlížeči.
+
+- [Server](../apps/server/src/services/movie-glossary.ts) vybírá podle
+  ověřeného TMDB ID filmu a přesného roku. Při chybějících údajích, jiné
+  jazykové kombinaci nebo u seriálu pokračuje překlad bez balíčku.
+- Jedna replika může dostat až čtyři relevantní hesla. Celá dávka nejvýše
+  osm. Vestavěné krátké tvary mají přednost před balíčkem a ten před
+  Wikipedií. U hesel balíčku se respektují velká písmena. Ze jména
+  „Lily Potter“ se neodvozuje překlad samotného příjmení.
+- Slovníček funguje bez Wikipedie. Volitelné online dohledání má samostatný
+  přepínač. Pokud je překladačem externí agent, dostane i vybrané dvojice
+  u odpovídajících replik. Výběr hesel probíhá místně.
+- [Datový soubor](../apps/server/src/services/movie-glossary.en-cs.json)
+  je součástí aplikace. Změny přijdou s aktualizací aplikace. Experimentální
+  SQLite ani balíčky z internetu přehrávač neotevírá. Přepis zvuku přes
+  Whisper se nemění.
+
+## Rozšířený pilot na 1 000 filmech
+
+K původním 50 titulům jsme přidali dalších 950 filmů podle počtu jazykových
+odkazů na Wikidatech. Vyžadovali jsme anglický článek, ID filmu na TMDB a
+rok. K vazbám na postavy (P674) přibylo místo děje (P840) a položky
+uvedené v díle (P1441 v opačném směru). České a anglické nebo mezinárodní
+popisky jsme znovu načetli podle ID a uložili s čísly revizí.
+[Wikidata popisují přístup ke strukturovaným datům a jejich licenci](https://www.wikidata.org/wiki/Wikidata:Data_access).
+
+Získali jsme 843 dvojic pro 704 filmů. Po kontrole a započtení sdílených
+hesel původních sérií má **615 filmů** alespoň jedno z **386 hesel**.
+Celkem je v exportu 1 419 vazeb mezi filmy a hesly. U části filmů jde jen
+o název lokace. Pokrytí neříká, kolik výrazů se v titulcích skutečně
+objeví. Výběr zatím neprošel nezávislou jazykovou kontrolou.
+
+### Kontrola modelů na RTX 4090
+
+Každý model nejprve posoudil 843 kandidátů v dávkách po nejvýše 24.
+Pak dostal čtyři promíchané dávky s celkem 40 dříve vybranými dvojicemi
+a stejným počtem záměrně prohozených překladů. Očekávaná odpověď byla
+seznam indexů. Oba modely běžely přes místní Ollamu s kontextem 4 096,
+teplotou 0 a seedem 1. Qwen měl vypnuté přemýšlení a GPT-OSS úroveň low.
+
+| Model | Doporučeno z 843 | Přijato správně ze 40 | Přijato chybně ze 40 záměn | Čas 40 volání včetně načtení | VRAM dle Ollamy |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen3.8 27B | 802 | 38 | 0 | 57,97 s | 15 926 MiB |
+| GPT-OSS 20B | 637 | 26 | 1 | 113,55 s | 12 149 MiB |
+
+Qwen doporučil i mnoho problematických hesel z databáze. Pro další přípravu
+bychom ho použili jako pomoc při třídění. Uměle prohozená jména šlo odhalit
+snáz než přezdívky, odlišné varianty dabingu a chybějící příjmení. Hlas
+modelu sám o sobě ke schválení nestačí.
+
+### Překlad s rozšířeným balíčkem
+
+Qwen3.5 4B dostal přes stávající harness 24 nových vlastních vět ze
+17 filmů, tentokrát včetně míst a předmětů. Obě varianty měly stejný
+kontext filmu a vestavěná hesla, Wikipedie zůstala vypnutá. Střídali jsme
+pořadí variant. Počítali jsme přítomnost celé vybrané české podoby bez
+rozlišení velikosti písmen. Bez balíčku se objevila ve **3 z 24** vět,
+se zapnutým balíčkem ve **24 z 24**. Výchozí režim u jedné věty vrátil
+řádek navíc i po opakování. Počítáme ji jako neúspěch.
+
+Součet časů prvních 17 volání po odečtení načítání modelu byl 5,96 s
+bez balíčku a 6,16 s s balíčkem. Sada záměrně obsahuje přítomná hesla
+v základním tvaru. Výsledek nelze zobecnit na kvalitu titulků. Například
+model použil správně „Baghíra“, ale napsal „Baghíra je obavy.“
+
+## Původní pilot na 50 filmech
 
 Zvolili jsme 50 filmů ve 14 skupinách včetně pokračování a samostatných
 filmů. Každý film má vlastní identifikátory Wikidata a TMDB a rok uvedení.
@@ -37,11 +104,11 @@ Na RTX 4090 hlásila Ollama pro 27B využití 15 926 MiB VRAM. Součet časů
 startu trvalo načtení 48,85 s. Časy nezahrnují získání dat, čekání na
 volnou GPU ani kontrolu návrhů. Ty mohou celou přípravu výrazně prodloužit.
 
-## Překlad stejných vět s různými slovníčky
+### Překlad stejných vět s různými slovníčky
 
 Použili jsme [stávající harness](../apps/server/src/services/subtitle-translation.ts)
 s názvem a rokem, místní testovací zdroj hesel místo online vyhledávání a
-Qwen3.5 4B na Showracku. Ve všech variantách zůstala původní vestavěná hesla.
+Qwen3.5 4B na Showracku. V obou případech zůstala původní vestavěná hesla.
 Model dostal požadavky vytvořené harnessem včetně schématu JSON, s teplotou
 0 a vypnutým přemýšlením. Při osmi dávkách hlásila Ollama pro 4B
 2 995 MiB VRAM. Pro každý pokus jsme použili novou relaci.
@@ -56,23 +123,22 @@ Prvních 24 vlastních vět záměrně obsahovalo jména z prvního návrhu, kte
 dosavadní slovníček neobsahoval. Počítali jsme přítomnost celé očekávané
 české podoby v základním tvaru bez ohledu na velikost písmen. Příklad
 „Luna Lovegood has a plan.“ se změnil z „Luna Lovegood má plán.“ na
-„Lenka Láskorádová má plán.“ U prvních dvou variant jsme střídali pořadí
+„Lenka Láskorádová má plán.“ V první variantě jsme střídali pořadí
 pokusů, opatrnější výběr jsme měřili později. Jedno měření rychlosti
 nestačí k závěru o zrychlení či zpomalení.
 
 V šesti dalších větách jsme zkoušeli běžná slova, která jsou také jmény
 postav. První návrh vnutil do přání „Happy New Year!“ trpaslíka Štístka.
-Po vyřazení deseti víceznačných jmen zmizelo při opakovaném testu na
-stejných datech všech šest chybných dosazení, ale dvě věty zůstaly anglicky.
-Zbývající tři odstraněné vazby ze Star Wars žádnou z testovaných vět
-neovlivnily. Z dalších 12 vět na skloňování vyšlo dobře „s Lenkou Láskorádovou“,
+Po úpravě výběru podle těchto příkladů zmizelo všech šest chybných dosazení,
+ale dvě věty zůstaly anglicky. Jde o opakovaný test po úpravě na stejných
+datech. Z dalších 12 vět na skloňování vyšla dobře „s Lenkou Láskorádovou“,
 chybně „s princeznou Fiona“. Tři věty u nesouvisejícího filmu měly stejný
 výstup se slovníčkem i bez něj. Celkem šlo o 45 testovacích vět.
 Před vydáním je potřeba hodnotit také význam, rod a pády na nezávislé sadě.
 
-## Opakování pilotu
+## Příprava a export slovníčku
 
-Z kořene repozitáře spusťte Python 3 se standardní knihovnou. Volba
+Pro původní vzorek 50 filmů spusťte z kořene repozitáře Python 3 se standardní knihovnou. Volba
 `--ollama` přidá místní posouzení přes již nainstalovaný model na
 `127.0.0.1:11434`. Bez ní vznikne stejná fronta k posouzení bez hlasů modelu.
 V obou případech se načítají aktuální veřejná data, takže se počty mohou měnit.
@@ -99,15 +165,20 @@ python -B -m unittest discover -s scripts/experiments -p test_glossary_review.py
 node --test scripts/experiments/glossary-pack.test.mjs
 ```
 
+Export zapisuje také `en-cs.json`. Každé heslo obsahuje Wikidata ID,
+revizi, zdrojový a cílový tvar. Řádek filmu obsahuje TMDB ID, rok, název,
+Wikidata ID a odkazy na hesla. Pro výjimky použijte samostatnou skupinu
+filmu s přesně vybranými hesly. Do aplikace patří zkontrolovaný JSON
+po formátování přes Prettier. Původní vzorek nepřepisuje rozšířený katalog.
+
 Vzniknou `en-cs.sqlite`, `en-cs.sqlite.gz` a `manifest.json` s velikostmi
 a SHA-256. Heslo si nese ID a revizi zdrojové položky. Kontrolní součet
 umožní zjistit změnu obsahu, pravost vydavatele zatím nic neověřuje.
 
 ## Doporučení pro další krok
 
-- Přidat oddělené posouzení míst a předmětů. Uchovat původ, revize, výjimky
-  pro konkrétní film a místní opravy. Opakovaně zpracovávat pouze změněné
-  skupiny. Před větší dávkou porovnat výběr 27B s pravidly bez modelu.
+- Při aktualizaci zpracovávat pouze změněné revize. Rozšířit nezávislé
+  testy o skloňování, varianty dabingu a běžné věty bez filmových jmen.
 - Pro běžná slova vyžadovat důkaz, že replika skutečně odkazuje na postavu.
   Testovat také příjmení odvozená z celých jmen. Automatické přiřazení
   „Potter → Potterová“ podle Lily Potterové by poškodilo repliky o Harrym.
@@ -116,7 +187,3 @@ umožní zjistit změnu obsahu, pravost vydavatele zatím nic neověřuje.
   takže při přehrávání nemusí sdělovat cloudu, na který film se dívá.
   Ověřit podpis, verzi, hash, limity a schéma před aktivací. Ponechat
   předchozí verzi pro návrat při chybě.
-- Na serveru vyhledávat pouze přes ověřené ID filmu při povoleném kontextu.
-  Při nejasné identitě nebo chybějícím hesle zachovat dosavadní chování
-  včetně samostatného souhlasu s Wikipedií. Do modelu posílat jen hesla
-  relevantní pro konkrétní repliku.

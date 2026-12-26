@@ -8,6 +8,7 @@ import {
   type AgentSelection,
   type StreamerApi,
 } from "../api/client";
+import { MovieGlossaryPanel } from "./MovieGlossaryPanel";
 import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
 import { AdminIcon, AdminStatus } from "./AdminUI";
 
@@ -119,6 +120,7 @@ export function SubtitleTranslationPanel({
       saved.batchSize !== draft.batchSize ||
       saved.titleContext !== draft.titleContext ||
       saved.wikipedia !== draft.wikipedia ||
+      saved.movieGlossary !== draft.movieGlossary ||
       (!agent &&
         (saved.model !== draft.model.trim() ||
           !!saved.manualOnly !== !!draft.manualOnly)));
@@ -133,6 +135,7 @@ export function SubtitleTranslationPanel({
           ...patch,
           titleContext: undefined,
           wikipedia: undefined,
+          movieGlossary: undefined,
         };
       }
       return { ...current, ...patch };
@@ -149,6 +152,7 @@ export function SubtitleTranslationPanel({
           batchSize: draft.batchSize,
           titleContext: draft.titleContext,
           wikipedia: draft.wikipedia,
+          movieGlossary: draft.movieGlossary,
         }
       : draft;
     const parsed = SubtitleTranslationSettingsSchema.safeParse(value);
@@ -366,6 +370,14 @@ export function SubtitleTranslationPanel({
                     />
                   </label>
                 </div>
+                {api.getMovieGlossary && (
+                  <MovieGlossaryPanel
+                    load={api.getMovieGlossary}
+                    enabled={!!draft.movieGlossary}
+                    useContext={useContext}
+                    onChange={(movieGlossary) => change({ movieGlossary })}
+                  />
+                )}
               </fieldset>
             )}
             {invalidModel && (

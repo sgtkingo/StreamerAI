@@ -223,6 +223,7 @@ async function setup(
     info,
     probe,
     inference,
+    extract,
     wikipediaFetch,
     database,
     fetch,
@@ -568,6 +569,90 @@ describe("subtitle translation harness", () => {
       } finally {
         generate.mockRestore();
       }
+    },
+  );
+
+  it.each([
+    [true, true, 2001, true],
+    [false, true, 2001, false],
+    [true, false, 2001, false],
+    [true, true, 2002, false],
+  ] as const)(
+    "uses offline hints only when requested and matched (pack %s, context %s, year %d)",
+    async (movieGlossary, titleContext, year, expected) => {
+      const { app, grant, info, inference, wikipediaFetch, database, extract } =
+        await setup(false);
+      info.subtitleTracks.push({ ...embedded, language: "eng" });
+      const record = new PreviewContentProvider()
+        .bootstrapTitles()
+        .find((item) => item.kind === "movie")!;
+      database.titles.upsert({
+        ...record,
+        id: "film",
+        title: "Společenstvo",
+        originalTitle: null,
+        year,
+        metadataProvider: "tmdb",
+        metadataRef: {
+          providerId: "tmdb",
+          externalId: "120",
+          entityType: "movie",
+        },
+        metadataProvenance: {
+          providerId: "tmdb",
+          retrievedAt: new Date().toISOString(),
+          connectorVersion: "1",
+          confidence: 1,
+          validationState: "verified",
+          expiresAt: null,
+        },
+      });
+      const preview = await app.inject(url + "/glossary");
+      expect(preview.statusCode).toBe(200);
+      expect(preview.json().movies).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            year: 2001,
+            terms: expect.arrayContaining([
+              { source: "Gollum", target: "Glum" },
+            ]),
+          }),
+        ]),
+      );
+      extract.mockResolvedValueOnce(
+        Buffer.from(
+          "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nGollum is hiding.\n",
+        ),
+      );
+      const saved = await app.inject({
+        method: "PUT",
+        url,
+        payload: { ...config, titleContext, movieGlossary },
+      });
+      expect(saved.statusCode).toBe(200);
+      expect((await app.inject(url)).json().movieGlossary).toBe(movieGlossary);
+      const base = grant();
+      await app.inject(base + "/manifest");
+      const lines = [{ id: 0, text: "Glum se skrývá." }];
+      inference
+        .mockResolvedValueOnce(localModel())
+        .mockResolvedValueOnce(
+          answer(titleContext ? { lines, terms: [] } : lines),
+        );
+      const reply = await app.inject(
+        base + "/subtitles/3/window?startMs=0&translate=cs",
+      );
+      expect(reply.statusCode).toBe(200);
+      const input = JSON.parse(
+        JSON.parse(inference.mock.calls[1]![1].body!).messages[1].content,
+      );
+      expect(input.lines[0].names).toEqual(
+        expected ? ["Gollum → Glum"] : undefined,
+      );
+      expect(JSON.stringify(input)).not.toMatch(
+        /metadataRef|tmdb|Q127367|Samwise|Film\.2020/,
+      );
+      expect(wikipediaFetch).not.toHaveBeenCalled();
     },
   );
 

@@ -1,4 +1,4 @@
-// Offline EN → CS experiment. The application never opens these unsigned files.
+// Offline EN → CS export. Only the reviewed JSON snapshot ships with the app.
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,7 +60,7 @@ export function buildPack(groups, directory) {
       }
       for (const work of group.works) {
         const defaults = subtitleNames(work, "en", "cs");
-        const glossary = new SubtitleGlossary(pairs, defaults);
+        const glossary = new SubtitleGlossary([], defaults, pairs);
         for (const { source, target } of pairs) {
           if (
             !glossary
@@ -87,7 +87,39 @@ export function buildPack(groups, directory) {
       db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok"
     )
       throw new Error("Empty or invalid pack");
+    // The bundled copy is pure data. Only ship movie identities with usable terms.
+    const distinct = new Map();
+    const moviesWithTerms = [];
+    const select = db.prepare(
+      "SELECT qid, revision, source, target FROM terms WHERE series=? ORDER BY source",
+    );
+    for (const film of db.prepare("SELECT * FROM movies ORDER BY tmdb").all()) {
+      const pairs = select.all(film.series);
+      if (!pairs.length) continue;
+      for (const { qid, revision, source, target } of pairs) {
+        const row = [qid, revision, source, target];
+        if (
+          distinct.has(qid) &&
+          JSON.stringify(distinct.get(qid)) !== JSON.stringify(row)
+        ) {
+          throw new Error("Conflicting translations for " + qid);
+        }
+        distinct.set(qid, row);
+      }
+      moviesWithTerms.push([
+        film.tmdb,
+        film.year,
+        film.title,
+        film.qid,
+        ...pairs.map((p) => p.qid),
+      ]);
+    }
+    const bundled = { terms: [...distinct.values()], movies: moviesWithTerms };
     mkdirSync(directory);
+    writeFileSync(
+      join(directory, "en-cs.json"),
+      JSON.stringify(bundled) + "\n",
+    );
     const file = join(directory, "en-cs.sqlite");
     db.prepare("VACUUM INTO ?").run(file);
     const bytes = readFileSync(file);

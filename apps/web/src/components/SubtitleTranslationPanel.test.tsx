@@ -68,6 +68,114 @@ it("defaults to the global agent for manual translation", async () => {
   );
 });
 
+it("browses the local glossary without changing settings and saves the opt-in independently of Wikipedia", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async (value) => value);
+  const load = vi.fn().mockResolvedValue({
+    termCount: 3,
+    movies: [
+      {
+        title: "The Fellowship of the Ring",
+        year: 2001,
+        terms: [{ source: "Gollum", target: "Glum" }],
+      },
+      {
+        title: "Harry Potter",
+        year: 2009,
+        terms: [
+          { source: "Kreacher", target: "Krátura" },
+          { source: "Luna Lovegood", target: "Lenka Láskorádová" },
+        ],
+      },
+    ],
+  });
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      engine: "ollama",
+      enabled: true,
+    }),
+    getMovieGlossary: load,
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const toggle = await screen.findByRole("checkbox", {
+    name: "Offline movie glossary",
+  });
+  expect(toggle).not.toBeChecked();
+  expect(load).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "Browse glossary" }));
+  expect(await screen.findByText("2 movies · 3 terms")).toBeVisible();
+  const search = screen.getByRole("searchbox");
+  await user.type(search, "laskoradova{Enter}");
+  expect(
+    screen.queryByText("The Fellowship of the Ring"),
+  ).not.toBeInTheDocument();
+  await user.click(screen.getByText("Harry Potter"));
+  expect(screen.getByText("Lenka Láskorádová")).toBeVisible();
+  expect(screen.getAllByRole("term")[0]).toHaveTextContent("Luna Lovegood");
+  await user.clear(search);
+  await user.type(search, "missing film");
+  expect(screen.getByText(/No matches/)).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Hide glossary" }));
+  expect(save).not.toHaveBeenCalled();
+  await user.click(toggle);
+  await user.click(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  );
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({ movieGlossary: true }),
+  );
+  expect(screen.getByLabelText("Look up names on Wikipedia")).not.toBeChecked();
+  await user.click(screen.getByLabelText("Use title context"));
+  expect(toggle).toBeDisabled();
+  expect(toggle).not.toBeChecked();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(toggle).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
+  expect(toggle).toBeDisabled();
+  await user.click(screen.getByLabelText("Use title context"));
+  expect(toggle).not.toBeChecked();
+  await user.click(toggle);
+  await user.click(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  );
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      engine: "agent",
+      movieGlossary: true,
+      titleContext: true,
+    }),
+  );
+});
+
+it("recovers from a failed glossary preview while keeping the user's choices", async () => {
+  const user = userEvent.setup();
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      enabled: true,
+    }),
+    saveSubtitleTranslation: vi.fn(),
+    getMovieGlossary: vi
+      .fn()
+      .mockRejectedValueOnce(new Error("internal"))
+      .mockResolvedValue({ termCount: 0, movies: [] }),
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Browse glossary" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Couldn’t load the preview",
+  );
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByText("0 movies · 0 terms")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  ).toBeDisabled();
+});
+
 it("saves glossary preferences and requires fresh consent when switching to an agent", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);

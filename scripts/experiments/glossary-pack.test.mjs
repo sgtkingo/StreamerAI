@@ -49,6 +49,12 @@ test("package is reproducible and only explicit decisions reach the correct movi
   assert.equal(manifest.movies, 3);
   assert.equal(manifest.covered, 2);
   assert.equal(manifest.terms, 1);
+  const bundled = JSON.parse(readFileSync(join(dir, "en-cs.json"), "utf8"));
+  assert.deepEqual(bundled.terms, [["Q10", 123, "Snow White", "Sněhurka"]]);
+  assert.deepEqual(bundled.movies, [
+    [1, 2001, "Example", "Q1", "Q10"],
+    [2, 2001, "Example", "Q2", "Q10"],
+  ]);
   const packed = readFileSync(join(dir, manifest.file));
   assert.equal(
     createHash("sha256").update(packed).digest("hex"),
@@ -100,6 +106,9 @@ test("reject missing provenance, invalid names, conflicting entries and duplicat
     }),
   );
   rejects((g) => (g.works[0].tmdb = 3));
+  groups[1].candidates.push({ ...candidate, target: "Jiný překlad" });
+  assert.throws(() => buildPack(groups, dir), /Conflicting translations/);
+  groups[1].candidates.pop();
   rejects((g) => {
     g.works[0].title = "Harry Potter";
     g.candidates[0].source = "Hogwarts";

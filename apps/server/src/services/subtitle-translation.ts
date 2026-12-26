@@ -18,6 +18,7 @@ import { awaitProvider } from "./provider-result-cache.js";
 import {
   SubtitleGlossary,
   subtitleNames,
+  type Term,
   type SubtitleContextSource,
   type SubtitleWork,
 } from "./subtitle-glossary.js";
@@ -118,7 +119,12 @@ export class SubtitleTranslationHarness {
   private running = 0;
   private readonly glossaries = new Map<
     string,
-    { value: SubtitleGlossary; pending?: Promise<void>; retryAt: number }
+    {
+      value: SubtitleGlossary;
+      local: Term[];
+      pending?: Promise<void>;
+      retryAt: number;
+    }
   >();
   constructor(
     private readonly request: InferenceFetch,
@@ -226,6 +232,7 @@ export class SubtitleTranslationHarness {
     key: string,
     work: SubtitleWork,
     plan: Plan,
+    localTicket: PlaybackTicketRecord | undefined,
     wikipedia: boolean,
     signal: AbortSignal,
   ) {
@@ -234,10 +241,15 @@ export class SubtitleTranslationHarness {
     if (!entry) {
       if (this.glossaries.size >= 12)
         this.glossaries.delete(this.glossaries.keys().next().value!);
+      const local = localTicket
+        ? (this.source?.offline?.(localTicket, plan.from, plan.to) ?? [])
+        : [];
       entry = {
+        local,
         value: new SubtitleGlossary(
           [],
           subtitleNames(work, plan.from, plan.to),
+          local,
         ),
         retryAt: 0,
       };
@@ -259,6 +271,7 @@ export class SubtitleTranslationHarness {
           current.value = new SubtitleGlossary(
             pairs,
             subtitleNames(work, plan.from, plan.to),
+            current.local,
           );
           current.retryAt = Infinity;
         })
@@ -317,6 +330,7 @@ export class SubtitleTranslationHarness {
           to,
           work,
           work && config.wikipedia,
+          work && config.movieGlossary,
         ]),
       )
       .digest("hex");
@@ -477,6 +491,7 @@ export class SubtitleTranslationHarness {
           contextKey,
           work,
           plan,
+          config.movieGlossary ? ticket : undefined,
           !!config.wikipedia,
           signal,
         );

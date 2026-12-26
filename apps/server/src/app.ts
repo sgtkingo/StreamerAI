@@ -15,6 +15,10 @@ import {
 } from "@streamer-ai/contracts";
 import { createHash, randomUUID } from "node:crypto";
 import { subtitleWork } from "./services/subtitle-glossary.js";
+import {
+  movieGlossaryCatalog,
+  movieGlossaryTerms,
+} from "./services/movie-glossary.js";
 import { SubtitleTranslationHarness } from "./services/subtitle-translation.js";
 import { SavedTranscriptions } from "./services/saved-transcriptions.js";
 import { titleLanguages } from "./services/title-languages.js";
@@ -1423,8 +1427,18 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     {
       work: (ticket) =>
         subtitleWork(database.titles.get(ticket.titleId), ticket),
+      offline: (ticket, from, to) =>
+        movieGlossaryTerms(database.titles.get(ticket.titleId), from, to),
       lookup: (work, from, to, signal) =>
         wikipedia.subtitleTerms(work, from, to, signal),
+    },
+  );
+  app.get(
+    "/api/v1/admin/subtitle-translation/glossary",
+    async (request, reply) => {
+      accountAuth.account(request);
+      reply.header("cache-control", "no-store");
+      return movieGlossaryCatalog;
     },
   );
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {

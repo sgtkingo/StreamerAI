@@ -106,6 +106,7 @@ export const SubtitleTranslationSettingsSchema = z
     engine: z.enum(["ollama", "agent"]).optional(),
     manualOnly: z.boolean().optional(),
     titleContext: z.boolean().optional(),
+    movieGlossary: z.boolean().optional(),
     wikipedia: z.boolean().optional(),
     enabled: z.boolean(),
     model: z
@@ -120,6 +121,15 @@ export const SubtitleTranslationSettingsSchema = z
 export type SubtitleTranslationSettings = z.infer<
   typeof SubtitleTranslationSettingsSchema
 >;
+export type MovieGlossaryCatalog = {
+  termCount: number;
+  movies: {
+    title: string;
+    year: number;
+    terms: { source: string; target: string }[];
+  }[];
+};
+
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
   engine: "agent",
   enabled: false,

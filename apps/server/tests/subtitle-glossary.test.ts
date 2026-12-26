@@ -6,6 +6,10 @@ import {
   type SubtitleContextSource,
   type Term,
 } from "../src/services/subtitle-glossary.js";
+import {
+  movieGlossaryCatalog,
+  movieGlossaryTerms,
+} from "../src/services/movie-glossary.js";
 import { SubtitleTranslationHarness } from "../src/services/subtitle-translation.js";
 import { WikipediaSearchProvider } from "../src/integrations/wikipedia-search-provider.js";
 import type { PlaybackTicketRecord } from "../src/services/playback-ticket-store.js";
@@ -29,6 +33,80 @@ const work = {
 };
 const hogwarts = { source: "Hogwarts", target: "Bradavice" };
 const sample = [{ source: "Emerald", target: "Smaragd" }];
+
+describe("offline movie glossary", () => {
+  const film = {
+    metadataProvider: "tmdb",
+    metadataRef: { providerId: "tmdb", entityType: "movie", externalId: "120" },
+    metadataProvenance: {
+      providerId: "tmdb",
+      validationState: "verified",
+      confidence: 1,
+      connectorVersion: "1",
+      retrievedAt: "2026-01-01T00:00:00Z",
+      expiresAt: null,
+    },
+    kind: "movie",
+    year: 2001,
+  } as const;
+  const gollum = { source: "Gollum", target: "Glum" };
+
+  it("only uses the correct verified movie, release year and language pair", () => {
+    expect(movieGlossaryTerms(film, "en", "cs")).toContainEqual(gollum);
+    const wrong = [
+      null,
+      { ...film, year: 2026 },
+      { ...film, year: null },
+      { ...film, kind: "series" as const },
+      { ...film, metadataProvider: "local-files" },
+      {
+        ...film,
+        metadataRef: { ...film.metadataRef, entityType: "series" as const },
+      },
+      { ...film, metadataRef: { ...film.metadataRef, externalId: "unknown" } },
+      { ...film, metadataRef: { ...film.metadataRef, providerId: "other" } },
+      {
+        ...film,
+        metadataProvenance: {
+          ...film.metadataProvenance,
+          validationState: "derived" as const,
+        },
+      },
+    ];
+    for (const bad of wrong)
+      expect(movieGlossaryTerms(bad, "en", "cs")).toEqual([]);
+    expect(movieGlossaryTerms(film, "en", "de")).toEqual([]);
+    expect(movieGlossaryTerms(film, "sk", "cs")).toEqual([]);
+  });
+
+  it("keeps every packed pair valid, unique within a film and free of inferred surname hints", () => {
+    const seen = new Set<string>();
+    for (const movie of movieGlossaryCatalog.movies) {
+      const glossary = new SubtitleGlossary([], [], movie.terms);
+      const sources = new Set<string>();
+      for (const pair of movie.terms) {
+        expect(glossary.relevant(pair.source)).toContainEqual(pair);
+        sources.add(pair.source.toLowerCase());
+        seen.add(pair.source + "\n" + pair.target);
+      }
+      expect(sources.size).toBe(movie.terms.length);
+      expect(glossary.relevant("Happy birthday!")).toEqual([]);
+    }
+    expect(seen.size).toBe(movieGlossaryCatalog.termCount);
+    const lily = { source: "Lily Potter", target: "Lily Potterová" };
+    const glossary = new SubtitleGlossary(
+      [lily, { source: "Gollum", target: "Chybně" }],
+      [],
+      [lily, gollum],
+    );
+    expect(glossary.relevant("Harry Potter")).toEqual([]);
+    expect(glossary.relevant("Lily Potter met Gollum.")).toEqual([
+      lily,
+      gollum,
+    ]);
+    expect(glossary.relevant("gollum")).toEqual([]);
+  });
+});
 
 describe("subtitle terminology", () => {
   it("skips titles inferred from file names and unverified metadata", () => {
