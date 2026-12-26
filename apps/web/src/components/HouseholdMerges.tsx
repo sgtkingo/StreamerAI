@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   safeErrorMessage,
@@ -17,6 +18,7 @@ export function HouseholdMerges({
   api: StreamerApi;
   onCompleted: () => void;
 }) {
+  const t = useTranslation();
   const [requests, setRequests] = useState<HouseholdMergeRequest[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -51,14 +53,15 @@ export function HouseholdMerges({
   return (
     <section className="profile-page__section">
       <div className="admin-card-heading">
-        <h2>Household merges to finish</h2>
+        <h2>{t("Household merges to finish")}</h2>
         <AdminStatus tone="warning">
-          {requests.length} awaiting import
+          {requests.length} {t("awaiting import")}
         </AdminStatus>
       </div>
       <p>
-        To finish merging on this server, enter the Master PIN of the household
-        you’re bringing in.
+        {t(
+          "To finish merging on this server, enter the Master PIN of the household you’re bringing in.",
+        )}
       </p>
       {requests.map((request) => (
         <HouseholdMerge
@@ -87,6 +90,7 @@ function HouseholdMerge({
   request: HouseholdMergeRequest;
   onCompleted: () => void;
 }) {
+  const t = useTranslation();
   const [pin, setPin] = useState("");
   const [preview, setPreview] = useState<HouseholdMergePreview | null>(null);
   const [pending, setPending] = useState(false);
@@ -95,7 +99,9 @@ function HouseholdMerge({
   useUpdatePending(pending);
   useUpdateSave(Boolean(pin), async () => {
     throw new UpdateSaveError(
-      "Finish or cancel the merge before updating. We won’t merge the households automatically.",
+      t(
+        "Finish or cancel the merge before updating. We won’t merge the households automatically.",
+      ),
     );
   });
   const review = async () => {
@@ -120,7 +126,9 @@ function HouseholdMerge({
       setPin("");
       setPreview(null);
       showToast(
-        "Households merged. This household keeps its Master PIN and existing services.",
+        t(
+          "Households merged. This household keeps its Master PIN and existing services.",
+        ),
         "success",
       );
       onCompleted();
@@ -144,7 +152,7 @@ function HouseholdMerge({
           }}
         >
           <DigitSlotsInput
-            label={`Master PIN for ${request.source_name}`}
+            label={t("Master PIN for {0}", request.source_name)}
             value={pin}
             onChange={setPin}
             disabled={pending}
@@ -153,32 +161,35 @@ function HouseholdMerge({
             className="button button--secondary"
             disabled={pending || !/^\d{8}$/.test(pin)}
           >
-            {pending ? "Opening backup…" : "Review household merge"}
+            {pending ? t("Opening backup…") : t("Review household merge")}
           </button>
         </form>
       ) : (
         <div className="form-stack">
           <p>
-            Import {preview.profiles.length} profiles from {preview.sourceName}.
-            This household will contain{" "}
-            {preview.targetProfileCount + preview.profiles.length} of 5
-            profiles.
+            {t("Import")} {preview.profiles.length} {t("profiles from")}{" "}
+            {preview.sourceName}
+            {t(". This household will contain")}{" "}
+            {preview.targetProfileCount + preview.profiles.length}{" "}
+            {t("of 5 profiles.")}
           </p>
           <ul>
             {preview.profiles.map((profile, index) => (
               <li key={index}>
                 {profile.name}
-                {profile.pinEnabled ? " · Profile PIN enabled" : ""}
+                {profile.pinEnabled ? " " + t("· Profile PIN enabled") : ""}
               </li>
             ))}
           </ul>
           <p>
-            This household keeps its Master PIN and sign-in details for shared
-            services.
+            {t(
+              "This household keeps its Master PIN and sign-in details for shared services.",
+            )}
           </p>
           <p>
-            Once we confirm the combined cloud backup, we’ll disconnect the
-            other household from the cloud. Its data stays on its own server.
+            {t(
+              "Once we confirm the combined cloud backup, we’ll disconnect the other household from the cloud. Its data stays on its own server.",
+            )}
           </p>
           {preview.limitations.length > 0 && (
             <ul>
@@ -193,7 +204,9 @@ function HouseholdMerge({
               disabled={pending}
               onClick={() => void complete()}
             >
-              {pending ? "Merging households…" : "Confirm household merge"}
+              {pending
+                ? t("Merging households…")
+                : t("Confirm household merge")}
             </button>
             <button
               className="button button--ghost"
@@ -204,7 +217,7 @@ function HouseholdMerge({
                 setError("");
               }}
             >
-              Cancel
+              {t("Cancel")}
             </button>
           </div>
         </div>

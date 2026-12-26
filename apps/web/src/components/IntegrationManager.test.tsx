@@ -242,7 +242,7 @@ describe("integration manager", () => {
       });
       expect(
         screen.getByText(
-          `Last synchronized ${new Date("2026-11-07T12:16:15Z").toLocaleString()}`,
+          `Last synchronized ${new Date("2026-11-07T12:16:15Z").toLocaleString("en")}`,
         ),
       ).toBeVisible();
       expect(pause).toHaveAttribute("title", "Pause sync");

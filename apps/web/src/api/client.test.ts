@@ -253,3 +253,32 @@ it("rechecks browser pairing when its installation authorization expires", async
     window.removeEventListener("streamer:auth-required", expired);
   }
 });
+
+it("requests data in the current UI language and keeps raw errors private", async () => {
+  const prior = document.documentElement.lang;
+  const fetcher = vi.fn().mockResolvedValue(
+    Response.json(
+      {
+        error: {
+          code: "NETWORK_STORAGE_BUSY",
+          message: "provider credentials",
+        },
+      },
+      { status: 409 },
+    ),
+  );
+  vi.stubGlobal("fetch", fetcher);
+  try {
+    document.documentElement.lang = "cs";
+    await expect(apiClient.getIntegrations("alex")).rejects.toMatchObject({
+      code: "NETWORK_STORAGE_BUSY",
+      message:
+        "Probíhá kontrola úložiště. Počkejte na její dokončení a zkuste to znovu.",
+    });
+    expect(
+      new Headers(fetcher.mock.calls[0]![1].headers).get("Accept-Language"),
+    ).toBe("cs");
+  } finally {
+    document.documentElement.lang = prior;
+  }
+});

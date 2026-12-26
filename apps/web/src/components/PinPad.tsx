@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useId } from "react";
 import { Icon } from "./Icon";
 import "./pin-pad.css";
@@ -17,6 +18,7 @@ export function PinPad({
   autoFocus?: boolean;
   length?: 4 | 8;
 }) {
+  const t = useTranslation();
   const inputId = useId();
   const update = (next: string) => {
     if (!disabled) onChange(next.replace(/\D/g, "").slice(0, length));
@@ -77,7 +79,7 @@ export function PinPad({
           onChange={(event) => update(event.target.value)}
         />
       </div>
-      <div className="pin-pad__keys" role="group" aria-label="PIN keypad">
+      <div className="pin-pad__keys" role="group" aria-label={t("PIN keypad")}>
         {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((digit) => (
           <button
             key={digit}
@@ -99,7 +101,7 @@ export function PinPad({
         <button
           className="pin-pad__backspace"
           type="button"
-          aria-label="Delete last digit"
+          aria-label={t("Delete last digit")}
           disabled={disabled || !value}
           onClick={() => update(value.slice(0, -1))}
         >

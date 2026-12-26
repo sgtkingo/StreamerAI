@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 import { AdminIcon } from "./AdminUI";
@@ -5,6 +6,7 @@ import { DownloadConfirmation } from "./DownloadConfirmation";
 import { SpeechModelPanel, type ModelState } from "./SpeechModelPanel";
 
 export function SpeechSetup({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<Awaited<
     ReturnType<NonNullable<StreamerApi["getSpeechSetup"]>>
   > | null>(null);
@@ -69,10 +71,10 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
   const received = starting ? 0 : (download?.receivedBytes ?? 0);
   const total = download?.totalBytes || status?.modelBytes || 190085487;
   const heading = verifying
-    ? "Verifying speech model…"
+    ? t("Verifying speech model…")
     : connecting
-      ? "Connecting to download…"
-      : "Downloading speech model…";
+      ? t("Connecting to download…")
+      : t("Downloading speech model…");
   const enable = (mode: "install" | "update" | "remove" = "install") => {
     if (busy || status?.downloading) return;
     clearTimerRef.current();
@@ -123,18 +125,20 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
   } else if (!status.runtime) {
     state = {
       phase: "unavailable",
-      message: "Update your home server before you set up voice search.",
+      message: t("Update your home server before you set up voice search."),
     };
   } else {
     state = {
       phase: failed ? "failed" : "idle",
       error: failed
         ? error ||
-          "The download didn’t finish. Check your server’s internet connection and free disk space, then try again."
+          t(
+            "The download didn’t finish. Check your server’s internet connection and free disk space, then try again.",
+          )
         : undefined,
       downloads: [
         {
-          action: "Download the multilingual Whisper Small model",
+          action: t("Download the multilingual Whisper Small model"),
           bytes: total,
         },
       ],
@@ -142,15 +146,16 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
     };
   }
   const manage = !pending && !fetchError && (ready || status?.installed);
-  const updateLabel = "Update Whisper Small";
-  const removeLabel = "Delete Whisper Small";
+  const updateLabel = t("Update Whisper Small");
+  const removeLabel = t("Delete Whisper Small");
   return (
     <SpeechModelPanel kind="search" state={state}>
       {manage && (
         <>
           {ready && (error || status?.error === "SPEECH_UPDATE_FAILED") && (
             <p role="alert">
-              {error || "Update failed. The previous model is still installed."}
+              {error ||
+                t("Update failed. The previous model is still installed.")}
             </p>
           )}
           <div className="speech-model__tools">
@@ -159,7 +164,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                 className="button button--ghost"
                 type="button"
                 aria-label={updateLabel}
-                title="Download the supported Whisper Small model again"
+                title={t("Download the supported Whisper Small model again")}
                 onClick={() => setConfirm("update")}
               >
                 <AdminIcon name="updates" />
@@ -170,7 +175,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                 className="button button--ghost admin-danger-button"
                 type="button"
                 aria-label={removeLabel}
-                title="Delete the voice search model from this server"
+                title={t("Delete the voice search model from this server")}
                 onClick={() => setConfirm("remove")}
               >
                 <AdminIcon name="trash" />
@@ -181,12 +186,15 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
             <DownloadConfirmation
               downloads={[
                 {
-                  action:
+                  action: t(
                     "Download the Whisper Small version supported by this server",
+                  ),
                   bytes: total,
                 },
               ]}
-              note="Voice search pauses during the update. The current model is replaced only after the download is verified."
+              note={t(
+                "Voice search pauses during the update. The current model is replaced only after the download is verified.",
+              )}
               onDecision={(ok) => {
                 setConfirm(null);
                 if (ok) enable("update");
@@ -194,11 +202,11 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
             />
           )}
           {confirm === "remove" && (
-            <div role="group" aria-label="Confirm model deletion">
+            <div role="group" aria-label={t("Confirm model deletion")}>
               <p>
-                Delete Whisper Small? Voice search will stop on all paired
-                devices until you download it again. Subtitle transcription will
-                still work.
+                {t(
+                  "Delete Whisper Small? Voice search will stop on all paired devices until you download it again. Subtitle transcription will still work.",
+                )}
               </p>
               <div className="speech-model__tools">
                 <button
@@ -206,7 +214,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                   className="button button--secondary"
                   onClick={() => setConfirm(null)}
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
                 <button
                   type="button"
@@ -216,7 +224,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
                     enable("remove");
                   }}
                 >
-                  Delete model
+                  {t("Delete model")}
                 </button>
               </div>
             </div>

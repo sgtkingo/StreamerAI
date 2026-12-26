@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -69,10 +70,14 @@ export async function windowsLocation(): Promise<{
       error.stderr.includes("WINDOWS_LOCATION_DENIED")
     )
       throw new Error(
-        "Windows denied location access. Enable location services and desktop app access in Windows Privacy & security settings.",
+        t(
+          "Windows denied location access. Enable location services and desktop app access in Windows Privacy & security settings.",
+        ),
       );
     throw new Error(
-      "Windows could not determine your location. Check location services or search for your city instead.",
+      t(
+        "Windows could not determine your location. Check location services or search for your city instead.",
+      ),
     );
   }
 }

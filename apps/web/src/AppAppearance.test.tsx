@@ -81,9 +81,48 @@ function chooserAppearance() {
 }
 
 afterEach(() => {
+  localStorage.removeItem("streamerai.uiLanguage");
   Reflect.deleteProperty(window, "streamerDesktop");
   vi.restoreAllMocks();
   window.history.replaceState({}, "", "/");
+});
+
+it("keeps a device language across reloads and saves the viewer language independently", async () => {
+  const api = createApi();
+  vi.mocked(api.updateProfile).mockImplementation(async (_id, patch) => ({
+    ...original,
+    locale: patch.locale ?? original.locale,
+  }));
+  const view = render(<App api={api} />);
+  fireEvent.change(
+    await screen.findByRole("combobox", { name: "Interface language" }),
+    { target: { value: "cs" } },
+  );
+  expect(await screen.findByText("Kdo se dívá?")).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("cs");
+  expect(api.getProfiles).toHaveBeenCalledTimes(1);
+  view.unmount();
+  window.history.replaceState({}, "", "/settings");
+  render(<App api={api} />);
+  expect(
+    await screen.findByRole("combobox", { name: "Jazyk rozhraní" }),
+  ).toHaveValue("cs");
+  fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+  expect(document.documentElement.lang).toBe("en");
+  fireEvent.change(
+    await screen.findByLabelText("Preferred interface language"),
+    { target: { value: "de" } },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
+  expect(
+    await screen.findByRole("button", { name: "Profilmenü für Alex" }),
+  ).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("de");
+  expect(localStorage.getItem("streamerai.uiLanguage")).toBe("cs");
+  expect(api.updateProfile).toHaveBeenCalledWith(
+    "alex",
+    expect.objectContaining({ locale: "de", playback: original.playback }),
+  );
 });
 
 describe("application appearance synchronization", () => {
@@ -163,7 +202,7 @@ describe("application appearance synchronization", () => {
       appearance: { optimizePerformance: true },
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Domů" }));
     expect(
       container.querySelector(".winter-search-ice"),
     ).not.toBeInTheDocument();
@@ -171,9 +210,9 @@ describe("application appearance synchronization", () => {
       container.querySelector(".theme-search-splash"),
     ).not.toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Profile menu for Alex" }),
+      screen.getByRole("button", { name: "Nabídka profilu Alex" }),
     );
-    fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Nastavení" }));
     const savedToggle = screen.getByRole("checkbox", { name: label });
     expect(savedToggle).toBeChecked();
     fireEvent.click(savedToggle);
@@ -181,7 +220,7 @@ describe("application appearance synchronization", () => {
     await waitFor(() =>
       expect(chooserAppearance()).toEqual(rainyWinter.appearance),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Home" }));
+    fireEvent.click(screen.getByRole("button", { name: "Domů" }));
     expect(container.querySelector(".winter-search-ice")).toBeInTheDocument();
     expect(container.querySelector(".theme-search-splash")).toBeInTheDocument();
   });

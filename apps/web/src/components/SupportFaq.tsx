@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useState } from "react";
 import { AdminIcon } from "./AdminUI";
 
@@ -50,30 +51,36 @@ const questions = [
 ];
 
 export function SupportFaq() {
+  const t = useTranslation();
   const [query, setQuery] = useState("");
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const matches = questions.filter(({ question, answer }) => {
-    const content = `${question} ${answer}`.toLocaleLowerCase();
-    return words.every((word) => content.includes(word));
-  });
+  const matches = questions
+    .map(({ question, answer }) => ({
+      question: t(question),
+      answer: t(answer),
+    }))
+    .filter(({ question, answer }) => {
+      const content = `${question} ${answer}`.toLocaleLowerCase();
+      return words.every((word) => content.includes(word));
+    });
   return (
     <section
       className="profile-page__section support-faq"
       aria-labelledby="faq-title"
     >
-      <p className="eyebrow">Help</p>
-      <h2 id="faq-title">Frequently asked questions</h2>
+      <p className="eyebrow">{t("Help")}</p>
+      <h2 id="faq-title">{t("Frequently asked questions")}</h2>
       <label className="field">
-        <span>Search questions and answers</span>
+        <span>{t("Search questions and answers")}</span>
         <input
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search for pairing, PIN, backups…"
+          placeholder={t("Search for pairing, PIN, backups…")}
         />
       </label>
       <p className="settings-note" role="status">
-        {matches.length} {matches.length === 1 ? "answer" : "answers"}
+        {matches.length} {t.unit(matches.length, "answer")}
       </p>
       <div className="support-faq__list">
         {matches.map(({ question, answer }) => (
@@ -88,7 +95,9 @@ export function SupportFaq() {
       </div>
       {matches.length === 0 && (
         <p>
-          No answers found. Try a different search or report a problem below.
+          {t(
+            "No answers found. Try a different search or report a problem below.",
+          )}
         </p>
       )}
     </section>

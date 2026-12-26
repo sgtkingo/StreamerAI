@@ -1,3 +1,4 @@
+import { translate } from "./i18n";
 export interface AudioOutputDevice {
   deviceId: string;
   label: string;
@@ -35,7 +36,7 @@ export async function listAudioOutputs(): Promise<AudioOutputDevice[]> {
     })
     .map((device, index) => ({
       deviceId: device.deviceId,
-      label: device.label || `Audio output ${index + 1}`,
+      label: device.label || translate("Audio output {0}", index + 1),
     }));
 }
 
@@ -46,7 +47,7 @@ export async function requestAudioOutput(): Promise<AudioOutputDevice | null> {
   const device = await mediaDevices.selectAudioOutput();
   return {
     deviceId: device.deviceId,
-    label: device.label || "Selected output",
+    label: device.label || translate("Selected output"),
   };
 }
 
@@ -61,7 +62,7 @@ export async function revealAudioOutputs(): Promise<AudioOutputDevice[]> {
       listAudioOutputs(),
       new Promise<AudioOutputDevice[]>((_, reject) => {
         timeout = setTimeout(
-          () => reject(new Error("Device discovery timed out.")),
+          () => reject(new Error(translate("Device discovery timed out."))),
           5_000,
         );
       }),
@@ -128,12 +129,15 @@ export async function playAudioOutputTest(deviceId: string): Promise<void> {
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     if ((await applyAudioOutput(audio, deviceId)) === "unsupported")
-      throw new Error("The browser cannot route audio to this output.");
+      throw new Error(
+        translate("The browser cannot route audio to this output."),
+      );
     const ended = new Promise<void>((resolve, reject) => {
       audio.onended = () => resolve();
-      audio.onerror = () => reject(new Error("Audio test playback failed."));
+      audio.onerror = () =>
+        reject(new Error(translate("Audio test playback failed.")));
       timeout = setTimeout(
-        () => reject(new Error("Audio test timed out.")),
+        () => reject(new Error(translate("Audio test timed out."))),
         4_000,
       );
     });

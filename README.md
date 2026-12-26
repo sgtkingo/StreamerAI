@@ -77,6 +77,12 @@ See [Docker and runtime configuration](docs/DEVELOPMENT.md).
 `.secrets/streamerai_master_key`.** Restoring the volume alone cannot recover
 the encrypted provider credentials. Keep a separate backup of your media too.
 
+## Interface language
+
+StreamerAI supports Czech, English and German. The profile chooser and household administration use the first supported browser language and fall back to English. Their language selector remembers your choice in this browser for this server. Select a profile and open **Settings → Language** to save a separate preference for that viewer. Audio and subtitle preferences are independent.
+
+The desktop connection window and Windows server tray follow the system language. On Android you can also use the system's per-app language setting where available. Provider metadata, third-party plugin descriptions and user-entered names stay in their original language.
+
 ## How it fits together
 
 | Component                     | Responsibility                                                                     |

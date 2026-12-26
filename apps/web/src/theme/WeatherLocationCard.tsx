@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import type {
   EnvironmentWeatherResponse,
   WeatherCondition,
@@ -46,18 +47,22 @@ function ConditionIcon({ condition }: { condition: WeatherCondition }) {
   );
 }
 
-function ageLabel(instant: string, now: Date): string {
+function ageLabel(t: Translate, instant: string, now: Date): string {
   const minutes = Math.max(
     0,
     Math.floor((now.getTime() - Date.parse(instant)) / 60_000),
   );
-  if (minutes === 0) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes === 0) return t("just now");
+  if (minutes < 60) return t("{0} min ago", minutes);
   const hours = Math.floor(minutes / 60);
-  return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  return hours === 1 ? t("1 hour ago") : t("{0} hours ago", hours);
 }
 
-function countryName(location: WeatherLocation, locale: string): string {
+function countryName(
+  t: Translate,
+  location: WeatherLocation,
+  locale: string,
+): string {
   if (location.country) return location.country;
   if (location.countryCode) {
     try {
@@ -70,7 +75,7 @@ function countryName(location: WeatherLocation, locale: string): string {
       return location.countryCode;
     }
   }
-  return "Country unavailable";
+  return t("Country unavailable");
 }
 
 export function WeatherLocationCard({
@@ -98,6 +103,7 @@ export function WeatherLocationCard({
   error?: string;
   now?: Date;
 }) {
+  const t = useTranslation();
   const active = enabled && location !== null && !cinematic;
   const observation = active ? weather : null;
   const age = observation
@@ -106,22 +112,22 @@ export function WeatherLocationCard({
   const usableObservation = observation && age >= -300_000 && age <= 7_200_000;
   const stale = status !== "fresh" || age > 15 * 60_000;
   const state = !enabled
-    ? "Local weather is off."
+    ? t("Local weather is off.")
     : !location
-      ? "Choose a city to see local weather."
+      ? t("Choose a city to see local weather.")
       : cinematic
-        ? "The Cinematic theme doesn’t check the weather."
+        ? t("The Cinematic theme doesn’t check the weather.")
         : status === "loading"
-          ? "Checking local weather…"
+          ? t("Checking local weather…")
           : !usableObservation || status === "unavailable"
-            ? "Current weather is unavailable."
+            ? t("Current weather is unavailable.")
             : stale
-              ? "This weather report is out of date. Refresh to check again."
-              : "Local weather is up to date.";
+              ? t("This weather report is out of date. Refresh to check again.")
+              : t("Local weather is up to date.");
   return (
     <article
       className="weather-location-card"
-      aria-label="Weather at selected location"
+      aria-label={t("Weather at selected location")}
     >
       <div className="weather-location-card__identity">
         <div className="weather-location-card__icon">
@@ -130,16 +136,18 @@ export function WeatherLocationCard({
           />
         </div>
         <div className="weather-location-card__place">
-          <h4>{location?.name ?? location?.label ?? "No location selected"}</h4>
+          <h4>
+            {location?.name ?? location?.label ?? t("No location selected")}
+          </h4>
           <p>
             {location?.address ??
               (location
                 ? `${location.latitude.toFixed(2)}, ${location.longitude.toFixed(2)}`
-                : "Select a city or use your approximate location.")}
+                : t("Select a city or use your approximate location."))}
           </p>
           {location && (
             <p className="weather-location-card__country">
-              {countryName(location, locale)}
+              {countryName(t, location, locale)}
             </p>
           )}
         </div>
@@ -150,7 +158,7 @@ export function WeatherLocationCard({
           onClick={onRefresh}
         >
           <Icon name={status === "loading" ? "loading" : "updates"} size={16} />{" "}
-          Refresh weather
+          {t("Refresh weather")}
         </button>
       </div>
       <p className="weather-location-card__state" role="status">
@@ -161,18 +169,21 @@ export function WeatherLocationCard({
           <p className="weather-location-card__observation">
             <span>
               {usableObservation && status !== "unavailable"
-                ? "Observed weather"
-                : "Last observed weather"}
+                ? t("Observed weather")
+                : t("Last observed weather")}
             </span>
-            <strong>{conditions[observation.condition]}</strong>
+            <strong>{t(conditions[observation.condition])}</strong>
           </p>
           <p className="weather-location-card__measurements">
-            Precipitation {observation.precipitation.toLocaleString(locale)} mm
-            · Cloud cover {observation.cloudCover.toLocaleString(locale)}%
+            {t("Precipitation")}{" "}
+            {observation.precipitation.toLocaleString(locale)}{" "}
+            {t("mm · Cloud cover")}{" "}
+            {observation.cloudCover.toLocaleString(locale)}%
           </p>
           <p className="weather-location-card__age">
-            {stale || !usableObservation ? "Stale" : "Fresh"} · Observed{" "}
-            {ageLabel(observation.observedAt, now)} at{" "}
+            {stale || !usableObservation ? t("Stale") : t("Fresh")}{" "}
+            {t("· Observed")} {ageLabel(t, observation.observedAt, now)}{" "}
+            {t("at")}{" "}
             <time dateTime={observation.observedAt}>
               {new Date(observation.observedAt).toLocaleTimeString(locale, {
                 timeZone,
@@ -180,14 +191,15 @@ export function WeatherLocationCard({
                 minute: "2-digit",
               })}
             </time>
-            {" · "}Updated {ageLabel(observation.fetchedAt, now)}
+            {" · "}
+            {t("Updated")} {ageLabel(t, observation.fetchedAt, now)}
           </p>
         </>
       )}
       {!cinematic && preview !== "auto" && (
         <p className="weather-location-card__preview">
-          Background preview: {conditions[preview]}. This does not change the
-          weather observation.
+          {t("Background preview:")} {t(conditions[preview])}
+          {t(". This does not change the weather observation.")}{" "}
         </p>
       )}
       {active && error && (

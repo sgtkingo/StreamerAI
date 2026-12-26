@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import { useEffect, useState } from "react";
 import type { StreamerApi } from "../../api/client";
 import { AgentBackendSettings } from "../AgentBackendSettings";
@@ -20,6 +21,7 @@ export function LocalAiStep({
   onEnabledChange,
   household = false,
 }: LocalAiStepProps) {
+  const t = useTranslation();
   const [configuredModel, setConfiguredModel] = useState<string>();
   const [agentRevision, setAgentRevision] = useState(0);
   const [showOllama, setShowOllama] = useState(false);
@@ -57,16 +59,20 @@ export function LocalAiStep({
 
   return (
     <div className="step-copy">
-      <p className="eyebrow">Choose your agent</p>
+      <p className="eyebrow">{t("Choose your agent")}</p>
       <h1 tabIndex={-1}>
-        {household ? "One assistant for" : "An assistant for"}
+        {household ? t("One assistant for") : t("An assistant for")}
         <br />
-        {household ? "the whole household." : "your cinema."}
+        {household ? t("the whole household.") : t("your cinema.")}
       </h1>
       <p className="step-lead">
         {household
-          ? "Choose CPU or GPU for the household’s local agent, or leave Compute backend on Auto. Select Auto to pick and verify a model. You can skip this step or change it later in Administration → Agent. External providers receive the requests you send."
-          : "Pick one AI connection, or continue without one. You can change this later in Administration → Agent. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI."}
+          ? t(
+              "Choose CPU or GPU for the household’s local agent, or leave Compute backend on Auto. Select Auto to pick and verify a model. You can skip this step or change it later in Administration → Agent. External providers receive the requests you send.",
+            )
+          : t(
+              "Pick one AI connection, or continue without one. You can change this later in Administration → Agent. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI.",
+            )}
       </p>
 
       <AgentBackendSettings
@@ -82,7 +88,7 @@ export function LocalAiStep({
           if (event.currentTarget.open) setShowOllama(true);
         }}
       >
-        <summary>Optional Ollama setup</summary>
+        <summary>{t("Optional Ollama setup")}</summary>
         {showOllama && (
           <ServerAiSetup
             configuredModel={configuredModel}
@@ -101,7 +107,9 @@ export function LocalAiStep({
               const option = catalog.models.find((item) => item.id === model);
               if (catalog.status !== "available" || !option)
                 throw new Error(
-                  "The connected model could not be found. Refresh the installed models and try again.",
+                  t(
+                    "The connected model could not be found. Refresh the installed models and try again.",
+                  ),
                 );
               const reasoningEffort = option.reasoningEfforts.includes("low")
                 ? "low"
@@ -127,9 +135,9 @@ export function LocalAiStep({
       <p className="privacy-line" role="status">
         {enabled
           ? household
-            ? "An agent is selected for the household."
-            : "An agent is selected for this profile."
-          : "Search still works without an AI agent."}
+            ? t("An agent is selected for the household.")
+            : t("An agent is selected for this profile.")
+          : t("Search still works without an AI agent.")}
       </p>
     </div>
   );

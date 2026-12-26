@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   DEFAULT_HARNESS_SETTINGS,
@@ -79,12 +80,15 @@ function useHarnessSettings(api: StreamerApi) {
 }
 type Controller = ReturnType<typeof useHarnessSettings>;
 function HarnessSwitch({ controller }: { controller: Controller }) {
+  const t = useTranslation();
   const { visible, settings, busy, save } = controller;
   if (!visible) return null;
   return (
     <label
       className="admin-toggle harness-settings__master"
-      title="Give the agent StreamerAI’s search and playback instructions. Turn this off if your model has its own instructions."
+      title={t(
+        "Give the agent StreamerAI’s search and playback instructions. Turn this off if your model has its own instructions.",
+      )}
     >
       <input
         type="checkbox"
@@ -94,21 +98,23 @@ function HarnessSwitch({ controller }: { controller: Controller }) {
           settings &&
           void save(
             { ...settings, enabled: event.target.checked },
-            "Harness settings saved.",
+            t("Harness settings saved."),
           )
         }
       />
       <span>
-        <strong>Using our harness</strong>
+        <strong>{t("Using our harness")}</strong>
         <small>
-          Guide how the agent searches and picks what to play, whichever
-          provider you use. Changes save automatically for all profiles.
+          {t(
+            "Guide how the agent searches and picks what to play, whichever provider you use. Changes save automatically for all profiles.",
+          )}
         </small>
       </span>
     </label>
   );
 }
 export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const controller = useHarnessSettings(api);
   const { settings, busy, error, save, setAttempt, notice, visible } =
     controller;
@@ -116,25 +122,27 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
   return (
     <section className="harness-settings" aria-labelledby="harness-heading">
       <div className="harness-settings__header">
-        <h3 id="harness-heading">Harness</h3>
+        <h3 id="harness-heading">{t("Harness")}</h3>
         <button
           type="button"
           className="text-button agent-restore"
-          title="Turn the harness back on and reset all four options to their defaults."
+          title={t(
+            "Turn the harness back on and reset all four options to their defaults.",
+          )}
           disabled={!settings || busy}
           onClick={() =>
-            void save(DEFAULT_HARNESS_SETTINGS, "Harness defaults restored.")
+            void save(DEFAULT_HARNESS_SETTINGS, t("Harness defaults restored."))
           }
         >
-          <RestoreIcon /> Restore defaults
+          <RestoreIcon /> {t("Restore defaults")}
         </button>
       </div>
       <HarnessSwitch controller={controller} />
       {settings?.enabled === false && (
         <p className="settings-note">
-          The agent only receives the conversation and the required reply format
-          (JSON). StreamerAI still checks titles against the catalog. Turn the
-          harness back on to use your previous settings.
+          {t(
+            "The agent only receives the conversation and the required reply format (JSON). StreamerAI still checks titles against the catalog. Turn the harness back on to use your previous settings.",
+          )}
         </p>
       )}
       <div
@@ -143,7 +151,7 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
       >
         {settings &&
           controls.map(([key, title, description]) => (
-            <label key={key} className="admin-toggle" title={description}>
+            <label key={key} className="admin-toggle" title={t(description)}>
               <input
                 type="checkbox"
                 checked={settings.enabled !== false && settings[key]}
@@ -151,13 +159,13 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
                 onChange={(event) =>
                   void save(
                     { ...settings, [key]: event.target.checked },
-                    "Harness settings saved.",
+                    t("Harness settings saved."),
                   )
                 }
               />
               <span>
-                <strong>{title}</strong>
-                <small>{description}</small>
+                <strong>{t(title)}</strong>
+                <small>{t(description)}</small>
               </span>
             </label>
           ))}
@@ -171,16 +179,16 @@ export function HarnessSettingsPanel({ api }: { api: StreamerApi }) {
               className="text-button"
               onClick={() => setAttempt((n) => n + 1)}
             >
-              Try again
+              {t("Try again")}
             </button>
           )}
         </div>
       )}
       <span className="settings-note" role="status">
         {busy
-          ? "Saving…"
+          ? t("Saving…")
           : !settings && !error
-            ? "Loading harness settings…"
+            ? t("Loading harness settings…")
             : notice}
       </span>
     </section>

@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { useToasts } from "./ToastProvider";
 
@@ -8,8 +9,10 @@ export function AccountId({
   value: string | null;
   label?: "Account ID" | "Household ID";
 }) {
+  const t = useTranslation();
   const [copied, setCopied] = useState(false);
-  const identifier = label === "Household ID" ? "household ID" : "account ID";
+  const identifier =
+    label === "Household ID" ? t("household ID") : t("account ID");
   const resetTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { showToast } = useToasts();
   useEffect(
@@ -21,14 +24,14 @@ export function AccountId({
 
   return (
     <div className="account-uid">
-      <span>{label}:</span>
-      <code>{value ?? "Unavailable"}</code>
+      <span>{t(label)}:</span>
+      <code>{value ?? t("Unavailable")}</code>
       {value && (
         <button
           className="button button--secondary copy-uid"
           type="button"
-          aria-label={`Copy ${identifier}`}
-          title={copied ? `${label} copied` : `Copy ${identifier}`}
+          aria-label={t("Copy {0}", identifier)}
+          title={copied ? t("{0} copied", t(label)) : t("Copy {0}", identifier)}
           data-copied={copied}
           onClick={async () => {
             if (resetTimer.current) clearTimeout(resetTimer.current);
@@ -39,7 +42,7 @@ export function AccountId({
               resetTimer.current = setTimeout(() => setCopied(false), 2000);
             } catch {
               showToast(
-                `Select the ${identifier} and copy it manually.`,
+                t("Select the {0} and copy it manually.", identifier),
                 "error",
               );
             }
@@ -73,7 +76,7 @@ export function AccountId({
         </button>
       )}
       <span className="copy-uid-status" role="status" aria-live="polite">
-        {copied ? `${label} copied.` : ""}
+        {copied ? t("{0} copied.", t(label)) : ""}
       </span>
     </div>
   );

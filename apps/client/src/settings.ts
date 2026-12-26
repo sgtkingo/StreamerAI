@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { randomUUID } from "node:crypto";
 import { readFile, rename, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -12,7 +13,7 @@ export async function loadClientState(filename: string): Promise<ClientState> {
       typeof value.clientId !== "string" ||
       !/^[a-f0-9-]{36}$/.test(value.clientId)
     )
-      throw new Error("Invalid client identity");
+      throw new Error(t("Invalid client identity"));
     const selected = parseAnnouncement(value.selected);
     const warp = value.warp;
     return {
@@ -60,14 +61,14 @@ export function configureWarp(
     state.selected.serverId !== config.serverId
   )
     throw Error(
-      "The selected server changed. Check its connection settings again.",
+      t("The selected server changed. Check its connection settings again."),
     );
   const { team, autoConnect } = config;
   if (
     (team !== null && team !== "" && !validWarpTeam(team)) ||
     typeof autoConnect !== "boolean"
   )
-    throw Error("Check the team name and saved HTTPS server.");
+    throw Error(t("Check the team name and saved HTTPS server."));
   return {
     ...state,
     warp:

@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import { useEffect, useRef } from "react";
 import { UpdateSaveError, useUpdateSave } from "./updateSave";
 
@@ -108,7 +109,9 @@ export function useUpdateDraft<T>(
       );
     } catch {
       throw new UpdateSaveError(
-        "Your unfinished draft could not be saved on this device. Check that browser storage is available, then try again.",
+        translate(
+          "Your unfinished draft could not be saved on this device. Check that browser storage is available, then try again.",
+        ),
       );
     }
   });

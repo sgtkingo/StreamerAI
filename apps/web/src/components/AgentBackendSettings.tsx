@@ -1,3 +1,5 @@
+import { agentStatus } from "./agent-status";
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
 import { useUpdateDraft } from "./updateDraft";
@@ -95,32 +97,36 @@ function ContextSettings({
   maximum?: number;
   effective?: number;
 }) {
+  const t = useTranslation();
   return (
     <label
       className="field"
-      title="How much the model can read and write in one go, measured in tokens. Leave this blank to let StreamerAI choose."
+      title={t(
+        "How much the model can read and write in one go, measured in tokens. Leave this blank to let StreamerAI choose.",
+      )}
     >
-      <span>Context window (tokens)</span>
+      <span>{t("Context window (tokens)")}</span>
       <input
-        aria-label="Context window (tokens)"
+        aria-label={t("Context window (tokens)")}
         type="number"
         min={2048}
         max={Math.min(maximum ?? 131072, 131072)}
         step={1}
-        placeholder="Automatic"
+        placeholder={t("Automatic")}
         value={value}
         onChange={(event) => onChange(event.target.value)}
       />
       <small>
-        Choose 2048–{Math.min(maximum ?? 131072, 131072)} tokens, or leave this
-        blank for Automatic
-        {effective ? ` (${effective} tokens currently)` : ""}.
+        {t("Choose 2048–")}
+        {Math.min(maximum ?? 131072, 131072)}{" "}
+        {t("tokens, or leave this blank for Automatic")}
+        {effective ? " " + t("({0} tokens currently)", effective) : ""}.
         {maximum
-          ? ` This model supports up to ${maximum} tokens.`
-          : " We couldn’t check this model’s limit."}{" "}
-        A larger window lets the agent read more of your conversation but uses
-        more memory. Instructions, reasoning and the answer count towards the
-        same limit.
+          ? " " + t("This model supports up to {0} tokens.", maximum)
+          : " " + t("We couldn’t check this model’s limit.")}{" "}
+        {t(
+          "A larger window lets the agent read more of your conversation but uses more memory. Instructions, reasoning and the answer count towards the same limit.",
+        )}
       </small>
     </label>
   );
@@ -210,20 +216,25 @@ function ModelSettings({
   onChange: (model: string) => void;
   onRefresh: () => void;
 }) {
+  const t = useTranslation();
   const models = catalog?.models ?? [];
   const selected = resolveModel(catalog, model);
   return (
     <div className="agent-backend__model-settings">
       <label
         className="field"
-        title="Choose a model or leave this on Automatic to use the provider’s recommendation."
+        title={t(
+          "Choose a model or leave this on Automatic to use the provider’s recommendation.",
+        )}
       >
-        <span>{label} model</span>
+        <span>
+          {label} {t("model")}
+        </span>
         <select
           value={model}
           onChange={(event) => onChange(event.target.value)}
         >
-          <option value="">Automatic</option>
+          <option value="">{t("Automatic")}</option>
           {model && !selected && <option value={model}>{model}</option>}
           {models.map((item) => (
             <option key={item.id} value={item.id}>
@@ -234,29 +245,38 @@ function ModelSettings({
       </label>
       <p className="integration-block__hint" role="status">
         {loading
-          ? "Checking available models…"
+          ? t("Checking available models…")
           : model
             ? selected
-              ? `Selected model: ${selected.label}`
-              : `Selected model: ${model} (availability unverified)`
+              ? t("Selected model: {0}", selected.label)
+              : t("Selected model: {0} (availability unverified)", model)
             : catalog?.recommendedModel
-              ? `Automatic model: ${catalog.recommendedModel}${catalog.status === "available" ? "" : " (availability unverified)"}`
-              : (catalog?.message ?? "We haven’t checked for models yet.")}
+              ? t(
+                  "Automatic model: {0}{1}",
+                  catalog.recommendedModel,
+                  catalog.status === "available"
+                    ? ""
+                    : " " + t("(availability unverified)"),
+                )
+              : catalog?.message
+                ? agentStatus(t, catalog.message)
+                : t("We haven’t checked for models yet.")}
       </p>
       {selected && (
         <p className="integration-block__hint">
-          Supported thinking: {selected.reasoningEfforts.join(", ")}.
+          {t("Supported thinking:")}{" "}
+          {selected.reasoningEfforts.map((level) => t(level)).join(", ")}.
         </p>
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{agentStatus(t, error)}</p>}
       <button
         className="button button--ghost"
         type="button"
-        title="See which models this provider offers."
+        title={t("See which models this provider offers.")}
         disabled={loading}
         onClick={onRefresh}
       >
-        Refresh models
+        {t("Refresh models")}
       </button>
     </div>
   );
@@ -277,6 +297,7 @@ export function AgentBackendSettings({
   admin?: boolean;
   guideAtTop?: boolean;
 }) {
+  const t = useTranslation();
   const [current, setCurrent] = useState<AgentSelection | null>(null);
   useEffect(() => {
     onSelectionChange?.(current);
@@ -384,7 +405,7 @@ export function AgentBackendSettings({
     setError("");
     setGuideOpen(false);
     onChanged?.(true);
-    showToast("Local agent verified and activated.", "success");
+    showToast(t("Local agent verified and activated."), "success");
     if (saveTimerAfterSetup.current && next.provider !== "custom")
       void timer.save();
     saveTimerAfterSetup.current = false;
@@ -666,7 +687,7 @@ export function AgentBackendSettings({
         if (mounted) {
           setGuideSavedKey(false);
           setGuideKeyError(
-            "We couldn’t check your saved key. Enter a new one to continue.",
+            t("We couldn’t check your saved key. Enter a new one to continue."),
           );
         }
       });
@@ -674,6 +695,7 @@ export function AgentBackendSettings({
       mounted = false;
     };
   }, [
+    t,
     api,
     guideApiProvider,
     guideOpen,
@@ -748,12 +770,18 @@ export function AgentBackendSettings({
   const announceMcpHosts = (names: string[] | "connector") => {
     if (names === "connector")
       showToast(
-        "When your browser asks, open StreamerAI Agent Connector so it can find the agents in your account.",
+        t(
+          "When your browser asks, open StreamerAI Agent Connector so it can find the agents in your account.",
+        ),
         "info",
       );
     else if (names.length)
       showToast(
-        `StreamerAI MCP installed in ${names.join(", ")}. Restart ${names.length > 1 ? "them" : "it"} to load the tools.`,
+        t(
+          "StreamerAI MCP installed in {0}. Restart {1} to load the tools.",
+          names.join(", "),
+          names.length > 1 ? t("them") : t("it"),
+        ),
         "success",
       );
   };
@@ -851,7 +879,7 @@ export function AgentBackendSettings({
         Number(contextTokens) < 2048 ||
         Number(contextTokens) > 131072)
     ) {
-      setError("Enter a whole number between 2048 and 131072 tokens.");
+      setError(t("Enter a whole number between 2048 and 131072 tokens."));
       return false;
     }
     setBusy(true);
@@ -902,7 +930,9 @@ export function AgentBackendSettings({
       let chosenEffort: AgentReasoningEffort =
         selectedProvider === "builtin" ? "none" : choice.effort;
       if (selectedProvider === "builtin" && (!builtinReady || !choice.model)) {
-        setError("Prepare and test the GGUF model before you start using it.");
+        setError(
+          t("Prepare and test the GGUF model before you start using it."),
+        );
         return false;
       }
       const ollama = selectedProvider === "ollama" && mode === "api";
@@ -984,7 +1014,7 @@ export function AgentBackendSettings({
         return false;
       }
       if (choice.saveTimer && !(await timer.save())) return false;
-      showToast("Agent preference saved.", "success");
+      showToast(t("Agent preference saved."), "success");
       return true;
     } catch (cause) {
       const message = safeErrorMessage(cause);
@@ -1017,7 +1047,7 @@ export function AgentBackendSettings({
       !apiKey
     ) {
       return timer.save().then((ok) => {
-        if (ok) showToast("Agent preference saved.", "success");
+        if (ok) showToast(t("Agent preference saved."), "success");
         return ok;
       });
     }
@@ -1081,7 +1111,7 @@ export function AgentBackendSettings({
       setTurnOffComplete(true);
       setSelectionEdited(false);
       onChanged?.(false);
-      showToast("Agent turned off.", "success");
+      showToast(t("Agent turned off."), "success");
     } catch (cause) {
       setError(safeErrorMessage(cause));
     } finally {
@@ -1105,7 +1135,7 @@ export function AgentBackendSettings({
       const selection = await api.getAgentSelection(profileId);
       setCurrent(selection);
       onChanged?.(isEnabled(selection));
-      showToast("Ollama connected.", "success");
+      showToast(t("Ollama connected."), "success");
       setConnectionEdited(false);
       setLocalSettingsOpen(false);
       return true;
@@ -1129,7 +1159,7 @@ export function AgentBackendSettings({
       setCustomModel(config.model);
       setLocalModel(config.model);
       await discover();
-      showToast("Custom local agent settings saved.", "success");
+      showToast(t("Custom local agent settings saved."), "success");
       setConnectionEdited(false);
       return true;
     } catch (cause) {
@@ -1162,7 +1192,9 @@ export function AgentBackendSettings({
       candidates.find((item) => item.provider === "ollama" && item.detected);
     if (!best) {
       setError(
-        "No local provider is ready. Set up Ollama or Custom in Settings, then choose Discover.",
+        t(
+          "No local provider is ready. Set up Ollama or Custom in Settings, then choose Discover.",
+        ),
       );
       return;
     }
@@ -1223,7 +1255,7 @@ export function AgentBackendSettings({
     const run = ++guideScanRunRef.current;
     setGuideLocalState("scanning");
     setGuideLocalMessage(
-      "Looking for Ollama, custom connections and installed models…",
+      t("Looking for Ollama, custom connections and installed models…"),
     );
     setGuideReadyProvider(null);
     try {
@@ -1236,7 +1268,9 @@ export function AgentBackendSettings({
       if (found.failed) {
         setGuideLocalState("error");
         setGuideLocalMessage(
-          "We couldn’t finish checking for local models. Try Discover again.",
+          t(
+            "We couldn’t finish checking for local models. Try Discover again.",
+          ),
         );
         return;
       }
@@ -1288,7 +1322,7 @@ export function AgentBackendSettings({
             recommendedModel: candidate.id,
           };
         } else {
-          verificationMessage = result.message;
+          verificationMessage = agentStatus(t, result.message);
           ready = found.providers.find(
             (item) => item.provider === "custom" && item.ready,
           );
@@ -1296,14 +1330,17 @@ export function AgentBackendSettings({
       }
       let customVerificationFailed = false;
       if (ready?.provider === "custom") {
-        setGuideLocalMessage("Testing whether your custom model can answer…");
+        setGuideLocalMessage(
+          t("Testing whether your custom model can answer…"),
+        );
         const verified = await api.verifyCustomLocalAgent(profileId);
         if (run !== guideScanRunRef.current) return;
         if (!verified.ok) {
           customVerificationFailed = true;
           ready = undefined;
-          verificationMessage =
-            "Your API lists this model, but it didn’t answer our test. Check the API address and model name.";
+          verificationMessage = t(
+            "Your API lists this model, but it didn’t answer our test. Check the API address and model name.",
+          );
         }
       }
       if (ready) {
@@ -1317,8 +1354,8 @@ export function AgentBackendSettings({
         setGuideLocalState("ready");
         setGuideLocalMessage(
           provider === "custom"
-            ? "Your custom model answered the test request."
-            : "Ollama is installed and passed its model checks.",
+            ? t("Your custom model answered the test request.")
+            : t("Ollama is installed and passed its model checks."),
         );
       } else if (customVerificationFailed) {
         setGuideLocalState("needs-attention");
@@ -1330,12 +1367,12 @@ export function AgentBackendSettings({
         setGuideLocalMessage(
           found.models.ollama.length
             ? verificationMessage ||
-                "We found Ollama, but couldn’t connect to its model."
-            : "Ollama is running, but no model is installed yet.",
+                t("We found Ollama, but couldn’t connect to its model.")
+            : t("Ollama is running, but no model is installed yet."),
         );
       } else {
         setGuideLocalState("missing-runtime");
-        setGuideLocalMessage("Ollama is not running on this device yet.");
+        setGuideLocalMessage(t("Ollama is not running on this device yet."));
       }
     } catch (cause) {
       if (run !== guideScanRunRef.current) return;
@@ -1347,7 +1384,7 @@ export function AgentBackendSettings({
     const run = guideScanRunRef.current;
     setGuideLocalState("downloading");
     setGuideLocalMessage(
-      "Downloading your Ollama model. This can take a few minutes…",
+      t("Downloading your Ollama model. This can take a few minutes…"),
     );
     try {
       const result = await api.pullLocalAgentModel(
@@ -1356,7 +1393,7 @@ export function AgentBackendSettings({
       );
       if (run !== guideScanRunRef.current) return;
       if (!result.ok)
-        throw new Error("Ollama did not finish the model download.");
+        throw new Error(t("Ollama did not finish the model download."));
       setOllamaModel(result.model);
       await scanGuideLocal(result.model);
     } catch (cause) {
@@ -1380,14 +1417,16 @@ export function AgentBackendSettings({
       if (!result.ok) {
         setGuideLocalState("needs-attention");
         setGuideLocalMessage(
-          "Your custom model didn’t answer our test. Check the API address and model name.",
+          t(
+            "Your custom model didn’t answer our test. Check the API address and model name.",
+          ),
         );
         return;
       }
       setGuideReadyProvider("custom");
       setGuideModelName(candidate.model);
       setGuideLocalState("ready");
-      setGuideLocalMessage("Your custom model answered the test request.");
+      setGuideLocalMessage(t("Your custom model answered the test request."));
     } catch (cause) {
       if (run !== guideScanRunRef.current) return;
       setGuideLocalState("error");
@@ -1399,7 +1438,7 @@ export function AgentBackendSettings({
   const requireGuideKey = () => {
     setGuideStep(1);
     setGuideKeyInvalid(true);
-    setGuideKeyError("Enter an API key for this provider to continue.");
+    setGuideKeyError(t("Enter an API key for this provider to continue."));
     const field = guideApiKeyFieldRef.current;
     if (field) {
       field.classList.remove("is-shaking");
@@ -1421,7 +1460,7 @@ export function AgentBackendSettings({
         return;
       }
       if (guideApiKey.trim() && guideApiKey.trim().length < 8) {
-        setGuideKeyError("The API key must have at least 8 characters.");
+        setGuideKeyError(t("The API key must have at least 8 characters."));
         setGuideKeyInvalid(true);
         guideApiKeyRef.current?.focus();
         return;
@@ -1507,7 +1546,9 @@ export function AgentBackendSettings({
       setGuideConfigurationDirty(true);
       setGuideReadyProvider(null);
       setGuideLocalState("needs-attention");
-      setGuideLocalMessage("Save and verify this configuration to continue.");
+      setGuideLocalMessage(
+        t("Save and verify this configuration to continue."),
+      );
     };
     const localCatalog: AgentModelCatalog | null = inGuide
       ? {
@@ -1518,7 +1559,7 @@ export function AgentBackendSettings({
           status: discoveredModels?.[localProvider]?.length
             ? "available"
             : "unavailable",
-          message: "No models found. Check the connection and refresh.",
+          message: t("No models found. Check the connection and refresh."),
         }
       : side === "local"
         ? activeCatalog
@@ -1540,7 +1581,7 @@ export function AgentBackendSettings({
       <>
         {inGuide && (
           <label className="field">
-            <span>Local provider</span>
+            <span>{t("Local provider")}</span>
             <select
               value={localProvider}
               onChange={(event) => {
@@ -1550,12 +1591,12 @@ export function AgentBackendSettings({
               }}
             >
               <option value="ollama">Ollama</option>
-              <option value="custom">Custom</option>
+              <option value="custom">{t("Custom")}</option>
             </select>
           </label>
         )}
         <ModelSettings
-          label="Local"
+          label={t("Local")}
           model={localModel}
           catalog={localCatalog}
           loading={!inGuide && side === "local" && loadingModels}
@@ -1581,16 +1622,18 @@ export function AgentBackendSettings({
         <div className="agent-backend__ollama">
           <p className="integration-block__hint">
             {localProvider === "ollama"
-              ? "Ollama runtime connection"
-              : "Local OpenAI-compatible server"}
+              ? t("Ollama runtime connection")
+              : t("Local OpenAI-compatible server")}
           </p>
           {localProvider === "ollama" ? (
             <>
               <label
                 className="field"
-                title="Enter your Ollama server address, including the port."
+                title={t(
+                  "Enter your Ollama server address, including the port.",
+                )}
               >
-                <span>Ollama URL</span>
+                <span>{t("Ollama URL")}</span>
                 <input
                   value={ollamaUrl}
                   onChange={(event) => {
@@ -1602,9 +1645,11 @@ export function AgentBackendSettings({
               </label>
               <label
                 className="field"
-                title="Enter the full name and tag of a model installed in Ollama."
+                title={t(
+                  "Enter the full name and tag of a model installed in Ollama.",
+                )}
               >
-                <span>Model to verify for connection</span>
+                <span>{t("Model to verify for connection")}</span>
                 <input
                   value={ollamaModel}
                   onChange={(event) => {
@@ -1619,9 +1664,11 @@ export function AgentBackendSettings({
             <>
               <label
                 className="field"
-                title="Enter the address of your local OpenAI-compatible API, including /v1."
+                title={t(
+                  "Enter the address of your local OpenAI-compatible API, including /v1.",
+                )}
               >
-                <span>API URL</span>
+                <span>{t("API URL")}</span>
                 <input
                   value={customUrl}
                   onChange={(event) => {
@@ -1633,9 +1680,9 @@ export function AgentBackendSettings({
               </label>
               <label
                 className="field"
-                title="Use the exact model ID your API provides."
+                title={t("Use the exact model ID your API provides.")}
               >
-                <span>Model</span>
+                <span>{t("Model")}</span>
                 <input
                   value={customModel}
                   onChange={(event) => {
@@ -1659,8 +1706,8 @@ export function AgentBackendSettings({
             onClick={() => void saveConnection()}
           >
             {localProvider === "ollama"
-              ? "Connect Ollama"
-              : "Save Custom connection"}
+              ? t("Connect Ollama")
+              : t("Save Custom connection")}
           </button>
         </div>
       </>
@@ -1777,11 +1824,13 @@ export function AgentBackendSettings({
     async () => {
       if (busy || !loaded)
         throw new UpdateSaveError(
-          "We’re still loading or saving your agent settings. Give it a moment, then try again.",
+          t(
+            "We’re still loading or saving your agent settings. Give it a moment, then try again.",
+          ),
         );
       if (guideOpen) {
         if (timerDirty && !(await timer.save()))
-          throw new UpdateSaveError("The sleep timer could not be saved.");
+          throw new UpdateSaveError(t("The sleep timer could not be saved."));
         if (guideConfigurationDirty || connectionEdited) {
           if (
             localProvider === "ollama"
@@ -1789,7 +1838,9 @@ export function AgentBackendSettings({
               : !customUrl.trim() || !customModel.trim()
           )
             throw new UpdateSaveError(
-              "Enter the local agent’s address and model in the guide before updating.",
+              t(
+                "Enter the local agent’s address and model in the guide before updating.",
+              ),
             );
           if (
             !(localProvider === "ollama"
@@ -1797,14 +1848,16 @@ export function AgentBackendSettings({
               : await connectCustom())
           )
             throw new UpdateSaveError(
-              "We couldn’t save the connection. Check the address and model in the guide, then try again.",
+              t(
+                "We couldn’t save the connection. Check the address and model in the guide, then try again.",
+              ),
             );
           setGuideConfigurationDirty(false);
         }
         if (guideApiKey) {
           if (guideApiKey.trim().length < 8)
             throw new UpdateSaveError(
-              "Enter the full API key in the agent guide before updating.",
+              t("Enter the full API key in the agent guide before updating."),
             );
           await api.saveAgentApiKey({
             profileId,
@@ -1830,7 +1883,7 @@ export function AgentBackendSettings({
             : !customUrl.trim() || !customModel.trim()
         )
           throw new UpdateSaveError(
-            "Enter the local agent’s address and model before updating.",
+            t("Enter the local agent’s address and model before updating."),
           );
         if (
           !(localProvider === "ollama"
@@ -1838,12 +1891,16 @@ export function AgentBackendSettings({
             : await connectCustom())
         )
           throw new UpdateSaveError(
-            "We couldn’t save the connection. Check the address and model, then try again.",
+            t(
+              "We couldn’t save the connection. Check the address and model, then try again.",
+            ),
           );
       }
       if ((selectionEdited || apiKey || timerDirty) && !(await saveDraft()))
         throw new UpdateSaveError(
-          "We couldn’t save your agent preferences. Check the model and API key, then try again.",
+          t(
+            "We couldn’t save your agent preferences. Check the model and API key, then try again.",
+          ),
         );
     },
   );
@@ -1856,7 +1913,9 @@ export function AgentBackendSettings({
           cancel={() => void setup.cancel()}
         />
       )}
-      {setup.error && !setup.confirmation && <p role="alert">{setup.error}</p>}
+      {setup.error && !setup.confirmation && (
+        <p role="alert">{agentStatus(t, setup.error)}</p>
+      )}
     </>
   );
   const guideButton = (
@@ -1869,11 +1928,13 @@ export function AgentBackendSettings({
     >
       <span aria-hidden="true">?</span>
       <span>
-        A Guide to Choosing an Agent
+        {t("A Guide to Choosing an Agent")}
         <small>
           {api.startAutoAgent
-            ? "Let Auto set up your agent or choose a connection in three steps."
-            : "Answer three questions to find an agent that suits you."}
+            ? t(
+                "Let Auto set up your agent or choose a connection in three steps.",
+              )
+            : t("Answer three questions to find an agent that suits you.")}
         </small>
       </span>
       <span aria-hidden="true">{"\u2192"}</span>
@@ -1883,7 +1944,7 @@ export function AgentBackendSettings({
   return (
     <section
       className="integration-group agent-backend"
-      aria-label="AI agent"
+      aria-label={t("AI agent")}
       onChangeCapture={(event) => {
         const target = event.target;
         if (
@@ -1905,16 +1966,22 @@ export function AgentBackendSettings({
           error={setup.error}
           onDecision={setup.respond}
           note={
-            "Setup will verify " +
+            t("Setup will verify") +
+            " " +
             setup.status?.auto?.model +
-            " before activating it. Any further downloads will need your approval."
+            (" " +
+              t(
+                "before activating it. Any further downloads will need your approval.",
+              ))
           }
         />
       )}
       {guideOpen && confirmGuideDownload && (
         <DownloadConfirmation
           downloads={[ollamaModelDownload(ollamaModel || "qwen3.5:4b")]}
-          note="Ollama can reuse existing files. StreamerAI will test the model after the download."
+          note={t(
+            "Ollama can reuse existing files. StreamerAI will test the model after the download.",
+          )}
           onDecision={(accepted) => {
             setConfirmGuideDownload(false);
             if (accepted) void downloadGuideModel();
@@ -1931,11 +1998,11 @@ export function AgentBackendSettings({
                 <Icon name="agent" size={22} />
               </span>
               <div>
-                <h4>Local Agent</h4>
+                <h4>{t("Local Agent")}</h4>
                 <span
                   className={`integration-block__status ${activeLocal ? "is-connected" : ""}`}
                 >
-                  {activeLocal ? "Active" : "On this device"}
+                  {activeLocal ? t("Active") : t("On this device")}
                 </span>
               </div>
             </div>
@@ -1954,21 +2021,23 @@ export function AgentBackendSettings({
                 }}
               >
                 <Mark active={draftLocalActive} />
-                {draftLocalActive ? "Active" : "Activate"}
+                {draftLocalActive ? t("Active") : t("Activate")}
               </button>
             )}
           </div>
           <label
             className="field agent-backend__local-provider"
-            title="llama.cpp runs the model on this server. Ollama manages its own models. Choose Custom if you already run a compatible local API."
+            title={t(
+              "llama.cpp runs the model on this server. Ollama manages its own models. Choose Custom if you already run a compatible local API.",
+            )}
           >
-            <span>Local provider</span>
+            <span>{t("Local provider")}</span>
             <select
               value={localProvider}
               disabled={busy || showAutomatic}
               title={
                 showAutomatic
-                  ? "Open Settings to change the automatic selection."
+                  ? t("Open Settings to change the automatic selection.")
                   : undefined
               }
               onClick={() => chooseSide("local")}
@@ -1983,32 +2052,35 @@ export function AgentBackendSettings({
             >
               {showAutomatic ? (
                 <option value={localProvider}>
-                  Auto ({localProviderNames[localProvider]})
+                  {t("Auto (")}
+                  {t(localProviderNames[localProvider])})
                 </option>
               ) : (
                 <>
                   {api.getBuiltinInference && (
                     <option value="builtin">
-                      StreamerAI Inference (llama.cpp)
+                      {t("StreamerAI Inference (llama.cpp)")}
                     </option>
                   )}
                   <option value="ollama">Ollama</option>
-                  <option value="custom">Custom</option>
+                  <option value="custom">{t("Custom")}</option>
                 </>
               )}
             </select>
           </label>
           <label
             className="field"
-            title="Large needs the most GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. You’ll find more models in Settings."
+            title={t(
+              "Large needs the most GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. You’ll find more models in Settings.",
+            )}
           >
-            <span>Model family</span>
+            <span>{t("Model family")}</span>
             <select
-              aria-label="Model family"
+              aria-label={t("Model family")}
               disabled={busy || showAutomatic}
               title={
                 showAutomatic
-                  ? "Open Settings to change the automatic selection."
+                  ? t("Open Settings to change the automatic selection.")
                   : undefined
               }
               value={localModel}
@@ -2022,13 +2094,13 @@ export function AgentBackendSettings({
             >
               {showAutomatic && (
                 <option value={localModel}>
-                  Auto (
+                  {t("Auto (")}
                   {family ? family.name + " · " + family.size : localModel})
                 </option>
               )}
               {!localModel && (
                 <option value="">
-                  Automatic
+                  {t("Automatic")}
                   {recommendation && localProvider !== "custom"
                     ? " · " + recommendation.name
                     : ""}
@@ -2067,7 +2139,9 @@ export function AgentBackendSettings({
                 className="button button--ghost"
                 type="button"
                 disabled={busy || discovering}
-                title="Check this server’s hardware, providers and models without installing anything."
+                title={t(
+                  "Check this server’s hardware, providers and models without installing anything.",
+                )}
                 onClick={(event) => {
                   event.stopPropagation();
                   setShowDiscovery(true);
@@ -2088,7 +2162,7 @@ export function AgentBackendSettings({
                   <circle cx="8.5" cy="8.5" r="5.5" />
                   <path d="m12.5 12.5 4 4" />
                 </svg>
-                {discovering ? "Discovering…" : "Discover"}
+                {discovering ? t("Discovering…") : t("Discover")}
               </button>
             </div>
             <div className="agent-backend__card-actions-group">
@@ -2100,10 +2174,12 @@ export function AgentBackendSettings({
               <button
                 className="button button--ghost agent-backend__settings-button"
                 type="button"
-                aria-label="Settings"
+                aria-label={t("Settings")}
                 aria-expanded={localSettingsOpen}
                 disabled={busy}
-                title="Change the provider, model, CPU or GPU settings, or connection details."
+                title={t(
+                  "Change the provider, model, CPU or GPU settings, or connection details.",
+                )}
                 onClick={(event) => {
                   event.stopPropagation();
                   chooseSide("local");
@@ -2125,7 +2201,7 @@ export function AgentBackendSettings({
                   <circle cx="10" cy="10" r="3" />
                   <path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" />
                 </svg>
-                Settings
+                {t("Settings")}
               </button>
             </div>
           </div>
@@ -2172,11 +2248,11 @@ export function AgentBackendSettings({
                 <Icon name="arrow" size={22} />
               </span>
               <div>
-                <h4>External Agent</h4>
+                <h4>{t("External Agent")}</h4>
                 <span
                   className={`integration-block__status ${activeExternal ? "is-connected" : ""}`}
                 >
-                  {activeExternal ? "Active" : "API, CLI or MCP"}
+                  {activeExternal ? t("Active") : t("API, CLI or MCP")}
                 </span>
               </div>
             </div>
@@ -2189,7 +2265,7 @@ export function AgentBackendSettings({
                 (transport === "cli" &&
                   (!cli || activeCatalog?.status !== "available"))
               }
-              title="Activate the selected external connection."
+              title={t("Activate the selected external connection.")}
               onClick={(event) => {
                 event.stopPropagation();
                 void (async () => {
@@ -2214,26 +2290,32 @@ export function AgentBackendSettings({
               }}
             >
               <Mark active={draftExternalActive} />
-              {draftExternalActive ? "Active" : "Activate"}
+              {draftExternalActive ? t("Active") : t("Activate")}
             </button>
           </div>
           <p>
-            Connect with an API key, use Codex or Claude Code, or give your own
-            agent access to StreamerAI tools.
+            {t(
+              "Connect with an API key, use Codex or Claude Code, or give your own agent access to StreamerAI tools.",
+            )}
           </p>
           <p className="agent-backend__transport-label">
-            Connection mode{" "}
-            <InfoTip label="About AI connection modes">
-              <strong>API</strong> sends searches to your provider using your
-              API key. <strong>CLI</strong> uses the Codex or Claude Code
-              account signed in on this server. <strong>MCP</strong> lets your
-              external agent use StreamerAI tools. That agent chooses and runs
-              its own model.
+            {t("Connection mode")}{" "}
+            <InfoTip label={t("About AI connection modes")}>
+              <strong>API</strong>{" "}
+              {t("sends searches to your provider using your API key.")}{" "}
+              <strong>CLI</strong>{" "}
+              {t(
+                "uses the Codex or Claude Code account signed in on this server.",
+              )}{" "}
+              <strong>MCP</strong>{" "}
+              {t(
+                "lets your external agent use StreamerAI tools. That agent chooses and runs its own model.",
+              )}
             </InfoTip>
           </p>
           <fieldset
             className="agent-backend__transport"
-            aria-label="External connection mode"
+            aria-label={t("External connection mode")}
           >
             {(["api", "cli", "mcp"] as const).map((mode) => (
               <label
@@ -2257,10 +2339,12 @@ export function AgentBackendSettings({
                 <span
                   title={
                     mode === "cli"
-                      ? "Search in StreamerAI using Codex or Claude Code on this server."
+                      ? t(
+                          "Search in StreamerAI using Codex or Claude Code on this server.",
+                        )
                       : mode === "mcp"
-                        ? "Use StreamerAI tools from your own agent."
-                        : "Use an external provider with an API key."
+                        ? t("Use StreamerAI tools from your own agent.")
+                        : t("Use an external provider with an API key.")
                   }
                 >
                   {mode.toUpperCase()}
@@ -2272,9 +2356,11 @@ export function AgentBackendSettings({
             <div className="agent-backend__api">
               <label
                 className="field"
-                title="Install the CLI and sign in as the user who runs this server."
+                title={t(
+                  "Install the CLI and sign in as the user who runs this server.",
+                )}
               >
-                <span>CLI provider</span>
+                <span>{t("CLI provider")}</span>
                 <select
                   disabled={busy}
                   value={cliProvider}
@@ -2301,17 +2387,18 @@ export function AgentBackendSettings({
                         {item.provider === "codex" ? "Codex" : "Claude Code"}
                       </strong>
                       <span className={item.ready ? "is-ready" : ""}>
-                        {item.ready ? "Signed in" : item.message}
+                        {item.ready
+                          ? t("Signed in")
+                          : agentStatus(t, item.message)}
                       </span>
                     </li>
                   ))}
                 </ul>
               )}
               <p>
-                Everyone’s searches count towards the limits of the CLI account
-                signed in on this server. Only use an account that everyone here
-                is authorised to use. Auto asks the default model to recommend a
-                fast model and tests it before switching.
+                {t(
+                  "Everyone’s searches count towards the limits of the CLI account signed in on this server. Only use an account that everyone here is authorised to use. Auto asks the default model to recommend a fast model and tests it before switching.",
+                )}
               </p>
               <ModelSettings
                 label="CLI"
@@ -2325,7 +2412,9 @@ export function AgentBackendSettings({
               <button
                 type="button"
                 className="button button--secondary"
-                title="Ask the default model to recommend a fast model, then test its choice."
+                title={t(
+                  "Ask the default model to recommend a fast model, then test its choice.",
+                )}
                 disabled={
                   busy ||
                   !api.recommendCli ||
@@ -2352,7 +2441,7 @@ export function AgentBackendSettings({
                   }
                 }}
               >
-                {saving ? "Checking…" : "Auto"}
+                {saving ? t("Checking…") : t("Auto")}
               </button>
             </div>
           ) : transport === "api" ? (
@@ -2362,9 +2451,11 @@ export function AgentBackendSettings({
             >
               <label
                 className="field"
-                title="StreamerAI sends your searches to this provider using your saved API key."
+                title={t(
+                  "StreamerAI sends your searches to this provider using your saved API key.",
+                )}
               >
-                <span>API provider</span>
+                <span>{t("API provider")}</span>
                 <select
                   value={remoteProvider}
                   onFocus={() => chooseSide("external")}
@@ -2386,9 +2477,11 @@ export function AgentBackendSettings({
               <label
                 className={`field agent-backend__api-key-field ${apiKeyInvalid ? "is-invalid" : ""}`}
                 ref={apiKeyFieldRef}
-                title="Enter a new API key or leave this blank to keep your saved key."
+                title={t(
+                  "Enter a new API key or leave this blank to keep your saved key.",
+                )}
               >
-                <span>API key</span>
+                <span>{t("API key")}</span>
                 <input
                   ref={apiKeyInputRef}
                   onFocus={() => chooseSide("external")}
@@ -2399,17 +2492,17 @@ export function AgentBackendSettings({
                     if (event.target.value.trim()) setApiKeyInvalid(false);
                   }}
                   autoComplete="off"
-                  placeholder="Leave blank to keep saved key"
+                  placeholder={t("Leave blank to keep saved key")}
                 />
               </label>
               <span className="integration-block__hint" role="status">
                 {side !== "external"
-                  ? "Select an API provider to check the saved key."
+                  ? t("Select an API provider to check the saved key.")
                   : keyConfigured === null
-                    ? "Checking saved key…"
+                    ? t("Checking saved key…")
                     : keyConfigured
-                      ? "Key saved for this profile."
-                      : "No key saved for this profile."}
+                      ? t("Key saved for this profile.")
+                      : t("No key saved for this profile.")}
               </span>
               {keyConfigured && (
                 <button
@@ -2418,13 +2511,13 @@ export function AgentBackendSettings({
                   disabled={busy}
                   onClick={() => void removeKey()}
                 >
-                  Remove saved API key
+                  {t("Remove saved API key")}
                 </button>
               )}
               <button
                 className="button button--ghost agent-backend__settings-button"
                 type="button"
-                aria-label="Settings"
+                aria-label={t("Settings")}
                 aria-expanded={externalSettingsOpen}
                 onClick={() => {
                   chooseSide("external");
@@ -2445,12 +2538,12 @@ export function AgentBackendSettings({
                   <circle cx="10" cy="10" r="3" />
                   <path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" />
                 </svg>
-                Settings
+                {t("Settings")}
               </button>
               {externalSettingsOpen && (
                 <div className="agent-backend__settings">
                   <ModelSettings
-                    label="External"
+                    label={t("External")}
                     model={externalModel}
                     catalog={side === "external" ? activeCatalog : null}
                     loading={side === "external" && loadingModels}
@@ -2488,23 +2581,25 @@ export function AgentBackendSettings({
         )}
         <div
           className="agent-backend__effort"
-          title="Giving the model more time to think uses more tokens and can slow down answers. The available levels depend on your model."
+          title={t(
+            "Giving the model more time to think uses more tokens and can slow down answers. The available levels depend on your model.",
+          )}
         >
           <label htmlFor="agent-effort">
-            Thinking level{" "}
+            {t("Thinking level")}{" "}
             <strong>
               {mcp
-                ? "Set in your MCP host"
+                ? t("Set in your MCP host")
                 : allowedLevels.length
-                  ? effortLabels[selectedEffort]
+                  ? t(effortLabels[selectedEffort])
                   : loadingModels
-                    ? "Checking model…"
-                    : "Model capabilities unavailable"}
+                    ? t("Checking model…")
+                    : t("Model capabilities unavailable")}
             </strong>
           </label>
           <input
             id="agent-effort"
-            aria-label="Thinking level"
+            aria-label={t("Thinking level")}
             type="range"
             min="0"
             max={Math.max(0, allowedLevels.length - 1)}
@@ -2516,19 +2611,25 @@ export function AgentBackendSettings({
             }
           />
           <div className="agent-backend__range-labels">
-            <span>Speed</span>
-            <span>Quality</span>
+            <span>{t("Speed")}</span>
+            <span>{t("Quality")}</span>
           </div>
           <p>
             {mcp
-              ? "The external MCP host chooses its own model and thinking level."
+              ? t(
+                  "The external MCP host chooses its own model and thinking level.",
+                )
               : !allowedLevels.length
                 ? loadingModels
-                  ? "Checking which thinking levels this model offers…"
-                  : "Refresh the model list to see which thinking levels are available."
+                  ? t("Checking which thinking levels this model offers…")
+                  : t(
+                      "Refresh the model list to see which thinking levels are available.",
+                    )
                 : allowedLevels.length <= 1
-                  ? "This model does not offer a thinking setting."
-                  : "Choose Speed for quicker replies. Quality gives the model more time to think and may cost more."}
+                  ? t("This model does not offer a thinking setting.")
+                  : t(
+                      "Choose Speed for quicker replies. Quality gives the model more time to think and may cost more.",
+                    )}
           </p>
         </div>
         <ModelKeepAliveSettings
@@ -2541,7 +2642,9 @@ export function AgentBackendSettings({
             className={`button button--danger ${current?.mode === "disabled" ? "is-off" : ""} ${turnOffComplete ? "has-completed" : ""}`}
             type="button"
             disabled={busy || current?.mode === "disabled"}
-            title="Turn off AI search. You can use your saved connections again later."
+            title={t(
+              "Turn off AI search. You can use your saved connections again later.",
+            )}
             onClick={() => void disableAgent()}
           >
             <svg
@@ -2556,7 +2659,7 @@ export function AgentBackendSettings({
               <path d="M12 3v9" />
               <path d="M18.36 6.64a9 9 0 1 1-12.72 0" />
             </svg>
-            Turn off agent
+            {t("Turn off agent")}
           </button>
           <button
             className="button button--secondary"
@@ -2572,23 +2675,27 @@ export function AgentBackendSettings({
             }
             title={
               needsSetup
-                ? "Download and verify the selected model on the server before activating it."
-                : "Use the chosen provider, model and settings for future searches."
+                ? t(
+                    "Download and verify the selected model on the server before activating it.",
+                  )
+                : t(
+                    "Use the chosen provider, model and settings for future searches.",
+                  )
             }
             onClick={() => void saveDraft(true)}
           >
             {setup.pending
-              ? "Setting up…"
+              ? t("Setting up…")
               : busy
-                ? "Saving…"
+                ? t("Saving…")
                 : needsSetup
-                  ? "Download & activate"
-                  : "Save agent preference"}
+                  ? t("Download & activate")
+                  : t("Save agent preference")}
           </button>
         </div>
         {error && (
           <p className="agent-backend__error" role="alert">
-            {error}
+            {agentStatus(t, error)}
           </p>
         )}
         {admin && <HarnessSettingsPanel api={api} />}
@@ -2606,7 +2713,7 @@ export function AgentBackendSettings({
               className="agent-backend__guide"
               role="dialog"
               aria-modal="true"
-              aria-label="Agent choice guide"
+              aria-label={t("Agent choice guide")}
               aria-describedby="agent-guide-intro"
               ref={guideDialogRef}
               tabIndex={-1}
@@ -2619,18 +2726,22 @@ export function AgentBackendSettings({
                   <Icon name="sparkle" size={23} />
                 </span>
                 <div>
-                  <p className="eyebrow">YOUR AGENT, YOUR WAY</p>
-                  <h3>A Guide to Choosing an Agent</h3>
+                  <p className="eyebrow">{t("YOUR AGENT, YOUR WAY")}</p>
+                  <h3>{t("A Guide to Choosing an Agent")}</h3>
                   <p id="agent-guide-intro">
                     {api.startAutoAgent
-                      ? "Auto sets up a local agent for you. You can also choose a connection yourself."
-                      : "We’ll check what’s available and walk you through setup."}
+                      ? t(
+                          "Auto sets up a local agent for you. You can also choose a connection yourself.",
+                        )
+                      : t(
+                          "We’ll check what’s available and walk you through setup.",
+                        )}
                   </p>
                 </div>
                 <button
                   className="agent-backend__guide-close"
                   type="button"
-                  aria-label="Close guide"
+                  aria-label={t("Close guide")}
                   onClick={() => setGuideOpen(false)}
                 >
                   <Icon name="close" size={22} />
@@ -2639,7 +2750,7 @@ export function AgentBackendSettings({
               {!setup.pending && (
                 <div
                   className="agent-backend__guide-progress"
-                  aria-label={`Step ${guideStep + 1} of 3`}
+                  aria-label={t("Step {0} of 3", guideStep + 1)}
                 >
                   {[0, 1, 2].map((step) => (
                     <span
@@ -2651,14 +2762,16 @@ export function AgentBackendSettings({
               )}
               <div className="agent-backend__guide-body">
                 {!setup.pending && (
-                  <p className="eyebrow">STEP {guideStep + 1} OF 3</p>
+                  <p className="eyebrow">
+                    {t("STEP")} {guideStep + 1} {t("OF 3")}
+                  </p>
                 )}
                 {guideStep === 0 && (
                   <>
                     <h4>
                       {setup.pending
-                        ? "Setting up your local agent…"
-                        : "Where should the agent run?"}
+                        ? t("Setting up your local agent…")
+                        : t("Where should the agent run?")}
                     </h4>
                     {api.startAutoAgent && (
                       <>
@@ -2671,10 +2784,9 @@ export function AgentBackendSettings({
                         {setupStatus}
                         {!setup.pending && (
                           <p>
-                            Auto selects and tests a model for your server.
-                            Choosing CPU or GPU keeps the agent on that device
-                            with llama.cpp. We’ll ask before downloading
-                            anything.
+                            {t(
+                              "Auto selects and tests a model for your server. Choosing CPU or GPU keeps the agent on that device with llama.cpp. We’ll ask before downloading anything.",
+                            )}
                           </p>
                         )}
                       </>
@@ -2683,8 +2795,10 @@ export function AgentBackendSettings({
                       <>
                         <p>
                           {api.startAutoAgent
-                            ? "Or choose a connection manually."
-                            : "Choose where to run your assistant. You can change this later."}
+                            ? t("Or choose a connection manually.")
+                            : t(
+                                "Choose where to run your assistant. You can change this later.",
+                              )}
                         </p>
                         <div className="agent-backend__guide-options">
                           <button
@@ -2704,8 +2818,8 @@ export function AgentBackendSettings({
                             >
                               <Icon name="devices" size={20} />
                             </span>
-                            <strong>On this device</strong>
-                            <small>Ollama or your own local API</small>
+                            <strong>{t("On this device")}</strong>
+                            <small>{t("Ollama or your own local API")}</small>
                           </button>
                           <button
                             className={
@@ -2721,8 +2835,10 @@ export function AgentBackendSettings({
                             >
                               <Icon name="arrow" size={22} />
                             </span>
-                            <strong>Outside StreamerAI</strong>
-                            <small>Hosted API or your own MCP host</small>
+                            <strong>{t("Outside StreamerAI")}</strong>
+                            <small>
+                              {t("Hosted API or your own MCP host")}
+                            </small>
                           </button>
                         </div>
                       </>
@@ -2731,10 +2847,11 @@ export function AgentBackendSettings({
                 )}
                 {guideStep === 1 && guideSide === "local" && (
                   <>
-                    <h4>Let’s find your local agent</h4>
+                    <h4>{t("Let’s find your local agent")}</h4>
                     <p>
-                      We’ll look for Ollama, your custom connection and
-                      available models.
+                      {t(
+                        "We’ll look for Ollama, your custom connection and available models.",
+                      )}
                     </p>
                     <div
                       className={`agent-backend__guide-discovery is-${guideLocalState}`}
@@ -2748,16 +2865,16 @@ export function AgentBackendSettings({
                       <div>
                         <strong>
                           {guideLocalState === "scanning"
-                            ? "Looking for an agent…"
+                            ? t("Looking for an agent…")
                             : guideLocalState === "downloading"
-                              ? "Getting your model…"
+                              ? t("Getting your model…")
                               : guideLocalState === "ready"
-                                ? "Agent confirmed"
+                                ? t("Agent confirmed")
                                 : guideLocalState === "missing-model"
-                                  ? "Model needed"
+                                  ? t("Model needed")
                                   : guideLocalState === "missing-runtime"
-                                    ? "Ollama needed"
-                                    : "One more step"}
+                                    ? t("Ollama needed")
+                                    : t("One more step")}
                         </strong>
                         <p role="status" aria-live="polite">
                           {guideLocalMessage}
@@ -2765,11 +2882,16 @@ export function AgentBackendSettings({
                         {guideLocalState === "ready" && (
                           <small>
                             {guideReadyProvider === "custom"
-                              ? "Custom"
+                              ? t("Custom")
                               : "Ollama"}
                             {guideModelName ? ` · ${guideModelName}` : ""}
                             {guideReadyProvider === "ollama"
-                              ? ` · ${guideLocalModels.length} model${guideLocalModels.length === 1 ? "" : "s"} found`
+                              ? " " +
+                                t(
+                                  "· {0} {1} found",
+                                  guideLocalModels.length,
+                                  t.unit(guideLocalModels.length, "model"),
+                                )
                               : ""}
                           </small>
                         )}
@@ -2778,8 +2900,9 @@ export function AgentBackendSettings({
                     {guideLocalState === "missing-runtime" && (
                       <div className="agent-backend__guide-help">
                         <p>
-                          Install and start Ollama, then come back and check
-                          again.
+                          {t(
+                            "Install and start Ollama, then come back and check again.",
+                          )}
                         </p>
                         <a
                           className="button button--secondary"
@@ -2787,7 +2910,7 @@ export function AgentBackendSettings({
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          <Icon name="arrow" size={16} /> Download Ollama
+                          <Icon name="arrow" size={16} /> {t("Download Ollama")}
                         </a>
                       </div>
                     )}
@@ -2796,16 +2919,20 @@ export function AgentBackendSettings({
                         guideCanDownload)) && (
                       <div className="agent-backend__guide-help">
                         <p>
-                          StreamerAI can ask Ollama to download the configured
-                          model ({ollamaModel || "qwen3.5:4b"}). Downloads can
-                          take several minutes and use disk space.
+                          {t(
+                            "StreamerAI can ask Ollama to download the configured model (",
+                          )}
+                          {ollamaModel || "qwen3.5:4b"}
+                          {t(
+                            "). Downloads can take several minutes and use disk space.",
+                          )}
                         </p>
                         <button
                           className="button button--secondary"
                           type="button"
                           onClick={() => setConfirmGuideDownload(true)}
                         >
-                          ↓ Download model with Ollama
+                          {t("↓ Download model with Ollama")}
                         </button>
                       </div>
                     )}
@@ -2814,7 +2941,7 @@ export function AgentBackendSettings({
                       guideLocalModels.length > 1 && (
                         <div className="agent-backend__guide-help">
                           <label className="field">
-                            <span>Try another installed model</span>
+                            <span>{t("Try another installed model")}</span>
                             <select
                               value={guideModelCandidate}
                               onChange={(event) =>
@@ -2835,7 +2962,7 @@ export function AgentBackendSettings({
                               void scanGuideLocal(guideModelCandidate)
                             }
                           >
-                            Verify model
+                            {t("Verify model")}
                           </button>
                         </div>
                       )}
@@ -2850,7 +2977,7 @@ export function AgentBackendSettings({
                           }
                           onClick={() => void scanGuideLocal()}
                         >
-                          <GuideTarget active={false} /> Check again
+                          <GuideTarget active={false} /> {t("Check again")}
                         </button>
                         <button
                           className="button button--ghost agent-backend__guide-configuration-button"
@@ -2875,7 +3002,7 @@ export function AgentBackendSettings({
                             <circle cx="10" cy="10" r="3" />
                             <path d="M10 2.5v2M10 15.5v2M2.5 10h2m11 0h2M4.7 4.7l1.4 1.4m7.8 7.8 1.4 1.4m0-10.6-1.4 1.4m-7.8 7.8-1.4 1.4" />
                           </svg>
-                          Configuration
+                          {t("Configuration")}
                         </button>
                       </div>
                     )}
@@ -2885,7 +3012,9 @@ export function AgentBackendSettings({
                         className="agent-backend__settings agent-backend__guide-configuration"
                       >
                         <p className="integration-block__hint">
-                          Save the connection below to verify your changes.
+                          {t(
+                            "Save the connection below to verify your changes.",
+                          )}
                         </p>
                         {localSettingsContent(true)}
                       </div>
@@ -2904,12 +3033,12 @@ export function AgentBackendSettings({
                             }
                             size={16}
                           />{" "}
-                          Use a Custom local API
+                          {t("Use a Custom local API")}
                         </button>
                         {guideCustomOpen && (
                           <div className="agent-backend__guide-custom-fields">
                             <label className="field">
-                              <span>Local API URL</span>
+                              <span>{t("Local API URL")}</span>
                               <input
                                 type="url"
                                 disabled={guideCustomBusy}
@@ -2921,14 +3050,14 @@ export function AgentBackendSettings({
                               />
                             </label>
                             <label className="field">
-                              <span>Model name</span>
+                              <span>{t("Model name")}</span>
                               <input
                                 disabled={guideCustomBusy}
                                 value={customModel}
                                 onChange={(event) =>
                                   setCustomModel(event.target.value)
                                 }
-                                placeholder="Your installed model"
+                                placeholder={t("Your installed model")}
                               />
                             </label>
                             <button
@@ -2942,8 +3071,8 @@ export function AgentBackendSettings({
                               onClick={() => void verifyGuideCustom()}
                             >
                               {guideCustomBusy
-                                ? "Checking…"
-                                : "Verify Custom agent"}
+                                ? t("Checking…")
+                                : t("Verify Custom agent")}
                             </button>
                           </div>
                         )}
@@ -2953,10 +3082,11 @@ export function AgentBackendSettings({
                 )}
                 {guideStep === 1 && guideSide === "external" && (
                   <>
-                    <h4>How will it connect?</h4>
+                    <h4>{t("How will it connect?")}</h4>
                     <p>
-                      Choose API to search in StreamerAI. Choose MCP to use
-                      StreamerAI tools from your own agent.
+                      {t(
+                        "Choose API to search in StreamerAI. Choose MCP to use StreamerAI tools from your own agent.",
+                      )}
                     </p>
                     <div className="agent-backend__guide-options">
                       <button
@@ -2974,7 +3104,7 @@ export function AgentBackendSettings({
                           <Icon name="bolt" />
                         </span>
                         <strong>API</strong>
-                        <small>Connect a hosted model provider</small>
+                        <small>{t("Connect a hosted model provider")}</small>
                       </button>
                       <button
                         className={
@@ -2994,13 +3124,15 @@ export function AgentBackendSettings({
                           <Icon name="services" />
                         </span>
                         <strong>MCP</strong>
-                        <small>Your external host calls StreamerAI tools</small>
+                        <small>
+                          {t("Your external host calls StreamerAI tools")}
+                        </small>
                       </button>
                     </div>
                     {guideTransport === "api" ? (
                       <div className="agent-backend__guide-api-fields">
                         <label className="field">
-                          <span>API provider</span>
+                          <span>{t("API provider")}</span>
                           <select
                             value={guideApiProvider}
                             onChange={(event) => {
@@ -3022,7 +3154,7 @@ export function AgentBackendSettings({
                           className={`field agent-backend__api-key-field ${guideKeyInvalid ? "is-invalid" : ""}`}
                           ref={guideApiKeyFieldRef}
                         >
-                          <span>API key</span>
+                          <span>{t("API key")}</span>
                           <input
                             ref={guideApiKeyRef}
                             type="password"
@@ -3036,8 +3168,8 @@ export function AgentBackendSettings({
                             }}
                             placeholder={
                               guideSavedKey
-                                ? "Leave blank to use saved key"
-                                : "Paste your API key"
+                                ? t("Leave blank to use saved key")
+                                : t("Paste your API key")
                             }
                           />
                         </label>
@@ -3047,19 +3179,22 @@ export function AgentBackendSettings({
                         >
                           {guideKeyError ||
                             (guideSavedKey === null
-                              ? "Checking saved key…"
+                              ? t("Checking saved key…")
                               : guideSavedKey
-                                ? "A key is already saved for this provider. You can keep it or replace it."
-                                : "Your key is saved for this profile when you apply the recommendation.")}
+                                ? t(
+                                    "A key is already saved for this provider. You can keep it or replace it.",
+                                  )
+                                : t(
+                                    "Your key is saved for this profile when you apply the recommendation.",
+                                  ))}
                         </p>
                       </div>
                     ) : (
                       <div className="agent-backend__guide-help">
                         <p>
-                          Your agent runs the model. When you apply, StreamerAI
-                          looks for Claude Code, Codex, Claude Desktop and
-                          Cursor on this server and adds its MCP server to each
-                          one it finds. You don’t need an API key here.
+                          {t(
+                            "Your agent runs the model. When you apply, StreamerAI looks for Claude Code, Codex, Claude Desktop and Cursor on this server and adds its MCP server to each one it finds. You don’t need an API key here.",
+                          )}
                         </p>
                       </div>
                     )}
@@ -3084,14 +3219,15 @@ export function AgentBackendSettings({
                     )}
                     <h4>
                       {guideSide === "external" && guideTransport === "api"
-                        ? "What matters most?"
-                        : "Your setup is ready"}
+                        ? t("What matters most?")
+                        : t("Your setup is ready")}
                     </h4>
                     {guideSide === "external" && guideTransport === "api" ? (
                       <>
                         <p>
-                          We’ll pick a model for you. Choose how much time it
-                          can spend thinking.
+                          {t(
+                            "We’ll pick a model for you. Choose how much time it can spend thinking.",
+                          )}
                         </p>
                         <div className="agent-backend__guide-options agent-backend__guide-priorities">
                           {(["speed", "balanced", "quality"] as const).map(
@@ -3121,17 +3257,17 @@ export function AgentBackendSettings({
                                 </span>
                                 <strong>
                                   {value === "speed"
-                                    ? "Speed"
+                                    ? t("Speed")
                                     : value === "balanced"
-                                      ? "Balance"
-                                      : "Quality"}
+                                      ? t("Balance")
+                                      : t("Quality")}
                                 </strong>
                                 <small>
                                   {value === "speed"
-                                    ? "No reasoning, when supported"
+                                    ? t("No reasoning, when supported")
                                     : value === "balanced"
-                                      ? "Moderate thinking"
-                                      : "More time to reason"}
+                                      ? t("Moderate thinking")
+                                      : t("More time to reason")}
                                 </small>
                               </button>
                             ),
@@ -3144,25 +3280,31 @@ export function AgentBackendSettings({
                         <div>
                           <strong>
                             {guideSide === "local"
-                              ? `${guideReadyProvider === "custom" ? "Custom" : "Ollama"}${guideModelName ? ` · ${guideModelName}` : ""}`
-                              : "External MCP host"}
+                              ? `${guideReadyProvider === "custom" ? t("Custom") : "Ollama"}${guideModelName ? ` · ${guideModelName}` : ""}`
+                              : t("External MCP host")}
                           </strong>
                           <p>
                             {guideSide === "local"
                               ? guideAllowedLevels.length > 1
-                                ? "Choose from the thinking levels supported by this local model."
-                                : "This local model does not offer a thinking setting."
-                              : "StreamerAI adds its MCP server to the agents it finds on the server. Your agent chooses its own model and thinking level."}
+                                ? t(
+                                    "Choose from the thinking levels supported by this local model.",
+                                  )
+                                : t(
+                                    "This local model does not offer a thinking setting.",
+                                  )
+                              : t(
+                                  "StreamerAI adds its MCP server to the agents it finds on the server. Your agent chooses its own model and thinking level.",
+                                )}
                           </p>
                           {guideSide === "local" &&
                             guideAllowedLevels.length > 1 && (
                               <label className="field">
                                 <span>
-                                  Thinking level:{" "}
-                                  {effortLabels[guideSelectedEffort]}
+                                  {t("Thinking level:")}{" "}
+                                  {t(effortLabels[guideSelectedEffort])}
                                 </span>
                                 <input
-                                  aria-label="Local model thinking level"
+                                  aria-label={t("Local model thinking level")}
                                   type="range"
                                   min="0"
                                   max={guideAllowedLevels.length - 1}
@@ -3190,15 +3332,18 @@ export function AgentBackendSettings({
                             (item) => item.id === guideApiProvider,
                           )?.name
                         }{" "}
-                        · {guideApiKey.trim() ? "New API key" : "Saved API key"}{" "}
-                        · Automatic model
+                        ·{" "}
+                        {guideApiKey.trim()
+                          ? t("New API key")
+                          : t("Saved API key")}{" "}
+                        {t("· Automatic model")}
                       </p>
                     )}
                   </>
                 )}
                 {error && (
                   <p className="agent-backend__error" role="alert">
-                    {error}
+                    {agentStatus(t, error)}
                   </p>
                 )}
               </div>
@@ -3209,7 +3354,7 @@ export function AgentBackendSettings({
                     type="button"
                     onClick={() => setGuideOpen(false)}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
                   <span />
                   {guideStep > 0 && (
@@ -3218,7 +3363,7 @@ export function AgentBackendSettings({
                       type="button"
                       onClick={() => setGuideStep((step) => step - 1)}
                     >
-                      <Icon name="back" size={16} /> Back
+                      <Icon name="back" size={16} /> {t("Back")}
                     </button>
                   )}
                   {guideStep < 2 ? (
@@ -3236,7 +3381,7 @@ export function AgentBackendSettings({
                       }
                       onClick={nextGuide}
                     >
-                      Next <Icon name="forward" size={16} />
+                      {t("Next")} <Icon name="forward" size={16} />
                     </button>
                   ) : (
                     <button
@@ -3245,7 +3390,7 @@ export function AgentBackendSettings({
                       disabled={busy || guideLocalState === "downloading"}
                       onClick={() => void applyGuide()}
                     >
-                      {busy ? "Applying…" : "Apply recommendation"}
+                      {busy ? t("Applying…") : t("Apply recommendation")}
                     </button>
                   )}
                 </footer>

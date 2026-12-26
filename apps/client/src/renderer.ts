@@ -1,5 +1,24 @@
+import { t, language, setLanguage } from "./i18n.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
 import type { ClientState, WarpScreen } from "./types.js";
+setLanguage([window.streamerClient.language]);
+document.documentElement.lang = language();
+
+// Translate the static chooser before attaching handlers or inserting any
+// server-provided names, addresses or other user data.
+const texts = document.createTreeWalker(document, NodeFilter.SHOW_TEXT);
+for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+  const text = node.nodeValue?.trim().replace(/\s+/g, " ");
+  if (text)
+    node.nodeValue = node.nodeValue!.replace(node.nodeValue!.trim(), () =>
+      t(text),
+    );
+}
+document
+  .querySelectorAll("[aria-label]")
+  .forEach((node) =>
+    node.setAttribute("aria-label", t(node.getAttribute("aria-label")!)),
+  );
 const element = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
@@ -31,20 +50,25 @@ let lastChoice: { address: string; expectedServerId?: string } | undefined;
 let connecting = false;
 const error = (reason: unknown) => {
   element("connection-notice").hidden = false;
-  element("notice-title").replaceChildren(icon("blocked"), "Could not connect");
+  element("notice-title").replaceChildren(
+    icon("blocked"),
+    t("Could not connect"),
+  );
   element("retry-choice").hidden = !lastChoice;
   const edit = element("edit-choice");
   edit.hidden = !lastChoice;
   edit.textContent = /^\d{6}$/.test(lastChoice?.address ?? "")
-    ? "Edit code"
-    : "Edit address";
+    ? t("Edit code")
+    : t("Edit address");
   element("notice-detail").textContent =
     reason instanceof Error
-      ? reason.message.replace(
-          /^Error invoking remote method '[^']+': (?:[\w.]+Error: |Error: )?/,
-          "",
+      ? t(
+          reason.message.replace(
+            /^Error invoking remote method '[^']+': (?:[\w.]+Error: |Error: )?/,
+            "",
+          ),
         )
-      : "The server could not be opened.";
+      : t("The server could not be opened.");
   element("connection-notice").scrollIntoView({ block: "nearest" });
   if (lastChoice) element("retry-choice").focus();
 };
@@ -84,7 +108,7 @@ function showState(state: ClientState) {
   )
     settings.open = false;
   selected = state.selected;
-  element("selected-mode").textContent = state.warp ? "WARP" : "Direct";
+  element("selected-mode").textContent = state.warp ? "WARP" : t("Direct");
   settings.hidden = !selected?.url.startsWith("https://");
   if (!settings.open) {
     useWarp.checked = !!state.warp;
@@ -92,7 +116,7 @@ function showState(state: ClientState) {
     autoConnect.checked = state.warp?.autoConnect ?? true;
     updateSettings();
   }
-  element("client-id").textContent = `This client: ${state.clientId}`;
+  element("client-id").textContent = t("This client: {0}", state.clientId);
   element("selected").hidden = !selected;
   element("selected-name").textContent = selected
     ? `${selected.name} — ${selected.url}`
@@ -107,10 +131,11 @@ async function connect(address: string, expectedServerId?: string) {
   element("edit-choice").hidden = true;
   element("notice-title").replaceChildren(
     icon("checking"),
-    "Connecting to your home server…",
+    t("Connecting to your home server…"),
   );
-  element("notice-detail").textContent =
-    "Checking the server address and identity.";
+  element("notice-detail").textContent = t(
+    "Checking the server address and identity.",
+  );
   element<HTMLButtonElement>("connect").disabled = true;
   element<HTMLButtonElement>("connect-code").disabled = true;
   element("connection-notice").scrollIntoView({ block: "nearest" });
@@ -148,7 +173,7 @@ function answer(choice?: number) {
     !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team)
   ) {
     warpTeam.setCustomValidity(
-      "Enter the short organization name, for example my-team.",
+      t("Enter the short organization name, for example my-team."),
     );
     warpTeam.reportValidity();
     return;
@@ -188,8 +213,8 @@ window.streamerClient.onWarp((view) => {
   });
   if (previous?.id === view.id) return;
   element("warp-cancel").textContent = view.live
-    ? "Back to player"
-    : "Back to servers";
+    ? t("Back to player")
+    : t("Back to servers");
   element("warp-server").textContent = view.server;
   element("warp-entry").hidden = !view.enterTeam;
   if (view.enterTeam) {
@@ -262,26 +287,28 @@ window.streamerClient.onRecovery((status) => {
   element("recovery-title").replaceChildren(
     icon(status.state),
     status.state === "access"
-      ? "Remote access needs attention"
+      ? t("Remote access needs attention")
       : status.state === "blocked"
-        ? "Could not verify the server"
-        : "Reconnecting to your home server",
+        ? t("Could not verify the server")
+        : t("Reconnecting to your home server"),
   );
   element("recovery-server").textContent = status.server;
   element("recovery-detail").textContent =
     status.state === "access"
-      ? "Check your access to this server. StreamerAI will keep checking."
+      ? t("Check your access to this server. StreamerAI will keep checking.")
       : status.state === "blocked"
-        ? (status.detail ?? "Verify the saved server address.")
+        ? (status.detail ?? t("Verify the saved server address."))
         : status.state === "checking"
-          ? `Checking the server (attempt ${status.attempt})…`
+          ? t("Checking the server (attempt {0})…", status.attempt)
           : status.detail
-            ? `${status.detail} StreamerAI will try again automatically.`
-            : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
+            ? t("{0} StreamerAI will try again automatically.", status.detail)
+            : t(
+                "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.",
+              );
   retryNow.disabled = status.state === "checking";
   retryNow.replaceChildren(
     icon("retry"),
-    retryNow.disabled ? "Checking…" : "Retry now",
+    retryNow.disabled ? t("Checking…") : t("Retry now"),
   );
   if (opening && !screen) (retryNow.disabled ? chooseServer : retryNow).focus();
 });
@@ -314,13 +341,15 @@ element("retry-choice").addEventListener("click", () => {
 async function discover() {
   discoveryStarted = true;
   element<HTMLButtonElement>("refresh").disabled = true;
-  element("discovery-status").textContent = "Looking for your server…";
+  element("discovery-status").textContent = t("Looking for your server…");
   element("servers").replaceChildren();
   try {
     const servers = await window.streamerClient.discover();
     element("discovery-status").textContent = servers.length
-      ? "Choose your home server to connect."
-      : "No servers found. Check that you’re on the same network and discovery is on.";
+      ? t("Choose your home server to connect.")
+      : t(
+          "No servers found. Check that you’re on the same network and discovery is on.",
+        );
     for (const server of servers) {
       const button = document.createElement("button");
       button.type = "button";
@@ -337,8 +366,9 @@ async function discover() {
       element("servers").append(button);
     }
   } catch {
-    element("discovery-status").textContent =
-      "Discovery is unavailable. Use a server code or enter an address.";
+    element("discovery-status").textContent = t(
+      "Discovery is unavailable. Use a server code or enter an address.",
+    );
   } finally {
     element<HTMLButtonElement>("refresh").disabled = false;
   }

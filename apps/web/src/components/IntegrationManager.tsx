@@ -1,3 +1,5 @@
+import { agentStatus } from "./agent-status";
+import { translate, useTranslation } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -41,11 +43,14 @@ function ServicePublisher({
 }: {
   service?: BundledService | PluginOffer;
 }) {
+  const t = useTranslation();
   if (!service) return null;
   return (
     <span className="service-publisher">
-      {publisherName(service)}
-      {"preinstalled" in service && service.preinstalled && " · Preinstalled"}
+      {t(publisherName(service))}
+      {"preinstalled" in service &&
+        service.preinstalled &&
+        " · " + t("Preinstalled")}
     </span>
   );
 }
@@ -101,6 +106,7 @@ const groups: {
 ];
 
 const coreIntegration = (
+  t: typeof translate,
   id: "tmdb" | "webshare",
   configured: boolean,
 ): IntegrationCatalogItem => ({
@@ -108,8 +114,8 @@ const coreIntegration = (
   name: id === "tmdb" ? "TMDB" : "Webshare",
   description:
     id === "tmdb"
-      ? "Movie and series details, artwork and ratings."
-      : "Find and play media from your Webshare account.",
+      ? t("Movie and series details, artwork and ratings.")
+      : t("Find and play media from your Webshare account."),
   category: id === "tmdb" ? "metadata" : "media",
   planned: false,
   selected: false,
@@ -120,34 +126,51 @@ const coreIntegration = (
 function connectionError(id: string, code: string): string {
   if (id === "tmdb") {
     const messages: Record<string, string> = {
-      CREDENTIAL_REQUIRED: "Paste your TMDB Read Access Token first.",
-      CREDENTIAL_REJECTED:
+      CREDENTIAL_REQUIRED: translate(
+        "Paste your TMDB Read Access Token first.",
+      ),
+      CREDENTIAL_REJECTED: translate(
         "TMDB did not accept this token. Copy the Read Access Token and try again.",
-      RATE_LIMITED: "TMDB is receiving too many requests. Try again shortly.",
-      TIMEOUT: "TMDB did not respond in time. Your token was not saved.",
-      INVALID_RESPONSE: "TMDB returned an unexpected response.",
-      PROVIDER_UNAVAILABLE: "TMDB is unavailable right now.",
-      SECURE_STORAGE_UNAVAILABLE:
+      ),
+      RATE_LIMITED: translate(
+        "TMDB is receiving too many requests. Try again shortly.",
+      ),
+      TIMEOUT: translate(
+        "TMDB did not respond in time. Your token was not saved.",
+      ),
+      INVALID_RESPONSE: translate("TMDB returned an unexpected response."),
+      PROVIDER_UNAVAILABLE: translate("TMDB is unavailable right now."),
+      SECURE_STORAGE_UNAVAILABLE: translate(
         "The token was verified but the home server could not store it securely.",
+      ),
     };
     return (
-      messages[code] ?? "TMDB could not be connected. Your token was not saved."
+      messages[code] ??
+      translate("TMDB could not be connected. Your token was not saved.")
     );
   }
   if (id === "opensubtitles")
     return code === "CREDENTIAL_REJECTED"
-      ? "OpenSubtitles rejected the API key. Check your consumer key and try again."
+      ? translate(
+          "OpenSubtitles rejected the API key. Check your consumer key and try again.",
+        )
       : code === "RATE_LIMITED"
-        ? "OpenSubtitles request limit reached. Try again later."
-        : "Could not verify the OpenSubtitles API key.";
+        ? translate("OpenSubtitles request limit reached. Try again later.")
+        : translate("Could not verify the OpenSubtitles API key.");
   const name = id === "hellspy" ? "Hellspy" : "Webshare";
   return code === "CREDENTIAL_REJECTED"
-    ? `${name} did not accept these credentials. Check them and try again.`
+    ? translate(
+        "{0} did not accept these credentials. Check them and try again.",
+        name,
+      )
     : code === "TIMEOUT"
-      ? `${name} did not respond in time. Nothing was saved.`
+      ? translate("{0} did not respond in time. Nothing was saved.", name)
       : code === "RATE_LIMITED"
-        ? `${name} is receiving too many requests. Try again shortly.`
-        : `${name} could not be connected. Nothing was saved.`;
+        ? translate(
+            "{0} is receiving too many requests. Try again shortly.",
+            name,
+          )
+        : translate("{0} could not be connected. Nothing was saved.", name);
 }
 
 type LoginId =
@@ -228,6 +251,7 @@ function AgentConnectionForm({
   error: string;
   submitLabel: string;
 }) {
+  const t = useTranslation();
   return (
     <form
       className="integration-agent-form"
@@ -236,9 +260,11 @@ function AgentConnectionForm({
         onSubmit();
       }}
     >
-      <p>Connect to an Ollama API on this device or your private network.</p>
+      <p>
+        {t("Connect to an Ollama API on this device or your private network.")}
+      </p>
       <label className="field">
-        <span>Local API address</span>
+        <span>{t("Local API address")}</span>
         <input
           type="text"
           value={baseUrl}
@@ -249,7 +275,7 @@ function AgentConnectionForm({
         />
       </label>
       <label className="field">
-        <span>Model name</span>
+        <span>{t("Model name")}</span>
         <input
           type="text"
           value={model}
@@ -260,12 +286,13 @@ function AgentConnectionForm({
         />
       </label>
       <p className="integration-block__hint">
-        We’ll check what the model can do. To use it as your agent, choose
-        Ollama above.
+        {t(
+          "We’ll check what the model can do. To use it as your agent, choose Ollama above.",
+        )}
       </p>
       {error && (
         <p className="integration-agent-form__error" role="alert">
-          {error}
+          {agentStatus(t, error)}
         </p>
       )}
       <button
@@ -274,7 +301,7 @@ function AgentConnectionForm({
         disabled={busy}
       >
         <TargetIcon />
-        {busy ? "Verifying…" : submitLabel}
+        {busy ? t("Verifying…") : submitLabel}
       </button>
     </form>
   );
@@ -361,13 +388,14 @@ export function IntegrationManager({
   discoveryRevision = 0,
   discoveredAgentIds = null,
 }: IntegrationManagerProps) {
+  const t = useTranslation();
   const { showToast } = useToasts();
   const [integrations, setItems] = useState<IntegrationCatalogItem[]>(() =>
     api.getPlugins
       ? []
       : [
-          coreIntegration("tmdb", initialTmdbState === "connected"),
-          coreIntegration("webshare", initialWebshareState === "connected"),
+          coreIntegration(t, "tmdb", initialTmdbState === "connected"),
+          coreIntegration(t, "webshare", initialWebshareState === "connected"),
         ],
   );
   const bundledById = new Map(bundled?.map((service) => [service.id, service]));
@@ -488,7 +516,9 @@ export function IntegrationManager({
       .catch(() => {
         if (active) {
           setOrderMessage(
-            "We couldn’t load your service order. Reopen Administration → Services to try again.",
+            t(
+              "We couldn’t load your service order. Reopen Administration → Services to try again.",
+            ),
           );
           setOrderError(true);
         }
@@ -496,7 +526,7 @@ export function IntegrationManager({
     return () => {
       active = false;
     };
-  }, [api, profileId, installedVersion]);
+  }, [t, api, profileId, installedVersion]);
 
   useEffect(() => {
     let active = true;
@@ -530,7 +560,14 @@ export function IntegrationManager({
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("streamer:household-changed", onFocus);
     };
-  }, [api, discoveryRevision, profileId, installedVersion, connectionRevision]);
+  }, [
+    api,
+    discoveryRevision,
+    profileId,
+    installedVersion,
+    connectionRevision,
+    t,
+  ]);
 
   useEffect(() => {
     if (category === "agents" || !api.getAccount) return;
@@ -576,7 +613,7 @@ export function IntegrationManager({
           if (active) {
             setProfileSync(null);
             setProfileSyncError(
-              "Could not load profile synchronization settings.",
+              t("Could not load profile synchronization settings."),
             );
           }
         });
@@ -588,6 +625,7 @@ export function IntegrationManager({
       window.removeEventListener("focus", refresh);
     };
   }, [
+    t,
     api,
     context,
     profileId,
@@ -648,7 +686,7 @@ export function IntegrationManager({
     setRequireDirectPlay(nextDirectPlay);
     setSavingOrder(true);
     setOrderError(false);
-    setOrderMessage("Saving source preference…");
+    setOrderMessage(t("Saving source preference…"));
     try {
       const result = await api.saveMediaSourcePreferences(
         {
@@ -664,7 +702,7 @@ export function IntegrationManager({
       setRequireSeeking(result.requireSeeking);
       setRequireDirectPlay(result.requireDirectPlay);
       setOrderMessage("");
-      showToast("Source preference saved.", "success");
+      showToast(t("Source preference saved."), "success");
       onConnectionChange?.("source-priority", true);
     } catch {
       setSourceOrder(previousOrder);
@@ -673,7 +711,9 @@ export function IntegrationManager({
       setRequireDirectPlay(previousDirectPlay);
       setOrderError(true);
       setOrderMessage(
-        "We couldn’t save your source preferences. Your previous choices still apply.",
+        t(
+          "We couldn’t save your source preferences. Your previous choices still apply.",
+        ),
       );
     } finally {
       setSavingOrder(false);
@@ -766,7 +806,7 @@ export function IntegrationManager({
   const configureAgent = async (forUpdate = false) => {
     if (forUpdate && (!agentFormBaseUrl.trim() || !agentFormModel.trim()))
       throw new UpdateSaveError(
-        "Enter the local agent’s address and model before updating.",
+        t("Enter the local agent’s address and model before updating."),
       );
     setWorkingId("ollama");
     setAgentFormError("");
@@ -778,11 +818,15 @@ export function IntegrationManager({
       });
       if (!result.ok) {
         setAgentFormError(
-          result.message || "The local agent could not be verified.",
+          result.message
+            ? agentStatus(t, result.message)
+            : t("The local agent could not be verified."),
         );
         if (forUpdate)
           throw new UpdateSaveError(
-            "We couldn’t save the local agent connection. Check the address and model, then try again.",
+            t(
+              "We couldn’t save the local agent connection. Check the address and model, then try again.",
+            ),
           );
         return;
       }
@@ -800,7 +844,7 @@ export function IntegrationManager({
       setExpandedId(null);
       setManualOpen(false);
       setPicker(null);
-      showToast("Local agent verified and connected.", "success");
+      showToast(t("Local agent verified and connected."), "success");
     } catch (reason) {
       setAgentFormError(safeErrorMessage(reason));
       if (forUpdate) throw reason;
@@ -847,13 +891,13 @@ export function IntegrationManager({
         id,
         text:
           id === "opensubtitles"
-            ? "Paste your OpenSubtitles API key first."
-            : "Paste your TMDB Read Access Token first.",
+            ? t("Paste your OpenSubtitles API key first.")
+            : t("Paste your TMDB Read Access Token first."),
         error: true,
       });
       if (forUpdate)
         throw new UpdateSaveError(
-          "Enter the service key or close its setup before updating.",
+          t("Enter the service key or close its setup before updating."),
         );
       return;
     }
@@ -862,13 +906,15 @@ export function IntegrationManager({
         id,
         text:
           id === "hellspy"
-            ? "Enter your Hellspy email and password first."
-            : "Enter your Webshare username and password first.",
+            ? t("Enter your Hellspy email and password first.")
+            : t("Enter your Webshare username and password first."),
         error: true,
       });
       if (forUpdate)
         throw new UpdateSaveError(
-          "Enter the username and password for this service or close its setup before updating.",
+          t(
+            "Enter the username and password for this service or close its setup before updating.",
+          ),
         );
       return;
     }
@@ -903,7 +949,9 @@ export function IntegrationManager({
         });
         if (forUpdate)
           throw new UpdateSaveError(
-            "The service didn’t recognise those sign-in details. Check them and try again.",
+            t(
+              "The service didn’t recognise those sign-in details. Check them and try again.",
+            ),
           );
         return;
       }
@@ -924,10 +972,14 @@ export function IntegrationManager({
       setExpandedId(null);
       showToast(
         result.persistence === "memory"
-          ? "Connection verified for this development session."
+          ? t("Connection verified for this development session.")
           : !needsToken
-            ? "Connected. The session token is stored in the encrypted local vault."
-            : "Connection verified. Your token is stored securely by the home server.",
+            ? t(
+                "Connected. The session token is stored in the encrypted local vault.",
+              )
+            : t(
+                "Connection verified. Your token is stored securely by the home server.",
+              ),
         "success",
       );
       onConnectionChange?.(id, true);
@@ -969,13 +1021,22 @@ export function IntegrationManager({
       else if (settings)
         setExpandedId((current) => (current === id ? null : current));
       const checked = checkedAt
-        ? " Checked " + new Date(checkedAt).toLocaleString() + "."
+        ? " " +
+          t("Checked") +
+          " " +
+          new Date(checkedAt).toLocaleString(t.locale) +
+          "."
         : "";
       setMessage({
         id,
         text: configured
-          ? `Found ${fileCount} ${fileCount === 1 ? "file" : "files"}.${checked}`
-          : "Enter the connection settings to reconnect this storage.",
+          ? t(
+              "Found {0} {1}.{2}",
+              fileCount,
+              t.unit(fileCount, "file"),
+              checked,
+            )
+          : t("Enter the connection settings to reconnect this storage."),
         error: !configured,
       });
       onConnectionChange?.(id, configured);
@@ -995,7 +1056,9 @@ export function IntegrationManager({
     async () => {
       if (workingId)
         throw new UpdateSaveError(
-          "We’re still saving a service connection. Give it a moment, then try again.",
+          t(
+            "We’re still saving a service connection. Give it a moment, then try again.",
+          ),
         );
       if (expandedId === "ollama") await configureAgent(true);
       else if (isLoginId(expandedId)) await connect(expandedId, true);
@@ -1091,15 +1154,17 @@ export function IntegrationManager({
             <section
               className="integration-group"
               key={group.id}
-              aria-label={group.title}
+              aria-label={t(group.title)}
             >
               {category !== "agents" && (
                 <div className="integration-group__heading">
-                  <h3>{group.title}</h3>
+                  <h3>{t(group.title)}</h3>
                   <p>
                     {group.id === "media" && context === "settings"
-                      ? "Drag services into the order you want to see them. Downloads appear with local files. Choose how StreamerAI recommends what to play."
-                      : group.description}
+                      ? t(
+                          "Drag services into the order you want to see them. Downloads appear with local files. Choose how StreamerAI recommends what to play.",
+                        )
+                      : t(group.description)}
                   </p>
                   {group.id === "media" && context === "settings" && (
                     <fieldset
@@ -1107,14 +1172,16 @@ export function IntegrationManager({
                       disabled={!orderReady || savingOrder}
                     >
                       <legend>
-                        Recommended source
-                        <InfoTip label="About recommended source">
-                          <strong>Auto</strong> compares all services using your
-                          preferred audio language, how closely the title
-                          matches, the file rating and your screen resolution.{" "}
-                          <strong>By Order</strong> looks at your preferred
-                          services first, then compares matches. Both options
-                          keep the list in the order you set below.
+                        {t("Recommended source")}
+                        <InfoTip label={t("About recommended source")}>
+                          <strong>{t("Auto")}</strong>{" "}
+                          {t(
+                            "compares all services using your preferred audio language, how closely the title matches, the file rating and your screen resolution.",
+                          )}{" "}
+                          <strong>{t("By Order")}</strong>{" "}
+                          {t(
+                            "looks at your preferred services first, then compares matches. Both options keep the list in the order you set below.",
+                          )}
                         </InfoTip>
                       </legend>
                       <label>
@@ -1127,7 +1194,7 @@ export function IntegrationManager({
                             void saveSourcePreferences(orderedIds, "auto")
                           }
                         />
-                        Auto
+                        {t("Auto")}
                       </label>
                       <label>
                         <input
@@ -1139,7 +1206,7 @@ export function IntegrationManager({
                             void saveSourcePreferences(orderedIds, "by-order")
                           }
                         />
-                        By Order
+                        {t("By Order")}
                       </label>
                     </fieldset>
                   )}
@@ -1148,11 +1215,11 @@ export function IntegrationManager({
                       className="source-capability-filters"
                       disabled={!orderReady || savingOrder}
                     >
-                      <legend>Required playback features</legend>
+                      <legend>{t("Required playback features")}</legend>
                       <label>
                         <input
                           type="checkbox"
-                          aria-label="Only videos I can skip through"
+                          aria-label={t("Only videos I can skip through")}
                           checked={requireSeeking}
                           onChange={(event) =>
                             void saveSourcePreferences(
@@ -1163,18 +1230,18 @@ export function IntegrationManager({
                           }
                         />
                         <span>
-                          Only videos I can skip through{" "}
-                          <InfoTip label="About skipping through videos">
-                            Show a source only if we know you can jump to
-                            another point in the video. This hides untested
-                            sources too.
+                          {t("Only videos I can skip through")}{" "}
+                          <InfoTip label={t("About skipping through videos")}>
+                            {t(
+                              "Show a source only if we know you can jump to another point in the video. This hides untested sources too.",
+                            )}
                           </InfoTip>
                         </span>
                       </label>
                       <label>
                         <input
                           type="checkbox"
-                          aria-label="Only videos that play directly"
+                          aria-label={t("Only videos that play directly")}
                           checked={requireDirectPlay}
                           onChange={(event) =>
                             void saveSourcePreferences(
@@ -1186,11 +1253,11 @@ export function IntegrationManager({
                           }
                         />
                         <span>
-                          Only videos that play directly{" "}
-                          <InfoTip label="About direct play">
-                            Show a source only if we know it supports playback
-                            without converting the video. This hides untested
-                            sources too.
+                          {t("Only videos that play directly")}{" "}
+                          <InfoTip label={t("About direct play")}>
+                            {t(
+                              "Show a source only if we know it supports playback without converting the video. This hides untested sources too.",
+                            )}
                           </InfoTip>
                         </span>
                       </label>
@@ -1223,8 +1290,8 @@ export function IntegrationManager({
                     <span aria-hidden="true">
                       <Icon name="plus" size={23} />
                     </span>
-                    <strong>{group.emptyLabel}</strong>
-                    <small>View available services</small>
+                    <strong>{t(group.emptyLabel)}</strong>
+                    <small>{t("View available services")}</small>
                   </button>
                 )}
                 {groupItems.map((item, itemIndex) => {
@@ -1276,8 +1343,13 @@ export function IntegrationManager({
                                 <button
                                   type="button"
                                   className="source-priority-grip"
-                                  aria-label={`Drag ${item.name} to reorder`}
-                                  title="Drag to reorder, or use the arrow keys"
+                                  aria-label={t(
+                                    "Drag {0} to reorder",
+                                    item.name,
+                                  )}
+                                  title={t(
+                                    "Drag to reorder, or use the arrow keys",
+                                  )}
                                   disabled={!orderReady || savingOrder}
                                   draggable={orderReady && !savingOrder}
                                   onDragStart={(event) => {
@@ -1331,14 +1403,14 @@ export function IntegrationManager({
                                 </button>
                                 <span
                                   className="source-priority-number"
-                                  aria-label={`Priority ${itemIndex + 1}`}
+                                  aria-label={t("Priority {0}", itemIndex + 1)}
                                 >
                                   {itemIndex + 1}
                                 </span>
                                 <div className="source-priority-arrows">
                                   <button
                                     type="button"
-                                    aria-label={`Move ${item.name} up`}
+                                    aria-label={t("Move {0} up", item.name)}
                                     disabled={
                                       !orderReady ||
                                       savingOrder ||
@@ -1355,7 +1427,7 @@ export function IntegrationManager({
                                   </button>
                                   <button
                                     type="button"
-                                    aria-label={`Move ${item.name} down`}
+                                    aria-label={t("Move {0} down", item.name)}
                                     disabled={
                                       !orderReady ||
                                       savingOrder ||
@@ -1379,7 +1451,7 @@ export function IntegrationManager({
                           <div>
                             <h4>
                               {item.id === "ollama"
-                                ? agentModel || "Loading model…"
+                                ? agentModel || t("Loading model…")
                                 : item.name}
                             </h4>
                             <span
@@ -1399,24 +1471,24 @@ export function IntegrationManager({
                               }
                             >
                               {item.disabled
-                                ? "Inactive · Connection saved"
+                                ? t("Inactive · Connection saved")
                                 : item.id === "cloudflare-sync" &&
                                     profileSync?.paused
-                                  ? "Paused for this profile"
+                                  ? t("Paused for this profile")
                                   : item.id === "cloudflare-sync" &&
                                       item.status === "unavailable"
-                                    ? "Sync issue"
+                                    ? t("Sync issue")
                                     : item.id === "cloudflare-sync" &&
                                         item.selected &&
                                         !item.configured
-                                      ? "Paused"
+                                      ? t("Paused")
                                       : item.configured
                                         ? item.id === "cloudflare-sync"
-                                          ? "Active"
-                                          : "Connected"
+                                          ? t("Active")
+                                          : t("Connected")
                                         : item.planned
-                                          ? "Planned"
-                                          : "Ready to connect"}
+                                          ? t("Planned")
+                                          : t("Ready to connect")}
                             </span>
                             <ServicePublisher
                               service={
@@ -1436,13 +1508,13 @@ export function IntegrationManager({
                                 className={`integration-block__sync-toggle${profileSyncBusy ? " is-busy" : ""}`}
                                 title={
                                   profileSync?.paused
-                                    ? "Resume sync"
-                                    : "Pause sync"
+                                    ? t("Resume sync")
+                                    : t("Pause sync")
                                 }
                                 aria-label={
                                   profileSync?.paused
-                                    ? "Resume sync"
-                                    : "Pause sync"
+                                    ? t("Resume sync")
+                                    : t("Pause sync")
                                 }
                                 aria-pressed={profileSync?.paused ?? false}
                                 aria-busy={profileSyncBusy}
@@ -1484,7 +1556,7 @@ export function IntegrationManager({
                             <button
                               type="button"
                               className="integration-block__settings"
-                              aria-label="Agent settings"
+                              aria-label={t("Agent settings")}
                               aria-expanded={expandedId === "ollama"}
                               onClick={openAgentSettings}
                               disabled={busy}
@@ -1499,7 +1571,9 @@ export function IntegrationManager({
                               disabled={checkingAgent}
                             >
                               <TargetIcon />
-                              {checkingAgent ? "Checking…" : "Check agent"}
+                              {checkingAgent
+                                ? t("Checking…")
+                                : t("Check agent")}
                             </button>
                           )}
                           {!item.planned && !item.disabled && supported && (
@@ -1512,10 +1586,10 @@ export function IntegrationManager({
                                 kind={item.configured ? "settings" : "connect"}
                               />
                               {marketplace && accounts?.has(item.id)
-                                ? "Connection settings"
+                                ? t("Connection settings")
                                 : item.configured
-                                  ? "Settings"
-                                  : "Connect"}
+                                  ? t("Settings")
+                                  : t("Connect")}
                             </button>
                           )}
                           {networkId && item.configured && !item.disabled && (
@@ -1525,7 +1599,7 @@ export function IntegrationManager({
                               onClick={() => void checkStorage(networkId)}
                             >
                               <TargetIcon />
-                              {busy ? "Checking…" : "Recheck"}
+                              {busy ? t("Checking…") : t("Recheck")}
                             </button>
                           )}
                           {(!marketplace ||
@@ -1549,7 +1623,9 @@ export function IntegrationManager({
                                     item.configured ? "disconnect" : "remove"
                                   }
                                 />
-                                {item.configured ? "Disconnect" : "Remove"}
+                                {item.configured
+                                  ? t("Disconnect")
+                                  : t("Remove")}
                               </button>
                             )}
                         </div>
@@ -1557,12 +1633,14 @@ export function IntegrationManager({
                       <p>{item.description}</p>
                       {item.id === "ollama" && agentCheck && (
                         <p className="integration-block__hint" role="status">
-                          {agentCheck}
+                          {agentStatus(t, agentCheck)}
                         </p>
                       )}
                       {item.planned && (
                         <p className="integration-block__hint">
-                          Saved for later. This service can’t connect yet.
+                          {t(
+                            "Saved for later. This service can’t connect yet.",
+                          )}
                         </p>
                       )}
                       {item.id === "cloudflare-sync" && (
@@ -1570,21 +1648,31 @@ export function IntegrationManager({
                           <p className="integration-block__hint">
                             {accountOverview?.sync?.error ===
                             "CLOUD_ACCOUNT_MERGE_CONFLICT"
-                              ? "The merged account is already connected to another local account on this installation. Sign out, sign in to the surviving account and sync to access its profiles."
+                              ? t(
+                                  "The merged account is already connected to another local account on this installation. Sign out, sign in to the surviving account and sync to access its profiles.",
+                                )
                               : item.status === "unavailable"
-                                ? "Sync needs attention. Your changes are safe on this home server."
+                                ? t(
+                                    "Sync needs attention. Your changes are safe on this home server.",
+                                  )
                                 : item.selected && !item.configured
-                                  ? "Sync is paused. You can turn it back on in Account settings."
+                                  ? t(
+                                      "Sync is paused. You can turn it back on in Account settings.",
+                                    )
                                   : item.configured
-                                    ? "Profiles, library and watch progress synchronize with your StreamerAI account."
-                                    : "Sign in to a StreamerAI account to enable cloud synchronization."}
+                                    ? t(
+                                        "Profiles, library and watch progress synchronize with your StreamerAI account.",
+                                      )
+                                    : t(
+                                        "Sign in to a StreamerAI account to enable cloud synchronization.",
+                                      )}
                           </p>
                           {accountOverview?.sync?.lastSyncedAt && (
                             <p className="integration-block__hint">
-                              Last synchronized{" "}
+                              {t("Last synchronized")}{" "}
                               {new Date(
                                 accountOverview.sync.lastSyncedAt,
-                              ).toLocaleString()}
+                              ).toLocaleString(t.locale)}
                             </p>
                           )}
                           {accountOverview?.manageUrl && (
@@ -1593,14 +1681,15 @@ export function IntegrationManager({
                               target="_blank"
                               rel="noopener noreferrer"
                             >
-                              Manage account <Icon name="arrow" size={15} />
+                              {t("Manage account")}{" "}
+                              <Icon name="arrow" size={15} />
                             </a>
                           )}
                           {profileSync?.paused && (
                             <p className="integration-block__hint">
-                              While sync is paused, your changes stay on this
-                              server. When you resume, we’ll sync changes in
-                              both directions. Other profiles keep syncing.
+                              {t(
+                                "While sync is paused, your changes stay on this server. When you resume, we’ll sync changes in both directions. Other profiles keep syncing.",
+                              )}
                             </p>
                           )}
                           {profileSyncError && (
@@ -1616,8 +1705,12 @@ export function IntegrationManager({
                         item.id !== "cloudflare-sync" && (
                           <p className="integration-block__hint">
                             {item.configured
-                              ? "Open this service’s setup to manage its connection."
-                              : "This service needs a separate setup before you can manage it here."}
+                              ? t(
+                                  "Open this service’s setup to manage its connection.",
+                                )
+                              : t(
+                                  "This service needs a separate setup before you can manage it here.",
+                                )}
                           </p>
                         )}
                       {item.setup.documentationUrl && (
@@ -1626,29 +1719,36 @@ export function IntegrationManager({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Provider information <Icon name="arrow" size={15} />
+                          {t("Provider information")}{" "}
+                          <Icon name="arrow" size={15} />
                         </a>
                       )}
                       {confirmId === item.id && (
                         <div className="integration-block__confirm">
                           <p>
                             {networkId
-                              ? `Disconnect ${item.name} for all profiles on this account?`
-                              : `Disconnect ${item.name}? It will stop supplying new results.`}
+                              ? t(
+                                  "Disconnect {0} for all profiles on this account?",
+                                  item.name,
+                                )
+                              : t(
+                                  "Disconnect {0}? It will stop supplying new results.",
+                                  item.name,
+                                )}
                           </p>
                           <button
                             type="button"
                             onClick={() => setConfirmId(null)}
                             disabled={busy}
                           >
-                            Cancel
+                            {t("Cancel")}
                           </button>
                           <button
                             type="button"
                             onClick={() => void remove(item)}
                             disabled={busy}
                           >
-                            {busy ? "Disconnecting…" : "Disconnect now"}
+                            {busy ? t("Disconnecting…") : t("Disconnect now")}
                           </button>
                         </div>
                       )}
@@ -1690,7 +1790,7 @@ export function IntegrationManager({
                             onSubmit={() => void configureAgent()}
                             busy={busy}
                             error={agentFormError}
-                            submitLabel="Verify and save"
+                            submitLabel={t("Verify and save")}
                           />
                         </div>
                       )}
@@ -1720,8 +1820,8 @@ export function IntegrationManager({
                                 <label className="field token-field">
                                   <span>
                                     {item.id === "opensubtitles"
-                                      ? "OpenSubtitles API key"
-                                      : "TMDB Read Access Token"}
+                                      ? t("OpenSubtitles API key")
+                                      : t("TMDB Read Access Token")}
                                   </span>
                                   <span className="input-with-action">
                                     <input
@@ -1732,7 +1832,7 @@ export function IntegrationManager({
                                       onChange={(event) =>
                                         setToken(event.target.value)
                                       }
-                                      placeholder="Paste token"
+                                      placeholder={t("Paste token")}
                                     />
                                     <button
                                       type="button"
@@ -1740,27 +1840,29 @@ export function IntegrationManager({
                                         setShowToken((value) => !value)
                                       }
                                     >
-                                      {showToken ? "Hide" : "Show"}
+                                      {showToken ? t("Hide") : t("Show")}
                                     </button>
                                   </span>
                                 </label>
                                 <p className="integration-block__hint">
                                   {item.id === "opensubtitles" ? (
                                     <>
-                                      Use an{" "}
+                                      {t("Use an")}{" "}
                                       <a
                                         href="https://www.opensubtitles.com/en/consumers"
                                         target="_blank"
                                         rel="noreferrer"
                                       >
-                                        OpenSubtitles.com consumer key
+                                        {t("OpenSubtitles.com consumer key")}
                                       </a>
-                                      . Search shares the title, year or episode
-                                      and language. Downloads count against your
-                                      quota.
+                                      {t(
+                                        ". Search shares the title, year or episode and language. Downloads count against your quota.",
+                                      )}{" "}
                                     </>
                                   ) : (
-                                    "Get the API Read Access Token from your TMDB account settings."
+                                    t(
+                                      "Get the API Read Access Token from your TMDB account settings.",
+                                    )
                                   )}
                                 </p>
                                 <button
@@ -1776,20 +1878,23 @@ export function IntegrationManager({
                                   }
                                 >
                                   <ActionIcon kind="connect" />
-                                  {busy ? "Verifying…" : "Verify and connect"}
+                                  {busy
+                                    ? t("Verifying…")
+                                    : t("Verify and connect")}
                                 </button>
                               </>
                             ) : (
                               <>
                                 <p className="integration-block__hint">
-                                  We only use your password to request a session
-                                  token.
+                                  {t(
+                                    "We only use your password to request a session token.",
+                                  )}
                                 </p>
                                 <label className="field">
                                   <span>
                                     {item.id === "hellspy"
-                                      ? "Email"
-                                      : "Username or email"}
+                                      ? t("Email")
+                                      : t("Username or email")}
                                   </span>
                                   <input
                                     type={
@@ -1803,7 +1908,7 @@ export function IntegrationManager({
                                   />
                                 </label>
                                 <label className="field">
-                                  <span>Password</span>
+                                  <span>{t("Password")}</span>
                                   <span className="input-with-action">
                                     <input
                                       type={showPassword ? "text" : "password"}
@@ -1817,14 +1922,14 @@ export function IntegrationManager({
                                       type="button"
                                       aria-label={
                                         showPassword
-                                          ? `Hide ${item.name} password`
-                                          : `Show ${item.name} password`
+                                          ? t("Hide {0} password", item.name)
+                                          : t("Show {0} password", item.name)
                                       }
                                       onClick={() =>
                                         setShowPassword((value) => !value)
                                       }
                                     >
-                                      {showPassword ? "Hide" : "Show"}
+                                      {showPassword ? t("Hide") : t("Show")}
                                     </button>
                                   </span>
                                 </label>
@@ -1844,8 +1949,8 @@ export function IntegrationManager({
                                 >
                                   <ActionIcon kind="connect" />
                                   {busy
-                                    ? "Connecting…"
-                                    : `Connect ${item.name}`}
+                                    ? t("Connecting…")
+                                    : t("Connect {0}", item.name)}
                                 </button>
                               </>
                             )}
@@ -1864,8 +1969,9 @@ export function IntegrationManager({
                       )}
                       {memoryOnlyIds.includes(item.id) && (
                         <p className="integration-block__hint" role="status">
-                          Development mode: this credential is held in memory
-                          only.
+                          {t(
+                            "Development mode: this credential is held in memory only.",
+                          )}
                         </p>
                       )}
                       {marketplace?.actions(item.id)}
@@ -1880,7 +1986,8 @@ export function IntegrationManager({
                   className="integration-add-more"
                   onClick={() => marketplace.browse(group.id)}
                 >
-                  <span aria-hidden="true">+ </span>Add More
+                  <span aria-hidden="true">+ </span>
+                  {t("Add More")}
                 </button>
               )}
               {!marketplace &&
@@ -1896,19 +2003,23 @@ export function IntegrationManager({
                       )
                     }
                   >
-                    <Icon name="plus" size={16} /> Add more
+                    <Icon name="plus" size={16} /> {t("Add more")}
                   </button>
                 )}
               {picker === group.id && showPicker && (
                 <section
                   className="integration-picker"
                   id={"integration-picker-" + group.id}
-                  aria-label={group.title + " available integrations"}
+                  aria-label={
+                    t(group.title) + (" " + t("available integrations"))
+                  }
                 >
                   <div className="integration-picker__heading">
-                    <h3>Available {group.title.toLowerCase()}</h3>
+                    <h3>
+                      {t("Available")} {t(group.title).toLowerCase()}
+                    </h3>
                     <button type="button" onClick={() => setPicker(null)}>
-                      Close
+                      {t("Close")}
                     </button>
                   </div>
                   {pickerItems.length === 0 ? (
@@ -1920,8 +2031,10 @@ export function IntegrationManager({
                       }
                     >
                       {category === "agents"
-                        ? "Sorry, no more agents found."
-                        : "You’ve already added every service in this group."}
+                        ? t("Sorry, no more agents found.")
+                        : t(
+                            "You’ve already added every service in this group.",
+                          )}
                     </p>
                   ) : (
                     <div className="integration-picker__options">
@@ -1936,7 +2049,7 @@ export function IntegrationManager({
                           <span>
                             <strong>{item.name}</strong>
                             <small>
-                              {item.planned ? "Planned · " : ""}
+                              {item.planned ? t("Planned ·") + " " : ""}
                               <ServicePublisher
                                 service={
                                   accounts?.get(item.id) ??
@@ -1967,7 +2080,7 @@ export function IntegrationManager({
                           setAgentFormError("");
                         }}
                       >
-                        You can try to add your local agent manually
+                        {t("You can try to add your local agent manually")}
                       </button>
                       {manualOpen && (
                         <AgentConnectionForm
@@ -1978,7 +2091,7 @@ export function IntegrationManager({
                           onSubmit={() => void configureAgent()}
                           busy={workingId === "ollama"}
                           error={agentFormError}
-                          submitLabel="Verify and add agent"
+                          submitLabel={t("Verify and add agent")}
                         />
                       )}
                     </>

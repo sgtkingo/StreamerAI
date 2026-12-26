@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type {
   SourceFeedback,
@@ -32,6 +33,7 @@ export function useSourceFeedback(
   profileId: string,
   titleId: string,
 ) {
+  const t = useTranslation();
   const [state, setState] = useState<SourceFeedbackResponse>({
     enabled: false,
     items: [],
@@ -62,7 +64,9 @@ export function useSourceFeedback(
         .catch(() => {
           if (initial && revision.current === current)
             showToast(
-              "Could not load source feedback. Reopen the title to try again.",
+              t(
+                "Could not load source feedback. Reopen the title to try again.",
+              ),
               "error",
             );
         });
@@ -80,7 +84,7 @@ export function useSourceFeedback(
       document.removeEventListener("visibilitychange", refresh);
       revision.current = current + 1;
     };
-  }, [api, profileId, titleId, showToast]);
+  }, [t, api, profileId, titleId, showToast]);
   const votesFor = (source: TitleSource) =>
     state.items.filter(
       (item) =>
@@ -118,7 +122,7 @@ export function useSourceFeedback(
       <span
         className="source-feedback"
         role="group"
-        aria-label={`Correctness of ${source.releaseName}`}
+        aria-label={t("Correctness of {0}", source.releaseName)}
       >
         {(["up", "down"] as const).map((value) => {
           const votes = votesFor(source);
@@ -128,17 +132,24 @@ export function useSourceFeedback(
           const count = votes.filter((item) => item.vote === value).length;
           const label =
             value === "up"
-              ? "Correct title or episode"
-              : "Wrong title or episode";
+              ? t("Correct title or episode")
+              : t("Wrong title or episode");
           return (
             <button
               key={value}
               type="button"
               className={`source-feedback__vote${active ? ` is-${value}` : ""}`}
               aria-label={label}
-              aria-description={`${count} ${count === 1 ? "vote" : "votes"} across this account`}
+              aria-description={t(
+                "{0} {1} across this account",
+                count,
+                t.unit(count, "vote"),
+              )}
               aria-pressed={active}
-              title={`${label}. Shared across your account's profiles. Click again to clear.`}
+              title={t(
+                "{0}. Shared across your account's profiles. Click again to clear.",
+                label,
+              )}
               disabled={busy}
               onClick={() => void vote(source, active ? null : value)}
             >
@@ -162,6 +173,7 @@ export function SourceFeedbackSettings({
   api: StreamerApi;
   profileId: string;
 }) {
+  const t = useTranslation();
   const [enabled, setEnabled] = useState(true);
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -183,13 +195,15 @@ export function SourceFeedbackSettings({
       .catch(() => {
         if (revision.current === current)
           setError(
-            "Could not load source feedback settings. Reopen Administration → Services to try again.",
+            t(
+              "Could not load source feedback settings. Reopen Administration → Services to try again.",
+            ),
           );
       });
     return () => {
       revision.current = current + 1;
     };
-  }, [api, profileId]);
+  }, [t, api, profileId]);
   if (!api.getSourceFeedbackSettings) return null;
   const save = async (value: boolean) => {
     if (!api.saveSourceFeedbackSettings || busy || !ready) return;
@@ -210,21 +224,17 @@ export function SourceFeedbackSettings({
       <label>
         <input
           type="checkbox"
-          aria-label="Source correctness feedback"
+          aria-label={t("Source correctness feedback")}
           checked={enabled}
           disabled={!ready || busy}
           onChange={(event) => void save(event.target.checked)}
         />{" "}
         <span>
-          Source correctness feedback{" "}
-          <InfoTip label="About source correctness feedback">
-            Use small thumbs beside each file to confirm the correct title or
-            episode, or flag a wrong match. Each profile can vote once; counts
-            are shared across all profiles in your account and sync to your
-            cloud copy when account sync is enabled. They help prioritize
-            sources and build a record for future matching improvements. Turning
-            this off hides the thumbs and ignores these ratings for this
-            profile; saved account ratings are kept.
+          {t("Source correctness feedback")}{" "}
+          <InfoTip label={t("About source correctness feedback")}>
+            {t(
+              "Use small thumbs beside each file to confirm the correct title or episode, or flag a wrong match. Each profile can vote once; counts are shared across all profiles in your account and sync to your cloud copy when account sync is enabled. They help prioritize sources and build a record for future matching improvements. Turning this off hides the thumbs and ignores these ratings for this profile; saved account ratings are kept.",
+            )}
           </InfoTip>
         </span>
       </label>

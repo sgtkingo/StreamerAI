@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 export interface PairingRequest {
   requestId: string;
   code: string;
@@ -62,7 +63,7 @@ export function readPairingSession(
     if (!raw) return null;
     const value: unknown = JSON.parse(raw);
     if (!value || typeof value !== "object" || Array.isArray(value))
-      throw new Error("Invalid pairing session");
+      throw new Error(translate("Invalid pairing session"));
     const data = value as Partial<PairingSession>,
       request = data.request;
     const expiry =
@@ -96,7 +97,7 @@ export function readPairingSession(
         (typeof request.verificationUriComplete !== "string" ||
           request.verificationUriComplete.length > 2048))
     )
-      throw new Error("Invalid pairing session");
+      throw new Error(translate("Invalid pairing session"));
     return { serverId: data.serverId, name: data.name, request };
   } catch {
     clearPairingSession();

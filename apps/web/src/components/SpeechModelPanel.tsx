@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useState } from "react";
 import type { AgentDownload } from "@streamer-ai/contracts";
 import { AdminIcon, AdminStatus } from "./AdminUI";
@@ -74,6 +75,7 @@ function ModelDownload({
   model: Model;
   state: Extract<ModelState, { phase: "idle" | "failed" }>;
 }) {
+  const t = useTranslation();
   const [confirm, setConfirm] = useState(false);
   const bytes = state.downloads.reduce(
     (sum, item) => sum + (item.bytes ?? 0),
@@ -93,7 +95,10 @@ function ModelDownload({
             {model.readyIcon === "bolt" && <AdminIcon name="bolt" />}
             {model.model}
           </strong>
-          <p>One-time download · {downloadSize(bytes)} · All paired devices</p>
+          <p>
+            {t("One-time download ·")} {downloadSize(bytes)}{" "}
+            {t("· All paired devices")}
+          </p>
         </div>
         <button
           type="button"
@@ -101,13 +106,13 @@ function ModelDownload({
           onClick={() => setConfirm(true)}
         >
           <AdminIcon name={state.error ? "updates" : "download"} />
-          {state.error ? model.retry : model.action}
+          {state.error ? t(model.retry) : t(model.action)}
         </button>
       </div>
       {confirm && (
         <DownloadConfirmation
           downloads={state.downloads}
-          note={model.note}
+          note={t(model.note)}
           onDecision={(accepted) => {
             setConfirm(false);
             if (accepted) state.enable();
@@ -125,6 +130,7 @@ function ModelProgress({
   model: Model;
   state: Extract<ModelState, { phase: "transfer" }>;
 }) {
+  const t = useTranslation();
   const { received, total, speed, seconds } = state;
   const percent =
     received !== undefined && total > 0
@@ -139,7 +145,7 @@ function ModelProgress({
         </strong>
         {percent !== undefined && <strong>{Math.floor(percent)}%</strong>}
       </div>
-      <progress aria-label={model.progress} max={100} value={percent} />
+      <progress aria-label={t(model.progress)} max={100} value={percent} />
       {received !== undefined && (
         <div>
           <span>
@@ -149,24 +155,25 @@ function ModelProgress({
           {seconds != null && (
             <span>
               {seconds >= 60
-                ? `About ${Math.ceil(seconds / 60)} min left`
-                : `About ${Math.max(1, Math.ceil(seconds))} sec left`}
+                ? t("About {0} min left", Math.ceil(seconds / 60))
+                : t("About {0} sec left", Math.max(1, Math.ceil(seconds)))}
             </span>
           )}
         </div>
       )}
-      <p>You can leave this page while setup finishes.</p>
+      <p>{t("You can leave this page while setup finishes.")}</p>
     </div>
   );
 }
 
 function ModelBody({ model, state }: { model: Model; state: ModelState }) {
+  const t = useTranslation();
   switch (state.phase) {
     case "loading":
       return (
         <p className="speech-model__message" role="status">
           <AdminIcon name="loading" />
-          Checking server…
+          {t("Checking server…")}
         </p>
       );
     case "unavailable":
@@ -189,7 +196,7 @@ function ModelBody({ model, state }: { model: Model; state: ModelState }) {
             onClick={state.retry}
           >
             <AdminIcon name="updates" />
-            Try again
+            {t("Try again")}
           </button>
         </div>
       );
@@ -200,8 +207,10 @@ function ModelBody({ model, state }: { model: Model; state: ModelState }) {
         <div className="speech-model__ready" role="status">
           <AdminIcon name={model.readyIcon} />
           <div>
-            <strong>{model.model} is ready</strong>
-            <p>{model.instructions}</p>
+            <strong>
+              {model.model} {t("is ready")}
+            </strong>
+            <p>{t(model.instructions)}</p>
           </div>
         </div>
       );
@@ -220,6 +229,7 @@ export function SpeechModelPanel({
   kind: keyof typeof models;
   state: ModelState;
 }) {
+  const t = useTranslation();
   const model = models[kind];
   const [label, tone] = badges[state.phase];
   const Heading = kind === "search" ? "h2" : "h3";
@@ -233,14 +243,14 @@ export function SpeechModelPanel({
           <AdminIcon name={model.icon} />
         </span>
         <div className="admin-card-heading">
-          <Heading id={model.id}>{model.title}</Heading>
+          <Heading id={model.id}>{t(model.title)}</Heading>
           <AdminStatus tone={tone}>
             {state.phase === "transfer" && state.verifying
-              ? "Verifying"
-              : label}
+              ? t("Verifying")
+              : t(label)}
           </AdminStatus>
         </div>
-        <p>{model.description}</p>
+        <p>{t(model.description)}</p>
       </div>
       <div className="speech-model__body">
         <ModelBody model={model} state={state} />

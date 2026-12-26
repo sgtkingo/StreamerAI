@@ -1,3 +1,4 @@
+import { t, language, setLanguage } from "./i18n.js";
 import {
   app,
   BrowserWindow,
@@ -192,11 +193,11 @@ function showError(error: unknown) {
   }
   void dialog.showMessageBox({
     type: "error",
-    title: "StreamerAI connection",
+    title: t("StreamerAI connection"),
     message:
       error instanceof Error
-        ? error.message
-        : "The home server could not be opened.",
+        ? t(error.message)
+        : t("The home server could not be opened."),
   });
   showChooser();
 }
@@ -208,13 +209,14 @@ function showChooser() {
       minWidth: 420,
       minHeight: 520,
       backgroundColor: "#101011",
-      title: "StreamerAI — Choose home server",
+      title: t("StreamerAI — Choose home server"),
       icon: join(directory, "icon.png"),
       show: !smokeUrl,
       fullscreen: process.platform === "win32" || process.platform === "linux",
       webPreferences: {
         ...REMOTE_WEB_PREFERENCES,
         partition: "client-shell",
+        additionalArguments: ["--streamer-lang=" + language()],
         preload: join(directory, "preload.cjs"),
       },
     });
@@ -243,7 +245,7 @@ function trusted(event: IpcMainInvokeEvent) {
     event.sender !== chooser.webContents ||
     !isTrustedShellFrame(event.senderFrame, shellUrl)
   )
-    throw new Error("This operation is only available in server selection.");
+    throw new Error(t("This operation is only available in server selection."));
 }
 function connect(
   input: string,
@@ -252,7 +254,9 @@ function connect(
   live?: BrowserWindow,
 ): Promise<void> {
   if (connecting)
-    return Promise.reject(new Error("A server change is already in progress."));
+    return Promise.reject(
+      new Error(t("A server change is already in progress.")),
+    );
   connecting = openServer(input, expected, signal, live)
     .catch((error: unknown) => {
       throw connectionError(error);
@@ -303,7 +307,8 @@ function waitForRetry(current: NonNullable<typeof recovery>, error: unknown) {
         : kind === "identity"
           ? "blocked"
           : "waiting",
-    detail: error instanceof ServerConnectionError ? error.message : undefined,
+    detail:
+      error instanceof ServerConnectionError ? t(error.message) : undefined,
   };
   if (kind !== "identity") {
     const delay = retryDelay(current.status.attempt);
@@ -367,7 +372,7 @@ async function openServer(
   let warp: ClientState["warp"];
   if (parsed.requiresWarp) {
     if (settingUpWarp)
-      throw Error("Cloudflare One setup is already in progress.");
+      throw Error(t("Cloudflare One setup is already in progress."));
     settingUpWarp = true;
     let preferenceWrite = Promise.resolve();
     const panel = new WarpPanel(
@@ -406,9 +411,11 @@ async function openServer(
         ["win32", "linux"].includes(process.platform)
       ) {
         const answer = await panel.ask(
-          "Which organization do you use?",
-          "This invitation has no team name. Enter the name provided by the server owner, or set up Cloudflare One manually.",
-          ["Cancel", "Set up manually", "Use this team"],
+          t("Which organization do you use?"),
+          t(
+            "This invitation has no team name. Enter the name provided by the server owner, or set up Cloudflare One manually.",
+          ),
+          [t("Cancel"), t("Set up manually"), t("Use this team")],
           { phase: "signin", enterTeam: true },
         );
         if (answer === 0) return;
@@ -431,7 +438,7 @@ async function openServer(
                     "Cloudflare WARP.exe",
                   );
                   if (await shell.openPath(executable))
-                    throw Error("Client unavailable.");
+                    throw Error(t("Client unavailable."));
                 }
               : undefined,
           install: async () => {
@@ -443,7 +450,7 @@ async function openServer(
             );
             abort.throwIfAborted();
             if (await shell.openPath(file))
-              throw Error("Installer unavailable.");
+              throw Error(t("Installer unavailable."));
           },
           open: (url) => shell.openExternal(url),
           copy: (command) => clipboard.writeText(command),
@@ -535,7 +542,9 @@ async function openServer(
       event.preventDefault();
       if (mainFrame) {
         blockedRedirect = new ServerConnectionError(
-          "The server redirected to a different address. Verify its URL before reconnecting.",
+          t(
+            "The server redirected to a different address. Verify its URL before reconnecting.",
+          ),
           "identity",
         );
         recoverFromNavigation(blockedRedirect);
@@ -589,7 +598,8 @@ async function openServer(
       current.loadURL(parsed.invitation ? destination.href : announcement.url),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
-          () => reject(new Error("The home server took too long to respond.")),
+          () =>
+            reject(new Error(t("The home server took too long to respond."))),
           20_000,
         );
       }),
@@ -626,7 +636,7 @@ async function openServer(
 
 function navigationStatus(code: number) {
   return new ServerConnectionError(
-    `The home server could not open StreamerAI (HTTP ${code}).`,
+    t("The home server could not open StreamerAI (HTTP {0}).", code),
     code === 401 || code === 403 ? "access" : "unavailable",
   );
 }
@@ -634,6 +644,7 @@ function navigationStatus(code: number) {
 app
   .whenReady()
   .then(async () => {
+    setLanguage(app.getPreferredSystemLanguages());
     settingsFile = join(app.getPath("userData"), "client-settings.json");
     state = await loadClientState(settingsFile);
     await saveClientState(settingsFile, state);
@@ -666,12 +677,12 @@ app
         const answer = await dialog.showMessageBox(remote, {
           type: "question",
           title: "Cloudflare One",
-          message: "Use the team " + team + " in StreamerAI?",
-          detail:
-            "Share this team name with " +
-            origin +
-            " to fill in the invitation form. Review it before saving.",
-          buttons: ["Cancel", "Use team"],
+          message: t("Use the team {0} in StreamerAI?", team),
+          detail: t(
+            "Share this team name with {0} to fill in the invitation form. Review it before saving.",
+            origin,
+          ),
+          buttons: [t("Cancel"), t("Use team")],
           defaultId: 0,
           cancelId: 0,
         });
@@ -710,12 +721,19 @@ app
             type: "question",
             title: "Cloudflare One",
             message: install
-              ? "Download and open the Cloudflare One installer on this PC?"
-              : "Sign in to Cloudflare One for " + team + "?",
+              ? t("Download and open the Cloudflare One installer on this PC?")
+              : t("Sign in to Cloudflare One for {0}?", team),
             detail: install
-              ? "StreamerAI will download 69 MB from Cloudflare and verify the installer. Review the Windows setup prompt to continue."
-              : "Only continue if you recognize this organization. It can manage network traffic on this device. Complete sign-in in your browser.",
-            buttons: ["Cancel", install ? "Open installer" : "Start sign-in"],
+              ? t(
+                  "StreamerAI will download 69 MB from Cloudflare and verify the installer. Review the Windows setup prompt to continue.",
+                )
+              : t(
+                  "Only continue if you recognize this organization. It can manage network traffic on this device. Complete sign-in in your browser.",
+                ),
+            buttons: [
+              t("Cancel"),
+              install ? t("Open installer") : t("Start sign-in"),
+            ],
             defaultId: 0,
             cancelId: 0,
           });
@@ -749,19 +767,21 @@ app
         event.senderFrame.parent !== null ||
         !isServerNavigation(event.senderFrame.url, selectedUrl)
       )
-        return { error: "Location access is unavailable." };
+        return { error: t("Location access is unavailable.") };
       if (locationPending)
-        return { error: "A location request is already in progress." };
+        return { error: t("A location request is already in progress.") };
       locationPending = true;
       try {
         const answer = await dialog.showMessageBox(remote!, {
           type: "question",
-          title: "Device location",
-          message:
+          title: t("Device location"),
+          message: t(
             "Allow StreamerAI to use this device's approximate location?",
-          detail:
+          ),
+          detail: t(
             "The location is used for local weather and appearance settings.",
-          buttons: ["Allow", "Cancel"],
+          ),
+          buttons: [t("Allow"), t("Cancel")],
           defaultId: 0,
           cancelId: 1,
         });
@@ -772,7 +792,7 @@ app
           contents.isDestroyed() ||
           !isServerNavigation(contents.getURL(), selectedUrl)
         )
-          return { error: "Location access was cancelled." };
+          return { error: t("Location access was cancelled.") };
         const location = await windowsLocation();
         if (
           state.selected?.url !== selectedUrl ||
@@ -780,12 +800,14 @@ app
           contents.isDestroyed() ||
           !isServerNavigation(contents.getURL(), selectedUrl)
         )
-          return { error: "Location access was cancelled." };
+          return { error: t("Location access was cancelled.") };
         return location;
       } catch (error) {
         return {
           error:
-            error instanceof Error ? error.message : "Location is unavailable.",
+            error instanceof Error
+              ? error.message
+              : t("Location is unavailable."),
         };
       } finally {
         locationPending = false;
@@ -818,11 +840,12 @@ app
         void dialog
           .showMessageBox(remote!, {
             type: "question",
-            title: "Voice search",
-            message: "Allow microphone access for voice search?",
-            detail:
+            title: t("Voice search"),
+            message: t("Allow microphone access for voice search?"),
+            detail: t(
               "Audio is sent only to your selected home server for local transcription.",
-            buttons: ["Allow microphone", "Cancel"],
+            ),
+            buttons: [t("Allow microphone"), t("Cancel")],
             defaultId: 0,
             cancelId: 1,
           })
@@ -871,7 +894,7 @@ app
       async (event, config: WarpConfiguration) => {
         trusted(event);
         if (connecting || settingUpWarp || recovery)
-          throw Error("A server change is already in progress.");
+          throw Error(t("A server change is already in progress."));
         connecting = updateState(configureWarp(state, config));
         try {
           await connecting;
@@ -893,7 +916,7 @@ app
     ipcMain.handle("client:connect", async (event, input: unknown) => {
       trusted(event);
       if (!input || typeof input !== "object")
-        throw new Error("Invalid server choice.");
+        throw new Error(t("Invalid server choice."));
       const candidate = input as {
         address?: unknown;
         expectedServerId?: unknown;
@@ -903,7 +926,7 @@ app
         (candidate.expectedServerId !== undefined &&
           typeof candidate.expectedServerId !== "string")
       )
-        throw new Error("Invalid server address.");
+        throw new Error(t("Invalid server address."));
       await connectChoice(candidate.address, candidate.expectedServerId);
     });
     ipcMain.handle("client:recovery", async (event, action: unknown) => {
@@ -917,7 +940,7 @@ app
     ipcMain.handle("client:forget", async (event) => {
       trusted(event);
       if (connecting)
-        throw new Error("A server change is already in progress.");
+        throw new Error(t("A server change is already in progress."));
       connecting = (async () => {
         if (state.selected)
           await remoteSession.clearStorageData({ origin: state.selected.url });
@@ -939,12 +962,12 @@ app
           label: "StreamerAI",
           submenu: [
             {
-              label: "Choose home server…",
+              label: t("Choose home server…"),
               accelerator: "CmdOrCtrl+,",
               click: showChooser,
             },
             {
-              label: "Reload",
+              label: t("Reload"),
               accelerator: "CmdOrCtrl+R",
               click: () => remote?.reload(),
             },
@@ -977,9 +1000,9 @@ app
       );
       warpPanel = panel;
       const answer = panel.ask(
-        "Connect your private network",
-        "WARP is off.",
-        ["Cancel", "Check server", "Connect WARP"],
+        t("Connect your private network"),
+        t("WARP is off."),
+        [t("Cancel"), t("Check server"), t("Connect WARP")],
         { phase: "connect" },
       );
       const visible = await shellWindow.webContents
@@ -989,7 +1012,7 @@ app
           await new Promise(resolve => setTimeout(resolve, 40));
         const button = view.querySelector(".primary");
         if (view.hidden || !document.getElementById("server-chooser").hidden ||
-          button?.textContent !== "Connect WARP" || !view.querySelector("[aria-current]")?.textContent.includes("Connect WARP")) return false;
+          button?.textContent !== ${JSON.stringify(t("Connect WARP"))} || !view.querySelector("[aria-current]")?.textContent.includes(${JSON.stringify(t("Connect WARP"))})) return false;
         document.getElementById("warp-auto").click();
         button.click();
         return true;
@@ -1002,7 +1025,7 @@ app
         const cancel = document.getElementById("warp-cancel");
         for (let i = 0; i < 50 && !button.disabled; i++)
           await new Promise(resolve => setTimeout(resolve, 40));
-        return button.disabled && !cancel.disabled && cancel.textContent === "Back to player";
+        return button.disabled && !cancel.disabled && cancel.textContent === ${JSON.stringify(t("Back to player"))};
       })()`);
       if (!refreshing) throw Error("WARP check left obsolete actions enabled");
       warpPanel = undefined;
@@ -1056,7 +1079,7 @@ app
       const reconnectTitle = await shellWindow.webContents.executeJavaScript(
         "document.getElementById('recovery-title').textContent",
       );
-      if (reconnectTitle !== "Reconnecting to your home server")
+      if (reconnectTitle !== t("Reconnecting to your home server"))
         throw new Error(
           "The chooser did not show the connection recovery status.",
         );
@@ -1099,11 +1122,12 @@ app
           (
             await dialog.showMessageBox({
               type: "info",
-              title: "StreamerAI update",
-              message: `StreamerAI app ${version} is ready.`,
-              detail:
+              title: t("StreamerAI update"),
+              message: t("StreamerAI app {0} is ready.", version),
+              detail: t(
                 "Restart now to finish updating, or keep watching and it installs when you close the app.",
-              buttons: ["Restart now", "Later"],
+              ),
+              buttons: [t("Restart now"), t("Later")],
               defaultId: 0,
               cancelId: 1,
             })

@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import { UpdateSaveError } from "./updateSave";
 
 type Connection = Pick<BroadcastChannel, "postMessage" | "close" | "onmessage">;
@@ -96,7 +97,9 @@ export class UpdateCoordinator {
     return within(
       this.options.prepare(signal),
       TIMEOUT,
-      "Saving changes took too long. Check your connection and try updating again.",
+      translate(
+        "Saving changes took too long. Check your connection and try updating again.",
+      ),
     );
   }
 
@@ -109,7 +112,9 @@ export class UpdateCoordinator {
       this.release();
       this.options.onError?.(
         new UpdateSaveError(
-          "The update is installed but the page did not reload. Retry or reopen StreamerAI.",
+          translate(
+            "The update is installed but the page did not reload. Retry or reopen StreamerAI.",
+          ),
         ),
       );
     };
@@ -205,7 +210,9 @@ export class UpdateCoordinator {
           this.release();
           this.options.onError?.(
             new UpdateSaveError(
-              "The other StreamerAI tab did not finish updating. Try the update again.",
+              translate(
+                "The other StreamerAI tab did not finish updating. Try the update again.",
+              ),
             ),
           );
         }, 4 * TIMEOUT);
@@ -227,7 +234,9 @@ export class UpdateCoordinator {
         this.changed = null;
         reject(
           new UpdateSaveError(
-            "Another StreamerAI tab did not finish saving. Bring it into view and try again.",
+            translate(
+              "Another StreamerAI tab did not finish saving. Bring it into view and try again.",
+            ),
           ),
         );
       }, TIMEOUT);
@@ -238,7 +247,9 @@ export class UpdateCoordinator {
           this.changed = null;
           reject(
             new UpdateSaveError(
-              "Changes in another StreamerAI tab could not be saved. Check that tab and try again.",
+              translate(
+                "Changes in another StreamerAI tab could not be saved. Check that tab and try again.",
+              ),
             ),
           );
         } else if (replies.every((ok) => ok === true)) {
@@ -266,7 +277,9 @@ export class UpdateCoordinator {
         [...this.peers.values()].some((peer) => peer.protocol < 2 && peer.busy)
       )
         throw new UpdateSaveError(
-          "An older StreamerAI tab has unfinished work. Finish it there, then try updating again.",
+          translate(
+            "An older StreamerAI tab has unfinished work. Finish it there, then try updating again.",
+          ),
         );
       // Updated peers save automatically; old, clean peers have no work to save.
       const expected = [...this.peers]
@@ -287,7 +300,9 @@ export class UpdateCoordinator {
       await within(
         activate(preparation.signal),
         20_000,
-        "Activation took too long. Check your connection and try the update again.",
+        translate(
+          "Activation took too long. Check your connection and try the update again.",
+        ),
       );
       if (this.disposed) return;
       this.send({ kind: "complete", request });

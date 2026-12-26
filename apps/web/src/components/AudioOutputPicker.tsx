@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   canSelectAudioOutput,
@@ -14,6 +15,7 @@ interface AudioOutputPickerProps {
 }
 
 export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
+  const t = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
   const [devices, setDevices] = useState<AudioOutputDevice[]>([]);
   const [status, setStatus] = useState("");
@@ -40,10 +42,12 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
       setDevices(await listAudioOutputs());
     } catch {
       setStatus(
-        "We couldn’t find your speakers or headphones. Check your browser permissions and try again.",
+        t(
+          "We couldn’t find your speakers or headphones. Check your browser permissions and try again.",
+        ),
       );
     }
-  }, [supported]);
+  }, [t, supported]);
 
   useEffect(() => {
     void refresh();
@@ -84,12 +88,14 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           onChange(device.deviceId);
           setOpen(false);
           setStatus(
-            "Choose Save settings to use this output with this profile.",
+            t("Choose Save settings to use this output with this profile."),
           );
         })
         .catch(() =>
           setStatus(
-            "No speaker selected. If your browser asks, allow access to choose one.",
+            t(
+              "No speaker selected. If your browser asks, allow access to choose one.",
+            ),
           ),
         )
         .finally(() => setBusy(false));
@@ -101,13 +107,15 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           setDevices(outputs);
           setStatus(
             outputs.some((device) => device.deviceId !== "default")
-              ? "Choose where to play sound, then choose Save settings."
-              : "Your browser only lists the system default.",
+              ? t("Choose where to play sound, then choose Save settings.")
+              : t("Your browser only lists the system default."),
           );
         })
         .catch(() =>
           setStatus(
-            "We couldn’t access your audio devices. You can still use the system default.",
+            t(
+              "We couldn’t access your audio devices. You can still use the system default.",
+            ),
           ),
         )
         .finally(() => setBusy(false));
@@ -119,8 +127,8 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
   const selectedDevice = devices.find((device) => device.deviceId === value);
   const selectedLabel =
     value === "default"
-      ? "System default"
-      : (selectedDevice?.label ?? "Saved output (not currently available)");
+      ? t("System default")
+      : (selectedDevice?.label ?? t("Saved output (not currently available)"));
   const additionalOutputs = devices.filter(
     (device) => device.deviceId !== "default",
   );
@@ -128,14 +136,14 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
   return (
     <div className="audio-output-picker" ref={rootRef}>
       <div className="field field--compact">
-        <span>Preferred audio output</span>
+        <span>{t("Preferred audio output")}</span>
         <div className="audio-output-picker__control">
           <div className="audio-output-picker__select-wrap">
             <button
               className="audio-output-picker__select"
               type="button"
               disabled={!supported}
-              aria-label="Preferred audio output"
+              aria-label={t("Preferred audio output")}
               aria-haspopup="listbox"
               aria-expanded={open}
               aria-controls="audio-output-options"
@@ -163,7 +171,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
                 className="audio-output-picker__options"
                 id="audio-output-options"
                 role="listbox"
-                aria-label="Available audio outputs"
+                aria-label={t("Available audio outputs")}
               >
                 <button
                   type="button"
@@ -174,7 +182,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
                     setOpen(false);
                   }}
                 >
-                  System default
+                  {t("System default")}
                 </button>
                 {additionalOutputs.map((device) => (
                   <button
@@ -192,12 +200,12 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
                 ))}
                 {value !== "default" && !selectedDevice && (
                   <span className="audio-output-picker__missing">
-                    Saved output is not currently available
+                    {t("Saved output is not currently available")}
                   </span>
                 )}
                 {busy && (
                   <span className="audio-output-picker__loading" role="status">
-                    Checking audio outputs…
+                    {t("Checking audio outputs…")}
                   </span>
                 )}
               </div>
@@ -208,8 +216,8 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
             type="button"
             disabled={!supported || busy}
             onClick={() => discover(true)}
-            aria-label="Refresh audio outputs"
-            title="Refresh audio outputs"
+            aria-label={t("Refresh audio outputs")}
+            title={t("Refresh audio outputs")}
           >
             <svg aria-hidden="true" viewBox="0 0 24 24" fill="none">
               <path
@@ -239,12 +247,17 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
             void playAudioOutputTest(value)
               .then(() =>
                 setStatus(
-                  `Test cue played on ${selectedLabel}. If you heard nothing, check this device and its volume.`,
+                  t(
+                    "Test cue played on {0}. If you heard nothing, check this device and its volume.",
+                    selectedLabel,
+                  ),
                 ),
               )
               .catch(() =>
                 setStatus(
-                  "We couldn’t play the test sound. Try the system default or another device.",
+                  t(
+                    "We couldn’t play the test sound. Try the system default or another device.",
+                  ),
                 ),
               )
               .finally(() => setBusy(false));
@@ -260,25 +273,28 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
             />
             <circle cx="12" cy="12" r="2.3" fill="currentColor" />
           </svg>
-          Test audio output
+          {t("Test audio output")}
         </button>
       </div>
       {!supported && (
         <p className="settings-note">
-          This browser always plays sound through your system’s default device.
+          {t(
+            "This browser always plays sound through your system’s default device.",
+          )}
         </p>
       )}
       {supported && additionalOutputs.length === 0 && !accessAttempted && (
         <p className="settings-note">
-          Open the list to find your speakers or headphones. Your browser may
-          ask for microphone access. We stop using the microphone as soon as the
-          list loads.
+          {t(
+            "Open the list to find your speakers or headphones. Your browser may ask for microphone access. We stop using the microphone as soon as the list loads.",
+          )}
         </p>
       )}
       {supported && additionalOutputs.length === 0 && accessAttempted && (
         <p className="settings-note">
-          Only the system default is available. If you’ve just connected a
-          device, refresh the list.
+          {t(
+            "Only the system default is available. If you’ve just connected a device, refresh the list.",
+          )}
         </p>
       )}
       {status && (

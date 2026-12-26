@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 function assTime(value: string): string | null {
   const match = /^(\d{1,2}):(\d{2}):(\d{2})\.(\d{2})$/.exec(value.trim());
   if (!match) return null;
@@ -43,12 +44,12 @@ export function subtitleFileToVtt(filename: string, content: string): string {
       if (start && end && caption) cues.push(`${start} --> ${end}\n${caption}`);
     }
     if (cues.length === 0)
-      throw new Error("No readable subtitle cues were found.");
+      throw new Error(translate("No readable subtitle cues were found."));
     return `WEBVTT\n\n${cues.join("\n\n")}\n`;
   }
 
   if (!/\d{2}:\d{2}[,.:]\d{3}\s*-->\s*\d{2}:\d{2}/.test(text)) {
-    throw new Error("Choose an SRT, VTT, ASS or SSA subtitle file.");
+    throw new Error(translate("Choose an SRT, VTT, ASS or SSA subtitle file."));
   }
   return `WEBVTT\n\n${text.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, "$1.$2").trim()}\n`;
 }

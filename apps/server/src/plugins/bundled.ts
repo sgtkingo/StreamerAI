@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import {
   INTEGRATION_DESCRIPTORS,
+  type SupportedLocale,
   NETWORK_STORAGE_IDS,
   SUBTITLE_SERVICE_IDS,
 } from "@streamer-ai/contracts";
@@ -181,7 +182,7 @@ export class BundledServices {
       .list()
       .some((profile) => this.state.isConfigured(id, profile.id));
   }
-  list() {
+  list(locale: SupportedLocale = "en") {
     return this.bundles
       .filter(
         (service) =>
@@ -190,7 +191,11 @@ export class BundledServices {
       .map((service) => ({
         ...service,
         version: SERVER_VERSION,
-        description: INTEGRATION_DESCRIPTORS[service.id].description.en,
+        name:
+          locale === "en"
+            ? service.name
+            : INTEGRATION_DESCRIPTORS[service.id].name[locale],
+        description: INTEGRATION_DESCRIPTORS[service.id].description[locale],
         category: INTEGRATION_DESCRIPTORS[service.id].kind,
         author:
           service.publisher === "official"

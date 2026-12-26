@@ -44,12 +44,12 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
                 val release = latest() ?: throw IllegalStateException("Missing release")
                 preferences.edit().putLong("checkedAt", now).apply()
                 if (UpdatePolicy.compare(release.version, BuildConfig.VERSION_NAME) <= 0) {
-                    if (force) message("Up to date")
+                    if (force) message(activity.getString(R.string.up_to_date))
                     return@execute
                 }
                 if (!force && preferences.getString("skipped", null) == release.version && now - preferences.getLong("skippedAt", 0) < 3 * CHECK_INTERVAL_MS) return@execute
                 activity.runOnUiThread { offer(release) }
-            } catch (_: Exception) { if (force) message("Update check failed. Check your connection and try again.") }
+            } catch (_: Exception) { if (force) message(activity.getString(R.string.update_failed)) }
         }
     }
 
@@ -70,25 +70,25 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
     private fun offer(release: Release) {
         if (activity.isDestroyed) return
         AlertDialog.Builder(activity)
-            .setTitle("StreamerAI ${release.version} is available")
-            .setMessage("Download and install the update now? Your server, profiles and pairing stay as they are.")
-            .setPositiveButton("Update") { _, _ -> download(release) }
-            .setNegativeButton("Later") { _, _ -> preferences.edit().putString("skipped", release.version).putLong("skippedAt", System.currentTimeMillis()).apply() }
+            .setTitle(activity.getString(R.string.update_available, release.version))
+            .setMessage(activity.getString(R.string.update_prompt))
+            .setPositiveButton(activity.getString(R.string.update)) { _, _ -> download(release) }
+            .setNegativeButton(activity.getString(R.string.later)) { _, _ -> preferences.edit().putString("skipped", release.version).putLong("skippedAt", System.currentTimeMillis()).apply() }
             .show()
     }
 
     private fun download(release: Release) {
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             AlertDialog.Builder(activity)
-                .setTitle("Allow app updates")
-                .setMessage("Allow StreamerAI to install its own updates, then choose Update again.")
-                .setPositiveButton("Open settings") { _, _ -> activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) }
-                .setNegativeButton("Cancel", null)
+                .setTitle(activity.getString(R.string.allow_updates))
+                .setMessage(activity.getString(R.string.allow_install))
+                .setPositiveButton(activity.getString(R.string.open_settings)) { _, _ -> activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${activity.packageName}"))) }
+                .setNegativeButton(activity.getString(R.string.cancel), null)
                 .show()
             return
         }
         val bar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-        val progress = AlertDialog.Builder(activity).setTitle("Downloading StreamerAI ${release.version}")
+        val progress = AlertDialog.Builder(activity).setTitle(activity.getString(R.string.downloading, release.version))
             .setView(bar).setCancelable(false).show()
         worker.execute {
             try {
@@ -100,15 +100,15 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
                     val percent = (received * 100 / release.bytes).toInt()
                     if (percent != last) {
                         last = percent
-                        activity.runOnUiThread { if (!activity.isDestroyed) { bar.progress = percent; progress.setMessage("$percent% downloaded") } }
+                        activity.runOnUiThread { if (!activity.isDestroyed) { bar.progress = percent; progress.setMessage(activity.getString(R.string.percent, percent)) } }
                     }
                 }
                 val digest = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                if (bytes.size.toLong() != release.bytes || digest != release.sha256) throw SecurityException("The update failed verification.")
+                if (bytes.size.toLong() != release.bytes || digest != release.sha256) throw SecurityException(activity.getString(R.string.verify_failed))
                 file.writeBytes(bytes)
                 install(file)
             } catch (error: Exception) {
-                activity.runOnUiThread { if (!activity.isDestroyed) AlertDialog.Builder(activity).setMessage("The update could not be downloaded. ${error.message ?: ""}").setPositiveButton("OK", null).show() }
+                activity.runOnUiThread { if (!activity.isDestroyed) AlertDialog.Builder(activity).setMessage(activity.getString(R.string.download_failed, error.message ?: "")).setPositiveButton("OK", null).show() }
             } finally {
                 activity.runOnUiThread { if (!activity.isDestroyed && progress.isShowing) progress.dismiss() }
             }
@@ -137,7 +137,7 @@ class Updates(private val activity: Activity, private val worker: ExecutorServic
                 confirm?.let { activity.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit
-            else -> AlertDialog.Builder(activity).setMessage("The update was not installed. ${intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: ""}").setPositiveButton("OK", null).show()
+            else -> AlertDialog.Builder(activity).setMessage(activity.getString(R.string.install_failed, intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "")).setPositiveButton("OK", null).show()
         }
         return true
     }

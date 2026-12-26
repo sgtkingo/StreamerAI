@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { AccountOverview, StreamerApi } from "../api/client";
 import { safeErrorMessage } from "../api/client";
@@ -14,6 +15,7 @@ export function AccountSecurity({
   api: StreamerApi;
   masterPinEnabled?: boolean;
 }) {
+  const t = useTranslation();
   const [account, setAccount] = useState<AccountOverview | null>(null);
   const [changeOpen, setChangeOpen] = useState(false);
   const [currentPin, setCurrentPin] = useState("");
@@ -32,7 +34,9 @@ export function AccountSecurity({
       newPin !== confirmation
     )
       throw new UpdateSaveError(
-        "Enter your current Master PIN and type the new PIN twice, or close the form to keep your current PIN.",
+        t(
+          "Enter your current Master PIN and type the new PIN twice, or close the form to keep your current PIN.",
+        ),
       );
     setPending(true);
     setError("");
@@ -43,7 +47,7 @@ export function AccountSecurity({
       setConfirmation("");
       setChangeOpen(false);
       showToast(
-        "Master PIN changed. New backups will use the new PIN.",
+        t("Master PIN changed. New backups will use the new PIN."),
         "success",
       );
     } catch (reason) {
@@ -78,12 +82,14 @@ export function AccountSecurity({
 
   return (
     <section className="profile-page__section" id="account-security">
-      <p className="eyebrow">Account protection</p>
+      <p className="eyebrow">{t("Account protection")}</p>
       <div className="admin-card-heading">
-        <h2>Household protection</h2>
+        <h2>{t("Household protection")}</h2>
         {masterPinEnabled !== undefined && (
           <AdminStatus tone={masterPinEnabled ? "success" : "warning"}>
-            {masterPinEnabled ? "Master PIN enabled" : "PIN not configured"}
+            {masterPinEnabled
+              ? t("Master PIN enabled")
+              : t("PIN not configured")}
           </AdminStatus>
         )}
       </div>
@@ -93,20 +99,21 @@ export function AccountSecurity({
       >
         <h3 id="account-master-pin-title">
           <AdminIcon name="lock" />
-          Master PIN{" "}
-          <InfoTip label="What your Master PIN protects">
-            Your 8-digit Master PIN opens household administration, unlocks any
-            profile and encrypts backup files. You can set a separate PIN for
-            each person in Profiles.
+          {t("Master PIN")}{" "}
+          <InfoTip label={t("What your Master PIN protects")}>
+            {t(
+              "Your 8-digit Master PIN opens household administration, unlocks any profile and encrypts backup files. You can set a separate PIN for each person in Profiles.",
+            )}
           </InfoTip>
         </h3>
         <p>
-          Your 8-digit Master PIN unlocks any profile and encrypts household
-          backups.
+          {t(
+            "Your 8-digit Master PIN unlocks any profile and encrypts household backups.",
+          )}
         </p>
         <AdminNote>
-          Changing the PIN protects <strong>new backups</strong>. Older backups
-          still require the PIN that protected them.
+          {t("Changing the PIN protects")} <strong>{t("new backups")}</strong>
+          {t(". Older backups still require the PIN that protected them.")}{" "}
         </AdminNote>
         {api.changeMasterPin && (
           <>
@@ -126,15 +133,15 @@ export function AccountSecurity({
                 }}
               >
                 <AdminIcon name="lock" />
-                Change Master PIN
+                {t("Change Master PIN")}
               </button>
               {account?.account.cloudLinked && account.manageUrl && (
                 <span>
-                  <a href="/admin/recover">Forgot PIN?</a>{" "}
-                  <InfoTip label="How to recover your Master PIN">
-                    Sign in to this household’s cloud account to reset the
-                    Master PIN on this server. You’ll still need the original
-                    PIN to open older backups.
+                  <a href="/admin/recover">{t("Forgot PIN?")}</a>{" "}
+                  <InfoTip label={t("How to recover your Master PIN")}>
+                    {t(
+                      "Sign in to this household’s cloud account to reset the Master PIN on this server. You’ll still need the original PIN to open older backups.",
+                    )}
                   </InfoTip>
                 </span>
               )}
@@ -155,26 +162,26 @@ export function AccountSecurity({
                 }}
               >
                 <DigitSlotsInput
-                  label="Current Master PIN"
+                  label={t("Current Master PIN")}
                   value={currentPin}
                   onChange={setCurrentPin}
                   disabled={pending}
                 />
                 <DigitSlotsInput
-                  label="New Master PIN"
+                  label={t("New Master PIN")}
                   value={newPin}
                   onChange={setNewPin}
                   disabled={pending}
                 />
                 <DigitSlotsInput
-                  label="Confirm new Master PIN"
+                  label={t("Confirm new Master PIN")}
                   value={confirmation}
                   onChange={setConfirmation}
                   disabled={pending}
                 />
                 {confirmation.length === 8 && confirmation !== newPin && (
                   <p className="profile-pin-match profile-pin-match--mismatch">
-                    The PINs do not match.
+                    {t("The PINs do not match.")}
                   </p>
                 )}
                 <button
@@ -187,7 +194,7 @@ export function AccountSecurity({
                     confirmation !== newPin
                   }
                 >
-                  {pending ? "Saving PIN…" : "Save Master PIN"}
+                  {pending ? t("Saving PIN…") : t("Save Master PIN")}
                 </button>
               </form>
             )}
@@ -197,8 +204,9 @@ export function AccountSecurity({
           <div className="admin-note admin-note--warning">
             <AdminIcon name="security" />
             <p>
-              Keep your Master PIN somewhere safe. We can’t recover it for a
-              local account.
+              {t(
+                "Keep your Master PIN somewhere safe. We can’t recover it for a local account.",
+              )}
             </p>
           </div>
         )}

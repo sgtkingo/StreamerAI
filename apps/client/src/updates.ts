@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
@@ -125,7 +126,7 @@ export class ClientUpdater {
       await writeFile(stateFile, JSON.stringify(update.state));
       this.#pending = installer;
       this.options.log?.(
-        `StreamerAI app ${update.version} is ready to install.`,
+        t("StreamerAI app {0} is ready to install.", update.version),
       );
       if (await this.options.confirm(update.version)) {
         this.#launch(installer, true);
@@ -148,7 +149,7 @@ export class ClientUpdater {
       signal: AbortSignal.timeout(60 * 60 * 1000),
     });
     if (!response.ok || !response.body)
-      throw new Error(`Update download failed (HTTP ${response.status}).`);
+      throw new Error(t("Update download failed (HTTP {0}).", response.status));
     let received = 0;
     const onProgress = this.options.progress;
     let percent = -1;
@@ -161,7 +162,7 @@ export class ClientUpdater {
           transform(chunk: Buffer, _encoding, next) {
             received += chunk.length;
             if (received > artifact.bytes)
-              return next(Error("The update exceeded its verified size."));
+              return next(Error(t("The update exceeded its verified size.")));
             const current = Math.floor((received * 100) / artifact.bytes);
             if (current !== percent) {
               percent = current;
@@ -177,7 +178,7 @@ export class ClientUpdater {
     }
     if (!(await matches(partial, artifact))) {
       await rm(partial, { force: true });
-      throw new Error("The downloaded app update failed verification.");
+      throw new Error(t("The downloaded app update failed verification."));
     }
     await rename(partial, target);
     return target;

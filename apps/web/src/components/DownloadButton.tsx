@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import type { CSSProperties } from "react";
 
 export function DownloadGlyph({ checked = false }: { checked?: boolean }) {
@@ -44,7 +45,7 @@ export function DownloadButton({
   deletable = false,
   disabled = false,
   retry = false,
-  stopLabel = "Cancel",
+  stopLabel: stopLabelOverride,
   className = "",
   pending = false,
   multiFile = false,
@@ -68,6 +69,9 @@ export function DownloadButton({
   preparing?: boolean;
   showCompleteCheck?: boolean;
 }) {
+  const t = useTranslation();
+  const stopLabel = stopLabelOverride ?? t("Cancel");
+
   const percentage = Math.max(0, Math.min(100, progress ?? 0));
   const deleting = state === "complete" && deletable;
   const checking = preparing && state === "downloading";
@@ -79,31 +83,38 @@ export function DownloadButton({
       aria-busy={pending || checking || undefined}
       aria-label={
         pending
-          ? `Stopping ${label}`
+          ? t("Stopping {0}", label)
           : checking
-            ? `Checking episode availability for ${label}. Click to cancel preparation`
+            ? t(
+                "Checking episode availability for {0}. Click to cancel preparation",
+                label,
+              )
             : state === "downloading"
               ? `${stopLabel} ${label}`
               : state === "complete"
                 ? deleting
-                  ? `Delete saved offline copy of ${label}`
-                  : `Download ${label} again`
-                : `${retry ? "Retry" : "Download"} ${label}`
+                  ? t("Delete saved offline copy of {0}", label)
+                  : t("Download {0} again", label)
+                : `${retry ? t("Retry") : t("Download")} ${label}`
       }
       title={
         pending
-          ? "Waiting for download to stop"
+          ? t("Waiting for download to stop")
           : checking
-            ? "Checking episode availability · click to cancel"
+            ? t("Checking episode availability · click to cancel")
             : state === "downloading"
-              ? `${stopLabel} download${progress === null ? "" : ` · ${Math.round(percentage)}%`}`
+              ? t(
+                  "{0} download{1}",
+                  stopLabel,
+                  progress === null ? "" : ` · ${Math.round(percentage)}%`,
+                )
               : state === "complete"
                 ? deleting
-                  ? "Delete saved offline copy"
-                  : "Saved offline"
+                  ? t("Delete saved offline copy")
+                  : t("Saved offline")
                 : retry
-                  ? "Download remaining episodes"
-                  : "Save offline"
+                  ? t("Download remaining episodes")
+                  : t("Save offline")
       }
       style={{ "--download-progress": `${percentage}%` } as CSSProperties}
       onClick={onClick}

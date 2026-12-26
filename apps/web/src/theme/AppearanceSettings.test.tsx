@@ -182,29 +182,35 @@ describe("appearance settings", () => {
   it("rejects a DST gap and requires an explicit offset for a repeated local time", () => {
     const { getCurrentPosition } = renderSettings("cs");
     fireEvent.click(screen.getByLabelText("Autodetekce"));
-    fireEvent.change(screen.getByLabelText("Timezone"), {
+    fireEvent.change(screen.getByLabelText("Časové pásmo"), {
       target: { value: "Europe/Prague" },
     });
     const originalAnchor = environment().manualClock;
-    fireEvent.change(screen.getByLabelText("Local date and time"), {
+    fireEvent.change(screen.getByLabelText("Místní datum a čas"), {
       target: { value: "2026-03-29T02:30" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save time settings" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Uložit nastavení času" }),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "clocks jump forward past this time",
+      "Při posunu hodin dopředu tento čas neexistuje",
     );
     expect(environment().manualClock).toEqual(originalAnchor);
 
-    fireEvent.change(screen.getByLabelText("Local date and time"), {
+    fireEvent.change(screen.getByLabelText("Místní datum a čas"), {
       target: { value: "2026-10-25T02:30" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save time settings" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Uložit nastavení času" }),
+    );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "Choose which of the two times",
+      "vyberte, který ze dvou časů máte na mysli",
     );
     expect(environment().manualClock).toEqual(originalAnchor);
     fireEvent.click(screen.getByLabelText("UTC+01:00"));
-    fireEvent.click(screen.getByRole("button", { name: "Save time settings" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Uložit nastavení času" }),
+    );
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(environment()).toMatchObject({
       autoDetectTime: false,

@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -60,6 +61,7 @@ export function AppShell({
   onIntegrationsChanged: () => void;
   playbackEnabled?: boolean;
 }) {
+  const t = useTranslation();
   const theme = useTheme();
   const { showToast } = useToasts();
   const setPlaybackActive = theme.setPlaybackActive;
@@ -122,8 +124,12 @@ export function AppShell({
       if (response.playback.sourceFallback) {
         showToast(
           response.playback.sourceFallback === "ai"
-            ? "The selected source is unavailable. Playing the source chosen by AI."
-            : "The selected source is unavailable. Playing the next best source.",
+            ? t(
+                "The selected source is unavailable. Playing the source chosen by AI.",
+              )
+            : t(
+                "The selected source is unavailable. Playing the next best source.",
+              ),
           "info",
         );
       }
@@ -136,7 +142,7 @@ export function AppShell({
       });
       return response.playback.sourceId;
     },
-    [api, profileId, showToast],
+    [t, api, profileId, showToast],
   );
 
   useEffect(() => {
@@ -203,11 +209,11 @@ export function AppShell({
           className="brand-button"
           type="button"
           onClick={() => navigate("home")}
-          aria-label="StreamerAI home"
+          aria-label={t("StreamerAI home")}
         >
           <Brand />
         </button>
-        <nav aria-label="Primary navigation" className="primary-nav">
+        <nav aria-label={t("Primary navigation")} className="primary-nav">
           <button
             type="button"
             className={route === "home" ? "is-active" : ""}
@@ -215,7 +221,7 @@ export function AppShell({
             onClick={() => navigate("home")}
           >
             <Icon name="household" />
-            Home
+            {t("Home")}
           </button>
           <button
             type="button"
@@ -224,7 +230,7 @@ export function AppShell({
             onClick={() => navigate("library")}
           >
             <Icon name="library" />
-            Library
+            {t("Library")}
           </button>
           <button
             type="button"
@@ -233,7 +239,7 @@ export function AppShell({
             onClick={() => navigate("downloads")}
           >
             <Icon name="download" />
-            Downloads
+            {t("Downloads")}
           </button>
           <button
             type="button"
@@ -242,21 +248,21 @@ export function AppShell({
             onClick={() => navigate("search")}
           >
             <Icon name="search" />
-            Fast search
+            {t("Fast search")}
           </button>
         </nav>
         <div className="topbar__profile-actions">
           <div className="topbar__report-group">
-            <span>Found an issue?</span>
+            <span>{t("Found an issue?")}</span>
             <button
               className="topbar__report"
               type="button"
-              aria-label="Report a bug"
-              title="Report a bug"
+              aria-label={t("Report a bug")}
+              title={t("Report a bug")}
               onClick={() => navigate("support")}
             >
               <Icon name="reports" size={17} />
-              <span>Report a bug</span>
+              <span>{t("Report a bug")}</span>
             </button>
           </div>
           <ThemeSelect
@@ -273,7 +279,7 @@ export function AppShell({
               className="avatar avatar--button"
               ref={profileButtonRef}
               type="button"
-              aria-label={`Profile menu for ${profile.name}`}
+              aria-label={t("Profile menu for {0}", profile.name)}
               aria-expanded={profileMenuOpen}
               aria-haspopup="menu"
               onClick={() => setProfileMenuOpen((open) => !open)}
@@ -284,7 +290,7 @@ export function AppShell({
               <div
                 className="profile-menu"
                 role="menu"
-                aria-label="Profile menu"
+                aria-label={t("Profile menu")}
               >
                 <strong>{profile.name}</strong>
                 <button
@@ -293,7 +299,7 @@ export function AppShell({
                   onClick={() => navigate("profile")}
                 >
                   <Icon name="user" />
-                  Profile
+                  {t("Profile")}
                 </button>
                 <button
                   role="menuitem"
@@ -301,7 +307,7 @@ export function AppShell({
                   onClick={() => navigate("settings")}
                 >
                   <Icon name="settings" />
-                  Settings
+                  {t("Settings")}
                 </button>
                 <button
                   role="menuitem"
@@ -309,7 +315,7 @@ export function AppShell({
                   onClick={() => navigate("preferences")}
                 >
                   <Icon name="sliders" />
-                  Preferences
+                  {t("Preferences")}
                 </button>
                 <button
                   role="menuitem"
@@ -317,7 +323,7 @@ export function AppShell({
                   onClick={() => navigate("statistics")}
                 >
                   <Icon name="chart" />
-                  Statistics
+                  {t("Statistics")}
                 </button>
                 <span className="profile-menu__divider" aria-hidden="true" />
                 <button
@@ -330,7 +336,7 @@ export function AppShell({
                   }}
                 >
                   <Icon name="profiles" />
-                  Switch profile
+                  {t("Switch profile")}
                 </button>
                 {"streamerDesktop" in window &&
                   (() => {
@@ -351,7 +357,7 @@ export function AppShell({
                         }}
                       >
                         <Icon name="power" />
-                        Exit application
+                        {t("Exit application")}
                       </button>
                     );
                   })()}
@@ -371,7 +377,7 @@ export function AppShell({
             onClick={theme.retryAppearance}
           >
             <Icon name="updates" size={16} />
-            Try again
+            {t("Try again")}
           </button>
         </div>
       )}

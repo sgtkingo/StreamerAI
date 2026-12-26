@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import type { MediaAudioTrack, MediaDetails } from "@streamer-ai/contracts";
 import type { DirectSearchItem } from "../api/client";
 
@@ -66,9 +67,10 @@ export function trackLabel(track: MediaAudioTrack): string {
   const layout =
     track.channels === null
       ? ""
-      : (CHANNEL_LAYOUTS[track.channels] ?? `${track.channels} ch`);
+      : (CHANNEL_LAYOUTS[track.channels] ??
+        translate("{0} ch", track.channels));
   return [
-    track.language?.toUpperCase() ?? "Unknown language",
+    track.language?.toUpperCase() ?? translate("Unknown language"),
     [track.codec, layout].filter(Boolean).join(" "),
   ]
     .filter(Boolean)

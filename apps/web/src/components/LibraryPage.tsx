@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CatalogTitle,
@@ -52,6 +53,7 @@ export function LibraryPage({
   onOpenTitle,
   onDownloadSeries,
 }: LibraryPageProps) {
+  const t = useTranslation();
   const { timeZone } = useTheme();
   const [library, setLibrary] = useState<LibraryResponse | null>(null);
   const [libraryLoading, setLibraryLoading] = useState(true);
@@ -253,7 +255,7 @@ export function LibraryPage({
     setLibraryNotice("");
     try {
       await api.removeFromLibrary(profileId, item.id);
-      setLibraryNotice(`${item.title} was removed from your Library.`);
+      setLibraryNotice(t("{0} was removed from your Library.", item.title));
       await loadLibrary();
     } catch (error) {
       setLibraryError(safeErrorMessage(error));
@@ -300,7 +302,7 @@ export function LibraryPage({
             }
           : current,
       );
-      setHistoryNotice("The activity was removed from Watch History.");
+      setHistoryNotice(t("The activity was removed from Watch History."));
     } catch (error) {
       setHistoryError(safeErrorMessage(error));
     } finally {
@@ -317,7 +319,9 @@ export function LibraryPage({
       await api.clearHistory(profileId);
       setHistory((current) => (current ? { ...current, items: [] } : current));
       setConfirmClear(false);
-      setHistoryNotice("Watch History was cleared. Library titles were kept.");
+      setHistoryNotice(
+        t("Watch History was cleared. Library titles were kept."),
+      );
     } catch (error) {
       setHistoryError(safeErrorMessage(error));
     } finally {
@@ -381,11 +385,12 @@ export function LibraryPage({
     <main className="library-page">
       <header className="library-heading">
         <div>
-          <p className="eyebrow">Your personal collection</p>
-          <h1>Library</h1>
+          <p className="eyebrow">{t("Your personal collection")}</p>
+          <h1>{t("Library")}</h1>
           <p>
-            Saved, started and completed titles stay here independently of
-            providers.
+            {t(
+              "Saved, started and completed titles stay here independently of providers.",
+            )}
           </p>
         </div>
         <button
@@ -396,7 +401,7 @@ export function LibraryPage({
           aria-haspopup="dialog"
         >
           <Icon name="backups" />
-          Watch History
+          {t("Watch History")}
         </button>
       </header>
 
@@ -408,7 +413,7 @@ export function LibraryPage({
         <div className="filter-heading">
           <h2 id="filters-heading">
             <Icon name="sliders" />
-            Filter Library
+            {t("Filter Library")}
           </h2>
           {hasActiveFilters && (
             <button
@@ -417,14 +422,14 @@ export function LibraryPage({
               onClick={resetFilters}
             >
               <Icon name="updates" size={16} />
-              Reset filters
+              {t("Reset filters")}
             </button>
           )}
         </div>
         <div
           className="filter-bar"
           role="group"
-          aria-label="Filter by title type"
+          aria-label={t("Filter by title type")}
         >
           {(["all", "movie", "series"] as const).map((value) => (
             <button
@@ -435,50 +440,50 @@ export function LibraryPage({
               onClick={() => setKindFilter(value)}
             >
               {value === "all"
-                ? "All titles"
+                ? t("All titles")
                 : value === "movie"
-                  ? "Movies"
-                  : "Series"}
+                  ? t("Movies")
+                  : t("Series")}
             </button>
           ))}
         </div>
         <div className="filter-selects">
           <label>
-            <span>Watch state</span>
+            <span>{t("Watch state")}</span>
             <select
               value={stateFilter}
               onChange={(event) =>
                 setStateFilter(event.target.value as "all" | LibraryState)
               }
             >
-              <option value="all">Any state</option>
-              <option value="saved">Saved</option>
-              <option value="in-progress">In progress</option>
-              <option value="completed">Completed</option>
+              <option value="all">{t("Any state")}</option>
+              <option value="saved">{t("Saved")}</option>
+              <option value="in-progress">{t("In progress")}</option>
+              <option value="completed">{t("Completed")}</option>
             </select>
           </label>
           <label>
-            <span>Availability</span>
+            <span>{t("Availability")}</span>
             <select
               value={availabilityFilter}
               onChange={(event) =>
                 setAvailabilityFilter(event.target.value as AvailabilityFilter)
               }
             >
-              <option value="all">Any availability</option>
-              <option value="available">Available</option>
-              <option value="partial">Partial series</option>
-              <option value="unavailable">Unavailable</option>
-              <option value="unknown">Not checked</option>
+              <option value="all">{t("Any availability")}</option>
+              <option value="available">{t("Available")}</option>
+              <option value="partial">{t("Partial series")}</option>
+              <option value="unavailable">{t("Unavailable")}</option>
+              <option value="unknown">{t("Not checked")}</option>
             </select>
           </label>
           <label>
-            <span>Genre</span>
+            <span>{t("Genre")}</span>
             <select
               value={genreFilter}
               onChange={(event) => setGenreFilter(event.target.value)}
             >
-              <option value="all">Any genre</option>
+              <option value="all">{t("Any genre")}</option>
               {filterOptions.genres.map((genre) => (
                 <option key={genre} value={genre}>
                   {genre}
@@ -487,12 +492,12 @@ export function LibraryPage({
             </select>
           </label>
           <label>
-            <span>Year</span>
+            <span>{t("Year")}</span>
             <select
               value={yearFilter}
               onChange={(event) => setYearFilter(event.target.value)}
             >
-              <option value="all">Any year</option>
+              <option value="all">{t("Any year")}</option>
               {filterOptions.years.map((year) => (
                 <option key={year} value={year}>
                   {year}
@@ -508,21 +513,21 @@ export function LibraryPage({
           <span>
             <Icon name="loading" size={25} />
           </span>
-          <h2>Loading your Library…</h2>
+          <h2>{t("Loading your Library…")}</h2>
         </section>
       ) : libraryError && !library ? (
         <section className="library-empty">
           <span>
             <Icon name="warning" size={25} />
           </span>
-          <h2>Your Library could not be loaded.</h2>
+          <h2>{t("Your Library could not be loaded.")}</h2>
           <button
             className="button button--secondary"
             type="button"
             onClick={() => void loadLibrary()}
           >
             <Icon name="updates" />
-            Try again
+            {t("Try again")}
           </button>
         </section>
       ) : items.length > 0 ? (
@@ -553,15 +558,15 @@ export function LibraryPage({
           <span>
             <Icon name="sliders" size={25} />
           </span>
-          <h2>No titles match these filters.</h2>
-          <p>Reset the filters to see your complete Library.</p>
+          <h2>{t("No titles match these filters.")}</h2>
+          <p>{t("Reset the filters to see your complete Library.")}</p>
           <button
             className="button button--secondary"
             type="button"
             onClick={resetFilters}
           >
             <Icon name="updates" />
-            Reset filters
+            {t("Reset filters")}
           </button>
         </section>
       ) : (
@@ -569,9 +574,11 @@ export function LibraryPage({
           <span>
             <Icon name="library" size={25} />
           </span>
-          <h2>Your Library is ready for its first title.</h2>
+          <h2>{t("Your Library is ready for its first title.")}</h2>
           <p>
-            Ask for a recommendation on Home, then save it or start watching.
+            {t(
+              "Ask for a recommendation on Home, then save it or start watching.",
+            )}
           </p>
           <button
             className="button button--primary"
@@ -579,7 +586,7 @@ export function LibraryPage({
             onClick={onBackHome}
           >
             <Icon name="search" />
-            Discover something
+            {t("Discover something")}
           </button>
         </section>
       )}
@@ -604,18 +611,19 @@ export function LibraryPage({
           >
             <div className="history-panel__header">
               <div>
-                <p className="eyebrow">Chronological activity</p>
-                <h2 id="history-heading">Watch History</h2>
+                <p className="eyebrow">{t("Chronological activity")}</p>
+                <h2 id="history-heading">{t("Watch History")}</h2>
                 <p id="history-description" className="sr-only">
-                  Review or remove playback activity. Clearing history keeps
-                  titles in your Library.
+                  {t(
+                    "Review or remove playback activity. Clearing history keeps titles in your Library.",
+                  )}
                 </p>
               </div>
               <button
                 ref={historyCloseRef}
                 className="history-panel__close close-icon-button"
                 type="button"
-                aria-label="Close history"
+                aria-label={t("Close history")}
                 onClick={() => setHistoryOpen(false)}
               >
                 <Icon name="close" size={23} />
@@ -627,7 +635,8 @@ export function LibraryPage({
                 {confirmClear ? (
                   <div role="alert" className="history-confirm">
                     <span>
-                      <Icon name="warning" /> Clear all playback activity?
+                      <Icon name="warning" />{" "}
+                      {t("Clear all playback activity?")}
                     </span>
                     <button
                       className="button button--secondary button--compact"
@@ -635,7 +644,7 @@ export function LibraryPage({
                       onClick={() => setConfirmClear(false)}
                       disabled={historyAction !== null}
                     >
-                      Cancel
+                      {t("Cancel")}
                     </button>
                     <button
                       className="button button--secondary button--compact"
@@ -648,8 +657,8 @@ export function LibraryPage({
                         size={16}
                       />
                       {historyAction === "clear"
-                        ? "Clearing…"
-                        : "Confirm clear"}
+                        ? t("Clearing…")
+                        : t("Confirm clear")}
                     </button>
                   </div>
                 ) : (
@@ -659,7 +668,7 @@ export function LibraryPage({
                     onClick={() => setConfirmClear(true)}
                   >
                     <Icon name="trash" size={16} />
-                    Clear history
+                    {t("Clear history")}
                   </button>
                 )}
               </div>
@@ -668,7 +677,7 @@ export function LibraryPage({
             {historyLoading && !history ? (
               <p className="empty-inline" role="status">
                 <Icon name="loading" />
-                Loading Watch History…
+                {t("Loading Watch History…")}
               </p>
             ) : historyError && !history ? (
               <button
@@ -677,7 +686,7 @@ export function LibraryPage({
                 onClick={() => void loadHistory()}
               >
                 <Icon name="updates" />
-                Try again
+                {t("Try again")}
               </button>
             ) : history?.items.length ? (
               <ol className="history-list">
@@ -694,18 +703,21 @@ export function LibraryPage({
                       <strong>{event.title.title}</strong>
                       <small>
                         {event.episodeLabel ??
-                          `${Math.round(event.progressPercent)}% watched`}
+                          t("{0}% watched", Math.round(event.progressPercent))}
                       </small>
                     </div>
                     <time dateTime={event.occurredAt}>
-                      {new Date(event.occurredAt).toLocaleString(undefined, {
+                      {new Date(event.occurredAt).toLocaleString(t.locale, {
                         timeZone,
                       })}
                     </time>
                     <button
                       className="history-remove"
                       type="button"
-                      aria-label={`Remove ${event.title.title} from Watch History`}
+                      aria-label={t(
+                        "Remove {0} from Watch History",
+                        event.title.title,
+                      )}
                       onClick={() => void removeHistoryEvent(event.id)}
                       disabled={historyAction !== null}
                     >
@@ -713,7 +725,9 @@ export function LibraryPage({
                         name={historyAction === event.id ? "loading" : "trash"}
                         size={17}
                       />
-                      {historyAction === event.id ? "Removing…" : "Remove"}
+                      {historyAction === event.id
+                        ? t("Removing…")
+                        : t("Remove")}
                     </button>
                   </li>
                 ))}
@@ -721,7 +735,7 @@ export function LibraryPage({
             ) : (
               <p className="empty-inline">
                 <Icon name="clock" />
-                Playback events will appear here.
+                {t("Playback events will appear here.")}
               </p>
             )}
           </aside>

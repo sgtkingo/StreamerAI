@@ -1,3 +1,4 @@
+import { useDocumentTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { checkConnection, connectionInterrupted } from "../connection-recovery";
 import { Icon } from "./Icon";
@@ -7,6 +8,7 @@ export function ConnectionRecovery({
 }: {
   onRecovered: () => void;
 }) {
+  const t = useDocumentTranslation();
   const [status, setStatus] = useState<
     "checking" | "access" | "waiting" | "restored" | null
   >(null);
@@ -75,22 +77,26 @@ export function ConnectionRecovery({
   return (
     <aside
       className={`connection-recovery notice--${status === "restored" ? "success" : "warning"}`}
-      aria-label="Server connection"
+      aria-label={t("Server connection")}
     >
       <Icon name={icon[status]} size={21} />
       <div role="status" aria-atomic="true">
         <strong>
           {status === "restored"
-            ? "Connection restored"
+            ? t("Connection restored")
             : status === "access"
-              ? "Remote access needs attention"
-              : "Reconnecting to your home server"}
+              ? t("Remote access needs attention")
+              : t("Reconnecting to your home server")}
         </strong>
         {status !== "restored" && (
           <p>
             {status === "access"
-              ? "Check that Cloudflare One Client is connected to your organization. Sign in again if required. StreamerAI will keep checking."
-              : "Retrying automatically. If this continues, check your network or VPN."}
+              ? t(
+                  "Check that Cloudflare One Client is connected to your organization. Sign in again if required. StreamerAI will keep checking.",
+                )
+              : t(
+                  "Retrying automatically. If this continues, check your network or VPN.",
+                )}
           </p>
         )}
       </div>
@@ -102,7 +108,7 @@ export function ConnectionRecovery({
           onClick={() => retry.current()}
         >
           {status !== "checking" && <Icon name="updates" size={16} />}
-          {status === "checking" ? "Checking…" : "Retry now"}
+          {status === "checking" ? t("Checking…") : t("Retry now")}
         </button>
       )}
     </aside>

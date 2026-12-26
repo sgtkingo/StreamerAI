@@ -1,3 +1,4 @@
+import { LanguagePicker, useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   DeviceAuthorization,
@@ -39,6 +40,7 @@ export function AccountLogin({
   onRestoreBackup,
   adminLogin = false,
 }: AccountLoginProps) {
+  const t = useTranslation();
   const [grant, setGrant] = useState<DeviceAuthorization | null>(null);
   const [starting, setStarting] = useState(false);
   const [startingLocal, setStartingLocal] = useState(false);
@@ -197,6 +199,7 @@ export function AccountLogin({
   if (needsMasterPin)
     return (
       <main className="account-login">
+        <LanguagePicker />
         <MasterPinSetup
           onSave={async (pin) => {
             if (!api.startLocalSession) return;
@@ -211,33 +214,44 @@ export function AccountLogin({
       className={`account-login${compact ? " account-login--compact" : ""}`}
     >
       {!compact && <Brand />}
+      {(!compact || adminLogin) && <LanguagePicker />}
       <section
         ref={sectionRef}
         className="account-login__card"
         aria-labelledby="account-login-title"
       >
         <p className="eyebrow">
-          {purpose ? "Verify account ownership" : "Your cinema, together"}
+          {purpose ? t("Verify account ownership") : t("Your cinema, together")}
         </p>
         <h1 id="account-login-title">
           {purpose
-            ? "Reset this profile's PIN"
+            ? t("Reset this profile's PIN")
             : adminLogin
-              ? "Sign in to household administration"
+              ? t("Sign in to household administration")
               : adoptLocalAccount
-                ? "Connect cloud services"
-                : "Set up your household"}
+                ? t("Connect cloud services")
+                : t("Set up your household")}
         </h1>
         <p>
           {purpose
-            ? "Sign in to the StreamerAI account that owns this profile to remove its PIN. You can then choose a new PIN."
+            ? t(
+                "Sign in to the StreamerAI account that owns this profile to remove its PIN. You can then choose a new PIN.",
+              )
             : adminLogin
-              ? "Sign in with this household’s cloud account to manage the server from this browser."
+              ? t(
+                  "Sign in with this household’s cloud account to manage the server from this browser.",
+                )
               : adoptLocalAccount
-                ? "Connect your online account to manage this household remotely, sync profiles and back up to the cloud. Your profiles and Master PIN stay with this household."
+                ? t(
+                    "Connect your online account to manage this household remotely, sync profiles and back up to the cloud. Your profiles and Master PIN stay with this household.",
+                  )
                 : allowCloud
-                  ? "Create a household on this server, import a backup, or sign in to bring your household from the cloud."
-                  : "Create a household on this server or import an encrypted backup."}
+                  ? t(
+                      "Create a household on this server, import a backup, or sign in to bring your household from the cloud.",
+                    )
+                  : t(
+                      "Create a household on this server or import an encrypted backup.",
+                    )}
         </p>
         {(error ||
           message ||
@@ -246,19 +260,23 @@ export function AccountLogin({
           <div className="account-login__alert" role="alert">
             <strong>
               {outcome === "denied"
-                ? "Sign-in was declined"
+                ? t("Sign-in was declined")
                 : outcome === "expired"
-                  ? "Your pairing code has expired"
+                  ? t("Your pairing code has expired")
                   : messageSource === "local"
-                    ? "Unable to open household"
-                    : "Unable to complete sign-in"}
+                    ? t("Unable to open household")
+                    : t("Unable to complete sign-in")}
             </strong>
             <p>
               {error ||
                 message ||
                 (outcome === "denied"
-                  ? "The request was declined, so this device hasn’t been connected. Create a new code when you’re ready to try again."
-                  : "This code is no longer valid. Create a new code to connect this device.")}
+                  ? t(
+                      "The request was declined, so this device hasn’t been connected. Create a new code when you’re ready to try again.",
+                    )
+                  : t(
+                      "This code is no longer valid. Create a new code to connect this device.",
+                    ))}
             </p>
           </div>
         )}
@@ -268,12 +286,12 @@ export function AccountLogin({
             type="button"
             onClick={onRetry}
           >
-            Try again
+            {t("Try again")}
           </button>
         ) : !allowCloud ? null : !grant || outcome ? (
           starting ? (
             <p role="status" className="account-login__loading">
-              Preparing your secure pairing code…
+              {t("Preparing your secure pairing code…")}
             </p>
           ) : (
             <button
@@ -285,12 +303,12 @@ export function AccountLogin({
               {outcome === "denied" ||
               outcome === "expired" ||
               outcome === "failed"
-                ? "Get a new code"
+                ? t("Get a new code")
                 : purpose
-                  ? "Verify account"
+                  ? t("Verify account")
                   : adoptLocalAccount
-                    ? "Connect cloud"
-                    : "Sign in to cloud"}
+                    ? t("Connect cloud")
+                    : t("Sign in to cloud")}
             </button>
           )
         ) : (
@@ -299,18 +317,19 @@ export function AccountLogin({
               <img
                 className="device-pairing__qr"
                 src={grant.qrCodeDataUrl}
-                alt="Scan to sign in and connect this device"
+                alt={t("Scan to sign in and connect this device")}
                 width={208}
                 height={208}
               />
             )}
             <div>
               <h2>
-                {purpose ? "Confirm PIN reset" : "Connect cloud services"}
+                {purpose ? t("Confirm PIN reset") : t("Connect cloud services")}
               </h2>
               <p>
-                Scan the QR code with your phone, or open this address and enter
-                the code:
+                {t(
+                  "Scan the QR code with your phone, or open this address and enter the code:",
+                )}
               </p>
               <a
                 href={grant.verificationUri}
@@ -321,14 +340,14 @@ export function AccountLogin({
               </a>
               <p
                 className="device-pairing__code"
-                aria-label={`Pairing code ${grant.userCode}`}
+                aria-label={t("Pairing code {0}", grant.userCode)}
               >
                 {grant.userCode}
               </p>
               <p className="settings-note">
-                Expires in {Math.floor(remaining / 60)}:
-                {String(remaining % 60).padStart(2, "0")} · Waiting for your
-                confirmation
+                {t("Expires in")} {Math.floor(remaining / 60)}:
+                {String(remaining % 60).padStart(2, "0")}{" "}
+                {t("· Waiting for your confirmation")}
               </p>
               <a
                 className="button button--secondary"
@@ -336,7 +355,7 @@ export function AccountLogin({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Sign in on this device
+                {t("Sign in on this device")}
               </a>
               <button
                 className="text-button"
@@ -347,7 +366,7 @@ export function AccountLogin({
                   setMessage("");
                 }}
               >
-                Cancel
+                {t("Cancel")}
               </button>
             </div>
           </div>
@@ -355,8 +374,12 @@ export function AccountLogin({
         {allowCloud && (
           <p className="settings-note">
             {purpose
-              ? "Only approve a PIN reset you requested. Sign in with the account that owns this profile."
-              : "On a TV, use your phone to sign in with Google or an email code. Only approve devices you recognise."}
+              ? t(
+                  "Only approve a PIN reset you requested. Sign in with the account that owns this profile.",
+                )
+              : t(
+                  "On a TV, use your phone to sign in with Google or an email code. Only approve devices you recognise.",
+                )}
           </p>
         )}
         {!purpose &&
@@ -372,7 +395,7 @@ export function AccountLogin({
                 disabled={startingLocal}
                 onClick={() => void local()}
               >
-                Create a household
+                {t("Create a household")}
               </button>
               {onRestoreBackup && (
                 <button
@@ -381,12 +404,13 @@ export function AccountLogin({
                   disabled={startingLocal}
                   onClick={() => void local(undefined, true)}
                 >
-                  Import a backup
+                  {t("Import a backup")}
                 </button>
               )}
               <p className="settings-note account-login__local-note">
-                Your household and its profiles stay on this home server. Cloud
-                services can be connected or disconnected later.
+                {t(
+                  "Your household and its profiles stay on this home server. Cloud services can be connected or disconnected later.",
+                )}
               </p>
             </div>
           )}
@@ -396,7 +420,7 @@ export function AccountLogin({
             type="button"
             onClick={onCancel}
           >
-            Back
+            {t("Back")}
           </button>
         )}
       </section>

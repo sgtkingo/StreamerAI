@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import { UpdateSaveError } from "./updateSave";
 
 /** A waiting worker may already be activating by the time all tabs have saved. */
@@ -8,7 +9,7 @@ export function activateUpdate(
   const worker = registration.waiting ?? registration.active;
   if (!worker)
     throw new UpdateSaveError(
-      "The update is unavailable. Reopen StreamerAI and try again.",
+      translate("The update is unavailable. Reopen StreamerAI and try again."),
     );
 
   return new Promise<void>((resolve, reject) => {
@@ -30,7 +31,9 @@ export function activateUpdate(
       } else if (worker.state === "redundant")
         fail(
           new UpdateSaveError(
-            "The new version could not be activated. Try the update again.",
+            translate(
+              "The new version could not be activated. Try the update again.",
+            ),
           ),
         );
     };

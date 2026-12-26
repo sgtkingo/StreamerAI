@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { useToasts } from "./ToastProvider";
 import { DownloadConfirmation } from "./DownloadConfirmation";
@@ -33,7 +34,9 @@ async function request<T>(path: string, input?: unknown): Promise<T> {
     throw new Error(
       response.status === 403 || response.status === 404
         ? "SETUP_NOT_AVAILABLE"
-        : "We couldn’t finish setting up local AI. Check that the server has enough disk space and Ollama is running, then try again.",
+        : translate(
+            "We couldn’t finish setting up local AI. Check that the server has enough disk space and Ollama is running, then try again.",
+          ),
     );
   return response.json() as Promise<T>;
 }
@@ -47,6 +50,7 @@ export function ServerAiSetup({
   configuredModel?: string;
   onUseLocalModel?: (model: string) => Promise<void>;
 }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<AiSetupStatus | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [showInstall, setShowInstall] = useState(false);
@@ -76,12 +80,14 @@ export function ServerAiSetup({
     const timer = setInterval(() => {
       void refresh().catch(() =>
         setError(
-          "We can’t check the model right now. The download may still be running on the server.",
+          t(
+            "We can’t check the model right now. The download may still be running on the server.",
+          ),
         ),
       );
     }, 2500);
     return () => clearInterval(timer);
-  }, [status?.download.state, refresh]);
+  }, [t, status?.download.state, refresh]);
   useEffect(() => {
     if (!status) return;
     const available = status.installedModels ?? [];
@@ -106,7 +112,7 @@ export function ServerAiSetup({
       setError(
         reason instanceof Error
           ? reason.message
-          : "Local AI setup is unavailable.",
+          : t("Local AI setup is unavailable."),
       );
     } finally {
       setBusy(false);
@@ -119,27 +125,32 @@ export function ServerAiSetup({
       className="deployment-card"
       aria-labelledby="server-ai-setup-title"
     >
-      <p className="eyebrow">Local AI on your server</p>
-      <h2 id="server-ai-setup-title">Prepare Ollama and a local model</h2>
+      <p className="eyebrow">{t("Local AI on your server")}</p>
+      <h2 id="server-ai-setup-title">
+        {t("Prepare Ollama and a local model")}
+      </h2>
       <p>
-        Ollama and the model run on your StreamerAI server. All you need on
-        other devices is a browser.
+        {t(
+          "Ollama and the model run on your StreamerAI server. All you need on other devices is a browser.",
+        )}
       </p>
       <p role="status">
         {status.runtime === "ready"
-          ? `Ollama ${status.runtimeVersion ?? ""} is running.`
+          ? t("Ollama {0} is running.", status.runtimeVersion ?? "")
           : status.runtime === "installed-not-running"
-            ? "We found Ollama but couldn’t reach it. Check that it’s running."
+            ? t(
+                "We found Ollama but couldn’t reach it. Check that it’s running.",
+              )
             : status.runtime === "unavailable"
-              ? "The local Ollama service needs attention."
-              : "Ollama was not found on the server."}{" "}
+              ? t("The local Ollama service needs attention.")
+              : t("Ollama was not found on the server.")}{" "}
         {existingModel
-          ? `${selectedModel} is already installed and can be reused.`
-          : `Recommended model: ${status.model.name}.`}
+          ? t("{0} is already installed and can be reused.", selectedModel)
+          : t("Recommended model: {0}.", status.model.name)}
       </p>
       {!missingRuntime && (status.installedModels ?? []).length > 0 && (
         <label className="field">
-          <span>Installed local model</span>
+          <span>{t("Installed local model")}</span>
           <select
             value={selectedModel}
             onChange={(event) => setSelectedModel(event.target.value)}
@@ -160,24 +171,26 @@ export function ServerAiSetup({
             onClick={() => setShowInstall(!showInstall)}
           >
             {status.runtime === "installed-not-running"
-              ? "How to start existing Ollama"
+              ? t("How to start existing Ollama")
               : status.runtime === "unavailable"
-                ? "Open local AI setup instructions"
-                : "How to install Ollama on the server"}
+                ? t("Open local AI setup instructions")
+                : t("How to install Ollama on the server")}
           </button>
           {showInstall && (
             <div className="deployment-card">
               <p>
-                On the server computer, open <strong>Configure local AI</strong>{" "}
-                from Start menu → StreamerAI on Windows, or{" "}
-                <strong>StreamerAI Local AI Setup</strong> from the applications
-                menu on Linux. The setup application can start an existing
-                Ollama installation or offer to install it if missing. Review
-                and confirm the model download there.
+                {t("On the server computer, open")}{" "}
+                <strong>{t("Configure local AI")}</strong>{" "}
+                {t("from Start menu → StreamerAI on Windows, or")}{" "}
+                <strong>{t("StreamerAI Local AI Setup")}</strong>{" "}
+                {t(
+                  "from the applications menu on Linux. The setup application can start an existing Ollama installation or offer to install it if missing. Review and confirm the model download there.",
+                )}
               </p>
               <p>
-                Come back here and choose Check again. You won’t need a terminal
-                or have to install anything on the device you’re browsing from.
+                {t(
+                  "Come back here and choose Check again. You won’t need a terminal or have to install anything on the device you’re browsing from.",
+                )}
               </p>
             </div>
           )}
@@ -192,7 +205,7 @@ export function ServerAiSetup({
             type="button"
             onClick={() => setOfferRecommended(true)}
           >
-            Offer the recommended model instead
+            {t("Offer the recommended model instead")}
           </button>
         )}
       {!missingRuntime &&
@@ -201,34 +214,41 @@ export function ServerAiSetup({
         status.download.state !== "downloading" && (
           <>
             <p>
-              The recommended model download is approximately{" "}
+              {t("The recommended model download is approximately")}{" "}
               {(status.resources.estimatedModelBytes / 1_000_000_000).toFixed(
                 1,
               )}{" "}
-              GB. Keep at least {gib(status.resources.recommendedFreeDiskBytes)}{" "}
-              GiB free for local AI setup. Downloads use the server's internet
-              connection.
+              {t("GB. Keep at least")}{" "}
+              {gib(status.resources.recommendedFreeDiskBytes)}{" "}
+              {t(
+                "GiB free for local AI setup. Downloads use the server's internet connection.",
+              )}
             </p>
             {status.resources.freeDiskBytes === null && (
               <p className="settings-note">
-                Free space in Ollama's model folder could not be verified. The
-                local server installer can check the actual folder before
-                installing.
+                {t(
+                  "Free space in Ollama's model folder could not be verified. The local server installer can check the actual folder before installing.",
+                )}
               </p>
             )}
             {confirming && (
               <DownloadConfirmation
                 downloads={[
                   {
-                    action: "Download " + status.model.name + " with Ollama",
+                    action:
+                      t("Download") +
+                      " " +
+                      status.model.name +
+                      (" " + t("with Ollama")),
                     bytes: status.resources.estimatedModelBytes,
                     estimated: true,
                   },
                 ]}
                 note={
-                  "Keep at least " +
+                  t("Keep at least") +
+                  " " +
                   gib(status.resources.recommendedFreeDiskBytes) +
-                  " GiB free on the server for local AI setup."
+                  (" " + t("GiB free on the server for local AI setup."))
                 }
                 onDecision={(accepted) => {
                   setConfirming(false);
@@ -249,29 +269,31 @@ export function ServerAiSetup({
                 type="button"
                 onClick={() => setConfirming(true)}
               >
-                {busy ? "Preparing…" : "Download local model"}
+                {busy ? t("Preparing…") : t("Download local model")}
               </button>
             </div>
           </>
         )}
       {status.download.state === "downloading" && (
         <p role="status">
-          Downloading the model on your server… This can take a few minutes. You
-          can continue without AI and come back later.
+          {t(
+            "Downloading the model on your server… This can take a few minutes. You can continue without AI and come back later.",
+          )}
         </p>
       )}
       {status.download.state === "error" && (
         <p role="alert">
-          The model download did not finish. Check the server's connection and
-          disk space, then retry.
+          {t(
+            "The model download did not finish. Check the server's connection and disk space, then retry.",
+          )}
         </p>
       )}
       {status.resources.memoryBytes <
         status.resources.recommendedMemoryBytes && (
         <p className="settings-note">
-          This server has less than{" "}
-          {gib(status.resources.recommendedMemoryBytes)} GiB RAM. Local AI may
-          be slow; you can continue without it.
+          {t("This server has less than")}{" "}
+          {gib(status.resources.recommendedMemoryBytes)}{" "}
+          {t("GiB RAM. Local AI may be slow; you can continue without it.")}
         </p>
       )}
       <div className="deployment-actions">
@@ -285,7 +307,7 @@ export function ServerAiSetup({
             })
           }
         >
-          Check again
+          {t("Check again")}
         </button>
         {existingModel && onUseLocalModel && (
           <button
@@ -295,19 +317,20 @@ export function ServerAiSetup({
             onClick={() =>
               void act(async () => {
                 await onUseLocalModel(selectedModel);
-                showToast("Local AI is ready for this profile.", "success");
+                showToast(t("Local AI is ready for this profile."), "success");
               })
             }
           >
-            {busy ? "Verifying…" : "Use this local model"}
+            {busy ? t("Verifying…") : t("Use this local model")}
           </button>
         )}
       </div>
       <p className="settings-note">
-        You can finish setup without AI. We’ll use any compatible software and
-        models already installed and ask before downloading anything.
+        {t(
+          "You can finish setup without AI. We’ll use any compatible software and models already installed and ask before downloading anything.",
+        )}
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
     </section>
   );
 }

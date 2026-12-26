@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import type { WarpAnswer, WarpPhase, WarpScreen } from "./types.js";
 import type { StepInfo } from "./warp-pairing.js";
 import { validWarpTeam } from "@streamer-ai/discovery";
@@ -75,14 +76,14 @@ export class WarpPanel {
   };
 
   pending = (phase: WarpPhase, title: string) => {
-    this.show({ phase, title, detail: "", buttons: ["Cancel"], busy: true });
+    this.show({ phase, title, detail: "", buttons: [t("Cancel")], busy: true });
   };
 
   progress = (progress: number) => {
     if (!this.screen || this.controller.signal.aborted) return;
     this.screen = {
       ...this.screen,
-      title: "Downloading Cloudflare One…",
+      title: t("Downloading Cloudflare One…"),
       progress,
     };
     this.publish();

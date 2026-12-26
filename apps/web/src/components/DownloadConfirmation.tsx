@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { AgentDownload } from "@streamer-ai/contracts";
@@ -22,6 +23,7 @@ export function DownloadConfirmation({
   note: string;
   error?: string;
 }) {
+  const t = useTranslation();
   const ref = useRef<HTMLDialogElement>(null);
   const title = useId();
   const description = useId();
@@ -56,10 +58,10 @@ export function DownloadConfirmation({
     >
       <h2 id={title}>
         <Icon name="download" size={22} />
-        Allow this download?
+        {t("Allow this download?")}
       </h2>
       <div id={description}>
-        <p>Here’s what your server needs to do to finish setup.</p>
+        <p>{t("Here’s what your server needs to do to finish setup.")}</p>
         <ul>
           {downloads.map((d) => (
             <li key={d.action}>
@@ -74,8 +76,12 @@ export function DownloadConfirmation({
           ))}
         </ul>
         <div className="agent-download-dialog__total">
-          <span>{estimated ? "Estimated download" : "Total download"}</span>
-          <strong>{unknown ? "Size unavailable" : downloadSize(total)}</strong>
+          <span>
+            {estimated ? t("Estimated download") : t("Total download")}
+          </span>
+          <strong>
+            {unknown ? t("Size unavailable") : downloadSize(total)}
+          </strong>
         </div>
         <p>{note}</p>
       </div>
@@ -87,7 +93,7 @@ export function DownloadConfirmation({
           disabled={busy}
           onClick={() => onDecision(false)}
         >
-          Decline
+          {t("Decline")}
         </button>
         <button
           type="button"
@@ -96,7 +102,7 @@ export function DownloadConfirmation({
           onClick={() => onDecision(true)}
         >
           <Icon name="download" size={17} />
-          Allow download
+          {t("Allow download")}
         </button>
       </div>
     </dialog>,

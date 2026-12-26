@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useId, useRef, useState, type FormEvent } from "react";
 import {
   networkStoragePorts,
@@ -18,6 +19,7 @@ export function NetworkStorageForm({
   busy: boolean;
   onConnect: (settings: NetworkStorageSettings) => void;
 }) {
+  const t = useTranslation();
   const password = useRef<HTMLInputElement>(null);
   const keyHint = useId();
   const [error, setError] = useState("");
@@ -37,31 +39,35 @@ export function NetworkStorageForm({
     };
     if (!settings.host || /[\s/@\\]/.test(settings.host))
       return setError(
-        "Enter just the host name or IP address. Leave out the protocol and folder path.",
+        t(
+          "Enter just the host name or IP address. Leave out the protocol and folder path.",
+        ),
       );
     if (
       !Number.isInteger(settings.port) ||
       settings.port < 1 ||
       settings.port > 65535
     )
-      return setError("Enter a port between 1 and 65535.");
+      return setError(t("Enter a port between 1 and 65535."));
     if (!settings.username || !settings.password)
-      return setError("Enter the storage username and password.");
+      return setError(t("Enter the storage username and password."));
     if (
       !settings.path.startsWith("/") ||
       /[\\:]|\/\/|(?:^|\/)\.+(?:\/|$)/.test(settings.path)
     )
       return setError(
-        "Enter the full path to the folder, such as /Movies. Start with a slash.",
+        t(
+          "Enter the full path to the folder, such as /Movies. Start with a slash.",
+        ),
       );
     if (id === "nas") {
       const share = text("share");
       if (!share || /[\\/:]|^\.+$/.test(share))
-        return setError("Enter just the share name without slashes.");
+        return setError(t("Enter just the share name without slashes."));
       settings.share = share;
       const domain = text("domain");
       if (domain && !/^[a-z0-9._-]+$/i.test(domain))
-        return setError("Enter a domain such as workgroup or company.lan.");
+        return setError(t("Enter a domain such as workgroup or company.lan."));
       if (domain) settings.domain = domain;
     }
     if (id === "sftp") {
@@ -72,7 +78,7 @@ export function NetworkStorageForm({
         )
       )
         return setError(
-          "Paste the complete SSH host public key without a comment.",
+          t("Paste the complete SSH host public key without a comment."),
         );
       settings.hostKey = key;
     }
@@ -92,15 +98,17 @@ export function NetworkStorageForm({
       autoComplete="off"
     >
       <p className="integration-block__hint">
-        All profiles on this account share this connection.
+        {t("All profiles on this account share this connection.")}
         {configured &&
-          "To replace this connection, enter the address and sign-in details again."}
-        {id === "ftps" && " FTPS uses explicit TLS."}
-        {id === "nas" && " NAS connects over SMB."}
+          t(
+            "To replace this connection, enter the address and sign-in details again.",
+          )}
+        {id === "ftps" && " " + t("FTPS uses explicit TLS.")}
+        {id === "nas" && " " + t("NAS connects over SMB.")}
       </p>
       <div className="network-storage__server">
         <label className="field">
-          <span>Host</span>
+          <span>{t("Host")}</span>
           <input
             name="host"
             placeholder="storage.lan"
@@ -111,7 +119,7 @@ export function NetworkStorageForm({
           />
         </label>
         <label className="field">
-          <span>Port</span>
+          <span>{t("Port")}</span>
           <input
             type="number"
             name="port"
@@ -126,18 +134,18 @@ export function NetworkStorageForm({
       {id === "nas" && (
         <>
           <label className="field">
-            <span>Share name</span>
+            <span>{t("Share name")}</span>
             <input
               name="share"
               maxLength={255}
-              placeholder="Media"
+              placeholder={t("Media")}
               spellCheck={false}
               required
               disabled={busy}
             />
           </label>
           <label className="field">
-            <span>Domain (optional)</span>
+            <span>{t("Domain (optional)")}</span>
             <input
               name="domain"
               maxLength={255}
@@ -148,7 +156,7 @@ export function NetworkStorageForm({
         </>
       )}
       <label className="field">
-        <span>Folder path</span>
+        <span>{t("Folder path")}</span>
         <input
           name="path"
           defaultValue="/"
@@ -160,10 +168,10 @@ export function NetworkStorageForm({
       {id === "sftp" && (
         <>
           <label className="field">
-            <span>SSH host public key</span>
+            <span>{t("SSH host public key")}</span>
             <input
               name="hostKey"
-              placeholder="ssh-ed25519 AAAA…"
+              placeholder={t("ssh-ed25519 AAAA…")}
               maxLength={4096}
               spellCheck={false}
               aria-describedby={keyHint}
@@ -172,14 +180,14 @@ export function NetworkStorageForm({
             />
           </label>
           <small id={keyHint} className="integration-block__hint">
-            Check the key with your server administrator first. Paste the full
-            Ed25519, RSA or ECDSA public key and leave out the comment at the
-            end.
+            {t(
+              "Check the key with your server administrator first. Paste the full Ed25519, RSA or ECDSA public key and leave out the comment at the end.",
+            )}
           </small>
         </>
       )}
       <label className="field">
-        <span>Username</span>
+        <span>{t("Username")}</span>
         <input
           name="username"
           maxLength={254}
@@ -189,7 +197,7 @@ export function NetworkStorageForm({
         />
       </label>
       <label className="field">
-        <span>Password</span>
+        <span>{t("Password")}</span>
         <input
           type="password"
           ref={password}
@@ -207,8 +215,9 @@ export function NetworkStorageForm({
             required
             disabled={busy}
           />
-          I understand that FTP sends the username, password and files without
-          encryption.
+          {t(
+            "I understand that FTP sends the username, password and files without encryption.",
+          )}
         </label>
       )}
       {error && <span role="alert">{error}</span>}
@@ -217,7 +226,9 @@ export function NetworkStorageForm({
         type="submit"
         disabled={busy || (id === "ftp" && !allowInsecure)}
       >
-        {busy ? "Checking…" : (configured ? "Reconnect " : "Connect ") + name}
+        {busy
+          ? t("Checking…")
+          : (configured ? t("Reconnect") + " " : t("Connect") + " ") + name}
       </button>
     </form>
   );

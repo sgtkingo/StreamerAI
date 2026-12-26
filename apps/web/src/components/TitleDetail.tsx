@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -69,13 +70,14 @@ function AiSourceButton({
   disabled: boolean;
   onClick: () => void;
 }) {
+  const t = useTranslation();
   const gradient = useId();
   return (
     <button
       type="button"
       className="title-detail__ai-source"
-      aria-label="Let AI choose a source"
-      title="Let AI choose a source"
+      aria-label={t("Let AI choose a source")}
+      title={t("Let AI choose a source")}
       aria-busy={busy}
       disabled={disabled || busy}
       onClick={onClick}
@@ -89,7 +91,7 @@ function AiSourceButton({
         </defs>
         <path fill={`url(#${gradient})`} d="M13.5 1 3 14h7l-1 9L21 9h-8z" />
       </svg>
-      {busy && <span className="sr-only">Choosing a source…</span>}
+      {busy && <span className="sr-only">{t("Choosing a source…")}</span>}
     </button>
   );
 }
@@ -133,10 +135,11 @@ function SourceOptionContent({
   label: string;
   aiReason?: string;
 }) {
-  const provider = sourceName(source.providerId);
+  const t = useTranslation();
+  const provider = sourceName(source.providerId, t);
   const votes = origin?.qualityVotes ?? source.qualityVotes;
   const voteProvider = origin?.qualityVotes
-    ? sourceName(origin.providerId)
+    ? sourceName(origin.providerId, t)
     : provider;
   return (
     <>
@@ -149,7 +152,7 @@ function SourceOptionContent({
               <span
                 className="title-detail__ai-info"
                 tabIndex={0}
-                aria-label={`AI pick explanation: ${aiReason}`}
+                aria-label={t("AI pick explanation: {0}", aiReason)}
               >
                 {" "}
                 <Icon name="info" size={15} />
@@ -159,15 +162,20 @@ function SourceOptionContent({
           </span>
           <small>
             {provider}
-            {origin && <> · {sourceName(origin.providerId)}</>}
+            {origin && <> · {sourceName(origin.providerId, t)}</>}
             {votes && (
               <>
                 {" · "}
                 <span
                   className="title-detail__source-option-votes"
                   role="img"
-                  aria-label={`${voteProvider} votes: likes ${votes.positive}, dislikes ${votes.negative}`}
-                  title={`Votes on ${voteProvider}`}
+                  aria-label={t(
+                    "{0} votes: likes {1}, dislikes {2}",
+                    voteProvider,
+                    votes.positive,
+                    votes.negative,
+                  )}
+                  title={t("Votes on {0}", voteProvider)}
                 >
                   <span className="title-detail__provider-votes-up">
                     ↑ {votes.positive}
@@ -206,6 +214,7 @@ export function TitleDetail({
   onAdded,
   onPriorityChanged,
 }: Props) {
+  const t = useTranslation();
   const sourceFeedback = useSourceFeedback(api, profileId, title.id);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState("");
@@ -442,9 +451,9 @@ export function TitleDetail({
       )
         continue;
       reportedOfflineFailures.current.add(job.id);
-      showToast(job.error ?? "Offline download failed.", "error");
+      showToast(job.error ?? t("Offline download failed."), "error");
     }
-  }, [offlineJobs, showToast]);
+  }, [t, offlineJobs, showToast]);
   const [playbackOutcomes, setPlaybackOutcomes] = useState<
     Record<string, "ready" | "failed">
   >({});
@@ -511,14 +520,14 @@ export function TitleDetail({
           if (active) setDetail(result);
         })
         .catch(() => {
-          if (active) setError("Episode search is temporarily unavailable.");
+          if (active) setError(t("Episode search is temporarily unavailable."));
         });
     }, 2500);
     return () => {
       active = false;
       window.clearInterval(timer);
     };
-  }, [api, detail?.series?.status, profileId, title.id]);
+  }, [t, api, detail?.series?.status, profileId, title.id]);
 
   useEffect(() => {
     if (detail?.series) onAddedRef.current();
@@ -545,12 +554,12 @@ export function TitleDetail({
         if (active && result) setDetail(result);
       })
       .catch(() => {
-        if (active) setError("Details could not be refreshed.");
+        if (active) setError(t("Details could not be refreshed."));
       });
     return () => {
       active = false;
     };
-  }, [api, profileId, progressSave, suspended, title.id]);
+  }, [t, api, profileId, progressSave, suspended, title.id]);
 
   useEffect(() => {
     if (suspended) return;
@@ -855,7 +864,7 @@ export function TitleDetail({
             a.episodeNumber - b.episodeNumber,
         );
       if (episodes.length === 0) {
-        const message = "There are no available episodes to download.";
+        const message = t("There are no available episodes to download.");
         setSeriesDownloadProgress({
           requestId,
           status: "failed",
@@ -868,8 +877,9 @@ export function TitleDetail({
         return;
       }
       if (downloadRoots.length === 0) {
-        const message =
-          "Choose a destination in Administration → Storage & Downloads first.";
+        const message = t(
+          "Choose a destination in Administration → Storage & Downloads first.",
+        );
         setSeriesDownloadProgress({
           requestId,
           status: "failed",
@@ -1032,13 +1042,13 @@ export function TitleDetail({
               ) ?? {
                 ...job,
                 state: "failed",
-                error: "Download job disappeared before it finished.",
+                error: t("Download job disappeared before it finished."),
               };
             } catch {
               job = {
                 ...job,
                 state: "failed",
-                error: "Download progress could not be checked.",
+                error: t("Download progress could not be checked."),
               };
             }
           }
@@ -1055,8 +1065,16 @@ export function TitleDetail({
           failed === 0 ? "complete" : completed > failed ? "partial" : "failed";
         const message =
           failed === 0
-            ? `All ${episodes.length} available episodes are saved offline.`
-            : `${completed - failed} of ${episodes.length} episodes were saved; ${failed} could not be downloaded.`;
+            ? t(
+                "All {0} available episodes are saved offline.",
+                episodes.length,
+              )
+            : t(
+                "{0} of {1} episodes were saved; {2} could not be downloaded.",
+                completed - failed,
+                episodes.length,
+                failed,
+              );
         setSeriesDownloadProgress({
           requestId,
           status,
@@ -1085,6 +1103,7 @@ export function TitleDetail({
       }
     },
     [
+      t,
       api,
       current.id,
       current.kind,
@@ -1132,7 +1151,7 @@ export function TitleDetail({
       (episode) => episode.availability === "available",
     ).length;
     if (availableCount === 0) {
-      const message = "There are no available episodes to download.";
+      const message = t("There are no available episodes to download.");
       setSeriesDownloadProgress({
         requestId: activeSeriesDownloadRequestId,
         status: "failed",
@@ -1145,8 +1164,9 @@ export function TitleDetail({
       return;
     }
     if (downloadRoots.length === 0) {
-      const message =
-        "Choose a destination in Administration → Storage & Downloads first.";
+      const message = t(
+        "Choose a destination in Administration → Storage & Downloads first.",
+      );
       setSeriesDownloadProgress({
         requestId: activeSeriesDownloadRequestId,
         status: "failed",
@@ -1169,7 +1189,7 @@ export function TitleDetail({
       setChooseRoot({
         batchRequestId: activeSeriesDownloadRequestId,
         rootId: downloadRoots[0]!.id,
-        label: `all available episodes of ${current.title}`,
+        label: t("all available episodes of {0}", current.title),
       });
       return;
     }
@@ -1178,6 +1198,7 @@ export function TitleDetail({
       downloadRoots[0]!.id,
     );
   }, [
+    t,
     current.title,
     detail,
     downloadRoots,
@@ -1215,7 +1236,9 @@ export function TitleDetail({
     }
     if (downloadRoots.length === 0) {
       showToast(
-        "Choose a destination in Administration → Storage & Downloads first.",
+        t(
+          "Choose a destination in Administration → Storage & Downloads first.",
+        ),
         "error",
       );
       return;
@@ -1246,7 +1269,10 @@ export function TitleDetail({
       }
     }
     if (!source) {
-      showToast("No downloadable source is available for this title.", "error");
+      showToast(
+        t("No downloadable source is available for this title."),
+        "error",
+      );
       return;
     }
     const rootId = downloadRoots[0]!.id;
@@ -1431,7 +1457,7 @@ export function TitleDetail({
       );
       onPriorityChanged?.();
     } catch {
-      showToast("Could not update title priority.", "error");
+      showToast(t("Could not update title priority."), "error");
     } finally {
       setPriorityBusy(false);
     }
@@ -1452,7 +1478,7 @@ export function TitleDetail({
         message:
           result.foundSources > 0
             ? undefined
-            : "No new playable sources found. You can search again later.",
+            : t("No new playable sources found. You can search again later."),
       });
       if (result.foundSources > 0)
         setPlaybackOutcomes((outcomes) => ({ ...outcomes, movie: "ready" }));
@@ -1521,15 +1547,19 @@ export function TitleDetail({
     const status =
       search?.status === "searching"
         ? episode
-          ? "Checking this episode…"
-          : "Checking this title again…"
+          ? t("Checking this episode…")
+          : t("Checking this title again…")
         : search && "message" in search && search.message
-          ? search.message
+          ? t(search.message)
           : !episode
-            ? `Found ${rows.length} playable ${rows.length === 1 ? "source" : "sources"}.`
+            ? t(
+                "Found {0} playable {1}.",
+                rows.length,
+                t.unit(rows.length, "source"),
+              )
             : rows.length
-              ? "Choose a playable source."
-              : "No playable sources found for this episode.";
+              ? t("Choose a playable source.")
+              : t("No playable sources found for this episode.");
     return (
       <>
         {aiSourceButton(
@@ -1544,12 +1574,12 @@ export function TitleDetail({
               ? selection?.aiPick?.reason
               : undefined;
           const label = aiReason
-            ? "AI pick"
+            ? t("AI pick")
             : row === preferredRow
-              ? "Preferred"
+              ? t("Preferred")
               : row === recommendedRow
-                ? "Recommended"
-                : `Source ${index + 1}`;
+                ? t("Recommended")
+                : t("Source {0}", index + 1);
           const state = isDownloadableSource(source)
             ? downloadStateFor(episode, source)
             : null;
@@ -1608,12 +1638,12 @@ export function TitleDetail({
     <button
       className={`title-card__priority title-detail__priority${titlePriority === "high" ? " is-high" : ""}`}
       type="button"
-      aria-label={`${titlePriority === "high" ? "Remove high priority from" : "Set high priority for"} ${current.title}`}
+      aria-label={`${titlePriority === "high" ? t("Remove high priority from") : t("Set high priority for")} ${current.title}`}
       aria-pressed={titlePriority === "high"}
       title={
         titlePriority === "high"
-          ? "Favorite. Click to remove."
-          : "Add to favorite"
+          ? t("Favorite. Click to remove.")
+          : t("Add to favorite")
       }
       disabled={priorityBusy}
       onClick={() => void togglePriority()}
@@ -1635,7 +1665,11 @@ export function TitleDetail({
         className="title-detail"
         role="dialog"
         aria-modal="true"
-        aria-label={`Details for ${title.title}${episodeCode ? ` ${episodeCode}` : ""}`}
+        aria-label={t(
+          "Details for {0}{1}",
+          title.title,
+          episodeCode ? ` ${episodeCode}` : "",
+        )}
       >
         <div
           className="title-detail__hero"
@@ -1653,7 +1687,7 @@ export function TitleDetail({
               className="title-detail__close close-icon-button"
               type="button"
               onClick={onClose}
-              aria-label="Close details"
+              aria-label={t("Close details")}
             >
               <Icon name="close" size={21} />
             </button>
@@ -1687,9 +1721,9 @@ export function TitleDetail({
               className="title-detail__back"
               type="button"
               onClick={() => showSeries(selectedEpisode.seasonNumber)}
-              aria-label={`Back to season ${selectedEpisode.seasonNumber}`}
+              aria-label={t("Back to season {0}", selectedEpisode.seasonNumber)}
             >
-              <Icon name="back" size={16} /> Season{" "}
+              <Icon name="back" size={16} /> {t("Season")}{" "}
               {selectedEpisode.seasonNumber}
             </button>
           )}
@@ -1697,18 +1731,18 @@ export function TitleDetail({
             {selectedEpisode
               ? `${current.title} · ${episodeCode}`
               : current.kind === "series"
-                ? "Series"
-                : "Movie"}
+                ? t("Series")
+                : t("Movie")}
             {!selectedEpisode && current.year ? ` · ${current.year}` : ""}
           </p>
           <h2>
             {selectedEpisode
               ? (episodeDetail?.title ??
-                `Episode ${selectedEpisode.episodeNumber}`)
+                t("Episode {0}", selectedEpisode.episodeNumber))
               : current.title}
           </h2>
           {!selectedEpisode && current.genres.length > 0 && (
-            <ul className="title-detail__genres" aria-label="Genres">
+            <ul className="title-detail__genres" aria-label={t("Genres")}>
               {current.genres.map((genre) => (
                 <li key={genre}>{genre}</li>
               ))}
@@ -1718,8 +1752,8 @@ export function TitleDetail({
             {selectedEpisode
               ? episodeDetail?.synopsis ||
                 (detail
-                  ? "Episode description is not available."
-                  : "Loading episode details…")
+                  ? t("Episode description is not available.")
+                  : t("Loading episode details…"))
               : current.synopsis}
           </p>
           {bulkProgress &&
@@ -1732,19 +1766,26 @@ export function TitleDetail({
               >
                 <span>
                   {bulkProgress.status === "preparing"
-                    ? `Preparing to download available episodes…`
+                    ? t("Preparing to download available episodes…")
                     : bulkProgress.status === "confirming"
-                      ? "Confirm the series download to continue."
+                      ? t("Confirm the series download to continue.")
                       : bulkProgress.status === "choosing-folder"
-                        ? "Choose a folder for the series download."
+                        ? t("Choose a folder for the series download.")
                         : bulkProgress.status === "downloading"
-                          ? `Downloading ${bulkProgress.currentEpisode ? `S${String(bulkProgress.currentEpisode.seasonNumber).padStart(2, "0")}E${String(bulkProgress.currentEpisode.episodeNumber).padStart(2, "0")}` : "episodes"} · ${bulkProgress.completed} of ${bulkProgress.total}`
+                          ? t(
+                              "Downloading {0} · {1} of {2}",
+                              bulkProgress.currentEpisode
+                                ? `S${String(bulkProgress.currentEpisode.seasonNumber).padStart(2, "0")}E${String(bulkProgress.currentEpisode.episodeNumber).padStart(2, "0")}`
+                                : "episodes",
+                              bulkProgress.completed,
+                              bulkProgress.total,
+                            )
                           : bulkProgress.status === "stopping"
-                            ? "Stopping download…"
+                            ? t("Stopping download…")
                             : (bulkProgress.message ??
                               (bulkProgress.status === "complete"
-                                ? "Available episodes saved."
-                                : "Some episodes could not be saved."))}
+                                ? t("Available episodes saved.")
+                                : t("Some episodes could not be saved.")))}
                 </span>
                 {(bulkProgress.status === "downloading" ||
                   bulkProgress.status === "stopping") && (
@@ -1781,13 +1822,13 @@ export function TitleDetail({
                 onClick={() => void play(selectedEpisode, episodeDetail?.title)}
               >
                 {playing === selectedEpisodeKey ? (
-                  "Starting…"
+                  t("Starting…")
                 ) : (
                   <PlayActionContent
                     label={
                       sameEpisode(current.resumeEpisode, selectedEpisode)
-                        ? "Continue"
-                        : "Play episode"
+                        ? t("Continue")
+                        : t("Play episode")
                     }
                   />
                 )}
@@ -1798,7 +1839,7 @@ export function TitleDetail({
                 <button
                   className={`title-detail__force-search${selectedEpisodeSearch?.status === "searching" ? " is-searching" : ""}`}
                   type="button"
-                  aria-label={`Search sources for ${episodeCode}`}
+                  aria-label={t("Search sources for {0}", episodeCode)}
                   aria-expanded={openSourceFor === selectedEpisodeKey}
                   aria-busy={selectedEpisodeSearch?.status === "searching"}
                   disabled={
@@ -1814,7 +1855,7 @@ export function TitleDetail({
                   type="button"
                   onClick={() => showSeries(null)}
                 >
-                  More episodes
+                  {t("More episodes")}
                 </button>
               </>
             )}
@@ -1826,7 +1867,7 @@ export function TitleDetail({
                 onClick={() => void play()}
               >
                 {playing === "movie" ? (
-                  "Starting…"
+                  t("Starting…")
                 ) : (
                   <PlayActionContent
                     label={
@@ -1834,8 +1875,8 @@ export function TitleDetail({
                       current.progressPercent !== null &&
                       current.progressPercent >= 2 &&
                       current.progressPercent < 95
-                        ? "Continue"
-                        : "Play"
+                        ? t("Continue")
+                        : t("Play")
                     }
                   />
                 )}
@@ -1845,10 +1886,10 @@ export function TitleDetail({
               <button
                 className={`title-detail__force-search${forceSearch?.status === "searching" ? " is-searching" : ""}`}
                 type="button"
-                aria-label={`Search again for ${current.title}`}
+                aria-label={t("Search again for {0}", current.title)}
                 aria-expanded={openSourceFor === "force"}
                 aria-busy={forceSearch?.status === "searching"}
-                title="Force a new search for playable sources"
+                title={t("Force a new search for playable sources")}
                 disabled={
                   !playbackEnabled || forceSearch?.status === "searching"
                 }
@@ -1861,17 +1902,17 @@ export function TitleDetail({
               <div
                 className="title-detail__source-menu"
                 role="group"
-                aria-label="Search results"
+                aria-label={t("Search results")}
               >
                 <button
                   className="title-detail__source-menu-dismiss"
                   type="button"
-                  aria-label="Close search results"
+                  aria-label={t("Close search results")}
                   onClick={() => setOpenSourceFor(null)}
                 >
                   <Icon name="close" size={21} />
                 </button>
-                <strong>Search for playable sources</strong>
+                <strong>{t("Search for playable sources")}</strong>
                 {sourceMenu()}
               </div>
             )}
@@ -1883,12 +1924,12 @@ export function TitleDetail({
                 onClick={() => void add()}
               >
                 <Icon name={adding ? "loading" : "plus"} size={16} />
-                {adding ? "Adding…" : "Add to Library"}
+                {adding ? t("Adding…") : t("Add to Library")}
               </button>
             )}
             {current.inLibrary && (
               <span className="in-library">
-                <Icon name="check" size={14} /> In Library
+                <Icon name="check" size={14} /> {t("In Library")}
               </span>
             )}
           </div>
@@ -1903,8 +1944,8 @@ export function TitleDetail({
                 pending={bulkView?.entry?.status === "stopping"}
                 deletable={bulkView?.action === "delete"}
                 retry={bulkView?.action === "retry"}
-                stopLabel="Stop"
-                label={`all available episodes of ${current.title}`}
+                stopLabel={t("Stop")}
+                label={t("all available episodes of {0}", current.title)}
                 onClick={requestWholeSeriesDownload}
               />
             </div>
@@ -1933,9 +1974,9 @@ export function TitleDetail({
         </div>
         {current.kind === "series" && selectedEpisode && (
           <div className="title-detail__body title-detail__episode-details">
-            <h3>Episode details</h3>
+            <h3>{t("Episode details")}</h3>
             <p className="title-detail__episode-identity">
-              Season {selectedEpisode.seasonNumber} · Episode{" "}
+              {t("Season")} {selectedEpisode.seasonNumber} {t("· Episode")}{" "}
               {selectedEpisode.episodeNumber}
               {episodeDetail?.airDate ? ` · ${episodeDetail.airDate}` : ""}
             </p>
@@ -1943,17 +1984,19 @@ export function TitleDetail({
               <div
                 className="title-detail__source-menu"
                 role="group"
-                aria-label={`Search results for ${episodeCode}`}
+                aria-label={t("Search results for {0}", episodeCode)}
               >
                 <button
                   className="title-detail__source-menu-dismiss"
                   type="button"
-                  aria-label="Close search results"
+                  aria-label={t("Close search results")}
                   onClick={() => setOpenSourceFor(null)}
                 >
                   <Icon name="close" size={21} />
                 </button>
-                <strong>{episodeCode} sources</strong>
+                <strong>
+                  {episodeCode} {t("sources")}
+                </strong>
                 {sourceMenu(selectedEpisode, episodeDetail?.title)}
               </div>
             )}
@@ -1962,10 +2005,12 @@ export function TitleDetail({
         {current.kind === "series" && !selectedEpisode && (
           <div className="title-detail__body">
             <div className="title-detail__heading">
-              <h3>Seasons & episodes</h3>
+              <h3>{t("Seasons & episodes")}</h3>
               {shownSeason && downloadManager && (
                 <div className="title-detail__season-download">
-                  <span>Season {shownSeason.seasonNumber}</span>
+                  <span>
+                    {t("Season")} {shownSeason.seasonNumber}
+                  </span>
                   <DownloadButton
                     compact
                     multiFile
@@ -1976,8 +2021,12 @@ export function TitleDetail({
                     pending={seasonView?.entry?.status === "stopping"}
                     deletable={seasonView?.action === "delete"}
                     retry={seasonView?.action === "retry"}
-                    stopLabel="Stop"
-                    label={`Season ${shownSeason.seasonNumber} of ${current.title}`}
+                    stopLabel={t("Stop")}
+                    label={t(
+                      "Season {0} of {1}",
+                      shownSeason.seasonNumber,
+                      current.title,
+                    )}
                     onClick={() =>
                       downloadManager.activateBatch(
                         current,
@@ -1999,48 +2048,52 @@ export function TitleDetail({
                         .getTitleDetail(profileId, title.id, true)
                         .then(setDetail)
                         .catch(() =>
-                          setError("Episode search could not restart."),
+                          setError(t("Episode search could not restart.")),
                         );
                     }}
                   >
-                    Try to find more episodes
+                    {t("Try to find more episodes")}
                   </button>
                 )}
             </div>
-            {!detail && !error && <p>Loading episode guide…</p>}
+            {!detail && !error && <p>{t("Loading episode guide…")}</p>}
             {detail?.series === null && (
-              <p>Episode guide is not available in preview mode.</p>
+              <p>{t("Episode guide is not available in preview mode.")}</p>
             )}
             {detail?.series?.status === "failed" && (
               <p className="title-detail__retry-message">
-                Some episodes could not be checked. Ready episodes are still
-                playable.
+                {t(
+                  "Some episodes could not be checked. Ready episodes are still playable.",
+                )}
               </p>
             )}
             {seasons.length > 0 && (
               <>
-                <div className="title-detail__seasons" aria-label="Seasons">
+                <div
+                  className="title-detail__seasons"
+                  aria-label={t("Seasons")}
+                >
                   {seasons.map((season) => (
                     <button
                       key={season.seasonNumber}
                       className={`${shownSeason?.seasonNumber === season.seasonNumber ? "is-active" : ""}${season.seasonNumber === 0 ? " is-special" : season.episodes.length === 0 || season.episodes.some((episode) => episode.availability !== "available") ? " is-incomplete" : ""}`}
                       title={
                         season.seasonNumber === 0
-                          ? "Optional bonus episodes"
+                          ? t("Optional bonus episodes")
                           : season.episodes.length === 0 ||
                               season.episodes.some(
                                 (episode) =>
                                   episode.availability !== "available",
                               )
-                            ? "Some episodes are not available yet"
+                            ? t("Some episodes are not available yet")
                             : undefined
                       }
                       type="button"
                       onClick={() => setSelectedSeason(season.seasonNumber)}
                     >
                       {season.seasonNumber === 0
-                        ? "Season 0 · Specials"
-                        : `Season ${season.seasonNumber}`}
+                        ? t("Season 0 · Specials")
+                        : t("Season {0}", season.seasonNumber)}
                     </button>
                   ))}
                 </div>
@@ -2077,11 +2130,11 @@ export function TitleDetail({
                           {availability === "searching" ? (
                             <ComposingDots />
                           ) : availability === "available" ? (
-                            "Ready"
+                            t("Ready")
                           ) : availability === "unknown" ? (
-                            "Not checked"
+                            t("Not checked")
                           ) : (
-                            "Unavailable"
+                            t("Unavailable")
                           )}
                         </span>
                         <div className="title-detail__episode-actions">
@@ -2090,9 +2143,14 @@ export function TitleDetail({
                             className="button button--secondary button--compact title-detail__episode-details-button"
                             type="button"
                             onClick={() => openEpisode(selection)}
-                            aria-label={`Details for ${current.title} S${String(episode.seasonNumber).padStart(2, "0")}E${String(episode.episodeNumber).padStart(2, "0")}`}
+                            aria-label={t(
+                              "Details for {0} S{1}E{2}",
+                              current.title,
+                              String(episode.seasonNumber).padStart(2, "0"),
+                              String(episode.episodeNumber).padStart(2, "0"),
+                            )}
                           >
-                            Details
+                            {t("Details")}
                           </button>
                           {playbackEnabled && (
                             <button
@@ -2112,14 +2170,14 @@ export function TitleDetail({
                             >
                               {playing ===
                               `${episode.seasonNumber}:${episode.episodeNumber}` ? (
-                                "Starting…"
+                                t("Starting…")
                               ) : sameEpisode(
                                   current.resumeEpisode,
                                   selection,
                                 ) ? (
-                                <PlayActionContent label="Continue" />
+                                <PlayActionContent label={t("Continue")} />
                               ) : (
-                                <PlayActionContent label="Play" />
+                                <PlayActionContent label={t("Play")} />
                               )}
                             </button>
                           )}
@@ -2139,10 +2197,13 @@ export function TitleDetail({
                           <button
                             className={`title-detail__force-search title-detail__episode-search${search?.status === "searching" ? " is-searching" : ""}`}
                             type="button"
-                            aria-label={`Search sources for episode ${episode.episodeNumber}`}
+                            aria-label={t(
+                              "Search sources for episode {0}",
+                              episode.episodeNumber,
+                            )}
                             aria-expanded={openSourceFor === key}
                             aria-busy={search?.status === "searching"}
-                            title="Force a new search for this episode"
+                            title={t("Force a new search for this episode")}
                             disabled={
                               !playbackEnabled || search?.status === "searching"
                             }
@@ -2155,18 +2216,22 @@ export function TitleDetail({
                           <div
                             className="title-detail__source-menu"
                             role="group"
-                            aria-label={`Search results for episode ${episode.episodeNumber}`}
+                            aria-label={t(
+                              "Search results for episode {0}",
+                              episode.episodeNumber,
+                            )}
                           >
                             <button
                               className="title-detail__source-menu-dismiss"
                               type="button"
-                              aria-label="Close search results"
+                              aria-label={t("Close search results")}
                               onClick={() => setOpenSourceFor(null)}
                             >
                               <Icon name="close" size={21} />
                             </button>
                             <strong>
-                              Episode {episode.episodeNumber} sources
+                              {t("Episode")} {episode.episodeNumber}{" "}
+                              {t("sources")}
                             </strong>
                             {sourceMenu(selection, episode.title)}
                           </div>
@@ -2181,14 +2246,18 @@ export function TitleDetail({
         )}
         {!selectedEpisode && (
           <div className="title-detail__body title-detail__body--related">
-            <h3>More to watch</h3>
+            <h3>{t("More to watch")}</h3>
             <p>
               {current.kind === "series"
-                ? "Similar series and connected stories from your catalogue."
-                : "Related films and saga entries already validated in your local catalogue."}
+                ? t("Similar series and connected stories from your catalogue.")
+                : t(
+                    "Related films and saga entries already validated in your local catalogue.",
+                  )}
             </p>
             {detail?.related.length === 0 && (
-              <p>More recommendations will appear as you discover titles.</p>
+              <p>
+                {t("More recommendations will appear as you discover titles.")}
+              </p>
             )}
             {(detail?.related.length ?? 0) > 0 && (
               <div className="title-detail__related">
@@ -2220,16 +2289,16 @@ export function TitleDetail({
             className="title-detail__download-confirm"
             role="dialog"
             aria-modal="true"
-            aria-label="Delete offline copy"
+            aria-label={t("Delete offline copy")}
           >
-            <strong>Delete offline copy?</strong>
+            <strong>{t("Delete offline copy?")}</strong>
             <p>
-              This permanently deletes the downloaded file for{" "}
-              {confirmDelete.label} from download storage.
+              {t("This permanently deletes the downloaded file for")}{" "}
+              {confirmDelete.label} {t("from download storage.")}
             </p>
             <div>
               <button type="button" onClick={() => setConfirmDelete(null)}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -2241,7 +2310,7 @@ export function TitleDetail({
                   void deleteOfflineCopy(choice.downloadId);
                 }}
               >
-                Delete file
+                {t("Delete file")}
               </button>
             </div>
           </div>
@@ -2251,11 +2320,13 @@ export function TitleDetail({
             className="title-detail__download-confirm"
             role="dialog"
             aria-modal="true"
-            aria-label="Choose download folder"
+            aria-label={t("Choose download folder")}
           >
-            <strong>Save {chooseRoot.label} offline</strong>
+            <strong>
+              {t("Save")} {chooseRoot.label} {t("offline")}
+            </strong>
             <label>
-              Folder
+              {t("Folder")}
               <select
                 value={chooseRoot.rootId}
                 onChange={(event) =>
@@ -2286,7 +2357,7 @@ export function TitleDetail({
                   }
                 }}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -2305,8 +2376,8 @@ export function TitleDetail({
                 }}
               >
                 {chooseRoot.batchRequestId !== undefined
-                  ? "Download series"
-                  : "Start download"}
+                  ? t("Download series")
+                  : t("Start download")}
               </button>
             </div>
           </div>

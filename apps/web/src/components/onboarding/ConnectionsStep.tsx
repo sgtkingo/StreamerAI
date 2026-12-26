@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import type { ConnectionState, StreamerApi } from "../../api/client";
 import { IntegrationManager } from "../IntegrationManager";
 import { Icon } from "../Icon";
@@ -23,18 +24,19 @@ export function ConnectionsStep({
   onTmdbDisconnected,
   onWebshareDisconnected,
 }: ConnectionsStepProps) {
+  const t = useTranslation();
   return (
     <div className="step-copy">
-      <p className="eyebrow">Bring your services</p>
+      <p className="eyebrow">{t("Bring your services")}</p>
       <h1 tabIndex={-1}>
-        Connect once.
+        {t("Connect once.")}
         <br />
-        We handle the rest.
+        {t("We handle the rest.")}
       </h1>
       <p className="step-lead">
-        Services already connected to your account are ready to use. Choose
-        additional databases, video sources and subtitle services below. You can
-        manage shared connections later in Administration → Services.
+        {t(
+          "Services already connected to your account are ready to use. Choose additional databases, video sources and subtitle services below. You can manage shared connections later in Administration → Services.",
+        )}
       </p>
       <IntegrationManager
         api={api}
@@ -54,8 +56,10 @@ export function ConnectionsStep({
         }}
       />
       <p className="privacy-line">
-        <Icon name="security" size={16} /> Credentials are verified by your home
-        server and are never saved in browser storage.
+        <Icon name="security" size={16} />{" "}
+        {t(
+          "Credentials are verified by your home server and are never saved in browser storage.",
+        )}
       </p>
     </div>
   );

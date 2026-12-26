@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 import type { ProfileDraft } from "../../api/client";
 import { useState } from "react";
 import { PinPad } from "../PinPad";
@@ -36,41 +37,47 @@ export function FinishStep({
   onPinConfirmationChange,
   disabled,
 }: FinishStepProps) {
+  const t = useTranslation();
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="step-copy step-copy--finish">
-      <p className="eyebrow">Ready for the first frame</p>
+      <p className="eyebrow">{t("Ready for the first frame")}</p>
       <h1 tabIndex={-1}>
-        Welcome home{profile.name ? `, ${profile.name}` : ""}.
+        {t("Welcome home")}
+        {profile.name ? `, ${profile.name}` : ""}.
       </h1>
-      <p className="step-lead">Your private cinema is ready to explore.</p>
+      <p className="step-lead">
+        {t("Your private cinema is ready to explore.")}
+      </p>
 
       <dl className="setup-summary">
         <div>
-          <dt>Profile</dt>
+          <dt>{t("Profile")}</dt>
           <dd>
-            {profile.name || "Local viewer"} · {profile.locale.toUpperCase()}
+            {profile.name || t("Local viewer")} · {profile.locale.toUpperCase()}
           </dd>
-          <StatusBadge status="success" label="Ready" />
+          <StatusBadge status="success" label={t("Ready")} />
         </div>
         <div>
-          <dt>Services</dt>
+          <dt>{t("Services")}</dt>
           <dd>
             {services.length
               ? services.join(", ")
-              : "Connect later in Administration → Services"}
+              : t("Connect later in Administration → Services")}
           </dd>
           <StatusBadge
             status={services.length ? "success" : "idle"}
-            label={services.length ? "Ready" : "Optional"}
+            label={services.length ? t("Ready") : t("Optional")}
           />
         </div>
         <div>
-          <dt>AI agent</dt>
-          <dd>{localAiEnabled ? "Agent selected" : "Optional for now"}</dd>
+          <dt>{t("AI agent")}</dt>
+          <dd>
+            {localAiEnabled ? t("Agent selected") : t("Optional for now")}
+          </dd>
           <StatusBadge
             status={localAiEnabled ? "success" : "idle"}
-            label={localAiEnabled ? "Ready" : "Optional"}
+            label={localAiEnabled ? t("Ready") : t("Optional")}
           />
         </div>
       </dl>
@@ -83,8 +90,8 @@ export function FinishStep({
 
       {pinAvailable && (
         <section className="pin-setup" aria-labelledby="setup-pin-title">
-          <h2 id="setup-pin-title">Protect your profile</h2>
-          <p>Keep your profile personal with a four-digit PIN.</p>
+          <h2 id="setup-pin-title">{t("Protect your profile")}</h2>
+          <p>{t("Keep your profile personal with a four-digit PIN.")}</p>
           <label className="pin-setup__choice">
             <input
               type="checkbox"
@@ -99,13 +106,15 @@ export function FinishStep({
                 }
               }}
             />
-            <span>Add a PIN to this profile</span>
+            <span>{t("Add a PIN to this profile")}</span>
           </label>
           {pinRequested && (
             <>
               <PinPad
                 label={
-                  confirming ? "Confirm profile PIN" : "Choose a 4-digit PIN"
+                  confirming
+                    ? t("Confirm profile PIN")
+                    : t("Choose a 4-digit PIN")
                 }
                 value={confirming ? pinConfirmation : pin}
                 disabled={disabled}
@@ -124,10 +133,10 @@ export function FinishStep({
                     aria-live="polite"
                   >
                     {pinConfirmation.length < 4
-                      ? "Enter the same PIN again."
+                      ? t("Enter the same PIN again.")
                       : pinConfirmation === pin
-                        ? "PIN confirmed."
-                        : "The PINs do not match. Try again."}
+                        ? t("PIN confirmed.")
+                        : t("The PINs do not match. Try again.")}
                   </p>
                   <button
                     className="text-button"
@@ -139,14 +148,16 @@ export function FinishStep({
                       onPinConfirmationChange("");
                     }}
                   >
-                    Choose a different PIN
+                    {t("Choose a different PIN")}
                   </button>
                 </>
               )}
             </>
           )}
           <p className="pin-setup__feedback">
-            You can change or remove it later in Profile → Profile privacy.
+            {t(
+              "You can change or remove it later in Profile → Profile privacy.",
+            )}
           </p>
         </section>
       )}

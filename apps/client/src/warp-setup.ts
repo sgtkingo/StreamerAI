@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { createHash } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -29,7 +30,7 @@ export async function downloadWarp(
       ...(signal ? [signal] : []),
     ]),
   });
-  if (!response.ok || !response.body) throw Error("Download unavailable");
+  if (!response.ok || !response.body) throw Error(t("Download unavailable"));
   const folder = await mkdtemp(join(directory, "streamerai-warp-"));
   const file = join(folder, "Cloudflare_WARP.msi");
   const hash = createHash("sha256");
@@ -184,13 +185,13 @@ export async function inspectWarp(team?: string, run = runCli) {
 
 export async function enrollWarp(team: string, run = runCli) {
   if ((await readWarpRegistration(team, run)) !== "none")
-    throw Error("Check the existing Cloudflare registration.");
+    throw Error(t("Check the existing Cloudflare registration."));
   await run(["registration", "new", team], 120000);
 }
 
 export async function connectWarp(team: string, run = runCli) {
   if ((await readWarpRegistration(team, run)) !== "match")
-    throw Error("Check the Cloudflare organization.");
+    throw Error(t("Check the Cloudflare organization."));
   await run(["connect"]);
 }
 

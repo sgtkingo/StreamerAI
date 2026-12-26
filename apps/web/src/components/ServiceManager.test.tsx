@@ -352,7 +352,7 @@ it("shows the last verified refresh beside the catalog button and keeps it after
   const time = within(refresh.parentElement!).getByText(/Last refreshed/);
   expect(time).toHaveAttribute("datetime", refreshed);
   expect(time).toHaveTextContent(
-    new Date(refreshed).toLocaleString(undefined, {
+    new Date(refreshed).toLocaleString("en", {
       dateStyle: "short",
       timeStyle: "short",
     }),

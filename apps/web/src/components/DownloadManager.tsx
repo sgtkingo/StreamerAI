@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import {
   createContext,
   useCallback,
@@ -136,6 +137,7 @@ export function DownloadProvider({
   profileId: string;
   children: ReactNode;
 }) {
+  const t = useTranslation();
   const { showToast } = useToasts();
   const [jobs, setJobs] = useState<OfflineDownload[]>([]);
   const jobsRef = useRef(jobs);
@@ -399,7 +401,10 @@ export function DownloadProvider({
       const key = batchKey(title.id, seasonNumber);
       if (runs.current.has(key)) return;
       if (folderPromptRef.current || batchPromptRef.current) {
-        showToast("Choose a folder for the pending download first.", "warning");
+        showToast(
+          t("Choose a folder for the pending download first."),
+          "warning",
+        );
         return;
       }
       if (
@@ -408,7 +413,7 @@ export function DownloadProvider({
         )
       ) {
         showToast(
-          "Another download for this series is already running.",
+          t("Another download for this series is already running."),
           "warning",
         );
         return;
@@ -460,8 +465,8 @@ export function DownloadProvider({
                 a.episodeNumber - b.episodeNumber,
             ) ?? [];
         if (episodes.length === 0) {
-          finish("failed", "There are no available episodes to download.");
-          showToast("There are no available episodes to download.", "error");
+          finish("failed", t("There are no available episodes to download."));
+          showToast(t("There are no available episodes to download."), "error");
           return;
         }
         updateBatch(key, { total: episodes.length });
@@ -490,7 +495,10 @@ export function DownloadProvider({
           );
         if (pending.length === 0) {
           finish("complete");
-          showToast("All available episodes are already downloaded.", "info");
+          showToast(
+            t("All available episodes are already downloaded."),
+            "info",
+          );
           return;
         }
         const sizes = pending.map(
@@ -522,8 +530,9 @@ export function DownloadProvider({
         const roots = (await api.getDownloadDestinations()).roots;
         if (run.stopped) return finish("stopped");
         if (roots.length === 0) {
-          const message =
-            "Choose a destination in Administration → Storage & Downloads first.";
+          const message = t(
+            "Choose a destination in Administration → Storage & Downloads first.",
+          );
           finish("failed", message);
           showToast(message, "error");
           return;
@@ -633,7 +642,7 @@ export function DownloadProvider({
                 ) ?? {
                   ...job,
                   state: "failed",
-                  error: "Download job disappeared.",
+                  error: t("Download job disappeared."),
                 };
               }
               run.currentJobId = undefined;
@@ -657,8 +666,17 @@ export function DownloadProvider({
               );
               showToast(
                 failed === 0
-                  ? `Saved ${episodes.length} available episodes of ${title.title}.`
-                  : `Saved ${processed - failed} of ${episodes.length} episodes of ${title.title}.`,
+                  ? t(
+                      "Saved {0} available episodes of {1}.",
+                      episodes.length,
+                      title.title,
+                    )
+                  : t(
+                      "Saved {0} of {1} episodes of {2}.",
+                      processed - failed,
+                      episodes.length,
+                      title.title,
+                    ),
                 failed === 0 ? "success" : "warning",
               );
             }
@@ -702,6 +720,7 @@ export function DownloadProvider({
       }
     },
     [
+      t,
       api,
       createBatch,
       profileId,
@@ -795,13 +814,13 @@ export function DownloadProvider({
           ),
           seasonNumber === undefined
             ? title.title
-            : `${title.title} · Season ${seasonNumber}`,
+            : t("{0} · Season {1}", title.title, seasonNumber),
         );
         return;
       }
       void startBatch(title, seasonNumber);
     },
-    [batchFor, confirmDelete, details, startBatch, stopBatch],
+    [t, batchFor, confirmDelete, details, startBatch, stopBatch],
   );
 
   const stopSource = useCallback(
@@ -834,14 +853,16 @@ export function DownloadProvider({
           const roots = (await api.getDownloadDestinations()).roots;
           if (roots.length === 0) {
             showToast(
-              "Choose a destination in Administration → Storage & Downloads first.",
+              t(
+                "Choose a destination in Administration → Storage & Downloads first.",
+              ),
               "error",
             );
             return;
           }
           if (folderPromptRef.current) {
             showToast(
-              "Choose a folder for the pending download first.",
+              t("Choose a folder for the pending download first."),
               "warning",
             );
             return;
@@ -887,7 +908,7 @@ export function DownloadProvider({
         }
       })();
     },
-    [api, profileId, showToast, updateJobs],
+    [t, api, profileId, showToast, updateJobs],
   );
   const requestDirect = useCallback(
     (item: DirectSearchItem, replaceExisting = false) => {
@@ -897,14 +918,16 @@ export function DownloadProvider({
           const roots = (await api.getDownloadDestinations()).roots;
           if (roots.length === 0) {
             showToast(
-              "Choose a destination in Administration → Storage & Downloads first.",
+              t(
+                "Choose a destination in Administration → Storage & Downloads first.",
+              ),
               "error",
             );
             return;
           }
           if (folderPromptRef.current) {
             showToast(
-              "Choose a folder for the pending download first.",
+              t("Choose a folder for the pending download first."),
               "warning",
             );
             return;
@@ -928,7 +951,7 @@ export function DownloadProvider({
                 item.providerId,
               );
               updateJobs([...jobsRef.current, job]);
-              showToast(`Downloading ${item.releaseName}.`, "success");
+              showToast(t("Downloading {0}.", item.releaseName), "success");
             } catch (error) {
               showToast(safeErrorMessage(error), "error");
             }
@@ -949,7 +972,7 @@ export function DownloadProvider({
         }
       })();
     },
-    [api, profileId, showToast, updateJobs],
+    [t, api, profileId, showToast, updateJobs],
   );
   const activateMovie = useCallback(
     (title: CatalogTitle) => {
@@ -985,7 +1008,7 @@ export function DownloadProvider({
           setDetails((current) => ({ ...current, [title.id]: detail }));
           if (!source) {
             showToast(
-              "No downloadable source is available for this movie.",
+              t("No downloadable source is available for this movie."),
               "error",
             );
             return;
@@ -997,6 +1020,7 @@ export function DownloadProvider({
       })();
     },
     [
+      t,
       api,
       confirmDelete,
       details,
@@ -1054,48 +1078,50 @@ export function DownloadProvider({
             className="download-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Confirm series download"
+            aria-label={t("Confirm series download")}
           >
             <h2>
-              Download{" "}
+              {t("Download")}{" "}
               {batchPrompt.seasonNumber == null
                 ? "series"
-                : `Season ${batchPrompt.seasonNumber}`}
+                : t("Season {0}", batchPrompt.seasonNumber)}
               ?
             </h2>
             <p className="download-modal__title">{batchPrompt.title}</p>
             <dl className="download-modal__summary">
               <div>
-                <dt>Files</dt>
+                <dt>{t("Files")}</dt>
                 <dd>
-                  {batchPrompt.count}{" "}
-                  {batchPrompt.count === 1 ? "episode" : "episodes"}
+                  {batchPrompt.count} {t.unit(batchPrompt.count, "episode")}
                 </dd>
               </div>
               <div>
-                <dt>Estimated size</dt>
+                <dt>{t("Estimated size")}</dt>
                 <dd>
                   {batchPrompt.knownBytes > 0
                     ? formatDownloadSize(batchPrompt.knownBytes)
-                    : "Unknown"}
+                    : t("Unknown")}
                   {batchPrompt.unknownSizes > 0 && batchPrompt.knownBytes > 0
-                    ? " + unknown size"
+                    ? " " + t("+ unknown size")
                     : ""}
                 </dd>
               </div>
             </dl>
             {batchPrompt.missingCount > 0 && (
               <p className="download-modal__note">
-                {batchPrompt.missingCount}{" "}
-                {batchPrompt.missingCount === 1 ? "episode is" : "episodes are"}{" "}
-                currently unavailable and will be skipped.
+                {batchPrompt.missingCount === 1
+                  ? t("1 episode is currently unavailable and will be skipped.")
+                  : t(
+                      "{0} episodes are currently unavailable and will be skipped.",
+                      batchPrompt.missingCount,
+                    )}
               </p>
             )}
             {batchPrompt.unknownSizes > 0 && (
               <p className="download-modal__note">
-                Size is unavailable for {batchPrompt.unknownSizes}{" "}
-                {batchPrompt.unknownSizes === 1 ? "file" : "files"}. The final
-                download may use more space.
+                {t("Size is unavailable for")} {batchPrompt.unknownSizes}{" "}
+                {t.unit(batchPrompt.unknownSizes, "file")}
+                {t(". The final download may use more space.")}{" "}
               </p>
             )}
             <div className="download-modal__actions">
@@ -1108,7 +1134,7 @@ export function DownloadProvider({
                   setBatchPrompt(null);
                 }}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -1119,8 +1145,8 @@ export function DownloadProvider({
                   batchPrompt.start();
                 }}
               >
-                Download {batchPrompt.count}{" "}
-                {batchPrompt.count === 1 ? "file" : "files"}
+                {t("Download")} {batchPrompt.count}{" "}
+                {t.unit(batchPrompt.count, "file")}
               </button>
             </div>
           </div>
@@ -1132,11 +1158,11 @@ export function DownloadProvider({
             className="download-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Choose download folder"
+            aria-label={t("Choose download folder")}
           >
-            <h2>Choose download folder</h2>
+            <h2>{t("Choose download folder")}</h2>
             <label>
-              Folder
+              {t("Folder")}
               <select
                 value={folderPrompt.rootId}
                 onChange={(event) =>
@@ -1162,7 +1188,7 @@ export function DownloadProvider({
                   setFolderPrompt(null);
                 }}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -1173,7 +1199,7 @@ export function DownloadProvider({
                   setFolderPrompt(null);
                 }}
               >
-                Start download
+                {t("Start download")}
               </button>
             </div>
           </div>
@@ -1185,13 +1211,16 @@ export function DownloadProvider({
             className="download-modal"
             role="dialog"
             aria-modal="true"
-            aria-label="Delete offline files"
+            aria-label={t("Delete offline files")}
           >
-            <h2>Delete offline files?</h2>
+            <h2>{t("Delete offline files?")}</h2>
             <p>
-              This permanently deletes {deletePrompt.jobs.length} downloaded{" "}
-              {deletePrompt.jobs.length === 1 ? "file" : "files"} for{" "}
-              {deletePrompt.label}.
+              {t(
+                "This permanently deletes {0} downloaded {1} for {2}.",
+                deletePrompt.jobs.length,
+                t.unit(deletePrompt.jobs.length, "file"),
+                deletePrompt.label,
+              )}
             </p>
             <div className="download-modal__actions">
               <button
@@ -1199,7 +1228,7 @@ export function DownloadProvider({
                 className="button button--secondary"
                 onClick={() => setDeletePrompt(null)}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -1215,7 +1244,7 @@ export function DownloadProvider({
                           api.deleteOfflineDownload ?? api.cancelOfflineDownload
                         )(profileId, job.id);
                       await refresh();
-                      showToast("Offline files deleted.", "success");
+                      showToast(t("Offline files deleted."), "success");
                       setDeletePrompt(null);
                     } catch (error) {
                       showToast(safeErrorMessage(error), "error");
@@ -1226,7 +1255,7 @@ export function DownloadProvider({
                   })();
                 }}
               >
-                Delete files
+                {t("Delete files")}
               </button>
             </div>
           </div>

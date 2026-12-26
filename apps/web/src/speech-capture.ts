@@ -1,3 +1,4 @@
+import { translate } from "./i18n";
 export const SPEECH_RATE = 16000;
 export function speechWave(samples: Float32Array, sourceRate: number): Blob {
   const length = Math.min(
@@ -55,7 +56,9 @@ export async function captureSpeech(
     !window.AudioContext
   )
     throw new Error(
-      "Voice search needs microphone access over HTTPS or localhost.",
+      translate(
+        "Voice search needs microphone access over HTTPS or localhost.",
+      ),
     );
   const context = new AudioContext();
   let closing = false;

@@ -1,3 +1,4 @@
+import { useDocumentTranslation } from "../i18n";
 import {
   createContext,
   useCallback,
@@ -40,6 +41,7 @@ export function useToasts(): ToastContextValue {
 }
 
 export function ToastProvider({ children }: { children: ReactNode }) {
+  const t = useDocumentTranslation();
   const [items, setItems] = useState<ToastEntry[]>([]);
   const itemsRef = useRef(items);
   const nextIdRef = useRef(0);
@@ -108,7 +110,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   return (
     <ToastContext.Provider value={contextValue}>
-      <div className="toast-stack" aria-label="Notifications">
+      <div className="toast-stack" aria-label={t("Notifications")}>
         {items.map((item) => {
           const itemOffset = offset;
           offset += (heights[item.id] ?? 56) + 10;

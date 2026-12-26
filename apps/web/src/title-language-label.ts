@@ -1,3 +1,4 @@
+import { translate, type Translate } from "./i18n";
 import type { CatalogTitle, PlaybackPreferences } from "@streamer-ai/contracts";
 
 type Languages = Pick<
@@ -99,6 +100,7 @@ function titleLanguageDetails(
   preferences: PlaybackPreferences,
   checked?: Languages,
   showMissingSubtitleWarning = true,
+  t: Translate = translate,
 ): DetailedTitleLanguageLabel | null {
   const formats = title.formats;
   const audio = uniqueLanguages(
@@ -134,7 +136,8 @@ function titleLanguageDetails(
       showMissingSubtitleWarning;
     if (missingPreferredSubtitles) warning = true;
     return {
-      label: language !== primary && hasSubtitles ? `${label} (sub)` : label,
+      label:
+        language !== primary && hasSubtitles ? t("{0} (sub)", label) : label,
       priority:
         language === primary
           ? ("primary" as const)
@@ -155,7 +158,7 @@ function titleLanguageDetails(
               format.subtitleLanguages.length > 0,
           );
       if (language === primary) return label;
-      if (hasSubtitles) return `${label} (sub)`;
+      if (hasSubtitles) return t("{0} (sub)", label);
       if (!preferred.includes(language) && showMissingSubtitleWarning) {
         warning = true;
         return `${label} (!)`;
@@ -171,12 +174,14 @@ export function titleLanguageLabel(
   preferences: PlaybackPreferences,
   checked?: Languages,
   showMissingSubtitleWarning = true,
+  t: Translate = translate,
 ): TitleLanguageLabel | null {
   const details = titleLanguageDetails(
     title,
     preferences,
     checked,
     showMissingSubtitleWarning,
+    t,
   );
   return details ? { text: details.text, warning: details.warning } : null;
 }
@@ -186,6 +191,7 @@ export function titleLanguageBadges(
   preferences: PlaybackPreferences,
   checked?: Languages,
   showMissingSubtitleWarning = true,
+  t: Translate = translate,
 ): TitleLanguageBadge[] | null {
   return (
     titleLanguageDetails(
@@ -193,6 +199,7 @@ export function titleLanguageBadges(
       preferences,
       checked,
       showMissingSubtitleWarning,
+      t,
     )?.badges ?? null
   );
 }

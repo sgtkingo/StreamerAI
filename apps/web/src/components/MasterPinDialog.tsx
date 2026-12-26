@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { safeErrorMessage } from "../api/client";
 import { PinPad } from "./PinPad";
@@ -6,9 +7,9 @@ export function MasterPinDialog({
   onSubmit,
   onCancel,
   onAskOwner,
-  askOwnerLabel = "Ask household owner for PIN reset",
-  title = "Enter your Master PIN",
-  description = "Enter the 8-digit Master PIN for this household.",
+  askOwnerLabel: askOwnerLabelOverride,
+  title: titleOverride,
+  description: descriptionOverride,
 }: {
   onSubmit: (pin: string) => void | Promise<void>;
   onCancel: () => void;
@@ -17,6 +18,14 @@ export function MasterPinDialog({
   title?: string;
   description?: string;
 }) {
+  const t = useTranslation();
+  const askOwnerLabel =
+    askOwnerLabelOverride ?? t("Ask household owner for PIN reset");
+  const title = titleOverride ?? t("Enter your Master PIN");
+  const description =
+    descriptionOverride ??
+    t("Enter the 8-digit Master PIN for this household.");
+
   const [pin, setPin] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -76,11 +85,11 @@ export function MasterPinDialog({
           }
         }}
       >
-        <p className="profile-pin-card__eyebrow">Household access</p>
+        <p className="profile-pin-card__eyebrow">{t("Household access")}</p>
         <h2>{title}</h2>
         <p className="profile-pin-card__intro">{description}</p>
         <PinPad
-          label="Master PIN"
+          label={t("Master PIN")}
           length={8}
           value={pin}
           disabled={pending}
@@ -95,7 +104,7 @@ export function MasterPinDialog({
             {error}
           </p>
         )}
-        {pending && <p role="status">Checking…</p>}
+        {pending && <p role="status">{t("Checking…")}</p>}
         {onAskOwner && (
           <button
             type="button"
@@ -113,7 +122,7 @@ export function MasterPinDialog({
             disabled={pending}
             onClick={onCancel}
           >
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
       </div>

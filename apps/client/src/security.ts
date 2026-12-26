@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import { normalizeServerUrl } from "@streamer-ai/discovery";
 import { validTeam } from "./warp-setup.js";
 
@@ -29,20 +30,24 @@ export async function resolveCloudConnection(
   ).catch((error: unknown) => {
     signal?.throwIfAborted();
     throw new Error(
-      "Cloud pairing is unavailable. Check your internet connection and try again.",
+      t(
+        "Cloud pairing is unavailable. Check your internet connection and try again.",
+      ),
       { cause: error },
     );
   });
   if (response.status === 404)
     throw new Error(
-      "This invitation has expired or is no longer available. Ask the server owner for a new code.",
+      t(
+        "This invitation has expired or is no longer available. Ask the server owner for a new code.",
+      ),
     );
   if (response.status === 429)
     throw new Error(
-      "Too many code attempts. Wait a few minutes and try again.",
+      t("Too many code attempts. Wait a few minutes and try again."),
     );
   if (!response.ok)
-    throw new Error("Cloud pairing is unavailable. Try again shortly.");
+    throw new Error(t("Cloud pairing is unavailable. Try again shortly."));
   const data = (await response.json()) as {
     origin?: unknown;
     serverId?: unknown;
@@ -55,7 +60,7 @@ export async function resolveCloudConnection(
     typeof data.serverId !== "string" ||
     !data.serverId
   )
-    throw new Error("Cloud pairing returned invalid server information.");
+    throw new Error(t("Cloud pairing returned invalid server information."));
   const link = new URL("streamerai://connect");
   link.search = new URLSearchParams({
     url: data.origin,
@@ -67,7 +72,7 @@ export async function resolveCloudConnection(
     if (data.warpTeam != null) {
       if (!validTeam(data.warpTeam))
         throw new Error(
-          "Invalid Cloudflare organization. Request a new invitation.",
+          t("Invalid Cloudflare organization. Request a new invitation."),
         );
       link.searchParams.set("warpTeam", data.warpTeam);
     }
@@ -128,29 +133,33 @@ export function parseConnectionInput(value: unknown): {
   expiresAt?: number;
 } {
   if (typeof value !== "string" || value.length > 4096)
-    throw new Error("Enter a server address or scan its connection QR code.");
+    throw new Error(
+      t("Enter a server address or scan its connection QR code."),
+    );
   if (value.startsWith("streamerai://")) {
     const link = new URL(value);
     if (link.hostname !== "connect" || link.username || link.password)
-      throw new Error("Invalid server connection link.");
+      throw new Error(t("Invalid server connection link."));
     const serverId = link.searchParams.get("serverId");
     if (serverId && !/^[a-zA-Z0-9:_-]{1,160}$/.test(serverId))
-      throw new Error("Invalid server identity.");
+      throw new Error(t("Invalid server identity."));
     const url = normalizeServerUrl(link.searchParams.get("url") ?? "");
     const invitation = link.searchParams.get("invitation");
     if (link.searchParams.getAll("warp").length > 1)
-      throw new Error("Ambiguous connection mode. Request a new invitation.");
+      throw new Error(
+        t("Ambiguous connection mode. Request a new invitation."),
+      );
     const warp = link.searchParams.get("warp") === "1";
     const team = link.searchParams.get("warpTeam");
     if (warp && !url.startsWith("https://"))
-      throw new Error("A WARP connection needs a secure server address.");
+      throw new Error(t("A WARP connection needs a secure server address."));
     if (
       warp &&
       team !== null &&
       (!validTeam(team) || link.searchParams.getAll("warpTeam").length !== 1)
     )
       throw new Error(
-        "Invalid Cloudflare organization. Request a new invitation.",
+        t("Invalid Cloudflare organization. Request a new invitation."),
       );
     if (
       invitation !== null &&
@@ -158,7 +167,7 @@ export function parseConnectionInput(value: unknown): {
         !url.startsWith("https://") ||
         (invitation !== "manual" && !qrKey.test(invitation)))
     )
-      throw new Error("Invalid server invitation.");
+      throw new Error(t("Invalid server invitation."));
     const expiresAt = Number(link.searchParams.get("expiresAt"));
     const expiringQR =
       warp &&

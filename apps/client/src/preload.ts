@@ -1,6 +1,10 @@
 import { contextBridge, ipcRenderer } from "electron";
 import type { ClientBridge } from "./types.js";
 const bridge: ClientBridge = Object.freeze({
+  language:
+    process.argv
+      .find((arg) => arg.startsWith("--streamer-lang="))
+      ?.split("=")[1] ?? "en",
   state: () => ipcRenderer.invoke("client:state"),
   onState: (listener: Parameters<ClientBridge["onState"]>[0]) => {
     ipcRenderer.on("client:state", (_event, state) => listener(state));

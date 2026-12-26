@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   CatalogTitle,
@@ -74,6 +75,7 @@ export function HomePage({
   onOpenTitle,
   onDownloadSeries,
 }: HomePageProps) {
+  const t = useTranslation();
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [query, setQuery] = useState("");
   const [chatDraft, setChatDraft] = useState("");
@@ -317,7 +319,7 @@ export function HomePage({
     if (!result) return;
     const count = discoveryTitles(result).length;
     setAnnouncement(
-      `${count} validated ${count === 1 ? "title" : "titles"} ready.`,
+      t("{0} validated {1} ready.", count, t.unit(count, "title")),
     );
     if (scrollToNextResult.current && result.mode === "live" && count > 0) {
       scrollToNextResult.current = false;
@@ -327,7 +329,7 @@ export function HomePage({
         block: "start",
       });
     }
-  }, [result]);
+  }, [t, result]);
 
   useEffect(() => {
     if (chatOpen && chatLogRef.current) {
@@ -383,7 +385,7 @@ export function HomePage({
           activeSearch.current?.signal.aborted === false
         ) {
           setIsWakingAgent(false);
-          setAnnouncement("The agent is ready and finding your matches.");
+          setAnnouncement(t("The agent is ready and finding your matches."));
         }
       } catch {
         // Keep the wake-up notice until discovery ends if the probe is unavailable.
@@ -392,7 +394,7 @@ export function HomePage({
       }
     }, 2_000);
     return () => window.clearInterval(interval);
-  }, [api, isSearching, isWakingAgent, profileId]);
+  }, [t, api, isSearching, isWakingAgent, profileId]);
 
   useEffect(
     () => () => {
@@ -433,20 +435,22 @@ export function HomePage({
     }
     setIsStopping(true);
     setIsWakingAgent(false);
-    setAnnouncement("Stopping search…");
+    setAnnouncement(t("Stopping search…"));
     activeSearch.current?.abort();
     try {
       if (key) await api.cancelDiscovery(profileId, key);
       setSearchStopped(true);
       setAnnouncement(
         dualSearchingRef.current
-          ? "Deep search stopped. Quick matches remain."
-          : "Search stopped.",
+          ? t("Deep search stopped. Quick matches remain.")
+          : t("Search stopped."),
       );
     } catch {
       setSearchStopped(false);
-      setError("Could not confirm that the search stopped. Please try again.");
-      setAnnouncement("Search stop could not be confirmed.");
+      setError(
+        t("Could not confirm that the search stopped. Please try again."),
+      );
+      setAnnouncement(t("Search stop could not be confirmed."));
     } finally {
       activeSearch.current = null;
       activeSearchKey.current = null;
@@ -466,14 +470,14 @@ export function HomePage({
     try {
       if (key) await api.cancelDiscovery(profileId, key);
       if (serial !== chatSerial.current) return;
-      setChatNotice("Search stopped. You can revise and resend your reply.");
-      setAnnouncement("Reply search stopped.");
+      setChatNotice(t("Search stopped. You can revise and resend your reply."));
+      setAnnouncement(t("Reply search stopped."));
     } catch {
       if (serial !== chatSerial.current) return;
       setChatError(
-        "Could not confirm that the search stopped. Please try again.",
+        t("Could not confirm that the search stopped. Please try again."),
       );
-      setAnnouncement("Reply search stop could not be confirmed.");
+      setAnnouncement(t("Reply search stop could not be confirmed."));
     } finally {
       if (serial === chatSerial.current) {
         activeChat.current = null;
@@ -570,7 +574,7 @@ export function HomePage({
     orbStartedAt.current = Date.now();
     setShowSearchOrb(true);
     activeSearchKey.current = idempotencyKey;
-    setAnnouncement("StreamerAI is finding and validating titles.");
+    setAnnouncement(t("StreamerAI is finding and validating titles."));
     // The wake-up indicator is optional. A slow probe must not delay the search.
     if (feed?.mode === "live") {
       void api
@@ -634,8 +638,8 @@ export function HomePage({
           publish();
           setAnnouncement(
             controller.signal.aborted
-              ? "Quick suggestions are ready; deep search was stopped."
-              : "Quick suggestions are ready; deep search continues.",
+              ? t("Quick suggestions are ready; deep search was stopped.")
+              : t("Quick suggestions are ready; deep search continues."),
           );
         })
         .catch((fastError: unknown) => {
@@ -648,7 +652,7 @@ export function HomePage({
             setError(safeErrorMessage(fastError));
           else
             setAnnouncement(
-              "Quick search did not return; deep search continues.",
+              t("Quick search did not return; deep search continues."),
             );
         })
         .finally(() => {
@@ -663,7 +667,9 @@ export function HomePage({
             return;
           deepResult = response;
           publish();
-          setAnnouncement("Deep search finished; results have been enriched.");
+          setAnnouncement(
+            t("Deep search finished; results have been enriched."),
+          );
         })
         .catch((deepError: unknown) => {
           if (serial !== searchSerial.current || controller.signal.aborted)
@@ -671,7 +677,7 @@ export function HomePage({
           if (quickDone && !quickResult) setError(safeErrorMessage(deepError));
           else
             setAnnouncement(
-              "Deep search could not finish; quick matches remain.",
+              t("Deep search could not finish; quick matches remain."),
             );
         })
         .finally(() => {
@@ -818,7 +824,7 @@ export function HomePage({
     setNotice("");
     try {
       await api.addToLibrary(profileId, item.id);
-      setNotice(`${item.title} was added to your Library.`);
+      setNotice(t("{0} was added to your Library.", item.title));
       onLibraryChanged();
       await loadHome();
       setResult((current) =>
@@ -879,19 +885,19 @@ export function HomePage({
   const wakeMessage =
     locale === "cs"
       ? "Ouč, agent usnul. Musím ho vzbudit, počkej chvíli…"
-      : "Ouch, the agent dozed off. Waking it up—hang tight…";
+      : t("Ouch, the agent dozed off. Waking it up—hang tight…");
   const chatQuestion =
     locale === "cs"
       ? "Je to podle tvých představ?"
       : locale === "de"
         ? "Ist das, was du dir vorgestellt hast?"
-        : "Is this what you had in mind?";
+        : t("Is this what you had in mind?");
   const chatSummary =
     result?.reply ||
     (searchStopped
-      ? "Search stopped. Try another request."
+      ? t("Search stopped. Try another request.")
       : error
-        ? "I couldn't finish that search. Try another request."
+        ? t("I couldn't finish that search. Try another request.")
         : chatQuestion);
 
   return (
@@ -901,10 +907,12 @@ export function HomePage({
         ref={searchComposerRef}
         aria-labelledby="discovery-heading"
       >
-        <p className="eyebrow">Conversational discovery</p>
-        <h1 id="discovery-heading">What are you in the mood for?</h1>
+        <p className="eyebrow">{t("Conversational discovery")}</p>
+        <h1 id="discovery-heading">{t("What are you in the mood for?")}</h1>
         <p>
-          Describe a feeling, actor, era or the people you are watching with.
+          {t(
+            "Describe a feeling, actor, era or the people you are watching with.",
+          )}
         </p>
         <form className="composer-form" onSubmit={submit}>
           {!optimizeThemePerformance && (
@@ -914,7 +922,7 @@ export function HomePage({
             </>
           )}
           <label className="sr-only" htmlFor="discovery-query">
-            Ask StreamerAI for a movie or series
+            {t("Ask StreamerAI for a movie or series")}
           </label>
           <textarea
             id="discovery-query"
@@ -929,7 +937,7 @@ export function HomePage({
                   event.currentTarget.form?.requestSubmit();
               }
             }}
-            placeholder={"Try “an autumn movie with Sandra Bullock”"}
+            placeholder={t("Try “an autumn movie with Sandra Bullock”")}
           />
           <div className="composer-actions">
             <VoiceSearch
@@ -948,10 +956,10 @@ export function HomePage({
               disabled={isStopping || (!isSearching && query.trim().length < 2)}
               aria-label={
                 isStopping
-                  ? "Stopping search"
+                  ? t("Stopping search")
                   : isSearching
-                    ? "Stop search"
-                    : "Find something"
+                    ? t("Stop search")
+                    : t("Find something")
               }
             >
               <span
@@ -975,11 +983,11 @@ export function HomePage({
           />
         ) : (
           !planning && (
-            <div className="prompt-examples" aria-label="Example searches">
+            <div className="prompt-examples" aria-label={t("Example searches")}>
               {[
-                "A clever mystery for tonight",
-                "A warm 90s comedy",
-                "A complete sci-fi series",
+                t("A clever mystery for tonight"),
+                t("A warm 90s comedy"),
+                t("A complete sci-fi series"),
               ].map((example) => (
                 <button
                   key={example}
@@ -999,7 +1007,7 @@ export function HomePage({
           <section
             className="pipeline"
             aria-live="polite"
-            aria-label="Discovery progress"
+            aria-label={t("Discovery progress")}
           >
             <span className="pipeline__dots" aria-hidden="true">
               <span />
@@ -1012,12 +1020,12 @@ export function HomePage({
                   ? "Zjišťuji, co hledáš…"
                   : locale === "de"
                     ? "Ich prüfe deine Anfrage…"
-                    : "Checking what you’re looking for…"
+                    : t("Checking what you’re looking for…")
                 : isStopping
-                  ? "Stopping search…"
+                  ? t("Stopping search…")
                   : isWakingAgent
-                    ? "Waking up StreamerAI…"
-                    : searchMessages[searchMessageIndex]}
+                    ? t("Waking up StreamerAI…")
+                    : t(searchMessages[searchMessageIndex]!)}
             </span>
           </section>
           {isWakingAgent && (
@@ -1035,7 +1043,7 @@ export function HomePage({
       </p>
       {result && !isSearching && !chatSearching && displayGroups?.bestMatch && (
         <p className="best-suggestion-intro">
-          Best suggestion for <span>“{primaryQuery}”</span>
+          {t("Best suggestion for")} <span>“{primaryQuery}”</span>
         </p>
       )}
       {(result || (isSearching && !planning)) && (
@@ -1047,17 +1055,17 @@ export function HomePage({
             <div>
               <p className="eyebrow">
                 {!result
-                  ? "Searching for your matches"
+                  ? t("Searching for your matches")
                   : resultPhase === "quick"
                     ? isSearching
-                      ? "Quick suggestions · deep search running"
-                      : "Quick suggestions"
-                    : "StreamerAI answer"}
+                      ? t("Quick suggestions · deep search running")
+                      : t("Quick suggestions")
+                    : t("StreamerAI answer")}
               </p>
               <h2 id="results-heading" ref={resultsHeadingRef} tabIndex={-1}>
                 {result?.stage === "needs-input"
-                  ? "A question before I recommend"
-                  : "A considered shortlist"}
+                  ? t("A question before I recommend")
+                  : t("A considered shortlist")}
               </h2>
             </div>
             {result?.reply && <p>{result.reply}</p>}
@@ -1104,14 +1112,14 @@ export function HomePage({
                 <span className="shortlist-placeholder__line shortlist-placeholder__line--description-short" />
                 <span className="shortlist-placeholder__line shortlist-placeholder__line--button" />
               </div>
-              <span className="sr-only">Finding your best match…</span>
+              <span className="sr-only">{t("Finding your best match…")}</span>
             </div>
           )}
           {visibleCandidates.length > 0 && (
             <div
               className="shortlist-alternatives"
               role="group"
-              aria-label="More matches"
+              aria-label={t("More matches")}
             >
               {visibleCandidates.map(
                 ({ title, reason, episode, episodeTitle, episodeSynopsis }) => (
@@ -1143,7 +1151,7 @@ export function HomePage({
                 type="button"
                 onClick={() => setVisibleCandidateCount((count) => count + 3)}
               >
-                Show More
+                {t("Show More")}
               </button>
             </div>
           )}
@@ -1153,7 +1161,7 @@ export function HomePage({
             candidates.length <= visibleCandidateCount &&
             result.stage === "completed" && (
               <p className="shortlist-end">
-                Sorry, there are no more suggestions for this search.
+                {t("Sorry, there are no more suggestions for this search.")}
               </p>
             )}
         </section>
@@ -1162,14 +1170,15 @@ export function HomePage({
       {feed?.mode === "preview" && (
         <p className="preview-notice">
           <Icon name="info" />
-          Preview data is active. Live metadata, ratings and availability
-          replace it after provider setup.
+          {t(
+            "Preview data is active. Live metadata, ratings and availability replace it after provider setup.",
+          )}
         </p>
       )}
       {isLoadingFeed && (
         <p className="empty-inline" role="status">
           <Icon name="loading" />
-          Loading your Home sections…
+          {t("Loading your Home sections…")}
         </p>
       )}
       <div className="home-sections">
@@ -1182,8 +1191,8 @@ export function HomePage({
           >
             <div className="section-heading section-heading--row">
               <div>
-                <p className="eyebrow">{section.subtitle}</p>
-                <h2 id={`${section.id}-heading`}>{section.title}</h2>
+                <p className="eyebrow">{t(section.subtitle)}</p>
+                <h2 id={`${section.id}-heading`}>{t(section.title)}</h2>
               </div>
               <span className={`freshness freshness--${section.freshness}`}>
                 {section.freshness}
@@ -1210,8 +1219,9 @@ export function HomePage({
             ) : (
               <p className="empty-inline">
                 <Icon name="clock" />
-                Nothing here yet. Start a title and it will appear
-                automatically.
+                {t(
+                  "Nothing here yet. Start a title and it will appear automatically.",
+                )}
               </p>
             )}
           </section>
@@ -1220,21 +1230,21 @@ export function HomePage({
       {primaryQuery && !planning && (
         <aside
           className={`discovery-chat${chatOpen && !showSearchOrb ? " is-open" : ""}${showSearchOrb || (chatSearching && !chatOpen) ? " is-orb" : ""}`}
-          aria-label="StreamerAI chat"
+          aria-label={t("StreamerAI chat")}
         >
           {chatOpen && !showSearchOrb ? (
             <div className="discovery-chat__panel" id="discovery-chat-panel">
               <div className="discovery-chat__header">
                 <div>
                   <span className="discovery-chat__eyebrow">
-                    CURRENT SEARCH
+                    {t("CURRENT SEARCH")}
                   </span>
-                  <h2>Chat with StreamerAI</h2>
+                  <h2>{t("Chat with StreamerAI")}</h2>
                 </div>
                 <button
                   type="button"
                   className="discovery-chat__close close-icon-button"
-                  aria-label="Close chat"
+                  aria-label={t("Close chat")}
                   onClick={() => setChatOpen(false)}
                 >
                   <Icon name="close" size={22} />
@@ -1243,11 +1253,11 @@ export function HomePage({
               <ol
                 className="discovery-chat__messages"
                 ref={chatLogRef}
-                aria-label="Discovery conversation"
+                aria-label={t("Discovery conversation")}
               >
                 {turns.length === 0 && (
                   <li className="conversation-turn conversation-turn--user">
-                    <span>You</span>
+                    <span>{t("You")}</span>
                     <p>{primaryQuery}</p>
                   </li>
                 )}
@@ -1256,7 +1266,9 @@ export function HomePage({
                     key={turn.id}
                     className={`conversation-turn conversation-turn--${turn.role}`}
                   >
-                    <span>{turn.role === "user" ? "You" : "StreamerAI"}</span>
+                    <span>
+                      {turn.role === "user" ? t("You") : "StreamerAI"}
+                    </span>
                     <p>{turn.text}</p>
                   </li>
                 ))}
@@ -1269,7 +1281,7 @@ export function HomePage({
                 {chatSearching && (
                   <>
                     <li className="conversation-turn conversation-turn--user">
-                      <span>You</span>
+                      <span>{t("You")}</span>
                       <p>{chatPendingMessage}</p>
                     </li>
                     <li
@@ -1290,7 +1302,7 @@ export function HomePage({
                             <i />
                           </span>
                         </span>
-                        Rethinking your picks
+                        {t("Rethinking your picks")}
                         <span
                           className="discovery-chat__typing-dots"
                           aria-hidden="true"
@@ -1314,7 +1326,7 @@ export function HomePage({
               )}
               <form className="discovery-chat__form" onSubmit={submitChat}>
                 <label className="sr-only" htmlFor="discovery-chat-input">
-                  Reply to StreamerAI
+                  {t("Reply to StreamerAI")}
                 </label>
                 <textarea
                   id="discovery-chat-input"
@@ -1328,12 +1340,14 @@ export function HomePage({
                         event.currentTarget.form?.requestSubmit();
                     }
                   }}
-                  placeholder="Tell me what to change…"
+                  placeholder={t("Tell me what to change…")}
                 />
                 <button
                   type={chatSearching ? "button" : "submit"}
                   className={chatSearching ? "is-stop" : undefined}
-                  aria-label={chatSearching ? "Stop reply search" : undefined}
+                  aria-label={
+                    chatSearching ? t("Stop reply search") : undefined
+                  }
                   onClick={
                     chatSearching ? () => void stopChatSearch() : undefined
                   }
@@ -1343,9 +1357,9 @@ export function HomePage({
                 >
                   {chatSearching
                     ? isChatStopping
-                      ? "Stopping…"
-                      : "Stop"
-                    : "Send"}
+                      ? t("Stopping…")
+                      : t("Stop")
+                    : t("Send")}
                 </button>
               </form>
             </div>
@@ -1359,7 +1373,7 @@ export function HomePage({
                 aria-expanded={showSearchOrb ? undefined : false}
                 aria-label={
                   showSearchOrb || chatSearching
-                    ? "StreamerAI is searching"
+                    ? t("StreamerAI is searching")
                     : undefined
                 }
                 disabled={showSearchOrb}
@@ -1390,7 +1404,7 @@ export function HomePage({
                 >
                   <strong>StreamerAI</strong>
                   <small>
-                    {chatSearching ? "Rethinking your picks…" : chatSummary}
+                    {chatSearching ? t("Rethinking your picks…") : chatSummary}
                   </small>
                 </span>
                 <span
@@ -1410,7 +1424,7 @@ export function HomePage({
                       className="sr-only"
                       htmlFor="discovery-chat-quick-input"
                     >
-                      Quick reply to StreamerAI
+                      {t("Quick reply to StreamerAI")}
                     </label>
                     <input
                       id="discovery-chat-quick-input"
@@ -1418,12 +1432,14 @@ export function HomePage({
                       value={chatDraft}
                       onChange={(event) => setChatDraft(event.target.value)}
                       placeholder={
-                        result ? "What would you change?" : "Try another search"
+                        result
+                          ? t("What would you change?")
+                          : t("Try another search")
                       }
                     />
                     <button
                       type="submit"
-                      aria-label="Send quick reply"
+                      aria-label={t("Send quick reply")}
                       disabled={chatSearching || chatDraft.trim().length < 2}
                     >
                       ↑
@@ -1438,7 +1454,7 @@ export function HomePage({
               </form>
               {showSearchOrb && (
                 <span className="sr-only" role="status">
-                  StreamerAI is finding your matches.
+                  {t("StreamerAI is finding your matches.")}
                 </span>
               )}
             </div>

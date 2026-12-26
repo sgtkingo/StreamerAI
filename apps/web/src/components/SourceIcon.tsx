@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "../i18n";
 import { useState } from "react";
 import type { CatalogTitle } from "@streamer-ai/contracts";
 import { Icon } from "./Icon";
@@ -18,9 +19,9 @@ const sourceMarks: Record<string, { label: string; asset: string }> = {
   "titulky-com": { label: "Titulky.com", asset: "titulky-com" },
 };
 
-export function sourceName(providerId: string): string {
+export function sourceName(providerId: string, t = translate): string {
   return (
-    sourceMarks[providerId]?.label ??
+    (sourceMarks[providerId] ? t(sourceMarks[providerId].label) : undefined) ??
     providerId
       .replace(/[-_]+/g, " ")
       .replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -71,6 +72,7 @@ export function titleSourceProviderIds(
 }
 
 export function SourceOriginStack({ providerIds }: { providerIds: string[] }) {
+  const t = useTranslation();
   const unique = [...new Set(providerIds)];
   if (unique.length === 0) return null;
   const visible = unique.slice(0, 3);
@@ -78,7 +80,11 @@ export function SourceOriginStack({ providerIds }: { providerIds: string[] }) {
     <span
       className={`source-origin source-origin--${visible.length}${unique.length > 3 ? " source-origin--overflow" : ""}`}
       role="img"
-      aria-label={`Sources: ${visible.map(sourceName).join(", ")}${unique.length > 3 ? `, and ${unique.length - 3} more` : ""}`}
+      aria-label={t(
+        "Sources: {0}{1}",
+        visible.map((id) => sourceName(id, t)).join(", "),
+        unique.length > 3 ? t(", and {0} more", unique.length - 3) : "",
+      )}
     >
       {visible.map((providerId, index) => (
         <span

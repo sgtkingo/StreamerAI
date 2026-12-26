@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   CatalogTitle,
@@ -13,10 +14,10 @@ import { useToasts } from "./ToastProvider";
 import { isDownloadableSource } from "./download-capability";
 import { Icon } from "./Icon";
 
-function episodeCode(source: TitleSource) {
+function episodeCode(t: Translate, source: TitleSource) {
   return source.seasonNumber != null && source.episodeNumber != null
     ? `S${String(source.seasonNumber).padStart(2, "0")}E${String(source.episodeNumber).padStart(2, "0")}`
-    : "Movie";
+    : t("Movie");
 }
 
 function RetryGlyph() {
@@ -81,6 +82,7 @@ export function DownloadPage({
 }: {
   onOpenTitle: (title: CatalogTitle) => void;
 }) {
+  const t = useTranslation();
   const manager = useDownloadManager();
   const { showToast } = useToasts();
   const requested = useRef(new Set<string>());
@@ -204,7 +206,7 @@ export function DownloadPage({
     setSearchingFor(jobId);
     try {
       await manager.findSources(title, episode);
-      showToast("Source search finished.", "success");
+      showToast(t("Source search finished."), "success");
     } catch (error) {
       showToast(safeErrorMessage(error), "error");
     } finally {
@@ -216,27 +218,38 @@ export function DownloadPage({
     <main className="downloads-page">
       <div className="downloads-page__header">
         <div>
-          <p className="downloads-page__eyebrow">Local library</p>
-          <h1>Downloads</h1>
-          <p>Manage transfers, saved files, and additional sources.</p>
+          <p className="downloads-page__eyebrow">{t("Local library")}</p>
+          <h1>{t("Downloads")}</h1>
+          <p>{t("Manage transfers, saved files, and additional sources.")}</p>
         </div>
         <span className="downloads-page__count">
-          {savedJobs.length} saved {savedJobs.length === 1 ? "file" : "files"}
+          {t(
+            "{0} saved {1}",
+            savedJobs.length,
+            t.unit(savedJobs.length, "file"),
+          )}
         </span>
       </div>
 
       <section
         className="downloads-storage"
-        aria-label="Downloaded storage use"
+        aria-label={t("Downloaded storage use")}
       >
         <div className="downloads-storage__heading">
-          <span>Downloaded storage</span>
+          <span>{t("Downloaded storage")}</span>
           <strong>{formatDownloadSize(totalBytes)}</strong>
         </div>
         <div
           className="downloads-storage__bar"
           role="img"
-          aria-label={`Movies ${formatDownloadSize(movieBytes)}, series ${formatDownloadSize(seriesBytes)}${otherBytes ? `, uncategorized ${formatDownloadSize(otherBytes)}` : ""}`}
+          aria-label={t(
+            "Movies {0}, series {1}{2}",
+            formatDownloadSize(movieBytes),
+            formatDownloadSize(seriesBytes),
+            otherBytes
+              ? t(", uncategorized {0}", formatDownloadSize(otherBytes))
+              : "",
+          )}
         >
           {totalBytes > 0 && (
             <>
@@ -260,30 +273,32 @@ export function DownloadPage({
         <div className="downloads-storage__legend">
           <span>
             <i className="downloads-storage__dot downloads-storage__dot--movies" />
-            Movies <strong>{formatDownloadSize(movieBytes)}</strong>
+            {t("Movies")} <strong>{formatDownloadSize(movieBytes)}</strong>
           </span>
           <span>
             <i className="downloads-storage__dot downloads-storage__dot--series" />
-            Series <strong>{formatDownloadSize(seriesBytes)}</strong>
+            {t("Series")} <strong>{formatDownloadSize(seriesBytes)}</strong>
           </span>
           {otherBytes > 0 && (
             <span>
               <i className="downloads-storage__dot downloads-storage__dot--other" />
-              Other <strong>{formatDownloadSize(otherBytes)}</strong>
+              {t("Other")} <strong>{formatDownloadSize(otherBytes)}</strong>
             </span>
           )}
         </div>
       </section>
 
-      <section className="downloads-panel" aria-label="Current downloads">
+      <section className="downloads-panel" aria-label={t("Current downloads")}>
         <div className="downloads-panel__heading">
-          <h2>Current downloads</h2>
-          <span>{activeBatches.length + individualJobs.length} active</span>
+          <h2>{t("Current downloads")}</h2>
+          <span>
+            {activeBatches.length + individualJobs.length} {t("active")}
+          </span>
         </div>
         {activeBatches.length === 0 && individualJobs.length === 0 && (
           <p className="downloads-empty">
             <Icon name="download" />
-            Nothing is downloading right now.
+            {t("Nothing is downloading right now.")}
           </p>
         )}
         {activeBatches.map((batch) => {
@@ -292,14 +307,24 @@ export function DownloadPage({
           const current = jobs.find((job) => job.id === batch.currentJobId);
           const status =
             batch.status === "confirming"
-              ? "Waiting for confirmation"
+              ? t("Waiting for confirmation")
               : batch.status === "choosing-folder"
-                ? "Choose a folder to start"
+                ? t("Choose a folder to start")
                 : batch.status === "stopping"
-                  ? "Stopping…"
+                  ? t("Stopping…")
                   : batch.currentEpisode
-                    ? `Downloading S${String(batch.currentEpisode.seasonNumber).padStart(2, "0")}E${String(batch.currentEpisode.episodeNumber).padStart(2, "0")}`
-                    : "Preparing…";
+                    ? t(
+                        "Downloading S{0}E{1}",
+                        String(batch.currentEpisode.seasonNumber).padStart(
+                          2,
+                          "0",
+                        ),
+                        String(batch.currentEpisode.episodeNumber).padStart(
+                          2,
+                          "0",
+                        ),
+                      )
+                    : t("Preparing…");
           return (
             <div className="downloads-transfer" key={batch.key}>
               <div className="downloads-transfer__heading">
@@ -308,10 +333,11 @@ export function DownloadPage({
                     {batch.title}
                     {batch.seasonNumber == null
                       ? ""
-                      : ` · Season ${batch.seasonNumber}`}
+                      : " " + t("· Season {0}", batch.seasonNumber)}
                   </strong>
                   <p>
-                    {status} · {batch.processed} of {batch.total} episodes
+                    {status} · {batch.processed} {t("of")} {batch.total}{" "}
+                    {t("episodes")}
                     {current?.totalBytes
                       ? ` · ${formatDownloadSize(current.bytes)} / ${formatDownloadSize(current.totalBytes)}`
                       : ""}
@@ -321,7 +347,7 @@ export function DownloadPage({
                   state="downloading"
                   progress={view?.progress ?? null}
                   pending={batch.status === "stopping"}
-                  stopLabel="Stop"
+                  stopLabel={t("Stop")}
                   label={batch.title}
                   onClick={() =>
                     manager?.stopBatch(batch.titleId, batch.seasonNumber)
@@ -331,7 +357,7 @@ export function DownloadPage({
               <div
                 className="downloads-progress"
                 role="progressbar"
-                aria-label={`${batch.title} download progress`}
+                aria-label={t("{0} download progress", batch.title)}
                 aria-valuenow={Math.round(view?.progress ?? 0)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -353,11 +379,11 @@ export function DownloadPage({
                 <div>
                   <strong>
                     {job.direct
-                      ? "Fast Search"
-                      : `${title?.title ?? job.titleId} · ${source ? episodeCode(source) : "Source"}`}
+                      ? t("Fast Search")
+                      : `${title?.title ?? job.titleId} · ${source ? episodeCode(t, source) : t("Source")}`}
                   </strong>
                   <p>
-                    {job.queued && "Queued · "}
+                    {job.queued && t("Queued ·") + " "}
                     {job.label ?? source?.releaseName ?? job.sourceId} ·{" "}
                     {formatDownloadSize(job.bytes)}
                     {job.totalBytes
@@ -369,7 +395,7 @@ export function DownloadPage({
                   state="downloading"
                   progress={job.totalBytes ? percent : null}
                   pending={pendingStops.has(job.id)}
-                  stopLabel="Stop"
+                  stopLabel={t("Stop")}
                   label={
                     job.label ??
                     source?.releaseName ??
@@ -382,7 +408,7 @@ export function DownloadPage({
               <div
                 className="downloads-progress"
                 role="progressbar"
-                aria-label="Download progress"
+                aria-label={t("Download progress")}
                 aria-valuenow={Math.round(percent)}
                 aria-valuemin={0}
                 aria-valuemax={100}
@@ -394,12 +420,14 @@ export function DownloadPage({
         })}
       </section>
 
-      <section className="downloads-library" aria-label="Saved files">
-        <h2>Saved files</h2>
+      <section className="downloads-library" aria-label={t("Saved files")}>
+        <h2>{t("Saved files")}</h2>
         {savedGroups.length === 0 && savedDirect.length === 0 && (
           <p className="downloads-empty">
             <Icon name="storage" />
-            No local files yet. Download a movie or an episode to see it here.
+            {t(
+              "No local files yet. Download a movie or an episode to see it here.",
+            )}
           </p>
         )}
         {savedGroups.map(({ titleId, detail, items }) => {
@@ -415,7 +443,11 @@ export function DownloadPage({
                 <div>
                   <h3>{title?.title ?? titleId}</h3>
                   <p>
-                    {items.length} saved {items.length === 1 ? "file" : "files"}{" "}
+                    {t(
+                      "{0} saved {1}",
+                      items.length,
+                      t.unit(items.length, "file"),
+                    )}{" "}
                     · {formatDownloadSize(groupBytes)}
                   </p>
                 </div>
@@ -426,11 +458,14 @@ export function DownloadPage({
                       type="button"
                       onClick={() => onOpenTitle(title)}
                     >
-                      Details
+                      {t("Details")}
                     </button>
                   )}
                   <IconAction
-                    label={`Delete all saved files of ${title?.title ?? titleId}`}
+                    label={t(
+                      "Delete all saved files of {0}",
+                      title?.title ?? titleId,
+                    )}
                     tone="danger"
                     onClick={() =>
                       manager?.confirmDelete(items, title?.title ?? titleId)
@@ -470,7 +505,9 @@ export function DownloadPage({
                       <div className="downloads-file">
                         <div>
                           <strong>
-                            {source ? episodeCode(source) : "Saved source"}
+                            {source
+                              ? episodeCode(t, source)
+                              : t("Saved source")}
                           </strong>
                           <span>{source?.releaseName ?? job.sourceId}</span>
                           <small>{formatDownloadSize(job.bytes)}</small>
@@ -478,7 +515,10 @@ export function DownloadPage({
                         <div className="downloads-file__actions">
                           {title && source && (
                             <IconAction
-                              label={`Download ${source.releaseName} again`}
+                              label={t(
+                                "Download {0} again",
+                                source.releaseName,
+                              )}
                               disabled={jobs.some(
                                 (active) =>
                                   active.titleId === titleId &&
@@ -493,19 +533,29 @@ export function DownloadPage({
                             </IconAction>
                           )}
                           <IconAction
-                            label={`Delete ${source?.releaseName ?? job.sourceId}`}
+                            label={t(
+                              "Delete {0}",
+                              source?.releaseName ?? job.sourceId,
+                            )}
                             tone="danger"
                             onClick={() =>
                               manager?.confirmDelete(
                                 [job],
-                                source?.releaseName ?? title?.title ?? "file",
+                                source?.releaseName ??
+                                  title?.title ??
+                                  t("file"),
                               )
                             }
                           >
                             <TrashGlyph />
                           </IconAction>
                           <IconAction
-                            label={`More sources for ${source ? episodeCode(source) : (title?.title ?? titleId)}`}
+                            label={t(
+                              "More sources for {0}",
+                              source
+                                ? episodeCode(t, source)
+                                : (title?.title ?? titleId),
+                            )}
                             expanded={open}
                             onClick={() =>
                               setOpenSourcesFor(open ? null : job.id)
@@ -518,12 +568,12 @@ export function DownloadPage({
                       {open && (
                         <div
                           className="downloads-source-menu"
-                          aria-label="More sources"
+                          aria-label={t("More sources")}
                         >
                           <div className="downloads-source-menu__heading">
                             <strong>
-                              More sources{" "}
-                              {source ? `· ${episodeCode(source)}` : ""}
+                              {t("More sources")}{" "}
+                              {source ? `· ${episodeCode(t, source)}` : ""}
                             </strong>
                             <button
                               className="button button--secondary button--compact"
@@ -535,14 +585,14 @@ export function DownloadPage({
                               }
                             >
                               {searchingFor === job.id
-                                ? "Searching…"
-                                : "Find more sources"}
+                                ? t("Searching…")
+                                : t("Find more sources")}
                             </button>
                           </div>
                           {alternatives.length === 0 ? (
                             <p className="downloads-empty">
                               <Icon name="search" />
-                              No additional source is available yet.
+                              {t("No additional source is available yet.")}
                             </p>
                           ) : (
                             alternatives.slice(0, 10).map((candidate) => (
@@ -554,12 +604,15 @@ export function DownloadPage({
                                   {candidate.releaseName}
                                   <small>
                                     {candidate.sizeBytes == null
-                                      ? "Size unknown"
+                                      ? t("Size unknown")
                                       : formatDownloadSize(candidate.sizeBytes)}
                                   </small>
                                 </span>
                                 <IconAction
-                                  label={`Download ${candidate.releaseName}`}
+                                  label={t(
+                                    "Download {0}",
+                                    candidate.releaseName,
+                                  )}
                                   disabled={jobs.some(
                                     (active) =>
                                       active.titleId === titleId &&
@@ -579,7 +632,8 @@ export function DownloadPage({
                           {alternatives.length > 10 && (
                             <p className="downloads-empty">
                               <Icon name="info" />
-                              Showing 10 of {alternatives.length} sources.
+                              {t("Showing 10 of")} {alternatives.length}{" "}
+                              {t("sources.")}
                             </p>
                           )}
                         </div>
@@ -595,10 +649,14 @@ export function DownloadPage({
           <article className="downloads-title">
             <div className="downloads-title__heading">
               <div>
-                <h3>Fast Search</h3>
+                <h3>{t("Fast Search")}</h3>
                 <p>
-                  {savedDirect.length} saved{" "}
-                  {savedDirect.length === 1 ? "file" : "files"} ·{" "}
+                  {t(
+                    "{0} saved {1}",
+                    savedDirect.length,
+                    t.unit(savedDirect.length, "file"),
+                  )}{" "}
+                  ·{" "}
                   {formatDownloadSize(
                     savedDirect.reduce((sum, job) => sum + job.bytes, 0),
                   )}
@@ -610,16 +668,16 @@ export function DownloadPage({
                 <div className="downloads-file-block" key={job.id}>
                   <div className="downloads-file">
                     <div>
-                      <strong>File</strong>
+                      <strong>{t("File")}</strong>
                       <span>{job.label ?? job.sourceId}</span>
                       <small>{formatDownloadSize(job.bytes)}</small>
                     </div>
                     <div className="downloads-file__actions">
                       <IconAction
-                        label={`Delete ${job.label ?? "file"}`}
+                        label={t("Delete {0}", job.label ?? t("file"))}
                         tone="danger"
                         onClick={() =>
-                          manager?.confirmDelete([job], job.label ?? "file")
+                          manager?.confirmDelete([job], job.label ?? t("file"))
                         }
                       >
                         <TrashGlyph />

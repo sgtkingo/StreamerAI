@@ -1,13 +1,15 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useId, useRef, useState } from "react";
 import type { TitleLanguages } from "@streamer-ai/contracts";
 import { safeErrorMessage } from "../api/client";
 import { MEDIA_LANGUAGES } from "./PlaybackLanguageFields";
 
 const defaults: TitleLanguages = { audio: null, subtitles: null };
-const languageName = (code: TitleLanguages["subtitles"]) =>
+const languageName = (t: Translate, code: TitleLanguages["subtitles"]) =>
   code === "off"
-    ? "Off"
-    : (MEDIA_LANGUAGES.find(([id]) => id === code)?.[1] ?? "Profile default");
+    ? t("Off")
+    : (MEDIA_LANGUAGES.find(([id]) => id === code)?.[1] ??
+      t("Profile default"));
 
 export function TitleLanguageSettings({
   series,
@@ -18,6 +20,7 @@ export function TitleLanguageSettings({
   saved?: TitleLanguages;
   save: (value: TitleLanguages) => Promise<TitleLanguages>;
 }) {
+  const t = useTranslation();
   const panel = useId();
   const container = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -26,8 +29,12 @@ export function TitleLanguageSettings({
   const [error, setError] = useState("");
   const custom = saved.audio || saved.subtitles;
   const summary = custom
-    ? `${languageName(saved.audio)} audio · Subtitles ${languageName(saved.subtitles)}`
-    : "Profile defaults";
+    ? t(
+        "{0} audio · Subtitles {1}",
+        languageName(t, saved.audio),
+        languageName(t, saved.subtitles),
+      )
+    : t("Profile defaults");
   const open = !!draft;
   useEffect(() => {
     if (!open || pending) return;
@@ -77,7 +84,7 @@ export function TitleLanguageSettings({
         ref={toggle}
         type="button"
         className="title-languages__toggle"
-        title={`Audio & subtitles · ${summary}`}
+        title={t("Audio & subtitles · {0}", summary)}
         aria-expanded={open}
         aria-controls={panel}
         aria-disabled={pending}
@@ -101,36 +108,41 @@ export function TitleLanguageSettings({
           <path d="M5 4h14a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3h-6l-4 3v-3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3Z" />
           <path d="M6 10h4m4 0h4M6 14h12" />
         </svg>
-        <span className="sr-only">Audio &amp; subtitles · {summary}</span>
+        <span className="sr-only">
+          {t("Audio & subtitles ·")} {summary}
+        </span>
         {custom ? (
           <span aria-hidden="true">
-            {saved.audio?.toUpperCase() ?? "Default"} ·{" "}
+            {saved.audio?.toUpperCase() ?? t("Default")} ·{" "}
             {saved.subtitles === "off"
-              ? "Off"
-              : (saved.subtitles?.toUpperCase() ?? "Default")}
+              ? t("Off")
+              : (saved.subtitles?.toUpperCase() ?? t("Default"))}
           </span>
         ) : (
           <span aria-hidden="true" className="title-languages__label">
-            Audio &amp; subtitles
+            {t("Audio & subtitles")}
           </span>
         )}
       </button>
       <div id={panel} className="title-languages__panel" hidden={!open}>
         {draft && (
           <>
-            <strong>Audio &amp; subtitles</strong>
+            <strong>{t("Audio & subtitles")}</strong>
             <p>
               {series
-                ? "Applies to all episodes of this series"
-                : "Applies to this movie"}{" "}
-              for this profile only.
+                ? t("Applies to all episodes of this series")
+                : t("Applies to this movie")}{" "}
+              {t("for this profile only.")}
               {draft.subtitles &&
                 draft.subtitles !== "off" &&
-                " If subtitles are missing, connected services can search for this title, including for local files."}
+                " " +
+                  t(
+                    "If subtitles are missing, connected services can search for this title, including for local files.",
+                  )}
             </p>
             <div className="title-languages__fields">
               <label className="field">
-                <span>Audio language</span>
+                <span>{t("Audio language")}</span>
                 <select
                   disabled={pending}
                   value={draft.audio ?? ""}
@@ -142,7 +154,7 @@ export function TitleLanguageSettings({
                     })
                   }
                 >
-                  <option value="">Profile default</option>
+                  <option value="">{t("Profile default")}</option>
                   {MEDIA_LANGUAGES.map(([code, label]) => (
                     <option key={code} value={code}>
                       {label}
@@ -151,7 +163,7 @@ export function TitleLanguageSettings({
                 </select>
               </label>
               <label className="field">
-                <span>Subtitles</span>
+                <span>{t("Subtitles")}</span>
                 <select
                   disabled={pending}
                   value={draft.subtitles ?? ""}
@@ -163,8 +175,8 @@ export function TitleLanguageSettings({
                     })
                   }
                 >
-                  <option value="">Profile default</option>
-                  <option value="off">Off</option>
+                  <option value="">{t("Profile default")}</option>
+                  <option value="off">{t("Off")}</option>
                   {MEDIA_LANGUAGES.map(([code, label]) => (
                     <option key={code} value={code}>
                       {label}
@@ -185,7 +197,7 @@ export function TitleLanguageSettings({
                 }
                 onClick={() => void apply(draft)}
               >
-                {pending ? "Saving…" : "Save languages"}
+                {pending ? t("Saving…") : t("Save languages")}
               </button>
               <button
                 type="button"
@@ -193,7 +205,7 @@ export function TitleLanguageSettings({
                 disabled={pending}
                 onClick={close}
               >
-                Cancel
+                {t("Cancel")}
               </button>
             </div>
             {custom && (
@@ -203,7 +215,7 @@ export function TitleLanguageSettings({
                 disabled={pending}
                 onClick={() => void apply(defaults)}
               >
-                Use profile defaults
+                {t("Use profile defaults")}
               </button>
             )}
           </>

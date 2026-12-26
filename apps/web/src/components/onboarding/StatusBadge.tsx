@@ -1,3 +1,4 @@
+import { useTranslation } from "../../i18n";
 export type UiStatus = "idle" | "working" | "success" | "error" | "unavailable";
 
 const statusLabel: Record<UiStatus, string> = {
@@ -15,10 +16,11 @@ export function StatusBadge({
   status: UiStatus;
   label?: string;
 }) {
+  const t = useTranslation();
   return (
     <span className={`status-badge status-badge--${status}`}>
       <span className="status-dot" aria-hidden="true" />
-      {label ?? statusLabel[status]}
+      {label ?? t(statusLabel[status])}
     </span>
   );
 }

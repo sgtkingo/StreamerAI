@@ -1,4 +1,5 @@
-import type { FastifyInstance, FastifyRequest } from "fastify";
+import { uiLocale } from "./ui-locale.js";
+import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 import { PluginError, type PluginManager } from "../plugins/manager.js";
 import type { BundledServices } from "../plugins/bundled.js";
 
@@ -8,7 +9,10 @@ export function registerPluginRoutes(
   canManage: (request: FastifyRequest) => boolean,
   bundled: BundledServices,
 ) {
-  const catalog = () => ({ ...manager.snapshot(), bundled: bundled.list() });
+  const catalog = (request: FastifyRequest, reply: FastifyReply) => {
+    const locale = uiLocale(request, reply);
+    return { ...manager.snapshot(locale), bundled: bundled.list(locale) };
+  };
   try {
     manager.reconcileBundles(bundled);
   } catch {
@@ -28,12 +32,14 @@ export function registerPluginRoutes(
           },
         });
     });
-    routes.get("/api/v1/plugins", async () => catalog());
+    routes.get("/api/v1/plugins", async (request, reply) =>
+      catalog(request, reply),
+    );
     routes.post("/api/v1/plugins/actions", async (request, reply) => {
       try {
         if (!(await bundled.apply(request.body)))
           await manager.act(request.body);
-        return catalog();
+        return catalog(request, reply);
       } catch (error) {
         const { code, message } =
           error instanceof PluginError

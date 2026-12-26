@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import {
   ServerConnectionError,
   type ServerAnnouncement,
@@ -55,22 +56,27 @@ function nextStep(
   if (status === "missing" && platform === "win32") {
     return {
       phase: "install",
-      title: "Install Cloudflare One",
-      detail:
+      title: t("Install Cloudflare One"),
+      detail: t(
         "StreamerAI will download 69 MB from Cloudflare and verify the installer. Review the Windows setup prompt to continue.",
+      ),
       actions: [
         {
-          label: "Download and install",
+          label: t("Download and install"),
           run: async () => {
             await setup.install();
-            return "Complete the Windows installer and open Cloudflare One to review its terms.";
+            return t(
+              "Complete the Windows installer and open Cloudflare One to review its terms.",
+            );
           },
         },
         {
-          label: "Installation guide",
+          label: t("Installation guide"),
           run: async () => {
             await setup.open(manualGuide);
-            return "Install Cloudflare One from Cloudflare’s official downloads, then open it to review its terms.";
+            return t(
+              "Install Cloudflare One from Cloudflare’s official downloads, then open it to review its terms.",
+            );
           },
         },
       ],
@@ -85,42 +91,55 @@ function nextStep(
           : undefined;
     const actions = [
       {
-        label: "Installation guide",
+        label: t("Installation guide"),
         run: async () => {
           await setup.open(linuxGuide);
-          return "Follow Cloudflare’s installation steps and open Cloudflare One to review its terms.";
+          return t(
+            "Follow Cloudflare’s installation steps and open Cloudflare One to review its terms.",
+          );
         },
       },
     ];
     if (command)
       actions.push({
-        label: "Copy command",
+        label: t("Copy command"),
         run: async () => {
           setup.copy(command);
-          return "Command copied. Review and run it in a terminal after configuring the official Cloudflare repository. Open Cloudflare One to review its terms.";
+          return t(
+            "Command copied. Review and run it in a terminal after configuring the official Cloudflare repository. Open Cloudflare One to review its terms.",
+          );
         },
       });
     return {
       phase: "install",
-      title: "Install Cloudflare One for Linux",
+      title: t("Install Cloudflare One for Linux"),
       detail: command
-        ? `Use Cloudflare’s guide to set up its signed ${manager} repository. If it is already configured, run this command in a terminal:\n\n${command}`
-        : "Check the supported distributions in Cloudflare’s guide and install the cloudflare-warp package.",
+        ? t(
+            "Use Cloudflare’s guide to set up its signed {0} repository. If it is already configured, run this command in a terminal:\n\n{1}",
+            manager,
+            command,
+          )
+        : t(
+            "Check the supported distributions in Cloudflare’s guide and install the cloudflare-warp package.",
+          ),
       actions,
     };
   }
   if (team && registration === "none" && status !== "connected") {
     return {
       phase: "signin",
-      title: `Sign in to ${team}`,
-      detail:
+      title: t("Sign in to {0}", team),
+      detail: t(
         "Continue only if you recognize this organization. It can manage network traffic on this device. Complete sign-in in your browser.",
+      ),
       actions: [
         {
-          label: "Start sign-in",
+          label: t("Start sign-in"),
           run: async () => {
             await setup.enroll(team);
-            return "Finish signing in through your browser. Allow the browser to open Cloudflare One.";
+            return t(
+              "Finish signing in through your browser. Allow the browser to open Cloudflare One.",
+            );
           },
         },
       ],
@@ -129,15 +148,16 @@ function nextStep(
   if (team && registration === "match" && status === "disconnected") {
     return {
       phase: "connect",
-      title: "Connect your private network",
-      detail:
+      title: t("Connect your private network"),
+      detail: t(
         "WARP is off. Connect to reach your home server. This organization can manage network traffic on this device.",
+      ),
       actions: [
         {
-          label: "Connect WARP",
+          label: t("Connect WARP"),
           run: async () => {
             await setup.connect(team);
-            return "Wait for Cloudflare One to show Connected.";
+            return t("Wait for Cloudflare One to show Connected.");
           },
         },
       ],
@@ -146,34 +166,42 @@ function nextStep(
   if (status === "connected" && (!team || registration === "match")) {
     return {
       phase: "verify",
-      title: "WARP is connected",
-      detail: "Check the server address and identity to continue pairing.",
+      title: t("WARP is connected"),
+      detail: t("Check the server address and identity to continue pairing."),
     };
   }
   if (status === "connecting" || status === "disconnecting") {
     return {
       phase: "connect",
-      title: `WARP is ${status}`,
-      detail:
+      title: t("WARP is {0}", t(status)),
+      detail: t(
         "Wait for Cloudflare One to show Connected, then check the server.",
+      ),
     };
   }
   return {
     phase: "signin",
-    title: "Set up Cloudflare One (WARP)",
+    title: t("Set up Cloudflare One (WARP)"),
     detail:
       registration === "other"
-        ? "This device has a different registration. StreamerAI will keep it. Check with your administrator before changing accounts in Cloudflare One."
+        ? t(
+            "This device has a different registration. StreamerAI will keep it. Check with your administrator before changing accounts in Cloudflare One.",
+          )
         : (team
-            ? "Open Cloudflare One and confirm your organization."
-            : "Ask the server owner for the team name and enter it in Cloudflare One.") +
-          " Complete sign-in, turn on WARP and wait for Connected.",
+            ? t("Open Cloudflare One and confirm your organization.")
+            : t(
+                "Ask the server owner for the team name and enter it in Cloudflare One.",
+              )) +
+          " " +
+          t("Complete sign-in, turn on WARP and wait for Connected."),
     actions: [
       {
-        label: "Setup guide",
+        label: t("Setup guide"),
         run: async () => {
           await setup.open(manualGuide);
-          return "Follow Cloudflare’s instructions, then return to StreamerAI.";
+          return t(
+            "Follow Cloudflare’s instructions, then return to StreamerAI.",
+          );
         },
       },
     ],
@@ -206,10 +234,10 @@ export async function pairWithWarp(
       const open = setup.openClient;
       step.actions ??= [];
       step.actions.push({
-        label: "Open Cloudflare One",
+        label: t("Open Cloudflare One"),
         run: async () => {
           await open();
-          return "Finish setup in Cloudflare One, then return here.";
+          return t("Finish setup in Cloudflare One, then return here.");
         },
       });
     }
@@ -231,7 +259,7 @@ export async function pairWithWarp(
       device.registration === "match"
     ) {
       autoConnect = false;
-      setup.pending?.("connect", "Connecting WARP…");
+      setup.pending?.("connect", t("Connecting WARP…"));
       try {
         await setup.connect(warpTeam);
         waiting = true;
@@ -239,8 +267,9 @@ export async function pairWithWarp(
         continue;
       } catch {
         if (setup.signal?.aborted) return null;
-        warning =
-          "WARP could not reconnect. Check Cloudflare One or try again.";
+        warning = t(
+          "WARP could not reconnect. Check Cloudflare One or try again.",
+        );
       }
     }
     const pollDevice =
@@ -258,8 +287,8 @@ export async function pairWithWarp(
             step.title,
             step.detail,
             [
-              "Cancel",
-              "Check server",
+              t("Cancel"),
+              t("Check server"),
               ...(step.actions ?? []).map((action) => action.label),
             ],
             {
@@ -286,7 +315,7 @@ export async function pairWithWarp(
     if (choice === 0) return null;
     if (choice === 1) {
       if (!reopening || !canVerify)
-        setup.pending?.("verify", "Verifying your home server…");
+        setup.pending?.("verify", t("Verifying your home server…"));
       let server: ServerAnnouncement;
       try {
         server = await setup.verify();
@@ -300,15 +329,20 @@ export async function pairWithWarp(
           throw error;
         failures++;
         warning =
-          error.message + " Check the team, private DNS and WARP routes.";
+          error.message +
+          " " +
+          t("Check the team, private DNS and WARP routes.");
         continue;
       }
       let invitation = target.invitation;
       if (target.expiresAt && target.expiresAt <= Date.now()) {
         const request = await setup.ask(
-          "Your QR invitation expired",
-          `The server at ${url} is reachable. Request access and give the confirmation code to its owner, or cancel and scan a new invitation.`,
-          ["Cancel", "Request access"],
+          t("Your QR invitation expired"),
+          t(
+            "The server at {0} is reachable. Request access and give the confirmation code to its owner, or cancel and scan a new invitation.",
+            url,
+          ),
+          [t("Cancel"), t("Request access")],
           { phase: "verify" },
         );
         if (request !== 1) return null;
@@ -322,21 +356,24 @@ export async function pairWithWarp(
     if (!action) return null;
     setup.pending?.(
       step.phase,
-      action.label === "Connect WARP" ? "Connecting WARP…" : action.label + "…",
+      action.label === t("Connect WARP")
+        ? t("Connecting WARP…")
+        : action.label + "…",
     );
     let instruction: string;
     try {
       instruction = await action.run();
     } catch {
-      instruction =
-        "This step could not be completed. Use the official Cloudflare One app to check setup and sign in manually. Existing registrations are kept.";
+      instruction = t(
+        "This step could not be completed. Use the official Cloudflare One app to check setup and sign in manually. Existing registrations are kept.",
+      );
       warning = instruction;
     }
     if (setup.signal?.aborted) return null;
     const proceed = await setup.ask(
-      "Cloudflare One setup",
+      t("Cloudflare One setup"),
       instruction,
-      ["Cancel", "Check again"],
+      [t("Cancel"), t("Check again")],
       { phase: step.phase, refreshMs: 2500 },
     );
     if (proceed === 0) return null;

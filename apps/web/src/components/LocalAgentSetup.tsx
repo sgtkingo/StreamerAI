@@ -1,3 +1,5 @@
+import { agentStatus } from "./agent-status";
+import { useTranslation } from "../i18n";
 import {
   agentFamily,
   type BuiltinInferenceStatus,
@@ -19,13 +21,16 @@ export function AutoButton({
   disabled: boolean;
   onRun: () => void;
 }) {
+  const t = useTranslation();
   return (
     <button
       type="button"
       className="agent-auto"
       disabled={disabled || pending}
       aria-busy={pending}
-      title="Check server hardware, choose a provider and model, then verify and activate the agent. Downloads require approval."
+      title={t(
+        "Check server hardware, choose a provider and model, then verify and activate the agent. Downloads require approval.",
+      )}
       onClick={(event) => {
         event.stopPropagation();
         onRun();
@@ -43,7 +48,7 @@ export function AutoButton({
         <path d="M20 18a10 10 0 1 0-16 0M12 14l5-6M5 12h1m1-5 1 1m4-3v1m6 6h1" />
         <circle cx="12" cy="14" r="1.5" fill="currentColor" />
       </svg>
-      Auto
+      {t("Auto")}
       {pending && (
         <span className="agent-auto__dots" aria-hidden="true">
           <i />
@@ -62,6 +67,7 @@ export function SetupProgress({
   status: BuiltinInferenceStatus | null;
   cancel: () => void;
 }) {
+  const t = useTranslation();
   const auto = status?.auto;
   const job =
     auto?.provider === "builtin" &&
@@ -69,24 +75,27 @@ export function SetupProgress({
     status?.job?.model === auto.model
       ? status.job
       : null;
-  let message = auto?.message ?? "Checking the server…";
+  let message = auto?.message
+    ? agentStatus(t, auto.message)
+    : t("Checking the server…");
   if (job?.stage === "downloading" && job.total > 0)
     message =
-      "Downloading files for " +
+      t("Downloading files for") +
+      " " +
       job.model +
       " · " +
       Math.floor((100 * job.received) / job.total) +
       "%";
-  else if (job?.stage === "installing") message = "Installing llama.cpp…";
+  else if (job?.stage === "installing") message = t("Installing llama.cpp…");
   else if (job?.stage === "checking")
-    message = "Testing " + job.model + " on " + job.backend.toUpperCase() + "…";
+    message = t("Testing {0} on {1}…", job.model, job.backend.toUpperCase());
   return (
     <div className="agent-setup-progress">
       <span role="status">{message}</span>
       {job?.stage === "downloading" && job.total > 0 && (
         <progress
           className="agent-backend__setup-progress"
-          aria-label="Model download"
+          aria-label={t("Model download")}
           max={job.total}
           value={job.received}
         />
@@ -94,10 +103,10 @@ export function SetupProgress({
       <button
         type="button"
         className="text-button"
-        title="Stop setup and keep the previous selection."
+        title={t("Stop setup and keep the previous selection.")}
         onClick={cancel}
       >
-        Cancel setup
+        {t("Cancel setup")}
       </button>
     </div>
   );
@@ -115,6 +124,7 @@ export function LocalDiscovery({
   models: Record<keyof typeof localProviderNames, AgentModelOption[]>;
   builtin: boolean;
 }) {
+  const t = useTranslation();
   const hardware = status?.hardware;
   const family = agentFamily(status?.recommendedModel ?? "");
   const providers = (
@@ -123,12 +133,12 @@ export function LocalDiscovery({
   return (
     <section
       className="agent-discovery"
-      aria-label="Discovery results"
+      aria-label={t("Discovery results")}
       aria-live="polite"
     >
       {family && (
         <div className="agent-discovery__recommendation">
-          <span>Recommended</span>
+          <span>{t("Recommended")}</span>
           <strong>
             {family.name} · {family.size}
           </strong>
@@ -137,7 +147,7 @@ export function LocalDiscovery({
       {hardware && (
         <dl>
           <div>
-            <dt>Processor</dt>
+            <dt>{t("Processor")}</dt>
             <dd>{hardware.gpu || "CPU"}</dd>
           </div>
           {hardware.gpu && hardware.vramMiB != null && (
@@ -145,13 +155,13 @@ export function LocalDiscovery({
               <dt>VRAM</dt>
               <dd>
                 {hardware.freeVramMiB != null &&
-                  memory(hardware.freeVramMiB) + " free / "}
+                  t("{0} free", memory(hardware.freeVramMiB)) + " / "}
                 {memory(hardware.vramMiB)}
               </dd>
             </div>
           )}
           <div>
-            <dt>Memory</dt>
+            <dt>{t("Memory")}</dt>
             <dd>{memory(hardware.ramMiB)} RAM</dd>
           </div>
         </dl>
@@ -164,16 +174,16 @@ export function LocalDiscovery({
             ? items.length > 0
             : (provider?.ready ?? items.length > 0);
         const label = ready
-          ? "Ready"
+          ? t("Ready")
           : id === "builtin"
             ? status?.backends.length
-              ? "Setup needed"
-              : "Unavailable"
+              ? t("Setup needed")
+              : t("Unavailable")
             : provider?.detected
-              ? "Setup needed"
+              ? t("Setup needed")
               : id === "custom"
-                ? "Not configured"
-                : "Unavailable";
+                ? t("Not configured")
+                : t("Unavailable");
         return (
           <div key={id} className="agent-discovery__provider">
             <div className="agent-discovery__heading">
@@ -184,17 +194,21 @@ export function LocalDiscovery({
                     : undefined
                 }
               >
-                {localProviderNames[id]}
+                {t(localProviderNames[id])}
               </strong>
               <span
                 className={ready ? "is-ready" : undefined}
-                title={provider?.message}
+                title={
+                  provider?.message
+                    ? agentStatus(t, provider.message)
+                    : undefined
+                }
               >
                 {label}
               </span>
             </div>
             {items.length > 0 && (
-              <ul aria-label={localProviderNames[id] + " models"}>
+              <ul aria-label={t("{0} models", localProviderNames[id])}>
                 {items.map((item) => (
                   <li key={item.id}>{item.label}</li>
                 ))}

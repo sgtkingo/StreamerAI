@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranscription, SubtitleBolt } from "./useTranscription";
 import { useUpdateSave } from "./updateSave";
@@ -67,6 +68,7 @@ function SubtitleOrigin({
   source: keyof typeof subtitleOrigins;
   active?: boolean;
 }) {
+  const t = useTranslation();
   const { label, icon } = subtitleOrigins[source];
   return (
     <span className="video-player__subtitle-origin" data-source={source}>
@@ -75,7 +77,7 @@ function SubtitleOrigin({
       ) : (
         <Icon name={icon} size={14} />
       )}
-      {label}
+      {t(label)}
     </span>
   );
 }
@@ -122,14 +124,18 @@ function formatTime(seconds: number): string {
     : `${minutes}:${rest}`;
 }
 
-function channelLabel(channels: number, layout: string | null): string {
+function channelLabel(
+  t: Translate,
+  channels: number,
+  layout: string | null,
+): string {
   const known = /\b(?:2\.0|2\.1|5\.1|7\.1)\b/.exec(layout ?? "")?.[0];
   if (known) return known;
   if (channels === 1) return "Mono";
   if (channels === 2) return "2.0";
   if (channels === 6) return "5.1";
   if (channels === 8) return "7.1";
-  return `${channels} channels`;
+  return t("{0} channels", channels);
 }
 
 function PauseIcon({ size }: { size: "overlay" | "control" }) {
@@ -156,6 +162,7 @@ export function VideoPlayer({
   onClosing,
   onClose,
 }: VideoPlayerProps) {
+  const t = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playToggleRef = useRef<HTMLButtonElement>(null);
@@ -357,7 +364,11 @@ export function VideoPlayer({
           if (!later) throw error;
           await start(later);
           showToast(
-            `Could not play S${String(item.seasonNumber).padStart(2, "0")}E${String(item.episodeNumber).padStart(2, "0")}. Playing the next available episode.`,
+            t(
+              "Could not play S{0}E{1}. Playing the next available episode.",
+              String(item.seasonNumber).padStart(2, "0"),
+              String(item.episodeNumber).padStart(2, "0"),
+            ),
             "info",
           );
         }
@@ -371,6 +382,7 @@ export function VideoPlayer({
       }
     },
     [
+      t,
       availableEpisodes,
       episodeSwitching,
       hasEnded,
@@ -410,13 +422,13 @@ export function VideoPlayer({
     const first = adjacentEpisode(known, episode, "next");
     if (!first) {
       setFindingNextEpisode(false);
-      setNextEpisodeNotice("No further episode is available right now.");
+      setNextEpisodeNotice(t("No further episode is available right now."));
       return;
     }
     setFindingNextEpisode(false);
     setQueuedEpisode(first);
     setNextEpisodeCountdown(5);
-  }, [api, availableEpisodes, episode, profileId, title]);
+  }, [t, api, availableEpisodes, episode, profileId, title]);
 
   useEffect(() => {
     if (cleanupTimerRef.current !== null) {
@@ -849,9 +861,11 @@ export function VideoPlayer({
   );
   const captionError =
     generated?.state === "error"
-      ? "Could not load or generate subtitles. Try again from the Subtitles menu."
+      ? t(
+          "Could not load or generate subtitles. Try again from the Subtitles menu.",
+        )
       : generated?.state === "empty"
-        ? "No speech was detected in the selected audio."
+        ? t("No speech was detected in the selected audio.")
         : subtitleError;
   const translationIncomplete =
     !!translating &&
@@ -875,21 +889,25 @@ export function VideoPlayer({
         if (!active) return;
         setAudioOutputError(
           result === "unsupported"
-            ? "This browser cannot select the saved audio output. Using the system default."
+            ? t(
+                "This browser cannot select the saved audio output. Using the system default.",
+              )
             : "",
         );
       })
       .catch(() => {
         if (!active) return;
         setAudioOutputError(
-          "The selected audio output is unavailable. Using the system default.",
+          t(
+            "The selected audio output is unavailable. Using the system default.",
+          ),
         );
         void applyAudioOutput(video, "default").catch(() => undefined);
       });
     return () => {
       active = false;
     };
-  }, [info, preferences.audioOutputDeviceId, selectedAudio, sourceVersion]);
+  }, [t, info, preferences.audioOutputDeviceId, selectedAudio, sourceVersion]);
 
   useEffect(() => setSubtitleCues([]), [selectedSubtitle]);
 
@@ -923,7 +941,9 @@ export function VideoPlayer({
           if (isCurrent()) {
             setSubtitleLoading(false);
             setSubtitleError(
-              "Preparing this subtitle window is taking too long. Try another track or load a local file.",
+              t(
+                "Preparing this subtitle window is taking too long. Try another track or load a local file.",
+              ),
             );
           }
         },
@@ -935,7 +955,7 @@ export function VideoPlayer({
             `${url}${translating ? "&" : "?"}startMs=${startMs}&durationMs=${windowMs}`,
             { credentials: "same-origin", signal: controller.signal },
           );
-          if (!response.ok) throw new Error("Subtitle download failed.");
+          if (!response.ok) throw new Error(t("Subtitle download failed."));
           const result = parseSubtitleWindow(await response.json(), startMs);
           if (
             controller.signal.aborted ||
@@ -969,8 +989,12 @@ export function VideoPlayer({
           setSubtitleLoading(false);
           setSubtitleError(
             translating
-              ? "AI subtitle translation failed. Choose the original track or try again."
-              : "These subtitles could not be loaded. Choose another track or a local file.",
+              ? t(
+                  "AI subtitle translation failed. Choose the original track or try again.",
+                )
+              : t(
+                  "These subtitles could not be loaded. Choose another track or a local file.",
+                ),
           );
         } finally {
           window.clearTimeout(timeout);
@@ -978,7 +1002,7 @@ export function VideoPlayer({
         }
       })();
     },
-    [translating, windowMs],
+    [t, translating, windowMs],
   );
 
   const invalidateSubtitleRequests = useCallback(() => {
@@ -1114,7 +1138,7 @@ export function VideoPlayer({
     setSubtitleLoading(true);
     void fetch(selectedLocal.url, { signal: controller.signal })
       .then(async (response) => {
-        if (!response.ok) throw new Error("Subtitle download failed.");
+        if (!response.ok) throw new Error(t("Subtitle download failed."));
         return parseWebVtt(await response.text());
       })
       .then((cues) => {
@@ -1125,13 +1149,13 @@ export function VideoPlayer({
       .catch(() => {
         if (!active) return;
         setSubtitleLoading(false);
-        setSubtitleError("The subtitle file could not be read.");
+        setSubtitleError(t("The subtitle file could not be read."));
       });
     return () => {
       active = false;
       controller.abort();
     };
-  }, [selectedLocal]);
+  }, [t, selectedLocal]);
 
   const restartAt = (seconds: number, audio = selectedAudio) => {
     const at =
@@ -1199,7 +1223,9 @@ export function VideoPlayer({
       retryTimerRef.current = null;
       setRetryingPlayback(false);
       setPlaybackError(
-        "This video could not be reloaded. Try again or return to StreamerAI.",
+        t(
+          "This video could not be reloaded. Try again or return to StreamerAI.",
+        ),
       );
     }, 30_000);
   };
@@ -1236,7 +1262,10 @@ export function VideoPlayer({
       setRetryingPlayback(false);
       setMediaLoading(false);
       setPlaybackError(
-        `Playback stopped early at ${formatTime(at)}. Try reloading or choose another source.`,
+        t(
+          "Playback stopped early at {0}. Try reloading or choose another source.",
+          formatTime(at),
+        ),
       );
     }
     return true;
@@ -1270,7 +1299,7 @@ export function VideoPlayer({
     if (!file) return;
     try {
       if (file.size > 5 * 1024 * 1024) {
-        throw new Error("Subtitle files must be smaller than 5 MB.");
+        throw new Error(t("Subtitle files must be smaller than 5 MB."));
       }
       const vtt = subtitleFileToVtt(file.name, await file.text());
       const url = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
@@ -1286,7 +1315,7 @@ export function VideoPlayer({
       setSubtitleError(
         error instanceof Error
           ? error.message
-          : "The subtitle file could not be read.",
+          : t("The subtitle file could not be read."),
       );
     }
   };
@@ -1297,7 +1326,7 @@ export function VideoPlayer({
       ref={rootRef}
       role="dialog"
       aria-modal="true"
-      aria-label={`Playing ${title.title}`}
+      aria-label={t("Playing {0}", title.title)}
       tabIndex={-1}
       onPointerMove={revealControls}
       onPointerDown={revealControls}
@@ -1434,7 +1463,9 @@ export function VideoPlayer({
               setRetryingPlayback(false);
               setPlaying(false);
               setPlaybackError(
-                "This video could not be played. Try reloading or return to StreamerAI.",
+                t(
+                  "This video could not be played. Try reloading or return to StreamerAI.",
+                ),
               );
             }}
             onClick={togglePlayback}
@@ -1461,7 +1492,7 @@ export function VideoPlayer({
         <div className="video-player__top">
           <div>
             <Brand className="brand--player" />
-            <p className="video-player__eyebrow">Now playing</p>
+            <p className="video-player__eyebrow">{t("Now playing")}</p>
             <h2>
               {title.title}
               {title.kind === "series" && episode && (
@@ -1481,7 +1512,7 @@ export function VideoPlayer({
             type="button"
             className="video-player__icon-button video-player__close-button close-icon-button"
             onClick={closePlayer}
-            aria-label="Close player"
+            aria-label={t("Close player")}
           >
             <Icon name="close" size={24} />
           </button>
@@ -1490,13 +1521,13 @@ export function VideoPlayer({
         {!info && !loadingError && (
           <div className="video-player__center-message" role="status">
             <span className="video-player__spinner" />
-            Preparing your video…
+            {t("Preparing your video…")}
           </div>
         )}
         {info && retryingPlayback && !playbackError && (
           <div className="video-player__center-message" role="status">
             <span className="video-player__spinner" />
-            Reloading from {formatTime(positionSecondsRef.current)}…
+            {t("Reloading from")} {formatTime(positionSecondsRef.current)}…
           </div>
         )}
         {(loadingError || playbackError) && (
@@ -1505,7 +1536,7 @@ export function VideoPlayer({
             role="alert"
           >
             <strong>
-              <Icon name="warning" /> Playback unavailable
+              <Icon name="warning" /> {t("Playback unavailable")}
             </strong>
             <span>{loadingError || playbackError}</span>
             <button
@@ -1514,7 +1545,7 @@ export function VideoPlayer({
               onClick={closePlayer}
             >
               <Icon name="back" />
-              Back to StreamerAI
+              {t("Back to StreamerAI")}
             </button>
             <button
               type="button"
@@ -1522,7 +1553,7 @@ export function VideoPlayer({
               onClick={retryPlayback}
             >
               <Icon name="updates" />
-              Retry playback
+              {t("Retry playback")}
             </button>
           </div>
         )}
@@ -1534,11 +1565,13 @@ export function VideoPlayer({
               aria-modal="true"
               aria-labelledby="resume-title"
             >
-              <p className="video-player__eyebrow">Playback progress saved</p>
-              <h3 id="resume-title">Continue watching?</h3>
+              <p className="video-player__eyebrow">
+                {t("Playback progress saved")}
+              </p>
+              <h3 id="resume-title">{t("Continue watching?")}</h3>
               <p>
-                Pick up at {formatTime(sourceStart)}, or start from the
-                beginning.
+                {t("Pick up at")} {formatTime(sourceStart)}
+                {t(", or start from the beginning.")}
               </p>
               <div className="video-player__resume-actions">
                 <button
@@ -1548,7 +1581,7 @@ export function VideoPlayer({
                 >
                   <span style={{ animationDuration: "5s" }} />
                   <span className="video-player__continue-label">
-                    Continue watching <small>{resumeCountdown}</small>
+                    {t("Continue watching")} <small>{resumeCountdown}</small>
                   </span>
                 </button>
                 <button
@@ -1556,7 +1589,7 @@ export function VideoPlayer({
                   className="button button--secondary button--play-action"
                   onClick={() => chooseResume(false)}
                 >
-                  Play from the beginning
+                  {t("Play from the beginning")}
                 </button>
               </div>
             </section>
@@ -1569,11 +1602,11 @@ export function VideoPlayer({
             <section
               className="video-player__next-episode"
               role="group"
-              aria-label="Next episode"
+              aria-label={t("Next episode")}
               aria-live="polite"
               aria-busy={findingNextEpisode || undefined}
             >
-              <p className="video-player__eyebrow">Up next</p>
+              <p className="video-player__eyebrow">{t("Up next")}</p>
               <h3>
                 {shownNextEpisode ? (
                   <>
@@ -1582,18 +1615,20 @@ export function VideoPlayer({
                     {shownNextEpisode.title}
                   </>
                 ) : findingNextEpisode ? (
-                  "Finding next episode…"
+                  t("Finding next episode…")
                 ) : (
-                  "No next episode available"
+                  t("No next episode available")
                 )}
               </h3>
               {findingNextEpisode ? (
-                <p role="status">Loading episode guide…</p>
+                <p role="status">{t("Loading episode guide…")}</p>
               ) : (
                 <>
                   <p>{nextEpisodeNotice}</p>
                   {nextEpisodeCountdown !== null && (
-                    <p>Starting in {nextEpisodeCountdown} seconds</p>
+                    <p>
+                      {t("Starting in")} {nextEpisodeCountdown} {t("seconds")}
+                    </p>
                   )}
                 </>
               )}
@@ -1604,7 +1639,9 @@ export function VideoPlayer({
                     type="button"
                     disabled={findingNextEpisode || episodeSwitching}
                     aria-label={
-                      findingNextEpisode ? "Loading next episode" : "Play now"
+                      findingNextEpisode
+                        ? t("Loading next episode")
+                        : t("Play now")
                     }
                     aria-busy={findingNextEpisode || undefined}
                     onClick={() =>
@@ -1627,7 +1664,7 @@ export function VideoPlayer({
                           aria-hidden="true"
                         />
                         <span className="video-player__next-play-label">
-                          Play now
+                          {t("Play now")}
                         </span>
                       </>
                     )}
@@ -1638,7 +1675,9 @@ export function VideoPlayer({
                   type="button"
                   onClick={cancelNextEpisode}
                 >
-                  {findingNextEpisode || queuedEpisode ? "Cancel" : "Close"}
+                  {findingNextEpisode || queuedEpisode
+                    ? t("Cancel")
+                    : t("Close")}
                 </button>
               </div>
             </section>
@@ -1658,13 +1697,15 @@ export function VideoPlayer({
             {needsClick && !playing && !resumePrompt && (
               <p className="video-player__audio-notice" role="status">
                 <Icon name="play" size={16} />
-                Press Play to start playback with sound.
+                {t("Press Play to start playback with sound.")}
               </p>
             )}
             {info.audioTracks.length === 0 && (
               <p className="video-player__audio-notice" role="status">
                 <Icon name="warning" size={16} />
-                No audio track was found in this file. Try another source.
+                {t(
+                  "No audio track was found in this file. Try another source.",
+                )}
               </p>
             )}
             {audioOutputError && (
@@ -1676,7 +1717,7 @@ export function VideoPlayer({
             {episodeError && (
               <p className="video-player__subtitle-error" role="alert">
                 <Icon name="error" size={16} />
-                Could not start that episode: {episodeError}
+                {t("Could not start that episode:")} {episodeError}
               </p>
             )}
             {captionError && (
@@ -1720,8 +1761,12 @@ export function VideoPlayer({
                   style={
                     { "--seek-progress": `${progress}%` } as React.CSSProperties
                   }
-                  aria-label="Seek through video"
-                  aria-valuetext={`${formatTime(shownPosition)} of ${formatTime(duration)}`}
+                  aria-label={t("Seek through video")}
+                  aria-valuetext={t(
+                    "{0} of {1}",
+                    formatTime(shownPosition),
+                    formatTime(duration),
+                  )}
                   onChange={(event) =>
                     setScrubPosition(Number(event.target.value))
                   }
@@ -1733,7 +1778,7 @@ export function VideoPlayer({
                       [
                         "ArrowLeft",
                         "ArrowRight",
-                        "Home",
+                        t("Home"),
                         "End",
                         "PageUp",
                         "PageDown",
@@ -1757,11 +1802,15 @@ export function VideoPlayer({
                     }
                     aria-label={
                       previousEpisode
-                        ? `Play previous episode, season ${previousEpisode.seasonNumber}, episode ${previousEpisode.episodeNumber}`
-                        : "No previous episode available"
+                        ? t(
+                            "Play previous episode, season {0}, episode {1}",
+                            previousEpisode.seasonNumber,
+                            previousEpisode.episodeNumber,
+                          )
+                        : t("No previous episode available")
                     }
                   >
-                    ‹ Previous
+                    {t("‹ Previous")}
                   </button>
                   <button
                     type="button"
@@ -1770,11 +1819,15 @@ export function VideoPlayer({
                     onClick={() => nextEpisode && void queueNextEpisode()}
                     aria-label={
                       nextEpisode
-                        ? `Play next episode, season ${nextEpisode.seasonNumber}, episode ${nextEpisode.episodeNumber}`
-                        : "No next episode available"
+                        ? t(
+                            "Play next episode, season {0}, episode {1}",
+                            nextEpisode.seasonNumber,
+                            nextEpisode.episodeNumber,
+                          )
+                        : t("No next episode available")
                     }
                   >
-                    Next ›
+                    {t("Next ›")}
                   </button>
                 </>
               )}
@@ -1786,12 +1839,15 @@ export function VideoPlayer({
               <div
                 className="video-player__transport"
                 role="group"
-                aria-label="Playback controls"
+                aria-label={t("Playback controls")}
               >
                 <button
                   type="button"
                   className="video-player__text-button"
-                  aria-label={`Skip back ${preferences.skipSeconds} seconds`}
+                  aria-label={t(
+                    "Skip back {0} seconds",
+                    preferences.skipSeconds,
+                  )}
                   disabled={duration <= 0 || mediaLoading}
                   onClick={() => commitSeek(position - preferences.skipSeconds)}
                 >
@@ -1804,7 +1860,11 @@ export function VideoPlayer({
                   onClick={togglePlayback}
                   disabled={mediaLoading}
                   aria-label={
-                    mediaLoading ? "Loading video" : playing ? "Pause" : "Play"
+                    mediaLoading
+                      ? t("Loading video")
+                      : playing
+                        ? t("Pause")
+                        : t("Play")
                   }
                   aria-busy={mediaLoading}
                 >
@@ -1830,7 +1890,10 @@ export function VideoPlayer({
                 <button
                   type="button"
                   className="video-player__text-button"
-                  aria-label={`Skip forward ${preferences.skipSeconds} seconds`}
+                  aria-label={t(
+                    "Skip forward {0} seconds",
+                    preferences.skipSeconds,
+                  )}
                   disabled={duration <= 0 || mediaLoading}
                   onClick={() => commitSeek(position + preferences.skipSeconds)}
                 >
@@ -1848,7 +1911,7 @@ export function VideoPlayer({
                     setMuted(true);
                   }
                 }}
-                aria-label={muted || volume === 0 ? "Unmute" : "Mute"}
+                aria-label={muted || volume === 0 ? t("Unmute") : t("Mute")}
               >
                 <svg
                   aria-hidden="true"
@@ -1886,7 +1949,7 @@ export function VideoPlayer({
                   setVolume(Number(event.target.value));
                   setMuted(false);
                 }}
-                aria-label="Volume"
+                aria-label={t("Volume")}
               />
               <div className="video-player__menu-anchor">
                 <button
@@ -1895,17 +1958,17 @@ export function VideoPlayer({
                   onClick={() => setMenu(menu === "audio" ? null : "audio")}
                   aria-expanded={menu === "audio"}
                 >
-                  Audio
+                  {t("Audio")}
                 </button>
                 {menu === "audio" && (
                   <div
                     className="video-player__menu"
                     role="group"
-                    aria-label="Audio tracks"
+                    aria-label={t("Audio tracks")}
                   >
-                    <strong>Audio tracks</strong>
+                    <strong>{t("Audio tracks")}</strong>
                     {info.audioTracks.length === 0 && (
-                      <span>No audio tracks</span>
+                      <span>{t("No audio tracks")}</span>
                     )}
                     {info.audioTracks.map((track, index) => (
                       <button
@@ -1947,11 +2010,11 @@ export function VideoPlayer({
                         <span>
                           {track.title ??
                             track.language?.toUpperCase() ??
-                            `Track ${index + 1}`}
+                            t("Track {0}", index + 1)}
                         </span>
                         <small>
-                          {channelLabel(track.channels, track.channelLayout)} ·{" "}
-                          {track.codec.toUpperCase()}
+                          {channelLabel(t, track.channels, track.channelLayout)}{" "}
+                          · {track.codec.toUpperCase()}
                         </small>
                       </button>
                     ))}
@@ -1970,7 +2033,7 @@ export function VideoPlayer({
                   aria-busy={subtitleLoading || processing || translatingNow}
                   title={
                     activeOrigin
-                      ? subtitleOrigins[activeOrigin].label
+                      ? t(subtitleOrigins[activeOrigin].label)
                       : undefined
                   }
                   aria-describedby={
@@ -1989,8 +2052,8 @@ export function VideoPlayer({
                   ) : null}
                   <span>
                     {processing || translationIncomplete
-                      ? "Transcribing..."
-                      : "Subtitles"}
+                      ? t("Transcribing...")
+                      : t("Subtitles")}
                     {processing && transcriptionProgress
                       ? " · " + transcriptionProgress
                       : ""}
@@ -2008,9 +2071,9 @@ export function VideoPlayer({
                   <div
                     className="video-player__menu video-player__subtitle-menu"
                     role="group"
-                    aria-label="Subtitle tracks"
+                    aria-label={t("Subtitle tracks")}
                   >
-                    <strong>Subtitles</strong>
+                    <strong>{t("Subtitles")}</strong>
                     <button
                       type="button"
                       className={
@@ -2020,7 +2083,7 @@ export function VideoPlayer({
                         selectSubtitle("off");
                       }}
                     >
-                      Off
+                      {t("Off")}
                     </button>
                     {(hasGenerated ||
                       generating ||
@@ -2041,10 +2104,10 @@ export function VideoPlayer({
                       >
                         <span>
                           {processing
-                            ? "Cancel transcription"
+                            ? t("Cancel transcription")
                             : hasGenerated
-                              ? "Generated subtitles"
-                              : "Generate subtitles"}
+                              ? t("Generated subtitles")
+                              : t("Generate subtitles")}
                         </span>
                         <SubtitleOrigin
                           source="generated"
@@ -2052,12 +2115,19 @@ export function VideoPlayer({
                         />
                         <small>
                           {processing
-                            ? `Transcribing audio ${transcriptionProgress ?? "…"}`
+                            ? t(
+                                "Transcribing audio {0}",
+                                transcriptionProgress ?? "…",
+                              )
                             : generated?.unsaved
-                              ? "Could not save · Available for this session only"
+                              ? t(
+                                  "Could not save · Available for this session only",
+                                )
                               : hasSaved
-                                ? "Saved on server · Selected audio"
-                                : "Runs locally and saves subtitles on the server for this audio track"}
+                                ? t("Saved on server · Selected audio")
+                                : t(
+                                    "Runs locally and saves subtitles on the server for this audio track",
+                                  )}
                         </small>
                       </button>
                     )}
@@ -2076,20 +2146,22 @@ export function VideoPlayer({
                             className="video-player__subtitle-origin"
                             data-source="generated"
                           >
-                            <SubtitleBolt audio active={false} /> Regenerate
-                            subtitles
+                            <SubtitleBolt audio active={false} />{" "}
+                            {t("Regenerate subtitles")}
                           </span>
                           <small>
-                            Replaces the saved copy only after a successful
-                            transcription.
+                            {t(
+                              "Replaces the saved copy only after a successful transcription.",
+                            )}
                           </small>
                         </button>
                       )}
                     {transcriptionOffer === "setup" && (
                       <span>
-                        <Icon name="info" size={16} /> To generate subtitles
-                        from audio, enable Whisper audio transcription in
-                        Administration → Agent.
+                        <Icon name="info" size={16} />{" "}
+                        {t(
+                          "To generate subtitles from audio, enable Whisper audio transcription in Administration → Agent.",
+                        )}
                       </span>
                     )}
                     {plan && aiTrack && (
@@ -2108,8 +2180,8 @@ export function VideoPlayer({
                         />
                         {plan.agent && (
                           <small>
-                            {plan.agent} · Sends text to the agent. Charges may
-                            apply.
+                            {plan.agent}{" "}
+                            {t("· Sends text to the agent. Charges may apply.")}
                           </small>
                         )}
                       </button>
@@ -2129,7 +2201,7 @@ export function VideoPlayer({
                       >
                         {track.title ??
                           track.language?.toUpperCase() ??
-                          `Track ${index + 1}`}
+                          t("Track {0}", index + 1)}
                         <SubtitleOrigin source="embedded" />
                       </button>
                     ))}
@@ -2147,7 +2219,7 @@ export function VideoPlayer({
                         }}
                       >
                         {track.filename}
-                        {track.forced ? " · Forced" : ""}
+                        {track.forced ? " · " + t("Forced") : ""}
                         <SubtitleOrigin source="external" />
                       </button>
                     ))}
@@ -2173,7 +2245,7 @@ export function VideoPlayer({
                       className="video-player__add-subtitle"
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      <Icon name="plus" size={16} /> Load subtitle file
+                      <Icon name="plus" size={16} /> {t("Load subtitle file")}
                     </button>
                   </div>
                 )}
@@ -2183,7 +2255,7 @@ export function VideoPlayer({
                 className="sr-only"
                 type="file"
                 accept=".srt,.vtt,.ass,.ssa,text/vtt"
-                aria-label="Choose subtitle file"
+                aria-label={t("Choose subtitle file")}
                 onChange={(event) => {
                   void addSubtitleFile(event.currentTarget.files?.[0]);
                   event.currentTarget.value = "";
@@ -2197,13 +2269,13 @@ export function VideoPlayer({
                     void document.exitFullscreen();
                   else void rootRef.current?.requestFullscreen();
                 }}
-                aria-label="Toggle full screen"
+                aria-label={t("Toggle full screen")}
               >
                 <Icon name="fullscreen" size={22} />
               </button>
             </div>
             <p className="video-player__hint">
-              Space / Alt+Space: play or pause · Mouse wheel: volume
+              {t("Space / Alt+Space: play or pause · Mouse wheel: volume")}
             </p>
           </div>
         )}

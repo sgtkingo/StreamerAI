@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useState } from "react";
 import type { InstalledPlugin, PluginRepository } from "../api/plugins";
 import type { PluginControls } from "./PluginCards";
@@ -20,6 +21,7 @@ export function PluginRepositories({
   repositories: PluginRepository[];
   installed: InstalledPlugin[];
 }) {
+  const t = useTranslation();
   const [removing, setRemoving] = useState("");
   const [repo, setRepo] = useState("");
   const [url, setUrl] = useState("");
@@ -43,7 +45,10 @@ export function PluginRepositories({
   };
   return (
     <details className="plugin-repositories">
-      <summary>Manage repositories ({repositories.length})</summary>
+      <summary>
+        {t("Manage repositories (")}
+        {repositories.length})
+      </summary>
       {repositories.map((entry) => (
         <div key={entry.id} className="plugin-repository">
           <div className="integration-block__top">
@@ -51,15 +56,16 @@ export function PluginRepositories({
             <AdminStatus
               tone={entry.status === "ready" ? "success" : "warning"}
             >
-              {labels[entry.status]}
+              {t(labels[entry.status])}
             </AdminStatus>
           </div>
           <code>{entry.url}</code>
           {entry.publicKey && (
             <details>
               <summary>
-                Signing key
-                {entry.revision !== null && " · Revision " + entry.revision}
+                {t("Signing key")}
+                {entry.revision !== null &&
+                  " · " + t("Revision {0}", entry.revision)}
               </summary>
               <code>{entry.publicKey}</code>
             </details>
@@ -74,13 +80,15 @@ export function PluginRepositories({
                 }
               >
                 <AdminIcon name="updates" />
-                Refresh {entry.id}
+                {t("Refresh")} {entry.id}
               </button>
             )}
             {entry.id !== "official" &&
               (installed.some((item) => item.repo === entry.id) ? (
                 <small>
-                  Uninstall services from this repository before removing it.
+                  {t(
+                    "Uninstall services from this repository before removing it.",
+                  )}
                 </small>
               ) : removing === entry.id ? (
                 <>
@@ -98,7 +106,7 @@ export function PluginRepositories({
                     }}
                   >
                     <AdminIcon name="trash" />
-                    Confirm removal
+                    {t("Confirm removal")}
                   </button>
                   <button
                     type="button"
@@ -106,7 +114,7 @@ export function PluginRepositories({
                     onClick={() => setRemoving("")}
                   >
                     <AdminIcon name="close" />
-                    Cancel
+                    {t("Cancel")}
                   </button>
                 </>
               ) : (
@@ -116,7 +124,7 @@ export function PluginRepositories({
                   onClick={() => setRemoving(entry.id)}
                 >
                   <AdminIcon name="trash" />
-                  Remove {entry.id}
+                  {t("Remove")} {entry.id}
                 </button>
               ))}
           </div>
@@ -129,13 +137,14 @@ export function PluginRepositories({
           void add();
         }}
       >
-        <strong>Add a custom repository</strong>
+        <strong>{t("Add a custom repository")}</strong>
         <AdminNote tone="warning">
-          Only add repositories you trust. Before you continue, contact the
-          publisher another way to confirm the public signing key.
+          {t(
+            "Only add repositories you trust. Before you continue, contact the publisher another way to confirm the public signing key.",
+          )}
         </AdminNote>
         <label>
-          Repository ID
+          {t("Repository ID")}
           <input
             required
             disabled={busy}
@@ -151,7 +160,7 @@ export function PluginRepositories({
           />
         </label>
         <label>
-          HTTPS catalog address
+          {t("HTTPS catalog address")}
           <input
             required
             disabled={busy}
@@ -166,12 +175,12 @@ export function PluginRepositories({
           />
         </label>
         <label>
-          Public signing key
+          {t("Public signing key")}
           <input
             required
             disabled={busy}
             type="text"
-            placeholder="Base64 Ed25519 public key (SPKI)"
+            placeholder={t("Base64 Ed25519 public key (SPKI)")}
             spellCheck={false}
             autoComplete="off"
             value={publicKey}
@@ -189,7 +198,7 @@ export function PluginRepositories({
             checked={trust}
             onChange={(event) => setTrust(event.target.checked)}
           />
-          I verified this key and trust this repository.
+          {t("I verified this key and trust this repository.")}
         </label>
         <div className="integration-block__actions">
           <button
@@ -199,7 +208,7 @@ export function PluginRepositories({
             }
           >
             <AdminIcon name="install" />
-            Add repository
+            {t("Add repository")}
           </button>
         </div>
       </form>

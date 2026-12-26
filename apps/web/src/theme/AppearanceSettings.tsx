@@ -1,3 +1,4 @@
+import { translator } from "../i18n";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   EnvironmentLocationsResponseSchema,
@@ -28,6 +29,7 @@ export function AppearanceSettings({
   api: StreamerApi;
   locale: "en" | "cs" | "de";
 }) {
+  const t = translator(locale);
   const theme = useTheme();
   const { environment, updateEnvironment, instant, timeZone } = theme;
   const liveInstant = useLocalClock(environment);
@@ -104,7 +106,7 @@ export function AppearanceSettings({
     const timer = window.setTimeout(() => {
       if (!api.searchEnvironmentLocations) {
         setSearching(false);
-        setSearchError("City search is unavailable.");
+        setSearchError(t("City search is unavailable."));
         return;
       }
       void api
@@ -128,17 +130,17 @@ export function AppearanceSettings({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [api, query, locale, environment.weatherEnabled]);
+  }, [t, api, query, locale, environment.weatherEnabled]);
 
   const applyTime = () => {
     setTimeError("");
     if (!isValidTimeZone(zoneDraft)) {
-      setTimeError("Enter a time zone like Europe/Prague.");
+      setTimeError(t("Enter a time zone like Europe/Prague."));
       return false;
     }
     if (!wallDirty) {
       const saved = updateEnvironment({ ...environment, timeZone: zoneDraft });
-      if (saved) showToast("Time settings saved on this device.", "success");
+      if (saved) showToast(t("Time settings saved on this device."), "success");
       return saved;
     }
     if (
@@ -147,8 +149,10 @@ export function AppearanceSettings({
     ) {
       setTimeError(
         resolution.status === "nonexistent"
-          ? "The clocks jump forward past this time. Pick a time before or after the change."
-          : "Enter a valid local date and time.",
+          ? t(
+              "The clocks jump forward past this time. Pick a time before or after the change.",
+            )
+          : t("Enter a valid local date and time."),
       );
       return false;
     }
@@ -158,7 +162,9 @@ export function AppearanceSettings({
         : resolution.candidates[0];
     if (!candidate) {
       setTimeError(
-        "The clocks go back on this date. Choose which of the two times you mean below.",
+        t(
+          "The clocks go back on this date. Choose which of the two times you mean below.",
+        ),
       );
       return false;
     }
@@ -167,13 +173,15 @@ export function AppearanceSettings({
       timeZone: zoneDraft,
       manualClock: createClockAnchor(new Date(candidate.instant)),
     });
-    if (saved) showToast("Time settings saved on this device.", "success");
+    if (saved) showToast(t("Time settings saved on this device."), "success");
     return saved;
   };
   useUpdateSave(zoneDraft !== timeZone || wallDirty, async () => {
     if (!applyTime())
       throw new UpdateSaveError(
-        "We couldn’t save the time. Check the time zone, date and time, then try again.",
+        t(
+          "We couldn’t save the time. Check the time zone, date and time, then try again.",
+        ),
       );
   });
 
@@ -219,7 +227,7 @@ export function AppearanceSettings({
           }
           chooseLocation({
             id: "device-location",
-            label: "Current approximate location",
+            label: t("Current approximate location"),
             ...result,
             timezone: timeZone,
           });
@@ -228,14 +236,14 @@ export function AppearanceSettings({
           if (request !== locationRequest.current) return;
           setLocating(false);
           setSearchError(
-            "Location is unavailable. Search for your city instead.",
+            t("Location is unavailable. Search for your city instead."),
           );
         });
       return;
     }
     if (!navigator.geolocation) {
       setSearchError(
-        "Location is unavailable here. Search for your city instead.",
+        t("Location is unavailable here. Search for your city instead."),
       );
       return;
     }
@@ -247,7 +255,7 @@ export function AppearanceSettings({
         setLocating(false);
         chooseLocation({
           id: "device-location",
-          label: "Current approximate location",
+          label: t("Current approximate location"),
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           timezone: timeZone,
@@ -257,19 +265,16 @@ export function AppearanceSettings({
         if (request !== locationRequest.current) return;
         setLocating(false);
         setSearchError(
-          "Location was unavailable or permission was denied. Search for your city instead.",
+          t(
+            "Location was unavailable or permission was denied. Search for your city instead.",
+          ),
         );
       },
       { enableHighAccuracy: false, timeout: 10_000, maximumAge: 15 * 60_000 },
     );
   };
 
-  const autoLabel =
-    locale === "cs"
-      ? "Autodetekce"
-      : locale === "de"
-        ? "Automatische Erkennung"
-        : "Auto-detect";
+  const autoLabel = t("Auto-detect");
   const cinematic = theme.appearance.mode === "cinematic";
   const fixed =
     !cinematic &&
@@ -283,20 +288,12 @@ export function AppearanceSettings({
         id="settings-theme"
         aria-labelledby={headingId}
       >
-        <h2 id={headingId}>
-          {locale === "cs"
-            ? "Vzhled"
-            : locale === "de"
-              ? "Erscheinungsbild"
-              : "Appearance"}
-        </h2>
+        <h2 id={headingId}>{t("Appearance")}</h2>
         <section
           className="theme-settings__subsection"
-          aria-label="Theme controls"
+          aria-label={t("Theme controls")}
         >
-          <h3 id={`${headingId}-theme`}>
-            {locale === "cs" ? "Téma" : locale === "de" ? "Design" : "Theme"}
-          </h3>
+          <h3 id={`${headingId}-theme`}>{t("Theme")}</h3>
           <div className="theme-family-controls">
             <ThemeSelect
               selection="primary"
@@ -315,8 +312,8 @@ export function AppearanceSettings({
                 disabled={cinematic}
                 title={
                   fixed
-                    ? "Uncheck to return to automatic theme settings"
-                    : "Check to fix the current season, weather and lighting"
+                    ? t("Uncheck to return to automatic theme settings")
+                    : t("Check to fix the current season, weather and lighting")
                 }
                 onChange={(event) => {
                   if (theme.resolvedTheme.id === "cinematic") return;
@@ -358,10 +355,11 @@ export function AppearanceSettings({
                 <path d="M12 14v3" />
               </svg>
               <span>
-                Use current theme as fixed{" "}
-                <InfoTip label="About fixing the current theme">
-                  Keep the season, weather and lighting you see now. Turn this
-                  off to let the theme change automatically again.
+                {t("Use current theme as fixed")}{" "}
+                <InfoTip label={t("About fixing the current theme")}>
+                  {t(
+                    "Keep the season, weather and lighting you see now. Turn this off to let the theme change automatically again.",
+                  )}
                 </InfoTip>
               </span>
             </label>
@@ -384,9 +382,9 @@ export function AppearanceSettings({
             }}
           />
           <p className="settings-note">
-            Seasonal follows the seasons and the time of day. It can also match
-            your weather. Cinematic uses the classic black, white and red
-            colours.
+            {t(
+              "Seasonal follows the seasons and the time of day. It can also match your weather. Cinematic uses the classic black, white and red colours.",
+            )}
           </p>
           <div className="theme-detail-grid">
             <ThemeSelect
@@ -396,7 +394,7 @@ export function AppearanceSettings({
                   ? "Sezona"
                   : locale === "de"
                     ? "Jahreszeit"
-                    : "Season"
+                    : t("Season")
               }
               value={
                 cinematic
@@ -421,9 +419,9 @@ export function AppearanceSettings({
             />
           </div>
           <p className="settings-note">
-            Pick a season to keep it year-round. Try different weather and
-            lighting without sharing your location or changing the local
-            forecast.
+            {t(
+              "Pick a season to keep it year-round. Try different weather and lighting without sharing your location or changing the local forecast.",
+            )}
           </p>
           <div className="theme-fix-actions">
             <button
@@ -438,12 +436,14 @@ export function AppearanceSettings({
                 })
               }
             >
-              Use automatic settings
+              {t("Use automatic settings")}
             </button>
           </div>
           {fixed && (
             <p className="settings-note" role="status">
-              Your season, weather and lighting will stay as you chose them.
+              {t(
+                "Your season, weather and lighting will stay as you chose them.",
+              )}
             </p>
           )}
           {!cinematic && (
@@ -451,22 +451,24 @@ export function AppearanceSettings({
               {theme.resolvedTheme.id.replace("-", " ")} ·{" "}
               {theme.resolvedTheme.period} ·{" "}
               {theme.appearance.weatherOverride !== "auto"
-                ? `${theme.appearance.weatherOverride} preview`
-                : "automatic weather"}
+                ? t("{0} preview", theme.appearance.weatherOverride)
+                : t("automatic weather")}
             </p>
           )}
           {!cinematic &&
             ["christmas", "new-year"].includes(theme.resolvedTheme.id) && (
               <p className="settings-note">
-                Both holiday themes add snow. Christmas adds colourful lights
-                and New Year adds fireworks.
+                {t(
+                  "Both holiday themes add snow. Christmas adds colourful lights and New Year adds fireworks.",
+                )}
               </p>
             )}
           <p className="settings-note theme-muted-note theme-saved-note">
-            We save your theme with this profile. Animations pause while you
-            watch.
+            {t(
+              "We save your theme with this profile. Animations pause while you watch.",
+            )}
           </p>
-          {theme.saving && <p role="status">Saving appearance…</p>}
+          {theme.saving && <p role="status">{t("Saving appearance…")}</p>}
           {theme.appearanceError && (
             <p role="alert">
               {theme.appearanceError}{" "}
@@ -475,7 +477,7 @@ export function AppearanceSettings({
                 type="button"
                 onClick={theme.retryAppearance}
               >
-                Try again
+                {t("Try again")}
               </button>
             </p>
           )}
@@ -483,15 +485,15 @@ export function AppearanceSettings({
       </section>
       <section
         className="profile-page__section theme-settings"
-        aria-label="Time and weather settings"
+        aria-label={t("Time and weather settings")}
       >
         <section
           className="theme-settings__subsection"
           id="settings-time"
           aria-labelledby={`${headingId}-time`}
         >
-          <p className="eyebrow">Time / This device</p>
-          <h2 id={`${headingId}-time`}>Local time</h2>
+          <p className="eyebrow">{t("Time / This device")}</p>
+          <h2 id={`${headingId}-time`}>{t("Local time")}</h2>
           <p className="theme-clock">
             <time dateTime={liveInstant.toISOString()}>
               {liveInstant.toLocaleString(locale, {
@@ -522,12 +524,12 @@ export function AppearanceSettings({
             <span>{autoLabel}</span>
           </label>
           <p className="settings-note">
-            Use this device’s clock and time zone.
+            {t("Use this device’s clock and time zone.")}
           </p>
           {!environment.autoDetectTime && (
             <div className="form-stack theme-time-fields">
               <label className="field">
-                <span>Timezone</span>
+                <span>{t("Timezone")}</span>
                 <input
                   list={zoneListId}
                   value={zoneDraft}
@@ -547,7 +549,7 @@ export function AppearanceSettings({
                 </datalist>
               </label>
               <label className="field">
-                <span>Local date and time</span>
+                <span>{t("Local date and time")}</span>
                 <input
                   type="datetime-local"
                   value={wallDraft}
@@ -561,7 +563,7 @@ export function AppearanceSettings({
               {resolution.status === "ambiguous" && wallDirty && (
                 <fieldset className="preference-fieldset">
                   <legend>
-                    This time occurs twice. Choose its UTC offset.
+                    {t("This time occurs twice. Choose its UTC offset.")}
                   </legend>
                   {resolution.candidates.map((candidate) => (
                     <label className="theme-checkbox" key={candidate.instant}>
@@ -582,15 +584,16 @@ export function AppearanceSettings({
                 type="button"
                 onClick={applyTime}
               >
-                Save time settings
+                {t("Save time settings")}
               </button>
             </div>
           )}
           {timeError && <p role="alert">{timeError}</p>}
           {theme.resolvedTheme.approximateDaylight && (
             <p className="settings-note theme-muted-note">
-              The theme uses daylight from 07:00 to 19:00. Choose a city to
-              follow its sunrise and sunset instead.
+              {t(
+                "The theme uses daylight from 07:00 to 19:00. Choose a city to follow its sunrise and sunset instead.",
+              )}
             </p>
           )}
         </section>
@@ -599,8 +602,8 @@ export function AppearanceSettings({
           id="settings-weather"
           aria-labelledby={`${headingId}-weather`}
         >
-          <p className="eyebrow">Weather / This device</p>
-          <h2 id={`${headingId}-weather`}>Weather in your theme</h2>
+          <p className="eyebrow">{t("Weather / This device")}</p>
+          <h2 id={`${headingId}-weather`}>{t("Weather in your theme")}</h2>
           <label className="theme-checkbox">
             <input
               type="checkbox"
@@ -614,10 +617,11 @@ export function AppearanceSettings({
               }
             />
             <span>
-              Use local weather{" "}
-              <InfoTip label="About using local weather">
-                Let the Seasonal theme follow the weather in your city. Turning
-                this off also clears your saved weather location.
+              {t("Use local weather")}{" "}
+              <InfoTip label={t("About using local weather")}>
+                {t(
+                  "Let the Seasonal theme follow the weather in your city. Turning this off also clears your saved weather location.",
+                )}
               </InfoTip>
             </span>
           </label>
@@ -634,30 +638,32 @@ export function AppearanceSettings({
             error={theme.weatherError}
           />
           <p className="settings-note theme-saved-note">
-            If you use your location, your home server sends your approximate
-            location to Open-Meteo. To keep your device’s location private,
-            search for a city instead.
+            {t(
+              "If you use your location, your home server sends your approximate location to Open-Meteo. To keep your device’s location private, search for a city instead.",
+            )}
           </p>
           {environment.weatherEnabled && (
             <div className="form-stack">
               <div className="theme-location-search">
                 <label className="field">
-                  <span>City</span>
+                  <span>{t("City")}</span>
                   <input
                     type="search"
                     autoComplete="off"
                     value={query}
                     maxLength={100}
-                    placeholder="Search for a city…"
+                    placeholder={t("Search for a city…")}
                     onChange={(event) => setQuery(event.target.value)}
                   />
                 </label>
                 <button
                   className="theme-location-action"
                   type="button"
-                  aria-label="Use my location"
+                  aria-label={t("Use my location")}
                   title={
-                    locating ? "Finding your location…" : "Use my location"
+                    locating
+                      ? t("Finding your location…")
+                      : t("Use my location")
                   }
                   aria-busy={locating}
                   disabled={locating}
@@ -678,14 +684,14 @@ export function AppearanceSettings({
               </div>
               {locating && (
                 <p className="settings-note" role="status">
-                  Finding your location…
+                  {t("Finding your location…")}
                 </p>
               )}
-              {searching && <p role="status">Finding cities…</p>}
+              {searching && <p role="status">{t("Finding cities…")}</p>}
               {locations.length > 0 && (
                 <ul
                   className="theme-location-results"
-                  aria-label="Matching cities"
+                  aria-label={t("Matching cities")}
                 >
                   {locations.map((location) => (
                     <li key={location.id}>
@@ -702,14 +708,16 @@ export function AppearanceSettings({
               )}
               {searchComplete && !searching && locations.length === 0 && (
                 <p role="status">
-                  No matching city. Try a nearby city or add a country name.
+                  {t(
+                    "No matching city. Try a nearby city or add a country name.",
+                  )}
                 </p>
               )}
               {searchError && <p role="alert">{searchError}</p>}
             </div>
           )}
           <p className="settings-note theme-muted-note theme-saved-note">
-            Weather data by{" "}
+            {t("Weather data by")}{" "}
             <a href="https://open-meteo.com/" target="_blank" rel="noreferrer">
               Open-Meteo
             </a>{" "}
@@ -721,7 +729,7 @@ export function AppearanceSettings({
             >
               CC BY 4.0
             </a>
-            . Conditions are adapted into background effects.
+            {t(". Conditions are adapted into background effects.")}{" "}
           </p>
         </section>
       </section>

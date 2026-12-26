@@ -13,6 +13,13 @@ using Microsoft.Win32;
 internal static class ServerTray {
     private const string Server = "StreamerAIServer", Gateway = "StreamerAIGateway";
     private static readonly string[] Actions = { "start", "stop", "restart", "auto-on", "auto-off" };
+    private static string Ui(string en, string cs, string de) {
+        switch (System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName) {
+            case "cs": return cs;
+            case "de": return de;
+            default: return en;
+        }
+    }
     [STAThread]
     private static int Main(string[] args) {
         if (args.Length == 2 && args[0] == "--control") {
@@ -43,7 +50,7 @@ internal static class ServerTray {
     private static void SetAutomatic(string name, bool enabled) {
         string sc = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "sc.exe");
         using (Process process = Process.Start(new ProcessStartInfo(sc, "config " + name + " start= " + (enabled ? "auto" : "demand")) { UseShellExecute = false, CreateNoWindow = true })) {
-            if (!process.WaitForExit(30000) || process.ExitCode != 0) throw new InvalidOperationException("Could not change server startup settings.");
+            if (!process.WaitForExit(30000) || process.ExitCode != 0) throw new InvalidOperationException(Ui("Could not change server startup settings.", "Nastavení spouštění serveru se nepodařilo změnit.", "Die Starteinstellungen des Servers konnten nicht geändert werden."));
         }
     }
     private static void Control(string action) {
@@ -59,14 +66,14 @@ internal static class ServerTray {
         private bool busy, disposed;
         internal TrayContext() {
             menu = new ContextMenuStrip();
-            menu.Items.Add("Open", null, (s, e) => Open());
-            start = new ToolStripMenuItem("Start server", null, (s, e) => Invoke("start")); menu.Items.Add(start);
-            restart = new ToolStripMenuItem("Restart server", null, (s, e) => Invoke("restart")); menu.Items.Add(restart);
-            stop = new ToolStripMenuItem("Stop server", null, (s, e) => Invoke("stop")); menu.Items.Add(stop);
+            menu.Items.Add(Ui("Open", "Otevřít", "Öffnen"), null, (s, e) => Open());
+            start = new ToolStripMenuItem(Ui("Start server", "Spustit server", "Server starten"), null, (s, e) => Invoke("start")); menu.Items.Add(start);
+            restart = new ToolStripMenuItem(Ui("Restart server", "Restartovat server", "Server neu starten"), null, (s, e) => Invoke("restart")); menu.Items.Add(restart);
+            stop = new ToolStripMenuItem(Ui("Stop server", "Zastavit server", "Server stoppen"), null, (s, e) => Invoke("stop")); menu.Items.Add(stop);
             menu.Items.Add(new ToolStripSeparator());
-            startup = new ToolStripMenuItem("Start server when Windows starts", null, (s, e) => Invoke(startup.Checked ? "auto-off" : "auto-on")); menu.Items.Add(startup);
+            startup = new ToolStripMenuItem(Ui("Start server when Windows starts", "Spouštět server při startu Windows", "Server mit Windows starten"), null, (s, e) => Invoke(startup.Checked ? "auto-off" : "auto-on")); menu.Items.Add(startup);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Exit tray", null, (s, e) => ExitThread());
+            menu.Items.Add(Ui("Exit tray", "Ukončit ikonu v oznamovací oblasti", "Taskleistensymbol schließen"), null, (s, e) => ExitThread());
             menu.Opening += (s, e) => RefreshStatus();
             icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath), Text = "StreamerAI Server", ContextMenuStrip = menu, Visible = true };
             icon.DoubleClick += (s, e) => Open();
@@ -86,7 +93,7 @@ internal static class ServerTray {
                         return child.ExitCode;
                     }
                 });
-                if (!disposed && exitCode != 0) MessageBox.Show("The requested action did not complete.", "StreamerAI Server");
+                if (!disposed && exitCode != 0) MessageBox.Show(Ui("The requested action did not complete.", "Požadovanou akci se nepodařilo dokončit.", "Die Aktion konnte nicht abgeschlossen werden."), "StreamerAI Server");
             } catch (Win32Exception error) { if (error.NativeErrorCode != 1223) MessageBox.Show(error.Message, "StreamerAI Server"); }
             catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); }
             finally {
@@ -97,7 +104,7 @@ internal static class ServerTray {
         private void RefreshStatus() {
             if (busy) {
                 start.Enabled = stop.Enabled = restart.Enabled = startup.Enabled = false;
-                icon.Text = "StreamerAI Server: applying changes";
+                icon.Text = Ui("StreamerAI Server: applying changes", "StreamerAI Server: provádí změny", "StreamerAI Server: Änderungen werden übernommen");
                 return;
             }
             try {
@@ -107,14 +114,14 @@ internal static class ServerTray {
                     bool gatewayRunning = gateway.Status == ServiceControllerStatus.Running;
                     bool running = serverRunning && gatewayRunning;
                     start.Enabled = !running; stop.Enabled = serverRunning || gatewayRunning; restart.Enabled = serverRunning || gatewayRunning;
-                    icon.Text = running ? "StreamerAI Server: running" : serverRunning || gatewayRunning ? "StreamerAI Server: partially running" : "StreamerAI Server: stopped";
+                    icon.Text = running ? Ui("StreamerAI Server: running", "StreamerAI Server: běží", "StreamerAI Server: läuft") : serverRunning || gatewayRunning ? Ui("StreamerAI Server: partially running", "StreamerAI Server: běží jen částečně", "StreamerAI Server: läuft teilweise") : Ui("StreamerAI Server: stopped", "StreamerAI Server: zastaven", "StreamerAI Server: angehalten");
                 }
                 using (RegistryKey serverKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIServer"))
                 using (RegistryKey gatewayKey = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\StreamerAIGateway")) {
                     startup.Enabled = serverKey != null && gatewayKey != null;
                     startup.Checked = serverKey != null && gatewayKey != null && Convert.ToInt32(serverKey.GetValue("Start", 3)) == 2 && Convert.ToInt32(gatewayKey.GetValue("Start", 3)) == 2;
                 }
-            } catch { start.Enabled = stop.Enabled = restart.Enabled = startup.Enabled = false; icon.Text = "StreamerAI Server: unavailable"; }
+            } catch { start.Enabled = stop.Enabled = restart.Enabled = startup.Enabled = false; icon.Text = Ui("StreamerAI Server: unavailable", "StreamerAI Server: nedostupný", "StreamerAI Server: nicht verfügbar"); }
         }
         protected override void Dispose(bool disposing) {
             if (disposing && !disposed) {

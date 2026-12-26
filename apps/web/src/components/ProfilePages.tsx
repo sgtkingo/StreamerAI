@@ -1,3 +1,4 @@
+import { useTranslation, translator } from "../i18n";
 import { useEffect, useState } from "react";
 import type {
   PlaybackPreferences,
@@ -54,6 +55,7 @@ export function ProfilePages({
   onRerunOnboarding,
   onBackHome,
 }: ProfilePagesProps) {
+  const t = useTranslation();
   const [name, setName] = useState(profile.name);
   const [avatar, setAvatar] = useState<ViewerProfile["avatar"]>(
     profile.avatar ?? null,
@@ -90,10 +92,13 @@ export function ProfilePages({
       const updated = await api.updateProfile(profile.id, patch);
       onProfileUpdated(updated);
       if (closeOnSuccess) {
-        showToast("Saved for this profile.", "success");
+        showToast(
+          translator(updated.locale)("Saved for this profile."),
+          "success",
+        );
         onBackHome();
       } else {
-        setNotice("Saved for this profile.");
+        setNotice(t("Saved for this profile."));
       }
     } catch (reason) {
       setError(safeErrorMessage(reason));
@@ -120,11 +125,13 @@ export function ProfilePages({
     async () => {
       if (photoBusy || saving)
         throw new UpdateSaveError(
-          "We’re still saving your profile. Give it a moment, then try again.",
+          t(
+            "We’re still saving your profile. Give it a moment, then try again.",
+          ),
         );
       if (!name.trim())
         throw new UpdateSaveError(
-          "Name your profile before starting the update.",
+          t("Name your profile before starting the update."),
         );
       await save(updatePatch, false, true);
     },
@@ -133,29 +140,29 @@ export function ProfilePages({
   return (
     <main className="profile-page">
       <button className="profile-page__back" type="button" onClick={onBackHome}>
-        <Icon name="back" /> Back to Home
+        <Icon name="back" /> {t("Back to Home")}
       </button>
-      <p className="eyebrow">{profile.name}'s space</p>
+      <p className="eyebrow">{t("{0}’s space", profile.name)}</p>
       <h1>
         {page === "settings"
-          ? "Settings"
+          ? t("Settings")
           : page === "preferences"
-            ? "Preferences"
+            ? t("Preferences")
             : page === "account"
-              ? "My account"
+              ? t("My account")
               : page === "profile"
-                ? "Profile"
+                ? t("Profile")
                 : page === "support"
-                  ? "Support"
-                  : "Statistics"}
+                  ? t("Support")
+                  : t("Statistics")}
       </h1>
       {page === "settings" && (
         <div className="profile-page__sections">
           <section className="profile-page__section" id="settings-interface">
-            <p className="eyebrow">01 / Interface</p>
-            <h2>Language</h2>
+            <p className="eyebrow">{t("01 / Interface")}</p>
+            <h2>{t("Language")}</h2>
             <label className="field field--compact">
-              <span>Preferred interface language</span>
+              <span>{t("Preferred interface language")}</span>
               <select
                 value={locale}
                 onChange={(event) =>
@@ -168,20 +175,19 @@ export function ProfilePages({
               </select>
             </label>
             <p className="settings-note">
-              We’ll remember your choice for this profile. Some parts of the app
-              are still in English.
+              {t("Your language choice is saved with this profile.")}
             </p>
           </section>
           <AppearanceSettings api={api} locale={profile.locale} />
           <section className="profile-page__section" id="settings-audio">
-            <p className="eyebrow">02 / Audio</p>
-            <h2>Playback languages</h2>
+            <p className="eyebrow">{t("02 / Audio")}</p>
+            <h2>{t("Playback languages")}</h2>
             <PlaybackLanguageFields
               value={playback}
               onChange={setPlayback}
               section="audio"
             />
-            <h3>Audio output</h3>
+            <h3>{t("Audio output")}</h3>
             <AudioOutputPicker
               value={playback.audioOutputDeviceId}
               onChange={(audioOutputDeviceId) =>
@@ -190,24 +196,27 @@ export function ProfilePages({
             />
           </section>
           <section className="profile-page__section" id="settings-subtitles">
-            <p className="eyebrow">03 / Subtitles</p>
-            <h2>Subtitle languages and appearance</h2>
+            <p className="eyebrow">{t("03 / Subtitles")}</p>
+            <h2>{t("Subtitle languages and appearance")}</h2>
             <PlaybackLanguageFields
               value={playback}
               onChange={setPlayback}
               section="subtitles"
             />
             <p>
-              You can switch subtitles or open a subtitle file in the player
-              while you watch.
+              {t(
+                "You can switch subtitles or open a subtitle file in the player while you watch.",
+              )}
             </p>
           </section>
           <section className="profile-page__section" id="settings-player">
-            <p className="eyebrow">04 / Player</p>
-            <h2>Player behaviour</h2>
+            <p className="eyebrow">{t("04 / Player")}</p>
+            <h2>{t("Player behaviour")}</h2>
             <div className="settings-field-grid">
               <label className="field field--compact">
-                <span>Starting volume: {playback.defaultVolume}%</span>
+                <span>
+                  {t("Starting volume:")} {playback.defaultVolume}%
+                </span>
                 <input
                   type="range"
                   min="0"
@@ -223,7 +232,7 @@ export function ProfilePages({
                 />
               </label>
               <label className="field field--compact">
-                <span>Skip interval</span>
+                <span>{t("Skip interval")}</span>
                 <select
                   value={playback.skipSeconds}
                   onChange={(event) =>
@@ -237,7 +246,7 @@ export function ProfilePages({
                 >
                   {[5, 10, 15, 30, 60].map((seconds) => (
                     <option key={seconds} value={seconds}>
-                      {seconds} seconds
+                      {seconds} {t("seconds")}
                     </option>
                   ))}
                 </select>
@@ -254,11 +263,12 @@ export function ProfilePages({
                   }))
                 }
               />
-              <span>Automatically play the next episode</span>
+              <span>{t("Automatically play the next episode")}</span>
             </label>
             <p className="settings-note">
-              Each video starts at this volume. You can change it while you
-              watch.
+              {t(
+                "Each video starts at this volume. You can change it while you watch.",
+              )}
             </p>
           </section>
           <div className="profile-page__actions">
@@ -267,7 +277,7 @@ export function ProfilePages({
               type="button"
               onClick={onRerunOnboarding}
             >
-              Run the setup guide again
+              {t("Run the setup guide again")}
             </button>
             <button
               className="button button--primary"
@@ -275,7 +285,7 @@ export function ProfilePages({
               type="button"
               onClick={() => void save({ locale, playback }, true)}
             >
-              {saving ? "Saving…" : "Save settings"}
+              {saving ? t("Saving…") : t("Save settings")}
             </button>
           </div>
         </div>
@@ -284,8 +294,8 @@ export function ProfilePages({
       {page === "preferences" && (
         <div className="profile-page__sections">
           <section className="profile-page__section">
-            <p className="eyebrow">Genres</p>
-            <h2>What do you enjoy?</h2>
+            <p className="eyebrow">{t("Genres")}</p>
+            <h2>{t("What do you enjoy?")}</h2>
             <div className="choice-grid">
               {genres.map((genre) => (
                 <label className="choice" key={genre}>
@@ -300,27 +310,28 @@ export function ProfilePages({
                       )
                     }
                   />
-                  <span>{genre}</span>
+                  <span>{t(genre)}</span>
                 </label>
               ))}
             </div>
           </section>
           <section className="profile-page__section">
-            <p className="eyebrow">Personal preferences</p>
-            <h2>Describe your taste</h2>
+            <p className="eyebrow">{t("Personal preferences")}</p>
+            <h2>{t("Describe your taste")}</h2>
             <label className="field">
-              <span>What do you like to watch?</span>
+              <span>{t("What do you like to watch?")}</span>
               <textarea
                 maxLength={3000}
                 rows={7}
-                placeholder="I love clever mysteries and gentle comedies…"
+                placeholder={t("I love clever mysteries and gentle comedies…")}
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
               />
             </label>
             <p className="settings-note">
-              We’ll save this with your profile. The agent doesn’t use it for
-              recommendations yet.
+              {t(
+                "We’ll save this with your profile. The agent doesn’t use it for recommendations yet.",
+              )}
             </p>
           </section>
           <div className="profile-page__actions">
@@ -330,7 +341,7 @@ export function ProfilePages({
               type="button"
               onClick={() => void save({ genres: selectedGenres, prompt })}
             >
-              {saving ? "Saving…" : "Save preferences"}
+              {saving ? t("Saving…") : t("Save preferences")}
             </button>
           </div>
         </div>
@@ -339,7 +350,7 @@ export function ProfilePages({
       {page === "account" && (
         <section className="profile-page__section">
           <a className="button button--primary" href="/admin">
-            Open household administration
+            {t("Open household administration")}
           </a>
         </section>
       )}
@@ -347,33 +358,34 @@ export function ProfilePages({
       {page === "profile" && (
         <div className="profile-page__sections">
           <section className="profile-page__section profile-editor">
-            <p className="eyebrow">Current profile</p>
-            <h2>Edit profile</h2>
+            <p className="eyebrow">{t("Current profile")}</p>
+            <h2>{t("Edit profile")}</h2>
             <label className="field field--compact">
-              <span>Profile name</span>
+              <span>{t("Profile name")}</span>
               <input
                 value={name}
                 maxLength={80}
                 onChange={(event) => setName(event.target.value)}
               />
             </label>
-            <h3>Profile photo</h3>
+            <h3>{t("Profile photo")}</h3>
             <div className="profile-editor__preview">
               <ProfileAvatar name={name} avatar={avatar} />
             </div>
             <p>
-              Choose an avatar or upload a photo. Photos are cropped to a
-              square.
+              {t(
+                "Choose an avatar or upload a photo. Photos are cropped to a square.",
+              )}
             </p>
             <div
               className="profile-editor__choices"
               role="group"
-              aria-label="Choose an avatar"
+              aria-label={t("Choose an avatar")}
             >
               <button
                 type="button"
                 className="profile-editor__choice"
-                aria-label="Use initial"
+                aria-label={t("Use initial")}
                 aria-pressed={!avatar}
                 onClick={() => setAvatar(null)}
               >
@@ -384,7 +396,7 @@ export function ProfilePages({
                   key={option.id}
                   type="button"
                   className="profile-editor__choice"
-                  aria-label={option.label}
+                  aria-label={t(option.label)}
                   aria-pressed={avatar === option.id}
                   onClick={() => setAvatar(option.id)}
                 >
@@ -393,7 +405,7 @@ export function ProfilePages({
               ))}
             </div>
             <label className="field field--compact profile-editor__upload">
-              <span>Upload a photo</span>
+              <span>{t("Upload a photo")}</span>
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp,image/gif"
@@ -408,14 +420,18 @@ export function ProfilePages({
                     .then(setAvatar)
                     .catch(() =>
                       setError(
-                        "Could not open this image. Choose an image smaller than 10 MB.",
+                        t(
+                          "Could not open this image. Choose an image smaller than 10 MB.",
+                        ),
                       ),
                     )
                     .finally(() => setPhotoBusy(false));
                 }}
               />
             </label>
-            <p className="settings-note">The photo is stored on this server.</p>
+            <p className="settings-note">
+              {t("The photo is stored on this server.")}
+            </p>
             <div className="profile-editor__actions">
               <button
                 className="button button--primary"
@@ -425,7 +441,7 @@ export function ProfilePages({
                   void save({ name: name.trim(), avatar: avatar ?? null })
                 }
               >
-                {saving ? "Saving…" : "Save profile"}
+                {saving ? t("Saving…") : t("Save profile")}
               </button>
             </div>
           </section>
@@ -442,22 +458,22 @@ export function ProfilePages({
       {page === "statistics" && (
         <div className="profile-page__sections">
           <section className="profile-page__section">
-            <p className="eyebrow">Coming soon</p>
-            <h2>Your statistics</h2>
+            <p className="eyebrow">{t("Coming soon")}</p>
+            <h2>{t("Your statistics")}</h2>
             <p>
-              Once your viewing stats are available, you’ll see what you’ve
-              watched, how long you’ve spent watching and which genres you enjoy
-              most.
+              {t(
+                "Once your viewing stats are available, you’ll see what you’ve watched, how long you’ve spent watching and which genres you enjoy most.",
+              )}
             </p>
             <div className="statistics-placeholders">
               <span>
-                Films watched <strong>—</strong>
+                {t("Films watched")} <strong>—</strong>
               </span>
               <span>
-                Hours watched <strong>—</strong>
+                {t("Hours watched")} <strong>—</strong>
               </span>
               <span>
-                Favourite genre <strong>—</strong>
+                {t("Favourite genre")} <strong>—</strong>
               </span>
             </div>
           </section>

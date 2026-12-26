@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useId, useState } from "react";
 import {
   DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
@@ -7,9 +8,10 @@ import {
 import { RestoreIcon } from "./RestoreIcon";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 
-function duration(minutes: number) {
-  if (minutes >= 60) return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
-  return minutes === 1 ? "1 minute" : `${minutes} minutes`;
+function duration(t: Translate, minutes: number) {
+  if (minutes >= 60)
+    return minutes === 60 ? t("1 hour") : t("{0} hours", minutes / 60);
+  return minutes === 1 ? t("1 minute") : t("{0} minutes", minutes);
 }
 
 export function useModelKeepAlive(api: StreamerApi, enabled: boolean) {
@@ -85,6 +87,7 @@ export function ModelKeepAliveSettings({
   provider: "builtin" | "ollama" | null;
   disabled: boolean;
 }) {
+  const t = useTranslation();
   const id = useId();
   const { saved, minutes, error, change } = timer;
   const busy = timer.busy || disabled;
@@ -93,11 +96,13 @@ export function ModelKeepAliveSettings({
     <div
       className="agent-backend__effort agent-backend__keep-alive"
       aria-disabled={!provider}
-      title="Choose how long llama.cpp or Ollama keeps the model in memory after the last request."
+      title={t(
+        "Choose how long llama.cpp or Ollama keeps the model in memory after the last request.",
+      )}
     >
       <label htmlFor={id}>
-        Sleep timer{" "}
-        <strong>{provider && saved ? duration(minutes) : "—"}</strong>
+        {t("Sleep timer")}{" "}
+        <strong>{provider && saved ? duration(t, minutes) : "—"}</strong>
       </label>
       <input
         id={id}
@@ -106,8 +111,8 @@ export function ModelKeepAliveSettings({
         step={1}
         max={MODEL_KEEP_ALIVE_MINUTES.length - 1}
         value={MODEL_KEEP_ALIVE_MINUTES.indexOf(minutes)}
-        aria-label="Sleep timer"
-        aria-valuetext={duration(minutes)}
+        aria-label={t("Sleep timer")}
+        aria-valuetext={duration(t, minutes)}
         aria-describedby={id + "-description"}
         disabled={!provider || !saved || busy}
         onChange={(event) => {
@@ -115,21 +120,25 @@ export function ModelKeepAliveSettings({
         }}
       />
       <div className="agent-backend__range-labels">
-        <span>1 min</span>
-        <span>4 hours</span>
+        <span>{t("1 min")}</span>
+        <span>{t("4 hours")}</span>
       </div>
       <p id={id + "-description"}>
         {provider
-          ? "A longer timer makes follow-up questions faster but keeps memory in use for longer. This applies to all local profiles."
-          : "The sleep timer works with llama.cpp and Ollama only."}
+          ? t(
+              "A longer timer makes follow-up questions faster but keeps memory in use for longer. This applies to all local profiles.",
+            )
+          : t("The sleep timer works with llama.cpp and Ollama only.")}
         {provider === "ollama" &&
-          " Ollama uses the new timer from your next request."}
+          " " + t("Ollama uses the new timer from your next request.")}
       </p>
       <div className="agent-backend__card-actions">
         <button
           type="button"
           className="text-button agent-restore"
-          title="Keep the model loaded for 15 minutes after the last request."
+          title={t(
+            "Keep the model loaded for 15 minutes after the last request.",
+          )}
           disabled={
             !provider ||
             !saved ||
@@ -138,7 +147,7 @@ export function ModelKeepAliveSettings({
           }
           onClick={() => change(DEFAULT_MODEL_KEEP_ALIVE_MINUTES)}
         >
-          <RestoreIcon /> Restore default
+          <RestoreIcon /> {t("Restore default")}
         </button>
       </div>
       {error && (
@@ -146,18 +155,18 @@ export function ModelKeepAliveSettings({
           {error}{" "}
           {!saved && (
             <button type="button" className="text-button" onClick={timer.retry}>
-              Try again
+              {t("Try again")}
             </button>
           )}
         </p>
       )}
       <span className="settings-note" role="status">
         {timer.busy
-          ? "Saving…"
+          ? t("Saving…")
           : !saved && !error
-            ? "Loading sleep timer…"
+            ? t("Loading sleep timer…")
             : timer.dirty && provider
-              ? "Unsaved sleep timer"
+              ? t("Unsaved sleep timer")
               : ""}
       </span>
     </div>

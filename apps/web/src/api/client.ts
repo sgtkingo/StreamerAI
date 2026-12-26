@@ -1,3 +1,4 @@
+import { currentLocale, translate } from "../i18n";
 import { trackUpdateWrite } from "../update-writes";
 import type {
   NetworkStorageId,
@@ -1167,6 +1168,7 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
       ...init,
       headers: {
         Accept: "application/json",
+        "Accept-Language": currentLocale(),
         "X-Streamer-Display-Height": String(
           displayHeight >= 240 && displayHeight <= 4320 ? displayHeight : 1080,
         ),
@@ -1181,7 +1183,9 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
     if (typeof window !== "undefined")
       window.dispatchEvent(new Event(connectionInterrupted));
     throw new ApiConnectionError(
-      "The home server is unreachable. Check that StreamerAI is running.",
+      translate(
+        "The home server is unreachable. Check that StreamerAI is running.",
+      ),
     );
   }
 
@@ -1193,7 +1197,7 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
       if (typeof window !== "undefined")
         window.dispatchEvent(new Event(connectionInterrupted));
       throw new ApiConnectionError(
-        "The home server is currently unreachable.",
+        translate("The home server is currently unreachable."),
         response.status,
       );
     }
@@ -1208,18 +1212,21 @@ async function performRequest<T>(path: string, init?: RequestInit): Promise<T> {
     if (code === "PROFILE_LOCKED" && typeof window !== "undefined") {
       window.dispatchEvent(new Event("streamer:profile-locked"));
     }
-    const domainMessage = code ? domainErrorMessages[code] : undefined;
+    const domainMessage =
+      code && Object.hasOwn(domainErrorMessages, code)
+        ? domainErrorMessages[code]
+        : undefined;
     if (domainMessage) {
-      throw new ApiError(domainMessage, response.status, code);
+      throw new ApiError(translate(domainMessage), response.status, code);
     }
     if (response.status === 401 || response.status === 403) {
       throw new ApiError(
-        "The credential was not accepted. Check it and try again.",
+        translate("The credential was not accepted. Check it and try again."),
         response.status,
       );
     }
     throw new ApiError(
-      "The connection could not be completed. Please try again.",
+      translate("The connection could not be completed. Please try again."),
       response.status,
     );
   }
@@ -1243,7 +1250,9 @@ function readNetworkStorageStatus(value: unknown): NetworkStorageStatus {
       (typeof value.checkedAt !== "string" ||
         !Number.isFinite(Date.parse(value.checkedAt))))
   )
-    throw new ApiError("The home server returned an invalid storage status.");
+    throw new ApiError(
+      translate("The home server returned an invalid storage status."),
+    );
   return {
     configured: value.configured,
     fileCount: value.fileCount,
@@ -1322,13 +1331,16 @@ async function connectWithToken(
       redirect: "error",
       headers: {
         Accept: "application/json",
+        "Accept-Language": currentLocale(),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ token, profileId }),
     });
   } catch {
     throw new ApiError(
-      "The home server is unreachable. Check that StreamerAI is running.",
+      translate(
+        "The home server is unreachable. Check that StreamerAI is running.",
+      ),
     );
   }
 
@@ -1337,12 +1349,12 @@ async function connectWithToken(
   if (result) return result;
   if (response.status === 401 || response.status === 403) {
     throw new ApiError(
-      "The credential was not accepted. Check it and try again.",
+      translate("The credential was not accepted. Check it and try again."),
       response.status,
     );
   }
   throw new ApiError(
-    "The connection could not be completed. Please try again.",
+    translate("The connection could not be completed. Please try again."),
     response.status,
   );
 }
@@ -1361,13 +1373,16 @@ async function connectWebshare(
       redirect: "error",
       headers: {
         Accept: "application/json",
+        "Accept-Language": currentLocale(),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ username, password, profileId }),
     });
   } catch {
     throw new ApiError(
-      "The home server is unreachable. Check that StreamerAI is running.",
+      translate(
+        "The home server is unreachable. Check that StreamerAI is running.",
+      ),
     );
   }
   const body: unknown = await response.json().catch(() => undefined);
@@ -1375,8 +1390,12 @@ async function connectWebshare(
   if (result) return result;
   throw new ApiError(
     response.status === 401
-      ? "Webshare did not accept these credentials. Check them and try again."
-      : "The Webshare connection could not be completed. Please try again.",
+      ? translate(
+          "Webshare did not accept these credentials. Check them and try again.",
+        )
+      : translate(
+          "The Webshare connection could not be completed. Please try again.",
+        ),
     response.status,
   );
 }
@@ -1392,13 +1411,16 @@ async function connectHellspy(
       method: "POST",
       headers: {
         Accept: "application/json",
+        "Accept-Language": currentLocale(),
         "Content-Type": "application/json",
       },
       body: JSON.stringify({ username, password, profileId }),
     });
   } catch {
     throw new ApiError(
-      "The home server is unreachable. Check that StreamerAI is running.",
+      translate(
+        "The home server is unreachable. Check that StreamerAI is running.",
+      ),
     );
   }
   const result = readIntegrationResult(
@@ -1407,7 +1429,9 @@ async function connectHellspy(
   );
   if (result) return result;
   throw new ApiError(
-    "The Hellspy connection could not be completed. Please try again.",
+    translate(
+      "The Hellspy connection could not be completed. Please try again.",
+    ),
     response.status,
   );
 }
@@ -2270,5 +2294,7 @@ export const apiClient: StreamerApi = {
 export function safeErrorMessage(error: unknown): string {
   return error instanceof ApiError
     ? error.message
-    : "Something unexpected happened. No credentials were logged; please try again.";
+    : translate(
+        "Something unexpected happened. No credentials were logged; please try again.",
+      );
 }

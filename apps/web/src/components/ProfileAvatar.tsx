@@ -1,4 +1,5 @@
-﻿import type { ViewerProfile } from "@streamer-ai/contracts";
+import { translate } from "../i18n";
+import type { ViewerProfile } from "@streamer-ai/contracts";
 
 export const avatarOptions = [
   { id: "sun", label: "Sun", icon: "☀️", color: "#a54c28" },
@@ -35,21 +36,22 @@ export function ProfileAvatar({
 
 export async function prepareProfilePhoto(file: File): Promise<string> {
   if (!file.type.startsWith("image/") || file.type === "image/svg+xml")
-    throw new Error("Choose a JPG, PNG, WebP or other image file.");
+    throw new Error(translate("Choose a JPG, PNG, WebP or other image file."));
   if (file.size > 10 * 1024 * 1024)
-    throw new Error("Choose an image smaller than 10 MB.");
+    throw new Error(translate("Choose an image smaller than 10 MB."));
   const url = URL.createObjectURL(file);
   try {
     const image = new Image();
     image.src = url;
     await image.decode();
     const side = Math.min(image.naturalWidth, image.naturalHeight);
-    if (!side) throw new Error("This image could not be opened.");
+    if (!side) throw new Error(translate("This image could not be opened."));
     const canvas = document.createElement("canvas");
     canvas.width = 160;
     canvas.height = 160;
     const context = canvas.getContext("2d");
-    if (!context) throw new Error("This image could not be processed.");
+    if (!context)
+      throw new Error(translate("This image could not be processed."));
     context.fillStyle = "#202026";
     context.fillRect(0, 0, 160, 160);
     context.drawImage(
@@ -65,7 +67,7 @@ export async function prepareProfilePhoto(file: File): Promise<string> {
     );
     const result = canvas.toDataURL("image/jpeg", 0.8);
     if (result.length > 48000)
-      throw new Error("This image could not be made small enough.");
+      throw new Error(translate("This image could not be made small enough."));
     return result;
   } finally {
     URL.revokeObjectURL(url);

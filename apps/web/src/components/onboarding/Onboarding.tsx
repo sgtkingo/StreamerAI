@@ -1,3 +1,9 @@
+import {
+  LanguagePicker,
+  useLanguage,
+  LanguageScope,
+  translator,
+} from "../../i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   DEFAULT_APPEARANCE_PREFERENCES,
@@ -60,6 +66,7 @@ export function Onboarding({
   onMasterPinCreated,
   profileOnly = false,
 }: OnboardingProps) {
+  const deviceLocale = useLanguage();
   const {
     previewAppearance,
     rememberAppearance,
@@ -74,11 +81,12 @@ export function Onboarding({
   const [afterMasterStep, setAfterMasterStep] = useState(1);
   const [profile, setProfile] = useState<ProfileDraft>({
     name: existingProfile?.name ?? "",
-    locale: existingProfile?.locale ?? "en",
+    locale: existingProfile?.locale ?? deviceLocale,
     preferences: existingProfile?.genres ?? [],
     playback: existingProfile?.playback ?? DEFAULT_PLAYBACK_PREFERENCES,
     appearance: existingProfile?.appearance ?? DEFAULT_APPEARANCE_PREFERENCES,
   });
+  const t = translator(profile.locale);
   const [tmdbState, setTmdbState] = useState<ConnectionState>("not-configured");
   const [webshareState, setWebshareState] =
     useState<ConnectionState>("not-configured");
@@ -107,7 +115,7 @@ export function Onboarding({
       if (typeof name !== "string") return;
       const parsed = SetupProfileSchema.safeParse({
         ...rawProfile,
-        name: name || "Viewer",
+        name: name || t("Viewer"),
       });
       if (!parsed.success) return;
       setProfile({ ...parsed.data, name });
@@ -178,14 +186,14 @@ export function Onboarding({
         account.value?.sync?.configured &&
         !(profileSync.status === "fulfilled" && profileSync.value?.paused)
       )
-        names.add("Cloud Sync");
+        names.add(t("Cloud Sync"));
       setServices([...names]);
     };
     void loadServices();
     return () => {
       active = false;
     };
-  }, [api, profileId, step, tmdbState, webshareState]);
+  }, [t, api, profileId, step, tmdbState, webshareState]);
 
   useEffect(() => {
     const heading = contentRef.current?.querySelector<HTMLElement>("h1");
@@ -227,7 +235,7 @@ export function Onboarding({
         savedPin.current = desiredPin;
       }
       await api.completeSetup({
-        profile: { ...profile, name: profile.name.trim() || "Viewer" },
+        profile: { ...profile, name: profile.name.trim() || t("Viewer") },
         localAiEnabled,
         profileId,
       });
@@ -259,11 +267,15 @@ export function Onboarding({
   useUpdateSave(Boolean(pin || pinConfirmation), async () => {
     if (isCompleting || step !== 4 || !canContinue || !profile.name.trim())
       throw new UpdateSaveError(
-        "Complete the matching profile PINs and profile name before updating.",
+        t(
+          "Complete the matching profile PINs and profile name before updating.",
+        ),
       );
     if (!(await next()))
       throw new UpdateSaveError(
-        "Profile setup could not be saved. Check its details before updating.",
+        t(
+          "Profile setup could not be saved. Check its details before updating.",
+        ),
       );
   });
 
@@ -280,192 +292,210 @@ export function Onboarding({
   };
 
   return (
-    <div className="onboarding-shell">
-      <header className="onboarding-header">
-        <Brand />
-        <nav className="onboarding-header__actions" aria-label="Setup actions">
-          {onSignIn && (
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => void returnToSignIn()}
-              disabled={signingIn || isCompleting}
-            >
-              Sign in
-            </button>
-          )}
-          {onCancel ? (
-            <button
-              className="text-button"
-              type="button"
-              onClick={onCancel}
-              disabled={signingIn || isCompleting}
-            >
-              Exit setup
-            </button>
-          ) : (
-            <button
-              className="text-button"
-              type="button"
-              onClick={() => enterStep(4)}
-              disabled={step === 4 || signingIn || isCompleting}
-            >
-              Finish later
-            </button>
-          )}
-        </nav>
-      </header>
-
-      {signInError && (
-        <p className="onboarding-sign-in-error" role="alert">
-          <Icon name="error" /> Could not return to sign in. {signInError}
-        </p>
-      )}
-
-      <div className="onboarding-layout">
-        <aside className="progress-panel">
-          <p className="eyebrow">Setup</p>
-          <ol aria-label="Setup progress">
-            {steps.map((label, index) =>
-              profileOnly && (index === 2 || index === 3) ? null : (
-                <li
-                  key={label}
-                  className={
-                    index === step
-                      ? "is-current"
-                      : index < step
-                        ? "is-complete"
-                        : ""
-                  }
-                  aria-current={index === step ? "step" : undefined}
-                >
-                  <span aria-hidden="true">
-                    {index < step ? (
-                      <Icon name="check" size={16} />
-                    ) : (
-                      String(index + 1).padStart(2, "0")
-                    )}
-                  </span>
-                  {label}
-                </li>
-              ),
-            )}
-          </ol>
-          <p className="progress-privacy">
-            Home-server setup
-            <br />
-            No browser secrets
-          </p>
-        </aside>
-
-        <main className="onboarding-main" ref={contentRef}>
-          {creatingMasterPin ? (
-            <MasterPinSetup
-              onSave={async (pin) => {
-                if (!api.setupMasterPin)
-                  throw new Error("Master PIN setup is unavailable.");
-                await api.setupMasterPin(pin, pin);
-                setMasterPinReady(true);
-                setCreatingMasterPin(false);
-                onMasterPinCreated?.();
-                setStep(afterMasterStep);
-              }}
-            />
-          ) : (
-            step === 0 && (
-              <WelcomeStep
-                allowRestore={allowRestore}
-                onRestored={onRestored}
-              />
-            )
-          )}
-          {step === 1 && (
-            <ProfileStep
-              profile={profile}
-              onChange={setProfile}
-              onMotionOverride={setMotionOverride}
+    <LanguageScope locale={profile.locale}>
+      <div className="onboarding-shell">
+        <header className="onboarding-header">
+          <Brand />
+          {step !== 1 && (
+            <LanguagePicker
+              value={profile.locale}
+              onChange={(locale) => setProfile({ ...profile, locale })}
             />
           )}
-          {step === 2 && !profileOnly && (
-            <ConnectionsStep
-              api={api}
-              profileId={profileId}
-              initialTmdbState={tmdbState}
-              initialWebshareState={webshareState}
-              onTmdbConnected={() => setTmdbState("connected")}
-              onWebshareConnected={() => setWebshareState("connected")}
-              onTmdbDisconnected={() => setTmdbState("not-configured")}
-              onWebshareDisconnected={() => setWebshareState("not-configured")}
-            />
-          )}
-          {step === 3 && !profileOnly && (
-            <LocalAiStep
-              api={api}
-              profileId={profileId}
-              enabled={localAiEnabled}
-              onEnabledChange={setLocalAiEnabled}
-            />
-          )}
-          {step === 4 && (
-            <FinishStep
-              profile={profile}
-              onPlaybackChange={(playback) =>
-                setProfile({ ...profile, playback })
-              }
-              services={services}
-              localAiEnabled={localAiEnabled}
-              error={finishError}
-              pinAvailable={!!api.setProfilePin && !existingProfile?.pinEnabled}
-              pinRequested={pinRequested}
-              onPinRequestedChange={setPinRequested}
-              pin={pin}
-              onPinChange={setPin}
-              pinConfirmation={pinConfirmation}
-              onPinConfirmationChange={setPinConfirmation}
-              disabled={isCompleting}
-            />
-          )}
-
-          <div className="step-actions">
-            {(step > 0 || creatingMasterPin) && (
+          <nav
+            className="onboarding-header__actions"
+            aria-label={t("Setup actions")}
+          >
+            {onSignIn && (
               <button
-                className="button button--ghost"
+                className="text-button"
                 type="button"
-                onClick={() =>
-                  creatingMasterPin
-                    ? setCreatingMasterPin(false)
-                    : setStep((current) =>
-                        profileOnly && current === 4 ? 1 : current - 1,
-                      )
-                }
+                onClick={() => void returnToSignIn()}
                 disabled={signingIn || isCompleting}
               >
-                Back
+                {t("Sign in")}
               </button>
             )}
-            {!creatingMasterPin && (
+            {onCancel ? (
               <button
-                className="button button--primary"
+                className="text-button"
                 type="button"
-                onClick={next}
-                disabled={!canContinue || isCompleting || signingIn}
+                onClick={onCancel}
+                disabled={signingIn || isCompleting}
               >
-                {step === steps.length - 1
-                  ? isCompleting
-                    ? "Opening…"
-                    : "Enter StreamerAI"
-                  : step === 0
-                    ? "Start setup"
-                    : "Continue"}
-                {!isCompleting && <Icon name="forward" />}
+                {t("Exit setup")}
+              </button>
+            ) : (
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => enterStep(4)}
+                disabled={step === 4 || signingIn || isCompleting}
+              >
+                {t("Finish later")}
               </button>
             )}
-          </div>
-          {step === 1 && !canContinue && (
-            <p className="action-hint">Enter a display name to continue.</p>
-          )}
-        </main>
+          </nav>
+        </header>
+
+        {signInError && (
+          <p className="onboarding-sign-in-error" role="alert">
+            <Icon name="error" /> {t("Could not return to sign in.")}{" "}
+            {signInError}
+          </p>
+        )}
+
+        <div className="onboarding-layout">
+          <aside className="progress-panel">
+            <p className="eyebrow">{t("Setup")}</p>
+            <ol aria-label={t("Setup progress")}>
+              {steps.map((label, index) =>
+                profileOnly && (index === 2 || index === 3) ? null : (
+                  <li
+                    key={label}
+                    className={
+                      index === step
+                        ? "is-current"
+                        : index < step
+                          ? "is-complete"
+                          : ""
+                    }
+                    aria-current={index === step ? "step" : undefined}
+                  >
+                    <span aria-hidden="true">
+                      {index < step ? (
+                        <Icon name="check" size={16} />
+                      ) : (
+                        String(index + 1).padStart(2, "0")
+                      )}
+                    </span>
+                    {t(label)}
+                  </li>
+                ),
+              )}
+            </ol>
+            <p className="progress-privacy">
+              {t("Home-server setup")}
+              <br />
+              {t("No browser secrets")}
+            </p>
+          </aside>
+
+          <main className="onboarding-main" ref={contentRef}>
+            {creatingMasterPin ? (
+              <MasterPinSetup
+                onSave={async (pin) => {
+                  if (!api.setupMasterPin)
+                    throw new Error(t("Master PIN setup is unavailable."));
+                  await api.setupMasterPin(pin, pin);
+                  setMasterPinReady(true);
+                  setCreatingMasterPin(false);
+                  onMasterPinCreated?.();
+                  setStep(afterMasterStep);
+                }}
+              />
+            ) : (
+              step === 0 && (
+                <WelcomeStep
+                  allowRestore={allowRestore}
+                  onRestored={onRestored}
+                />
+              )
+            )}
+            {step === 1 && (
+              <ProfileStep
+                profile={profile}
+                onChange={setProfile}
+                onMotionOverride={setMotionOverride}
+              />
+            )}
+            {step === 2 && !profileOnly && (
+              <ConnectionsStep
+                api={api}
+                profileId={profileId}
+                initialTmdbState={tmdbState}
+                initialWebshareState={webshareState}
+                onTmdbConnected={() => setTmdbState("connected")}
+                onWebshareConnected={() => setWebshareState("connected")}
+                onTmdbDisconnected={() => setTmdbState("not-configured")}
+                onWebshareDisconnected={() =>
+                  setWebshareState("not-configured")
+                }
+              />
+            )}
+            {step === 3 && !profileOnly && (
+              <LocalAiStep
+                api={api}
+                profileId={profileId}
+                enabled={localAiEnabled}
+                onEnabledChange={setLocalAiEnabled}
+              />
+            )}
+            {step === 4 && (
+              <FinishStep
+                profile={profile}
+                onPlaybackChange={(playback) =>
+                  setProfile({ ...profile, playback })
+                }
+                services={services}
+                localAiEnabled={localAiEnabled}
+                error={finishError}
+                pinAvailable={
+                  !!api.setProfilePin && !existingProfile?.pinEnabled
+                }
+                pinRequested={pinRequested}
+                onPinRequestedChange={setPinRequested}
+                pin={pin}
+                onPinChange={setPin}
+                pinConfirmation={pinConfirmation}
+                onPinConfirmationChange={setPinConfirmation}
+                disabled={isCompleting}
+              />
+            )}
+
+            <div className="step-actions">
+              {(step > 0 || creatingMasterPin) && (
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  onClick={() =>
+                    creatingMasterPin
+                      ? setCreatingMasterPin(false)
+                      : setStep((current) =>
+                          profileOnly && current === 4 ? 1 : current - 1,
+                        )
+                  }
+                  disabled={signingIn || isCompleting}
+                >
+                  {t("Back")}
+                </button>
+              )}
+              {!creatingMasterPin && (
+                <button
+                  className="button button--primary"
+                  type="button"
+                  onClick={next}
+                  disabled={!canContinue || isCompleting || signingIn}
+                >
+                  {step === steps.length - 1
+                    ? isCompleting
+                      ? t("Opening…")
+                      : t("Enter StreamerAI")
+                    : step === 0
+                      ? t("Start setup")
+                      : t("Continue")}
+                  {!isCompleting && <Icon name="forward" />}
+                </button>
+              )}
+            </div>
+            {step === 1 && !canContinue && (
+              <p className="action-hint">
+                {t("Enter a display name to continue.")}
+              </p>
+            )}
+          </main>
+        </div>
       </div>
-    </div>
+    </LanguageScope>
   );
 }

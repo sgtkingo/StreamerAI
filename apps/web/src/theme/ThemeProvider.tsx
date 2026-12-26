@@ -1,3 +1,4 @@
+import { useDocumentTranslation } from "../i18n";
 import {
   createContext,
   useCallback,
@@ -87,6 +88,7 @@ export function ThemeProvider({
   onProfileUpdated: (profile: ViewerProfile) => void;
   children: ReactNode;
 }) {
+  const t = useDocumentTranslation();
   const [appearance, setCurrentAppearance] = useState(() =>
     AppearancePreferencesSchema.parse(
       profile?.appearance ?? readChooserAppearance(),
@@ -112,15 +114,18 @@ export function ThemeProvider({
   const activeId = useRef<string | null>(null);
   const invalidated = useRef(false);
 
-  const rememberAppearance = useCallback((value: AppearancePreferences) => {
-    if (!writeChooserAppearance(value))
-      setStorageError("Appearance could not be saved on this device.");
-    if (!profileRef.current) {
-      desired.current = value;
-      acknowledged.current = value;
-      setCurrentAppearance(value);
-    }
-  }, []);
+  const rememberAppearance = useCallback(
+    (value: AppearancePreferences) => {
+      if (!writeChooserAppearance(value))
+        setStorageError(t("Appearance could not be saved on this device."));
+      if (!profileRef.current) {
+        desired.current = value;
+        acknowledged.current = value;
+        setCurrentAppearance(value);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
     const id = profile?.id ?? null;
@@ -268,15 +273,20 @@ export function ThemeProvider({
     [setAppearance],
   );
 
-  const updateEnvironment = useCallback((value: DeviceEnvironment) => {
-    setEnvironment(value);
-    const saved = writeDeviceEnvironment(value);
-    setStorageError(
-      saved ? "" : "Appearance settings could not be saved on this device.",
-    );
-    if (!value.weatherEnabled) clearWeatherCache();
-    return saved;
-  }, []);
+  const updateEnvironment = useCallback(
+    (value: DeviceEnvironment) => {
+      setEnvironment(value);
+      const saved = writeDeviceEnvironment(value);
+      setStorageError(
+        saved
+          ? ""
+          : t("Appearance settings could not be saved on this device."),
+      );
+      if (!value.weatherEnabled) clearWeatherCache();
+      return saved;
+    },
+    [t],
+  );
 
   useUpdateSave(
     pending > 0 || Boolean(appearanceError || storageError),
@@ -287,12 +297,16 @@ export function ThemeProvider({
         await Promise.all([...queues.current.values()]);
         if (retryPatch.current)
           throw new UpdateSaveError(
-            "Appearance changes could not be saved. Check your connection before updating.",
+            t(
+              "Appearance changes could not be saved. Check your connection before updating.",
+            ),
           );
       }
       if (storageError && !writeDeviceEnvironment(environment))
         throw new UpdateSaveError(
-          "Device appearance settings could not be saved. Check browser storage before updating.",
+          t(
+            "Device appearance settings could not be saved. Check browser storage before updating.",
+          ),
         );
     },
   );
@@ -448,7 +462,9 @@ export function ThemeProvider({
         setWeatherStatus(response.status);
         setWeatherError(
           response.status === "unavailable"
-            ? "Weather is unavailable. Seasonal and local-time themes are still active."
+            ? t(
+                "Weather is unavailable. Seasonal and local-time themes are still active.",
+              )
             : "",
         );
         if (response.weather) writeWeatherCache(location, response.weather);
@@ -477,7 +493,7 @@ export function ThemeProvider({
       window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [api, weatherEnabled, location, locationKey, refreshVersion]);
+  }, [t, api, weatherEnabled, location, locationKey, refreshVersion]);
 
   const resolvedTheme = useMemo(
     () =>

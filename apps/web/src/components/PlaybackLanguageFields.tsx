@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useId } from "react";
 import type { PlaybackPreferences } from "@streamer-ai/contracts";
 import { InfoTip } from "./InfoTip";
@@ -20,10 +21,10 @@ interface PlaybackLanguageFieldsProps {
   section?: "all" | "audio" | "subtitles";
 }
 
-function languageOptions(includeOff = false) {
+function languageOptions(t: Translate, includeOff = false) {
   return (
     <>
-      {includeOff && <option value="off">Off</option>}
+      {includeOff && <option value="off">{t("Off")}</option>}
       {MEDIA_LANGUAGES.map(([code, label]) => (
         <option key={code} value={code}>
           {label}
@@ -38,6 +39,7 @@ export function AutomaticSubtitles({
   onChange,
   disabled,
 }: Omit<PlaybackLanguageFieldsProps, "section"> & { disabled?: boolean }) {
+  const t = useTranslation();
   const description = useId();
   return (
     <div>
@@ -51,12 +53,12 @@ export function AutomaticSubtitles({
             onChange({ ...value, autoFindSubtitles: event.target.checked })
           }
         />
-        Automatically find subtitles
+        {t("Automatically find subtitles")}
       </label>
       <p className="settings-note" id={description}>
-        If the video lacks full subtitles in your preferred language, your
-        server searches connected subtitle services. These services may receive
-        the title, year, episode and requested language, even for local files.
+        {t(
+          "If the video lacks full subtitles in your preferred language, your server searches connected subtitle services. These services may receive the title, year, episode and requested language, even for local files.",
+        )}
       </p>
     </div>
   );
@@ -67,16 +69,18 @@ export function PlaybackLanguageFields({
   onChange,
   section = "all",
 }: PlaybackLanguageFieldsProps) {
+  const t = useTranslation();
   return (
     <div className="playback-language-fields">
       {(section === "all" || section === "audio") && (
         <div className="settings-field-grid">
           <label className="field field--compact">
             <span>
-              Primary audio language{" "}
-              <InfoTip label="About primary audio language">
-                If there’s an audio track in this language, the player will use
-                it first.
+              {t("Primary audio language")}{" "}
+              <InfoTip label={t("About primary audio language")}>
+                {t(
+                  "If there’s an audio track in this language, the player will use it first.",
+                )}
               </InfoTip>
             </span>
             <select
@@ -95,15 +99,16 @@ export function PlaybackLanguageFields({
                 });
               }}
             >
-              {languageOptions()}
+              {languageOptions(t)}
             </select>
           </label>
           <label className="field field--compact">
             <span>
-              Secondary audio language{" "}
-              <InfoTip label="About secondary audio language">
-                The player tries this language if your first choice is missing.
-                If neither is available, it plays the first audio track.
+              {t("Secondary audio language")}{" "}
+              <InfoTip label={t("About secondary audio language")}>
+                {t(
+                  "The player tries this language if your first choice is missing. If neither is available, it plays the first audio track.",
+                )}
               </InfoTip>
             </span>
             <select
@@ -116,7 +121,7 @@ export function PlaybackLanguageFields({
                 })
               }
             >
-              {languageOptions()}
+              {languageOptions(t)}
             </select>
           </label>
         </div>
@@ -125,13 +130,13 @@ export function PlaybackLanguageFields({
         <>
           <AutomaticSubtitles value={value} onChange={onChange} />
           <p className="settings-note">
-            Choose which subtitles to show for each audio language. For example,
-            you can leave subtitles off for your first language and turn them on
-            for your second.
+            {t(
+              "Choose which subtitles to show for each audio language. For example, you can leave subtitles off for your first language and turn them on for your second.",
+            )}
           </p>
           <div className="settings-field-grid">
             <label className="field field--compact">
-              <span>Subtitles with primary audio</span>
+              <span>{t("Subtitles with primary audio")}</span>
               <select
                 disabled={!value.autoFindSubtitles}
                 value={value.primaryAudioSubtitleLanguage}
@@ -143,11 +148,11 @@ export function PlaybackLanguageFields({
                   })
                 }
               >
-                {languageOptions(true)}
+                {languageOptions(t, true)}
               </select>
             </label>
             <label className="field field--compact">
-              <span>Subtitles with secondary audio</span>
+              <span>{t("Subtitles with secondary audio")}</span>
               <select
                 disabled={!value.autoFindSubtitles}
                 value={value.secondaryAudioSubtitleLanguage}
@@ -159,13 +164,13 @@ export function PlaybackLanguageFields({
                   })
                 }
               >
-                {languageOptions(true)}
+                {languageOptions(t, true)}
               </select>
             </label>
           </div>
           <div className="settings-field-grid">
             <label className="field field--compact">
-              <span>Subtitle size</span>
+              <span>{t("Subtitle size")}</span>
               <select
                 value={value.subtitleSizePercent}
                 onChange={(event) =>
@@ -183,7 +188,7 @@ export function PlaybackLanguageFields({
               </select>
             </label>
             <label className="field field--compact">
-              <span>Subtitle font</span>
+              <span>{t("Subtitle font")}</span>
               <select
                 value={value.subtitleFont}
                 onChange={(event) =>
@@ -194,13 +199,13 @@ export function PlaybackLanguageFields({
                   })
                 }
               >
-                <option value="sans">Sans-serif</option>
-                <option value="serif">Serif</option>
-                <option value="mono">Monospace</option>
+                <option value="sans">{t("Sans-serif")}</option>
+                <option value="serif">{t("Serif")}</option>
+                <option value="mono">{t("Monospace")}</option>
               </select>
             </label>
             <label className="field field--compact">
-              <span>Subtitle color</span>
+              <span>{t("Subtitle color")}</span>
               <input
                 type="color"
                 value={value.subtitleColor}

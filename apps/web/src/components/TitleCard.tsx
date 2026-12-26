@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { CatalogTitle, PlaybackPreferences } from "@streamer-ai/contracts";
 import type { EpisodeSelection } from "@streamer-ai/contracts";
@@ -84,21 +85,25 @@ function ratingPercent(item: CatalogTitle): number | null {
   return rating ? Math.round((rating.value / rating.scale) * 100) : null;
 }
 
-function ratingLabel(item: CatalogTitle): string {
+function ratingLabel(t: Translate, item: CatalogTitle): string {
   const rating = item.ratings[0];
   const percent = ratingPercent(item);
-  if (!rating || percent === null) return "Rating pending";
+  if (!rating || percent === null) return t("Rating pending");
   return `${rating.source} ${percent}%`;
 }
 
-function availabilityLabel(item: CatalogTitle): string {
+function availabilityLabel(t: Translate, item: CatalogTitle): string {
   if (item.availability === "available")
-    return item.formats[0]?.label ?? "Playable";
+    return item.formats[0]?.label ?? t("Playable");
   if (item.availability === "partial" && item.seriesCoverage) {
-    return `${item.seriesCoverage.episodesAvailable}/${item.seriesCoverage.episodesTotal} episodes`;
+    return t(
+      "{0}/{1} episodes",
+      item.seriesCoverage.episodesAvailable,
+      item.seriesCoverage.episodesTotal,
+    );
   }
-  if (item.availability === "unknown") return "Availability needs recheck";
-  return `Not found on ${item.availabilityProvider ?? "media source"}`;
+  if (item.availability === "unknown") return t("Availability needs recheck");
+  return t("Not found on {0}", item.availabilityProvider ?? t("media source"));
 }
 
 function SeriesCoverageGlyph({
@@ -108,6 +113,7 @@ function SeriesCoverageGlyph({
   available: number;
   total: number;
 }) {
+  const t = useTranslation();
   const missing = Math.max(0, total - available);
   const missingRatio = total > 0 ? missing / total : 0;
   const state =
@@ -126,10 +132,10 @@ function SeriesCoverageGlyph({
       role="img"
       aria-label={
         total === 0
-          ? "Episode coverage loading"
+          ? t("Episode coverage loading")
           : missing === 0
-            ? "All episodes found"
-            : `${missing} of ${total} episodes missing`
+            ? t("All episodes found")
+            : t("{0} of {1} episodes missing", missing, total)
       }
       focusable="false"
     >
@@ -191,6 +197,7 @@ export function TitleCard({
   pendingAction,
   playbackCheck,
 }: TitleCardProps) {
+  const t = useTranslation();
   const downloadManager = useDownloadManager();
   const batch =
     item.kind === "series" ? downloadManager?.batchFor(item) : undefined;
@@ -228,11 +235,11 @@ export function TitleCard({
       : undefined;
   const languageLabel =
     !playbackEnabled || checkStatus === "ready"
-      ? titleLanguageLabel(item, preferences, checkedLanguages, true)
+      ? titleLanguageLabel(item, preferences, checkedLanguages, true, t)
       : null;
   const languageBadges =
     !playbackEnabled || checkStatus === "ready"
-      ? titleLanguageBadges(item, preferences, checkedLanguages, true)
+      ? titleLanguageBadges(item, preferences, checkedLanguages, true, t)
       : null;
   const resumeEpisode =
     episodeForPlayback && sameEpisode(item.resumeEpisode, episodeForPlayback)
@@ -251,16 +258,16 @@ export function TitleCard({
       </span>
       <span className="play-action__label">
         {resumeEpisode
-          ? `Continue ${formatEpisodeCode(resumeEpisode)}`
+          ? t("Continue {0}", formatEpisodeCode(resumeEpisode))
           : continueMovie
-            ? "Continue"
-            : "Play"}
+            ? t("Continue")
+            : t("Play")}
       </span>
     </>
   );
   const episodeCode = episode ? formatEpisodeCode(episode) : null;
   const displayTitle = episodeCode
-    ? episodeTitle || `Episode ${episodeCode}`
+    ? episodeTitle || t("Episode {0}", episodeCode)
     : item.title;
   const openDetails = () => {
     if (episode) onOpen?.(item, episode);
@@ -286,10 +293,10 @@ export function TitleCard({
         : item.availability;
   const availabilityText =
     checkStatus === "failed"
-      ? "Sorry, currently unavailable"
+      ? t("Sorry, currently unavailable")
       : item.kind === "series" && episodeCode && checkStatus === "ready"
-        ? `${episodeCode} ready`
-        : availabilityLabel(item);
+        ? t("{0} ready", episodeCode)
+        : availabilityLabel(t, item);
   const score = ratingPercent(item);
   const ratingCardClass =
     score === null
@@ -363,7 +370,11 @@ export function TitleCard({
           className="title-card__art title-card__art--button"
           type="button"
           onClick={openDetails}
-          aria-label={`Details for ${item.title}${episodeCode ? ` ${episodeCode}` : ""}`}
+          aria-label={t(
+            "Details for {0}{1}",
+            item.title,
+            episodeCode ? ` ${episodeCode}` : "",
+          )}
         >
           {artwork}
         </button>
@@ -375,7 +386,9 @@ export function TitleCard({
       <div className="title-card__content">
         <div className="title-card__topline">
           <div className="title-card__topline-copy">
-            {hero && <p className="eyebrow title-card__label">Best match</p>}
+            {hero && (
+              <p className="eyebrow title-card__label">{t("Best match")}</p>
+            )}
             {episodeCode && (
               <p className="title-card__episode-label">
                 {item.title} · {episodeCode}
@@ -384,10 +397,10 @@ export function TitleCard({
             <div className="title-card__chips">
               <span>
                 {episodeCode
-                  ? "Episode"
+                  ? t("Episode")
                   : item.kind === "series"
-                    ? "Series"
-                    : "Movie"}
+                    ? t("Series")
+                    : t("Movie")}
                 {!episodeCode && item.year ? ` · ${item.year}` : ""}
               </span>
               {!episodeCode && (
@@ -395,11 +408,11 @@ export function TitleCard({
                   className={`title-card__rating ${ratingBadgeClass}`}
                   aria-label={
                     score !== null && score < 60
-                      ? `${ratingLabel(item)}, low rating`
+                      ? t("{0}, low rating", ratingLabel(t, item))
                       : undefined
                   }
                 >
-                  {ratingLabel(item)}
+                  {ratingLabel(t, item)}
                   {score !== null && score < 60 && (
                     <b
                       className="title-card__rating-warning"
@@ -411,11 +424,15 @@ export function TitleCard({
                 </span>
               )}
               {item.matchPercent !== null && (
-                <span>Match {item.matchPercent}%</span>
+                <span>
+                  {t("Match")} {item.matchPercent}%
+                </span>
               )}
               {/* Keep source selection in the detail view; tiles only show the source count. */}
               {alternateSources.length > 1 && (
-                <span>{alternateSources.length} sources</span>
+                <span>
+                  {alternateSources.length} {t("sources")}
+                </span>
               )}
             </div>
           </div>
@@ -425,12 +442,12 @@ export function TitleCard({
                 className={`title-card__downloadable${availableOffline ? " is-downloaded" : ""}`}
                 role="img"
                 aria-label={
-                  availableOffline ? "Available offline" : "Downloadable"
+                  availableOffline ? t("Available offline") : t("Downloadable")
                 }
                 title={
                   availableOffline
-                    ? "Available offline"
-                    : "Available to save offline"
+                    ? t("Available offline")
+                    : t("Available to save offline")
                 }
               >
                 <DownloadGlyph />
@@ -445,7 +462,11 @@ export function TitleCard({
               className="title-card__title-button"
               type="button"
               onClick={openDetails}
-              aria-label={`Details for ${item.title}${episodeCode ? ` ${episodeCode}` : ""}`}
+              aria-label={t(
+                "Details for {0}{1}",
+                item.title,
+                episodeCode ? ` ${episodeCode}` : "",
+              )}
             >
               {displayTitle}
             </button>
@@ -471,7 +492,14 @@ export function TitleCard({
         {languageLabel && (
           <p
             className="title-card__languages"
-            aria-label={`Audio languages: ${languageBadges?.map((badge) => badge.label).join(", ") ?? languageLabel.text}${languageLabel.warning ? "; no preferred audio or subtitles" : ""}`}
+            aria-label={t(
+              "Audio languages: {0}{1}",
+              languageBadges?.map((badge) => badge.label).join(", ") ??
+                languageLabel.text,
+              languageLabel.warning
+                ? t("; no preferred audio or subtitles")
+                : "",
+            )}
           >
             {languageBadges?.map((badge) => (
               <span
@@ -489,8 +517,8 @@ export function TitleCard({
             <p className="title-card__playback-error" role="status">
               <Icon name="warning" size={14} />{" "}
               {playbackCheck?.status === "failed"
-                ? playbackCheck.message
-                : "Sorry, this title is currently unavailable."}
+                ? t(playbackCheck.message)
+                : t("Sorry, this title is currently unavailable.")}
             </p>
           )}
         {!episodeCode &&
@@ -500,9 +528,9 @@ export function TitleCard({
               {item.seriesCoverage && (
                 <>
                   {item.seriesCoverage.seasonsAvailable}/
-                  {item.seriesCoverage.seasonsTotal} seasons ·{" "}
+                  {item.seriesCoverage.seasonsTotal} {t("seasons ·")}{" "}
                   {item.seriesCoverage.episodesAvailable}/
-                  {item.seriesCoverage.episodesTotal} episodes
+                  {item.seriesCoverage.episodesTotal} {t("episodes")}
                 </>
               )}
               <span className="series-coverage__status">
@@ -516,7 +544,7 @@ export function TitleCard({
         {item.progressPercent !== null && (!episode || resumeEpisode) && (
           <div
             className="progress-track"
-            aria-label={`${Math.round(item.progressPercent)}% watched`}
+            aria-label={t("{0}% watched", Math.round(item.progressPercent))}
           >
             <span style={{ width: `${item.progressPercent}%` }} />
           </div>
@@ -526,12 +554,12 @@ export function TitleCard({
             <button
               className={`title-card__priority${priority === "high" ? " is-high" : ""}`}
               type="button"
-              aria-label={`${priority === "high" ? "Remove high priority from" : "Set high priority for"} ${item.title}`}
+              aria-label={`${priority === "high" ? t("Remove high priority from") : t("Set high priority for")} ${item.title}`}
               aria-pressed={priority === "high"}
               title={
                 priority === "high"
-                  ? "Favorite. Click to remove."
-                  : "Add to favorite"
+                  ? t("Favorite. Click to remove.")
+                  : t("Add to favorite")
               }
               disabled={priorityBusy}
               onClick={() => {
@@ -549,7 +577,7 @@ export function TitleCard({
             </button>
           )}
           {priorityError && (
-            <span role="alert">Could not update priority.</span>
+            <span role="alert">{t("Could not update priority.")}</span>
           )}
           {!episodeCode && item.kind === "series" && onDownloadSeries && (
             <DownloadButton
@@ -562,8 +590,8 @@ export function TitleCard({
               pending={batch?.entry?.status === "stopping"}
               deletable={batch?.action === "delete"}
               retry={batch?.action === "retry"}
-              stopLabel="Stop"
-              label={`all available episodes of ${item.title}`}
+              stopLabel={t("Stop")}
+              label={t("all available episodes of {0}", item.title)}
               onClick={() => onDownloadSeries(item)}
             />
           )}
@@ -585,7 +613,7 @@ export function TitleCard({
                 deletable={movieDownload.action === "delete"}
                 retry={movieDownload.action === "retry"}
                 label={item.title}
-                stopLabel="Stop"
+                stopLabel={t("Stop")}
                 onClick={() => downloadManager.activateMovie(item)}
               />
             )}
@@ -595,7 +623,7 @@ export function TitleCard({
               type="button"
               onClick={openDetails}
             >
-              Details
+              {t("Details")}
             </button>
           )}
           {episodeCode && onOpen && (
@@ -604,7 +632,7 @@ export function TitleCard({
               type="button"
               onClick={() => onOpen(item)}
             >
-              More episodes
+              {t("More episodes")}
             </button>
           )}
           {playbackEnabled && (
@@ -621,7 +649,7 @@ export function TitleCard({
               }
               disabled={pendingAction !== undefined}
             >
-              {pendingAction === "play" ? "Starting…" : playAction}
+              {pendingAction === "play" ? t("Starting…") : playAction}
             </button>
           )}
           {playable && !playbackEnabled && item.kind !== "series" && (
@@ -629,9 +657,9 @@ export function TitleCard({
               className="button button--secondary button--compact"
               type="button"
               disabled
-              title="Connect a streaming source to enable playback"
+              title={t("Connect a streaming source to enable playback")}
             >
-              Streaming source required
+              {t("Streaming source required")}
             </button>
           )}
           {item.inLibrary ? (
@@ -646,11 +674,11 @@ export function TitleCard({
                   name={pendingAction === "remove" ? "loading" : "trash"}
                   size={15}
                 />
-                {pendingAction === "remove" ? "Removing…" : "Remove"}
+                {pendingAction === "remove" ? t("Removing…") : t("Remove")}
               </button>
             ) : (
               <span className="in-library">
-                <Icon name="check" size={14} /> In Library
+                <Icon name="check" size={14} /> {t("In Library")}
               </span>
             )
           ) : (
@@ -664,7 +692,7 @@ export function TitleCard({
                 name={pendingAction === "add" ? "loading" : "plus"}
                 size={15}
               />
-              {pendingAction === "add" ? "Adding…" : "Add to Library"}
+              {pendingAction === "add" ? t("Adding…") : t("Add to Library")}
             </button>
           )}
         </div>

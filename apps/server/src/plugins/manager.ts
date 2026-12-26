@@ -1,6 +1,9 @@
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
-import { INTEGRATION_DESCRIPTORS } from "@streamer-ai/contracts";
+import {
+  INTEGRATION_DESCRIPTORS,
+  type SupportedLocale,
+} from "@streamer-ai/contracts";
 import type { StreamerDatabase } from "@streamer-ai/database";
 import {
   assertPublicUrl,
@@ -465,7 +468,7 @@ export class PluginManager {
       );
   }
 
-  private planned() {
+  private planned(locale: SupportedLocale = "en") {
     const repo = this.repositories.get("official")!;
     return [...plans.values()].flatMap(
       ({ id, name, description, kind, planned }) => {
@@ -478,8 +481,8 @@ export class PluginManager {
         return [
           {
             id,
-            name: name.en,
-            description: description.en,
+            name: name[locale],
+            description: description[locale],
             category: kind,
             reserved,
             released,
@@ -489,10 +492,10 @@ export class PluginManager {
     );
   }
 
-  snapshot() {
+  snapshot(locale: SupportedLocale = "en") {
     const repos = [...this.repositories.values()];
     return {
-      planned: this.planned(),
+      planned: this.planned(locale),
       repositories: repos.map((r) => ({
         id: r.id,
         url: r.url,

@@ -164,10 +164,10 @@ internal class ServerChooser(
     private val notice = column()
     val actions = column()
     val servers = column()
-    val status = label("Search for a server on your network.", 14)
-    val search = iconButton(R.drawable.ic_refresh, "Search again", discover)
+    val status = label(resources.getString(R.string.search_network), 14)
+    val search = iconButton(R.drawable.ic_refresh, resources.getString(R.string.search_again), discover)
     private val manual = column()
-    private val toggle = button("Enter server address", R.drawable.ic_link, quiet = true) {
+    private val toggle = button(resources.getString(R.string.enter_address), R.drawable.ic_link, quiet = true) {
         showAddress(!manual.isVisible)
     }
     lateinit var code: EditText
@@ -184,53 +184,53 @@ internal class ServerChooser(
             gravity = Gravity.CENTER_VERTICAL
             addView(ImageView(context).apply { setImageResource(R.drawable.streamer_mark) }, dp(38), dp(38))
             addView(label("StreamerAI", 21, true), RowParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(9) })
-            addView(iconButton(R.drawable.ic_info, "About and updates", about))
+            addView(iconButton(R.drawable.ic_info, resources.getString(R.string.about_updates), about))
         })
 
         notice.visibility = GONE
         notice.addView(actions)
-        notice.addView(button("Back to servers", quiet = true, action = cancel))
+        notice.addView(button(resources.getString(R.string.back_servers), quiet = true, action = cancel))
         body.addView(notice, params(26))
         body.addView(choices, params(20))
         choices.orientation = LinearLayout.VERTICAL
         choices.addView(pair)
         choices.addView(nearby)
-        pair.addView(label(if (saved == null) "Connect to your server" else "Connect to another server", 26, true))
-        pair.addView(label("On the server, open Administration → Connection and choose Show QR and server code."), params(8))
+        pair.addView(label(if (saved == null) resources.getString(R.string.connect_yours) else resources.getString(R.string.connect_other), 26, true))
+        pair.addView(label(resources.getString(R.string.show_codes)), params(8))
         if (scan != null) {
-            pair.addView(button("Scan QR code", R.drawable.ic_scan, primary = true, action = scan), params(22))
+            pair.addView(button(resources.getString(R.string.scan_code), R.drawable.ic_scan, primary = true, action = scan), params(22))
         }
-        pair.addView(label(if (scan == null) "Six-digit server code" else "Or enter the six-digit code", 14).apply {
+        pair.addView(label(if (scan == null) resources.getString(R.string.six_digits) else resources.getString(R.string.enter_six), 14).apply {
             gravity = Gravity.CENTER
         }, params(20))
         fun submitCode() {
             val value = code.text.toString()
             if (CloudConnection.codePattern.matches(value)) connect(value, null)
-            else code.error = "Enter all six digits."
+            else code.error = resources.getString(R.string.all_digits)
         }
-        code = input("000000", "Six-digit server code", true, ::submitCode)
+        code = input("000000", resources.getString(R.string.six_digits), true, ::submitCode)
         pair.addView(codeRow, params(10))
         codeRow.addView(code)
-        submit = button("Find server", primary = true, action = ::submitCode)
+        submit = button(resources.getString(R.string.find_server), primary = true, action = ::submitCode)
         submit.isEnabled = false
         code.doAfterTextChanged { submit.isEnabled = CloudConnection.codePattern.matches(it.toString()) }
         codeRow.addView(submit)
 
         if (saved != null) {
-            nearby.addView(label(if (saved.requiresWarp) "Saved server · WARP" else "Saved server · Direct", 19, true))
+            nearby.addView(label(if (saved.requiresWarp) resources.getString(R.string.saved_warp) else resources.getString(R.string.saved_direct), 19, true))
             nearby.addView(serverRow(saved.name, saved.url) {
                 connect(saved.url, saved.serverId)
             })
-            nearby.addView(button("Forget server and pairing", quiet = true) {
+            nearby.addView(button(resources.getString(R.string.forget_server), quiet = true) {
                 AlertDialog.Builder(activity)
-                    .setTitle("Forget ${saved.name}?")
-                    .setMessage("This clears the saved address and pairing on this device. You will need to pair again.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Forget") { _, _ -> forget() }
+                    .setTitle(resources.getString(R.string.forget_confirm, saved.name))
+                    .setMessage(resources.getString(R.string.forget_warning))
+                    .setNegativeButton(resources.getString(R.string.cancel), null)
+                    .setPositiveButton(resources.getString(R.string.forget_action)) { _, _ -> forget() }
                     .show()
             })
         }
-        nearby.addView(heading("Nearby servers", search))
+        nearby.addView(heading(resources.getString(R.string.nearby), search))
         status.accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
         nearby.addView(status)
         nearby.addView(servers)
@@ -239,11 +239,11 @@ internal class ServerChooser(
         manual.visibility = GONE
         fun submitAddress() {
             val value = address.text.toString().trim()
-            if (value.isEmpty()) address.error = "Enter the server address." else connect(value, null)
+            if (value.isEmpty()) address.error = resources.getString(R.string.address_required) else connect(value, null)
         }
-        address = input("https://server.local:8443", "Server address or QR link", false, ::submitAddress)
+        address = input("https://server.local:8443", resources.getString(R.string.address_link), false, ::submitAddress)
         manual.addView(address, params(8))
-        manual.addView(button("Connect", primary = true, action = ::submitAddress))
+        manual.addView(button(resources.getString(R.string.connect), primary = true, action = ::submitAddress))
         if (isInTouchMode) {
             body.isFocusableInTouchMode = true
             body.requestFocus()
@@ -290,7 +290,7 @@ internal class ServerChooser(
 
     fun showAddress(visible: Boolean) {
         manual.visibility = if (visible) VISIBLE else GONE
-        toggle.text = if (visible) "Hide server address" else "Enter server address"
+        toggle.text = if (visible) resources.getString(R.string.hide_address) else resources.getString(R.string.enter_address)
         if (visible) edit(address) else {
             context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
             toggle.requestFocus()
@@ -319,20 +319,20 @@ internal class ServerChooser(
     fun hasNotice() = notice.isVisible
 
     fun showWarp(target: ConnectionInput, installed: Boolean, hint: String?, reopening: Boolean) {
-        showNotice("Connect with Cloudflare One", "Continue only if you recognize this server and team.", false, R.drawable.ic_shield)
+        showNotice(resources.getString(R.string.connect_cloudflare), resources.getString(R.string.known_server), false, R.drawable.ic_shield)
         actions.addView(column().apply {
             background = surface("#1D1D26", "#383843")
             setPadding(dp(16), dp(14), dp(16), dp(14))
             addView(label(target.url, 15, true))
-            addView(label(target.warpTeam?.let { "Team · $it" } ?: "Ask the server owner for the team name.", 14), params(4))
+            addView(label(target.warpTeam?.let { resources.getString(R.string.team, it) } ?: resources.getString(R.string.ask_team), 14), params(4))
         }, params(16))
         if (hint != null) actions.addView(label(hint).apply { setTextColor("#FFBC89".toColorInt()) }, params(12))
-        val step = if (!installed) "1 of 3  ·  Install the app" else if (reopening) "2 of 3  ·  Reconnect WARP" else "2 of 3  ·  Sign in"
+        val step = if (!installed) resources.getString(R.string.install_app) else if (reopening) resources.getString(R.string.reconnect_step) else resources.getString(R.string.login_step)
         val guide = if (installed && reopening)
-            "Open Cloudflare One Agent and turn on WARP for this organization. Return here to reconnect automatically."
+            resources.getString(R.string.reopen_warp)
         else if (installed)
-            "Sign in, approve the VPN profile and turn on WARP. Come back here to verify the server."
-        else "Install Cloudflare One Agent from Google Play. Come back here to sign in and verify the server."
+            resources.getString(R.string.sign_in_warp)
+        else resources.getString(R.string.install_warp)
         actions.addView(label(step, 17, true), params(22))
         actions.addView(label(guide), params(6))
     }

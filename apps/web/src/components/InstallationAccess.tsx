@@ -1,3 +1,4 @@
+import { LanguagePicker, translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import type { StreamerApi } from "../api/client";
 import { AccountLogin } from "./AccountLogin";
@@ -41,8 +42,12 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
     } | null;
     const error = new Error(
       response.status === 429
-        ? "Too many attempts. Wait a few minutes before trying again."
-        : "We couldn’t confirm that code. Check the digits and try again.",
+        ? translate(
+            "Too many attempts. Wait a few minutes before trying again.",
+          )
+        : translate(
+            "We couldn’t confirm that code. Check the digits and try again.",
+          ),
     );
     Object.assign(error, {
       code:
@@ -75,6 +80,7 @@ function AdministrationAccess({
   onConnected,
   api,
 }: InstallationAccessProps) {
+  const t = useTranslation();
   const [pin, setPin] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -84,14 +90,18 @@ function AdministrationAccess({
     setBusy(true);
     setError("");
     try {
-      const input = { masterPin: pin, deviceName: "Home browser", admin: true };
+      const input = {
+        masterPin: pin,
+        deviceName: t("Home browser"),
+        admin: true,
+      };
       if (api?.authorizeInstallation) await api.authorizeInstallation(input);
       else await call("authorize", input);
       setPin("");
       onConnected();
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "Authorization failed.",
+        reason instanceof Error ? reason.message : t("Authorization failed."),
       );
     } finally {
       setBusy(false);
@@ -111,24 +121,25 @@ function AdministrationAccess({
     <main className="installation-screen admin-login">
       <div className="admin-login__brand">
         <Brand />
-        <AdminStatus>Home server</AdminStatus>
+        <LanguagePicker />
+        <AdminStatus>{t("Home server")}</AdminStatus>
       </div>
       <div className="admin-login__icon">
         <AdminIcon name="lock" />
       </div>
-      <p className="eyebrow">StreamerAI home server</p>
-      <h1>Sign in to administration</h1>
-      <p>Enter your household’s Master PIN to manage this server.</p>
+      <p className="eyebrow">{t("StreamerAI home server")}</p>
+      <h1>{t("Sign in to administration")}</h1>
+      <p>{t("Enter your household’s Master PIN to manage this server.")}</p>
       <div className="admin-login__household">
         <AdminIcon name="household" />
-        <strong>{status.householdName ?? "Your household"}</strong>
+        <strong>{status.householdName ?? t("Your household")}</strong>
         <AdminStatus tone={status.householdReady ? "success" : "neutral"}>
-          {status.householdReady ? "Ready" : "Home server"}
+          {status.householdReady ? t("Ready") : t("Home server")}
         </AdminStatus>
       </div>
       {!status.claimed && status.householdReady !== true ? (
         <a className="button button--primary" href="/admin">
-          Set up your household
+          {t("Set up your household")}
         </a>
       ) : (
         <form
@@ -139,15 +150,15 @@ function AdministrationAccess({
           }}
         >
           <DigitSlotsInput
-            label="Household Master PIN"
+            label={t("Household Master PIN")}
             value={pin}
             onChange={setPin}
             disabled={busy}
           />
           <div className="admin-login__pin-help">
-            <span>8-digit household PIN</span>
+            <span>{t("8-digit household PIN")}</span>
             {status.cloudLinked && status.cloudConfigured && (
-              <a href="/admin/recover">Forgot PIN?</a>
+              <a href="/admin/recover">{t("Forgot PIN?")}</a>
             )}
           </div>
           <button
@@ -155,7 +166,7 @@ function AdministrationAccess({
             type="submit"
             disabled={busy || !/^\d{8}$/.test(pin)}
           >
-            {busy ? "Authorizing..." : "Open administration"}
+            {busy ? t("Authorizing...") : t("Open administration")}
           </button>
         </form>
       )}
@@ -169,15 +180,16 @@ function AdministrationAccess({
             onClick={() => setCloudLogin(true)}
           >
             <AdminIcon name="cloud" />
-            Sign in with cloud account
+            {t("Sign in with cloud account")}
           </button>
         )}
       <p className="admin-login__help">
         <AdminIcon name="security" />
-        This browser connects directly to your home server.{" "}
-        <InfoTip label="About administration access">
-          Use your Master PIN to manage this server. You’ll sign in separately
-          in each browser. Your profiles and other devices stay connected.
+        {t("This browser connects directly to your home server.")}{" "}
+        <InfoTip label={t("About administration access")}>
+          {t(
+            "Use your Master PIN to manage this server. You’ll sign in separately in each browser. Your profiles and other devices stay connected.",
+          )}
         </InfoTip>
       </p>
       {error && <p role="alert">{error}</p>}
@@ -194,6 +206,7 @@ export function InstallationDevices({
   initialCode?: string;
   onPairingResolved?(code: string): void;
 }) {
+  const t = useTranslation();
   const [data, setData] = useState<{
     devices: {
       id: string;
@@ -223,7 +236,7 @@ export function InstallationDevices({
         if (!active || status.role !== "owner") return;
         setOwner(true);
         void refresh().catch(() =>
-          setError("Devices could not be loaded. Try refreshing this page."),
+          setError(t("Devices could not be loaded. Try refreshing this page.")),
         );
         timer = setInterval(() => {
           void refresh().catch(() => undefined);
@@ -231,7 +244,7 @@ export function InstallationDevices({
       })
       .catch(() =>
         setError(
-          "Server access could not be checked. Try refreshing this page.",
+          t("Server access could not be checked. Try refreshing this page."),
         ),
       )
       .finally(() => {
@@ -241,7 +254,7 @@ export function InstallationDevices({
       active = false;
       clearInterval(timer);
     };
-  }, [refresh]);
+  }, [t, refresh]);
   useEffect(() => {
     if (
       !data ||
@@ -250,10 +263,12 @@ export function InstallationDevices({
     )
       return;
     setNotice(
-      "This request is no longer active. Check whether the device is already connected.",
+      t(
+        "This request is no longer active. Check whether the device is already connected.",
+      ),
     );
     onPairingResolved?.(initialCode);
-  }, [data, initialCode, onPairingResolved]);
+  }, [t, data, initialCode, onPairingResolved]);
   if (!owner && !loading && !error) return null;
   const action = async (
     path: string,
@@ -271,7 +286,7 @@ export function InstallationDevices({
       setRevokeId(null);
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "Device action failed.",
+        reason instanceof Error ? reason.message : t("Device action failed."),
       );
     } finally {
       setPending(false);
@@ -283,17 +298,18 @@ export function InstallationDevices({
       aria-labelledby="pairing-requests-title"
     >
       <div className="admin-card-heading">
-        <h3 id="pairing-requests-title">Pairing requests</h3>
+        <h3 id="pairing-requests-title">{t("Pairing requests")}</h3>
         <AdminStatus tone={data.pending.length ? "warning" : "neutral"}>
           {data.pending.length
-            ? `${data.pending.length} awaiting approval`
-            : "None pending"}
+            ? t("{0} awaiting approval", data.pending.length)
+            : t("None pending")}
         </AdminStatus>
       </div>
       {data.pending.length === 0 && (
         <p className="settings-note">
-          When a device asks to connect, enter the code shown on that device
-          here.
+          {t(
+            "When a device asks to connect, enter the code shown on that device here.",
+          )}
         </p>
       )}
       {data.pending.map((item) => {
@@ -311,7 +327,9 @@ export function InstallationDevices({
             () => {
               setNotice(
                 item.name +
-                  (approve ? " was approved." : " was denied access."),
+                  (approve
+                    ? " " + t("was approved.")
+                    : " " + t("was denied access.")),
               );
               if (linked) onPairingResolved?.(initialCode);
             },
@@ -332,11 +350,13 @@ export function InstallationDevices({
             </div>
             <p className="settings-note">
               {linked
-                ? "Check that the code matches the device before approving."
-                : "Enter the code shown on the new device. Only approve devices you recognise."}
+                ? t("Check that the code matches the device before approving.")
+                : t(
+                    "Enter the code shown on the new device. Only approve devices you recognise.",
+                  )}
             </p>
             <label className="field">
-              <span>Code shown on the requesting device</span>
+              <span>{t("Code shown on the requesting device")}</span>
               <input
                 value={code}
                 placeholder="000 000"
@@ -359,7 +379,7 @@ export function InstallationDevices({
                 type="submit"
                 disabled={pending || code.length !== 6}
               >
-                Approve
+                {t("Approve")}
               </button>
               <button
                 className="button button--secondary"
@@ -367,7 +387,7 @@ export function InstallationDevices({
                 disabled={pending}
                 onClick={() => decide(false)}
               >
-                Deny
+                {t("Deny")}
               </button>
             </div>
           </form>
@@ -392,21 +412,23 @@ export function InstallationDevices({
     <section className="profile-page__section">
       <div className="admin-card-heading">
         <h2>
-          Approved devices{" "}
-          <InfoTip label="How device access works">
-            Administrators can change settings. Viewers can watch videos. You
-            can remove a device without signing anyone out on other devices.
+          {t("Approved devices")}{" "}
+          <InfoTip label={t("How device access works")}>
+            {t(
+              "Administrators can change settings. Viewers can watch videos. You can remove a device without signing anyone out on other devices.",
+            )}
           </InfoTip>
         </h2>
         <AdminStatus>
-          {data ? `${data.devices.length} connected` : "Loading…"}
+          {data ? t("{0} connected", data.devices.length) : t("Loading…")}
         </AdminStatus>
       </div>
       <p>
-        Each device needs your approval before it can connect. You can remove
-        its access here at any time.
+        {t(
+          "Each device needs your approval before it can connect. You can remove its access here at any time.",
+        )}
       </p>
-      {!data && !error && <p role="status">Loading device access…</p>}
+      {!data && !error && <p role="status">{t("Loading device access…")}</p>}
       {notice && <p role="status">{notice}</p>}
       {requests}
       <div className="admin-device-list">
@@ -420,15 +442,16 @@ export function InstallationDevices({
                 <strong>{device.name}</strong>
                 <div className="admin-device__meta">
                   <AdminStatus>
-                    {device.role === "owner" ? "Administrator" : "Viewer"}
+                    {device.role === "owner" ? t("Administrator") : t("Viewer")}
                   </AdminStatus>
                   {device.current && (
-                    <AdminStatus tone="success">This device</AdminStatus>
+                    <AdminStatus tone="success">{t("This device")}</AdminStatus>
                   )}
                 </div>
                 {device.lastSeenAt && (
                   <p className="settings-note">
-                    Last seen {new Date(device.lastSeenAt).toLocaleString()}
+                    {t("Last seen")}{" "}
+                    {new Date(device.lastSeenAt).toLocaleString(t.locale)}
                   </p>
                 )}
               </div>
@@ -444,18 +467,18 @@ export function InstallationDevices({
                   onClick={() => setRevokeId(device.id)}
                 >
                   <AdminIcon name="trash" />
-                  Revoke access
+                  {t("Revoke access")}
                 </button>
               )}
             {revokeId === device.id && (
               <div
                 className="admin-confirmation"
                 role="alertdialog"
-                aria-label={`Revoke access for ${device.name}?`}
+                aria-label={t("Revoke access for {0}?", device.name)}
               >
                 <p>
-                  Remove <strong>{device.name}</strong> from this server? It
-                  will need to pair again.
+                  {t("Remove")} <strong>{device.name}</strong>{" "}
+                  {t("from this server? It will need to pair again.")}
                 </p>
                 <div className="deployment-actions">
                   <button
@@ -465,14 +488,14 @@ export function InstallationDevices({
                       void action("revoke", { deviceId: device.id })
                     }
                   >
-                    {pending ? "Removing…" : "Confirm removal"}
+                    {pending ? t("Removing…") : t("Confirm removal")}
                   </button>
                   <button
                     className="button button--ghost"
                     disabled={pending}
                     onClick={() => setRevokeId(null)}
                   >
-                    Cancel
+                    {t("Cancel")}
                   </button>
                 </div>
               </div>

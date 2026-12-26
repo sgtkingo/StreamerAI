@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import {
   SubtitleTranslationAdminSchema,
@@ -26,12 +27,12 @@ const providerNames = {
   claude: "Claude",
 };
 
-function describeAgent(agent?: AgentSelection | null) {
-  if (!agent) return "Uses the global API or CLI connection";
-  if (agent.mode === "disabled") return "Global agent is off";
-  if (agent.mode === "mcp") return "MCP doesn’t support translation";
+function describeAgent(t: Translate, agent?: AgentSelection | null) {
+  if (!agent) return t("Uses the global API or CLI connection");
+  if (agent.mode === "disabled") return t("Global agent is off");
+  if (agent.mode === "mcp") return t("MCP doesn’t support translation");
   return [
-    providerNames[agent.provider],
+    t(providerNames[agent.provider]),
     agent.mode === "local" ? "CLI" : "API",
     agent.effectiveModel || agent.model,
   ]
@@ -48,6 +49,7 @@ export function SubtitleTranslationPanel({
   api: StreamerApi;
   profileId?: string;
 }) {
+  const t = useTranslation();
   const [models, setModels] = useState<string[]>([]);
   useEffect(() => {
     if (!profileId || !api.getSubtitleTranslation || !api.getAgentModels)
@@ -175,7 +177,7 @@ export function SubtitleTranslationPanel({
         draft.dictionary === saved.dictionary ? undefined : draft.dictionary,
     });
     if (!parsed.success) {
-      setError("Check your subtitle settings and try again.");
+      setError(t("Check your subtitle settings and try again."));
       return;
     }
     setSaving(true);
@@ -207,14 +209,16 @@ export function SubtitleTranslationPanel({
             <AdminIcon name="captions" />
           </span>
           <div className="admin-card-heading">
-            <h2 id="subtitle-translation-title">AI subtitle translation</h2>
+            <h2 id="subtitle-translation-title">
+              {t("AI subtitle translation")}
+            </h2>
             {draft ? (
               <label className="subtitle-switch">
-                {draft.enabled ? "Enabled" : "Off"}
+                {draft.enabled ? t("Enabled") : t("Off")}
                 <input
                   className="connection-switch"
                   type="checkbox"
-                  aria-label="Translate missing subtitles"
+                  aria-label={t("Translate missing subtitles")}
                   checked={draft.enabled}
                   disabled={busy}
                   onChange={(event) =>
@@ -223,31 +227,34 @@ export function SubtitleTranslationPanel({
                 />
               </label>
             ) : (
-              <AdminStatus>{error ? "Unavailable" : "Loading…"}</AdminStatus>
+              <AdminStatus>
+                {error ? t("Unavailable") : t("Loading…")}
+              </AdminStatus>
             )}
           </div>
           <p>
-            Translate an existing text track when your preferred subtitle
-            language is missing.
+            {t(
+              "Translate an existing text track when your preferred subtitle language is missing.",
+            )}
           </p>
         </div>
         {draft && (
           <>
             <fieldset disabled={busy}>
-              <legend>Translation engine</legend>
+              <legend>{t("Translation engine")}</legend>
               <div className="subtitle-engines">
                 <label>
                   <AdminIcon name="devices" />
                   <span>
-                    Dedicated local Ollama
+                    {t("Dedicated local Ollama")}
                     <small id="subtitle-local-note">
-                      Runs on your home server
+                      {t("Runs on your home server")}
                     </small>
                   </span>
                   <input
                     type="radio"
                     name="subtitle-engine"
-                    aria-label="Dedicated local Ollama"
+                    aria-label={t("Dedicated local Ollama")}
                     aria-describedby="subtitle-local-note"
                     checked={!agent}
                     onChange={() => change({ engine: "ollama" })}
@@ -256,15 +263,15 @@ export function SubtitleTranslationPanel({
                 <label>
                   <AdminIcon name="agent" />
                   <span>
-                    Same as global agent
+                    {t("Same as global agent")}
                     <small id="subtitle-agent-note">
-                      {describeAgent(globalAgent)}
+                      {describeAgent(t, globalAgent)}
                     </small>
                   </span>
                   <input
                     type="radio"
                     name="subtitle-engine"
-                    aria-label="Same as global agent"
+                    aria-label={t("Same as global agent")}
                     aria-describedby="subtitle-agent-note"
                     checked={agent}
                     onChange={() => change({ engine: "agent" })}
@@ -275,14 +282,14 @@ export function SubtitleTranslationPanel({
             <div className="subtitle-fields">
               {!agent && (
                 <label className="field">
-                  <span>Ollama model</span>
+                  <span>{t("Ollama model")}</span>
                   <input
                     type="text"
                     autoComplete="off"
                     disabled={busy}
                     maxLength={160}
                     list="subtitle-local-models"
-                    placeholder="Use configured Ollama model"
+                    placeholder={t("Use configured Ollama model")}
                     value={draft.model}
                     aria-invalid={!!invalidModel}
                     aria-describedby={
@@ -301,7 +308,7 @@ export function SubtitleTranslationPanel({
                 disabled={busy}
                 className={agent ? "subtitle-agent-start" : undefined}
               >
-                <legend>Start translation</legend>
+                <legend>{t("Start translation")}</legend>
                 <div className="subtitle-start">
                   <label>
                     <input
@@ -310,7 +317,7 @@ export function SubtitleTranslationPanel({
                       checked={!manual}
                       onChange={() => setManual(false)}
                     />
-                    Auto
+                    {t("Auto")}
                   </label>
                   <label>
                     <input
@@ -319,12 +326,12 @@ export function SubtitleTranslationPanel({
                       checked={!!manual}
                       onChange={() => setManual(true)}
                     />
-                    Manual
+                    {t("Manual")}
                   </label>
                 </div>
               </fieldset>
               <label className="field">
-                <span>Lines per batch</span>
+                <span>{t("Lines per batch")}</span>
                 <select
                   disabled={busy}
                   value={draft.batchSize}
@@ -353,7 +360,7 @@ export function SubtitleTranslationPanel({
             )}
             {invalidModel && (
               <div role="alert" id="subtitle-model-error">
-                Use a local model name or leave the field blank.
+                {t("Use a local model name or leave the field blank.")}
               </div>
             )}
             <div className="subtitle-help">
@@ -361,18 +368,25 @@ export function SubtitleTranslationPanel({
               <div>
                 {agent && unavailable && (
                   <strong role="status">
-                    Connect an API or CLI under AI agent above to use this
-                    engine.
+                    {t(
+                      "Connect an API or CLI under AI agent above to use this engine.",
+                    )}
                   </strong>
                 )}
                 {manual
-                  ? "Use the yellow bolt in the player’s Subtitles menu."
-                  : "Starts automatically if your preferred subtitles are missing."}{" "}
+                  ? t("Use the yellow bolt in the player’s Subtitles menu.")
+                  : t(
+                      "Starts automatically if your preferred subtitles are missing.",
+                    )}{" "}
                 {agent
-                  ? "Sending subtitles and recent lines to the provider may incur charges."
-                  : "With subtitles off, use the bolt to translate into the primary audio language."}
+                  ? t(
+                      "Sending subtitles and recent lines to the provider may incur charges.",
+                    )
+                  : t(
+                      "With subtitles off, use the bolt to translate into the primary audio language.",
+                    )}
                 <span id="subtitle-batch-hint">
-                  Smaller batches can show the first lines sooner.
+                  {t("Smaller batches can show the first lines sooner.")}
                 </span>
               </div>
             </div>
@@ -387,7 +401,7 @@ export function SubtitleTranslationPanel({
                 type="button"
                 onClick={() => setRetry(retry + 1)}
               >
-                Retry
+                {t("Retry")}
               </button>
             )}
           </div>
@@ -396,13 +410,13 @@ export function SubtitleTranslationPanel({
           <div className="subtitle-actions">
             <span role="status">
               {dirty ? (
-                <AdminStatus tone="warning">Unsaved changes</AdminStatus>
+                <AdminStatus tone="warning">{t("Unsaved changes")}</AdminStatus>
               ) : justSaved ? (
-                <AdminStatus tone="success">Settings saved</AdminStatus>
+                <AdminStatus tone="success">{t("Settings saved")}</AdminStatus>
               ) : (
                 <AdminIcon name="profiles" />
               )}
-              All profiles · Applies on next playback
+              {t("All profiles · Applies on next playback")}
             </span>
             {dirty && (
               <button
@@ -414,7 +428,7 @@ export function SubtitleTranslationPanel({
                   setError("");
                 }}
               >
-                Discard
+                {t("Discard")}
               </button>
             )}
             <button
@@ -423,10 +437,10 @@ export function SubtitleTranslationPanel({
               disabled={busy || !dirty || !!invalidModel}
             >
               {reading
-                ? "Reading CSV…"
+                ? t("Reading CSV…")
                 : saving
-                  ? "Saving…"
-                  : "Save subtitle settings"}
+                  ? t("Saving…")
+                  : t("Save subtitle settings")}
             </button>
           </div>
         )}

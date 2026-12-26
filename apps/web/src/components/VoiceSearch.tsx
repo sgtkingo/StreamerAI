@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -22,6 +23,7 @@ export function VoiceSearch({
   disabled: boolean;
   onTranscript(text: string): void;
 }) {
+  const t = useTranslation();
   type Phase = "idle" | "starting" | "listening" | "transcribing";
   const [phase, setPhase] = useState<Phase>("idle");
   const [level, setLevel] = useState(0);
@@ -90,7 +92,7 @@ export function VoiceSearch({
     try {
       if (!api.transcribeSpeech)
         throw new Error(
-          "Voice search is unavailable. Update the server and client.",
+          t("Voice search is unavailable. Update the server and client."),
         );
       const recorder = await captureSpeech(abort.signal, (value) => {
         if (id === serial.current) setLevel(value);
@@ -107,7 +109,7 @@ export function VoiceSearch({
       setLevel(0);
       if (!audio) {
         showToast(
-          "No speech heard. Try speaking closer to the microphone.",
+          t("No speech heard. Try speaking closer to the microphone."),
           "info",
         );
         return;
@@ -117,7 +119,7 @@ export function VoiceSearch({
       if (id !== serial.current) return;
       const text = result.text.trim();
       if (text.length < 2) {
-        showToast("No speech recognized. Please try again.", "info");
+        showToast(t("No speech recognized. Please try again."), "info");
         return;
       }
       changePhase("idle");
@@ -129,7 +131,9 @@ export function VoiceSearch({
             ["NotAllowedError", "NotFoundError", "NotReadableError"].includes(
               reason.name,
             )
-            ? "Microphone unavailable. Allow microphone access and check that this device has a connected microphone."
+            ? t(
+                "Microphone unavailable. Allow microphone access and check that this device has a connected microphone.",
+              )
             : safeErrorMessage(reason),
           "error",
         );
@@ -143,12 +147,12 @@ export function VoiceSearch({
   };
   const label =
     phase === "listening"
-      ? "Finish voice search"
+      ? t("Finish voice search")
       : phase === "transcribing"
-        ? "Transcribing on your home server"
+        ? t("Transcribing on your home server")
         : phase === "starting"
-          ? "Opening microphone"
-          : "Search by voice";
+          ? t("Opening microphone")
+          : t("Search by voice");
   return (
     <div
       className={`composer-voice is-${phase}`}
@@ -159,17 +163,17 @@ export function VoiceSearch({
           <>
             <span className="composer-voice__message">
               {phase === "listening"
-                ? "Listening…"
+                ? t("Listening…")
                 : phase === "transcribing"
-                  ? "Transcribing…"
-                  : "Opening microphone…"}
+                  ? t("Transcribing…")
+                  : t("Opening microphone…")}
             </span>
             <span className="composer-voice__hint">
               {phase === "listening"
-                ? "Tap mic to finish"
+                ? t("Tap mic to finish")
                 : phase === "transcribing"
-                  ? "On your home server"
-                  : "Allow microphone access"}
+                  ? t("On your home server")
+                  : t("Allow microphone access")}
             </span>
           </>
         )}

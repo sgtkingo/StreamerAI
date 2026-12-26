@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { AdminIcon } from "./AdminUI";
 import { readMarketplacePath } from "./pluginCatalog";
@@ -12,6 +13,7 @@ export function MarketplaceLauncher({
   busy: boolean;
   onSelect: (selection: Selection) => void;
 }) {
+  const t = useTranslation();
   const popup = useRef<{ target: Window; bound: boolean } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const [paste, setPaste] = useState(false);
@@ -79,7 +81,7 @@ export function MarketplaceLauncher({
       <div className="integration-block__actions">
         <button type="button" disabled={busy} onClick={openMarketplace}>
           <AdminIcon name="arrow" />
-          Open public marketplace
+          {t("Open public marketplace")}
         </button>
         <button
           type="button"
@@ -94,7 +96,7 @@ export function MarketplaceLauncher({
           }}
         >
           <AdminIcon name="link" />
-          Open installation link
+          {t("Open installation link")}
         </button>
       </div>
       {paste && (
@@ -117,12 +119,13 @@ export function MarketplaceLauncher({
         >
           {blocked && (
             <span role="status">
-              Your browser blocked the Marketplace window. Allow pop-ups or
-              paste an installation link below.
+              {t(
+                "Your browser blocked the Marketplace window. Allow pop-ups or paste an installation link below.",
+              )}
             </span>
           )}
           <label>
-            Installation link
+            {t("Installation link")}
             <textarea
               ref={input}
               rows={2}
@@ -136,14 +139,15 @@ export function MarketplaceLauncher({
           </label>
           {invalid && (
             <span role="alert" id="marketplace-link-error">
-              Paste the link you copied from the Marketplace. It should start
-              with /admin.
+              {t(
+                "Paste the link you copied from the Marketplace. It should start with /admin.",
+              )}
             </span>
           )}
           <div className="integration-block__actions">
             <button type="submit" disabled={busy}>
               <AdminIcon name="check" />
-              Review link
+              {t("Review link")}
             </button>
           </div>
         </form>

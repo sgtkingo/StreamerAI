@@ -1,3 +1,4 @@
+import { t } from "./i18n.js";
 import {
   ServerConnectionError,
   type ServerAnnouncement,
@@ -60,7 +61,9 @@ export async function resolveChoice(
     }
   }
   throw new ServerConnectionError(
-    "No matching address responded. Search again or enter the server address.",
+    t(
+      "No matching address responded. Search again or enter the server address.",
+    ),
     "unavailable",
   );
 }

@@ -1,3 +1,4 @@
+import { translate, useDocumentTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { reloadPage, watchForUpdate } from "./updateWorker";
 import {
@@ -19,9 +20,12 @@ const status = {
 const updateError = (reason: unknown) =>
   reason instanceof UpdateSaveError
     ? reason.message
-    : "Changes could not be saved or the update could not be applied. Check your settings and try again.";
+    : translate(
+        "Changes could not be saved or the update could not be applied. Check your settings and try again.",
+      );
 
 export function UpdateNotice() {
+  const t = useDocumentTranslation();
   const [registration, setRegistration] = useState<ServiceWorkerRegistration>();
   const [phase, setPhase] = useState<UpdatePhase | null>(null);
   const applying = phase !== null;
@@ -97,7 +101,7 @@ export function UpdateNotice() {
         else {
           // A peer may have received the update prompt first.
           const current = await navigator.serviceWorker.getRegistration();
-          if (!current) throw new Error("Update is unavailable");
+          if (!current) throw new Error(t("Update is unavailable"));
           await activateUpdate(current, signal);
         }
       });
@@ -110,7 +114,7 @@ export function UpdateNotice() {
     <aside
       ref={notice}
       className="deployment-update"
-      aria-label="Application update"
+      aria-label={t("Application update")}
       aria-busy={applying}
     >
       <span role="status">
@@ -119,10 +123,10 @@ export function UpdateNotice() {
           size={20}
         />
         {phase
-          ? status[phase]
+          ? t(status[phase])
           : error
-            ? "Update paused."
-            : "A new version is ready."}
+            ? t("Update paused.")
+            : t("A new version is ready.")}
       </span>
       <button
         type="button"
@@ -131,7 +135,11 @@ export function UpdateNotice() {
           void activate();
         }}
       >
-        {applying ? "Updating…" : error ? "Retry update" : "Update now"}
+        {applying
+          ? t("Updating…")
+          : error
+            ? t("Retry update")
+            : t("Update now")}
       </button>
       {error && <span role="alert">{error}</span>}
     </aside>

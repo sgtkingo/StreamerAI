@@ -1,3 +1,4 @@
+import { LanguagePicker, useLanguage, useTranslation } from "../i18n";
 import { ProfileAvatar } from "./ProfileAvatar";
 import { useEffect, useRef, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
@@ -32,6 +33,8 @@ export function ProfileChooser({
   serverRole,
   onSignOut,
 }: ProfileChooserProps) {
+  const t = useTranslation();
+  const locale = useLanguage();
   const theme = useTheme();
   const disconnectDialog = useRef<HTMLDialogElement>(null);
   const [disconnecting, setDisconnecting] = useState(false);
@@ -60,10 +63,10 @@ export function ProfileChooser({
     lastErrorToastRef.current = error;
     showToast(error, "error", {
       action: retryRef.current
-        ? { label: "Try again", onClick: () => retryRef.current?.() }
+        ? { label: t("Try again"), onClick: () => retryRef.current?.() }
         : undefined,
     });
-  }, [error, showToast]);
+  }, [t, error, showToast]);
 
   useEffect(() => {
     if (createError) {
@@ -84,7 +87,7 @@ export function ProfileChooser({
       setCreateError(
         reason instanceof Error
           ? reason.message
-          : "Profile could not be created.",
+          : t("Profile could not be created."),
       );
     } finally {
       setPending(false);
@@ -105,7 +108,7 @@ export function ProfileChooser({
               )
             }
           >
-            Sign out
+            {t("Sign out")}
           </button>
         )}
         <div className="profile-chooser__header-actions">
@@ -119,9 +122,11 @@ export function ProfileChooser({
             }}
           >
             <AdminIcon name="reports" />
-            Report a bug
+            {t("Report a bug")}
           </button>
+          <LanguagePicker />
           <ThemeSelect
+            locale={locale}
             compact
             selection="primary"
             value={theme.appearance.mode}
@@ -137,13 +142,17 @@ export function ProfileChooser({
         </p>
       )}
       <div className="profile-chooser__content">
-        <p className="eyebrow">Your private cinema</p>
-        <h1>Who's watching?</h1>
+        <p className="eyebrow">{t("Your private cinema")}</p>
+        <h1>{t("Who's watching?")}</h1>
         <p>
-          Choose a profile to keep its discoveries, Library and watch history
-          separate.
+          {t(
+            "Choose a profile to keep its discoveries, Library and watch history separate.",
+          )}
         </p>
-        <div className="profile-chooser__grid" aria-label="Choose a profile">
+        <div
+          className="profile-chooser__grid"
+          aria-label={t("Choose a profile")}
+        >
           {Array.from({ length: 5 }, (_, index) => {
             const profile = profiles[index];
             if (profile)
@@ -161,8 +170,10 @@ export function ProfileChooser({
                     />
                   </span>
                   <span>{profile.name}</span>
-                  {profile.pinEnabled && <small>PIN protected</small>}
-                  {!profile.onboardingComplete && <small>Finish setup</small>}
+                  {profile.pinEnabled && <small>{t("PIN protected")}</small>}
+                  {!profile.onboardingComplete && (
+                    <small>{t("Finish setup")}</small>
+                  )}
                 </button>
               );
             if (onCreate && index === profiles.length)
@@ -179,7 +190,7 @@ export function ProfileChooser({
                   >
                     <AdminIcon name="plus" />
                   </span>
-                  <span>Add profile</span>
+                  <span>{t("Add profile")}</span>
                 </button>
               );
             return (
@@ -189,38 +200,38 @@ export function ProfileChooser({
                 aria-hidden="true"
               >
                 <span className="profile-medallion__portrait">·</span>
-                <span>Available</span>
+                <span>{t("Available")}</span>
               </div>
             );
           })}
         </div>
         <small>
-          {profiles.length} of 5 profiles
+          {profiles.length} {t("of 5 profiles")}
           {accountName ? ` · ${accountName}` : ""}
         </small>
         <div className="profile-chooser__tools">
           <a href="/admin">
             <AdminIcon name="household" />
-            Open household administration
+            {t("Open household administration")}
           </a>
           {chooseServer && (
             <button
               type="button"
               onClick={() =>
                 void chooseServer().catch(() =>
-                  showToast("Could not open server selection.", "error"),
+                  showToast(t("Could not open server selection."), "error"),
                 )
               }
             >
               <AdminIcon name="connection" />
-              Choose home server
+              {t("Choose home server")}
             </button>
           )}
           {!chooseServer &&
             navigator.userAgent.includes("StreamerAI-AndroidChooser/1") && (
               <a href="streamerai://choose-server">
                 <AdminIcon name="connection" />
-                Choose home server
+                {t("Choose home server")}
               </a>
             )}
           {onDisconnect && (
@@ -233,7 +244,7 @@ export function ProfileChooser({
               }}
             >
               <AdminIcon name="disconnect" />
-              Disconnect from server
+              {t("Disconnect from server")}
             </button>
           )}
         </div>
@@ -247,14 +258,20 @@ export function ProfileChooser({
               if (disconnecting) event.preventDefault();
             }}
           >
-            <h2 id="disconnect-title">Disconnect from server?</h2>
+            <h2 id="disconnect-title">{t("Disconnect from server?")}</h2>
             <p id="disconnect-description">
               {serverRole === "owner"
-                ? "To restore administrator access on this device, use your Master PIN in household administration."
+                ? t(
+                    "To restore administrator access on this device, use your Master PIN in household administration.",
+                  )
                 : serverRole === "viewer"
-                  ? "You’ll need to pair this device again to watch."
-                  : "You can reconnect to this local server at any time."}{" "}
-              Your profiles, downloads and other devices won’t be affected.
+                  ? t("You’ll need to pair this device again to watch.")
+                  : t(
+                      "You can reconnect to this local server at any time.",
+                    )}{" "}
+              {t(
+                "Your profiles, downloads and other devices won’t be affected.",
+              )}
             </p>
             {disconnectError && <p role="alert">{disconnectError}</p>}
             <div className="profile-chooser__actions">
@@ -264,7 +281,7 @@ export function ProfileChooser({
                 disabled={disconnecting}
                 onClick={() => disconnectDialog.current?.close()}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 type="button"
@@ -282,20 +299,20 @@ export function ProfileChooser({
                   }
                 }}
               >
-                {disconnecting ? "Disconnecting…" : "Disconnect"}
+                {disconnecting ? t("Disconnecting…") : t("Disconnect")}
               </button>
             </div>
           </dialog>
         )}
         <dialog
           ref={reportDialog}
-          aria-label="Report a bug"
+          aria-label={t("Report a bug")}
           className="profile-report"
         >
           <button
             type="button"
             className="profile-report__close"
-            aria-label="Close report"
+            aria-label={t("Close report")}
             onClick={() => reportDialog.current?.close()}
           >
             <AdminIcon name="close" />
@@ -308,17 +325,17 @@ export function ProfileChooser({
           <form
             className="profile-chooser__form"
             onSubmit={(event) => void create(event)}
-            aria-label="Create profile"
+            aria-label={t("Create profile")}
             role="dialog"
             aria-modal="true"
             onKeyDown={(event) => {
               if (event.key === "Escape") setAdding(false);
             }}
           >
-            <h2>Add a profile</h2>
-            <p>Give this viewer a name, then complete their setup.</p>
+            <h2>{t("Add a profile")}</h2>
+            <p>{t("Give this viewer a name, then complete their setup.")}</p>
             <label className="field">
-              <span>Profile name</span>
+              <span>{t("Profile name")}</span>
               <input
                 autoFocus
                 maxLength={80}
@@ -332,14 +349,14 @@ export function ProfileChooser({
                 type="button"
                 onClick={() => setAdding(false)}
               >
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 className="button button--primary"
                 type="submit"
                 disabled={!name.trim() || pending}
               >
-                {pending ? "Creating…" : "Create profile"}
+                {pending ? t("Creating…") : t("Create profile")}
               </button>
             </div>
           </form>

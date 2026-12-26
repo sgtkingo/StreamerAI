@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   safeErrorMessage,
@@ -12,6 +13,7 @@ import { AdminIcon } from "./AdminUI";
 const GB = 1024 ** 3;
 
 export function StorageSettings({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const [config, setConfig] = useState<DownloadStorageConfig>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -77,7 +79,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
       setPath("");
       setBrowser(null);
       return next;
-    }, "Destination added.");
+    }, t("Destination added."));
   }
 
   if (!config)
@@ -89,11 +91,11 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
           type="button"
           onClick={() => setRefresh(refresh + 1)}
         >
-          Retry
+          {t("Retry")}
         </button>
       </div>
     ) : (
-      <p role="status">Loading storage…</p>
+      <p role="status">{t("Loading storage…")}</p>
     );
   const dirty =
     parallel !== config.maxConcurrent ||
@@ -102,7 +104,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
     <div className="storage-settings">
       <section className="profile-page__section">
         <div className="storage-heading">
-          <h2>Download destinations</h2>
+          <h2>{t("Download destinations")}</h2>
           <button
             type="button"
             className="button button--secondary"
@@ -112,17 +114,17 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
               setRefresh(refresh + 1);
             }}
           >
-            Refresh
+            {t("Refresh")}
           </button>
         </div>
         <p>
-          Downloads go to the default folder unless you choose another one when
-          saving. You can play them as soon as they finish, without scanning the
-          folder.
+          {t(
+            "Downloads go to the default folder unless you choose another one when saving. You can play them as soon as they finish, without scanning the folder.",
+          )}
         </p>
         <div className="local-folder-settings">
           {!config.roots.length && (
-            <p>Add a folder where this server can save downloads.</p>
+            <p>{t("Add a folder where this server can save downloads.")}</p>
           )}
           {config.roots.map((root, index) => (
             <div className="storage-root" key={root.id}>
@@ -130,7 +132,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
                 <strong>
                   <AdminIcon name="storage" /> {root.path}
                 </strong>
-                {index === 0 && <span>Default</span>}
+                {index === 0 && <span>{t("Default")}</span>}
               </div>
               {root.totalBytes !== null &&
                 root.freeBytes !== null &&
@@ -140,25 +142,30 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
                       min={0}
                       max={root.totalBytes}
                       value={root.totalBytes - root.freeBytes}
-                      aria-label={`Used disk space for ${root.path}`}
+                      aria-label={t("Used disk space for {0}", root.path)}
                     />
                     <small>
                       {formatDownloadSize(root.totalBytes - root.freeBytes)}{" "}
-                      used · {formatDownloadSize(root.freeBytes)} free of{" "}
-                      {formatDownloadSize(root.totalBytes)}
+                      {t("used ·")} {formatDownloadSize(root.freeBytes)}{" "}
+                      {t("free of")} {formatDownloadSize(root.totalBytes)}
                     </small>
                   </>
                 )}
               {!root.writable && (
                 <p role="alert">
                   {root.freeBytes === null
-                    ? "We can’t reach this folder. Check that the drive is connected or mounted."
-                    : "This folder is read-only. Choose one the server can write to."}
+                    ? t(
+                        "We can’t reach this folder. Check that the drive is connected or mounted.",
+                      )
+                    : t(
+                        "This folder is read-only. Choose one the server can write to.",
+                      )}
                 </p>
               )}
               <div className="storage-heading">
                 <small>
-                  {root.savedCount} saved · {root.activeCount} active or queued
+                  {root.savedCount} {t("saved ·")} {root.activeCount}{" "}
+                  {t("active or queued")}
                 </small>
                 <div className="local-actions">
                   {index !== 0 && (
@@ -173,25 +180,25 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
                               maxConcurrent: config.maxConcurrent,
                               limitBytes: config.limitBytes,
                             }),
-                          "Default destination updated.",
+                          t("Default destination updated."),
                         )
                       }
                     >
-                      Make default
+                      {t("Make default")}
                     </button>
                   )}
                   <button
                     type="button"
                     disabled={busy || !!(root.savedCount || root.activeCount)}
-                    aria-label={`Remove ${root.path}`}
+                    aria-label={t("Remove {0}", root.path)}
                     onClick={() =>
                       void run(
                         () => api.removeDownloadDestination(root.id),
-                        "Destination removed.",
+                        t("Destination removed."),
                       )
                     }
                   >
-                    Remove
+                    {t("Remove")}
                   </button>
                 </div>
               </div>
@@ -205,7 +212,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
             }}
           >
             <label className="field">
-              Server folder or mounted drive
+              {t("Server folder or mounted drive")}
               <input
                 maxLength={2048}
                 value={path}
@@ -222,7 +229,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
                 aria-expanded={!!browser}
                 onClick={() => (browser ? setBrowser(null) : void browse())}
               >
-                Browse
+                {t("Browse")}
               </button>
             )}
             <button
@@ -230,7 +237,7 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
               className="local-primary"
               disabled={busy || !path.trim()}
             >
-              Add folder
+              {t("Add folder")}
             </button>
           </form>
           {browser && (
@@ -246,22 +253,25 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
             />
           )}
           <p>
-            Movies, TV Shows and Fast Search each get their own subfolder. If
-            you use Docker, enter the path inside the container.
+            {t(
+              "Movies, TV Shows and Fast Search each get their own subfolder. If you use Docker, enter the path inside the container.",
+            )}
           </p>
           <p>
-            Use Downloads to manage files and stop transfers. Before removing a
-            folder here, clear its saved and active downloads.
+            {t(
+              "Use Downloads to manage files and stop transfers. Before removing a folder here, clear its saved and active downloads.",
+            )}
           </p>
         </div>
       </section>
       <section className="profile-page__section">
-        <h2>Download limits</h2>
+        <h2>{t("Download limits")}</h2>
         <p>
-          {formatDownloadSize(config.usedBytes)} saved across all destinations
+          {formatDownloadSize(config.usedBytes)}{" "}
+          {t("saved across all destinations")}
           {config.limitBytes === null
-            ? " · No storage limit"
-            : ` · ${formatDownloadSize(config.limitBytes)} limit`}
+            ? " " + t("· No storage limit")
+            : " " + t("· {0} limit", formatDownloadSize(config.limitBytes))}
         </p>
         <form
           className="storage-limits"
@@ -273,25 +283,25 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
                   maxConcurrent: parallel,
                   limitBytes: limit ? Math.round(Number(limit) * GB) : null,
                 }),
-              "Download limits saved.",
+              t("Download limits saved."),
             );
           }}
         >
           <label className="field">
-            Storage limit (GB)
+            {t("Storage limit (GB)")}
             <input
               type="number"
               step="0.01"
               min="0.01"
               max="8388607"
               value={limit}
-              placeholder="Unlimited"
+              placeholder={t("Unlimited")}
               onChange={(event) => setLimit(event.target.value)}
               disabled={busy}
             />
           </label>
           <label className="field">
-            Simultaneous downloads
+            {t("Simultaneous downloads")}
             <select
               value={parallel}
               onChange={(event) => setParallel(Number(event.target.value))}
@@ -303,13 +313,13 @@ export function StorageSettings({ api }: { api: StreamerApi }) {
             </select>
           </label>
           <button className="button button--primary" disabled={busy || !dirty}>
-            Save limits
+            {t("Save limits")}
           </button>
         </form>
         <p>
-          Leave the limit blank for unlimited storage. Lowering the limit keeps
-          your files. If all download slots are busy, extra downloads wait their
-          turn.
+          {t(
+            "Leave the limit blank for unlimited storage. Lowering the limit keeps your files. If all download slots are busy, extra downloads wait their turn.",
+          )}
         </p>
       </section>
       {error && <p role="alert">{error}</p>}

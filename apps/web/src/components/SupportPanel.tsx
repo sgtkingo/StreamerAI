@@ -1,9 +1,11 @@
-﻿import { BugReportPublishing } from "@streamer-ai/contracts";
+import { useTranslation } from "../i18n";
+import { BugReportPublishing } from "@streamer-ai/contracts";
 import { useEffect, useRef, useState } from "react";
 import { discardUpdateDraft, useUpdateDraft } from "./updateDraft";
 import { useUpdatePending } from "./updateSave";
 
 export function SupportPanel({ scope = "admin" }: { scope?: string }) {
+  const t = useTranslation();
   const [description, setDescription] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [id, setId] = useState("");
@@ -36,7 +38,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       (!["image/png", "image/jpeg", "image/webp"].includes(next.type) ||
         next.size > 10 * 1024 * 1024)
     ) {
-      setError("Choose a PNG, JPEG or WebP up to 10 MiB.");
+      setError(t("Choose a PNG, JPEG or WebP up to 10 MiB."));
       return;
     }
     setError("");
@@ -70,7 +72,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
             const reader = new FileReader();
             reader.onload = () => resolve(String(reader.result));
             reader.onerror = () =>
-              reject(Error("Could not read the screenshot."));
+              reject(Error(t("Could not read the screenshot.")));
             reader.readAsDataURL(file);
           })
         : undefined;
@@ -94,8 +96,10 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       if (!res.ok)
         throw Error(
           res.status === 429
-            ? "Too many reports. Try again in a minute."
-            : "We couldn’t send your report. Check the description and attachment, then try again.",
+            ? t("Too many reports. Try again in a minute.")
+            : t(
+                "We couldn’t send your report. Check the description and attachment, then try again.",
+              ),
         );
       setDescription("");
       setFile(null);
@@ -104,52 +108,54 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       await discardUpdateDraft(key);
       const result = await res.json?.().catch(() => null);
       if (result?.published === true) {
-        setNotice("Report saved and published to GitHub.");
+        setNotice(t("Report saved and published to GitHub."));
       } else if (result?.published === false) {
-        const saved = "Report saved in household administration.";
+        const saved = t("Report saved in household administration.");
         const awaitingPublication =
           publishing?.destination === "cloud" ||
           publishing?.destination === "custom";
         setNotice(
           awaitingPublication
-            ? saved + " GitHub publication is pending."
+            ? saved + (" " + t("GitHub publication is pending."))
             : saved,
         );
       } else {
-        setNotice("Report received.");
+        setNotice(t("Report received."));
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Report could not be sent.");
+      setError(e instanceof Error ? e.message : t("Report could not be sent."));
     } finally {
       setBusy(false);
     }
   }
   return (
     <section id="settings-support" className="profile-page__section">
-      <h2>Report a bug</h2>
+      <h2>{t("Report a bug")}</h2>
       {(publishing?.destination === "cloud-sign-in" || !publishing) && (
         <p>
-          You can save a report on this server now. To share it with the
-          StreamerAI project on GitHub, the household owner first needs to sign
-          in to StreamerAI Cloud and connect this server.
+          {t(
+            "You can save a report on this server now. To share it with the StreamerAI project on GitHub, the household owner first needs to sign in to StreamerAI Cloud and connect this server.",
+          )}
           {publishing?.canConnectCloud && (
             <>
               {" "}
-              <a href="/admin?tab=cloud">Connect StreamerAI Cloud</a>
+              <a href="/admin?tab=cloud">{t("Connect StreamerAI Cloud")}</a>
             </>
           )}
         </p>
       )}
       {publishing?.destination === "cloud" && (
         <p>
-          Your household is connected to StreamerAI Cloud, so you can share
-          reports with the StreamerAI project on GitHub.
+          {t(
+            "Your household is connected to StreamerAI Cloud, so you can share reports with the StreamerAI project on GitHub.",
+          )}
         </p>
       )}
       {publishing?.destination === "local" && (
         <p>
-          This server saves your reports locally. Your household administrator
-          can set up GitHub publishing.
+          {t(
+            "This server saves your reports locally. Your household administrator can set up GitHub publishing.",
+          )}
         </p>
       )}
       <form
@@ -166,7 +172,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
       >
         <fieldset disabled={busy}>
           <label className="field">
-            What happened?
+            {t("What happened?")}
             <textarea
               required
               maxLength={10000}
@@ -180,7 +186,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
             />
           </label>
           <label className="field">
-            Screenshot (optional, PNG, JPEG or WebP up to 10 MiB)
+            {t("Screenshot (optional, PNG, JPEG or WebP up to 10 MiB)")}
             <input
               ref={inputRef}
               type="file"
@@ -189,7 +195,7 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
             />
           </label>
           <small>
-            Copy a screenshot, then paste it here with Ctrl+V or ⌘V.
+            {t("Copy a screenshot, then paste it here with Ctrl+V or ⌘V.")}
           </small>
           {file && (
             <div className="report-attachment">
@@ -201,24 +207,24 @@ export function SupportPanel({ scope = "admin" }: { scope?: string }) {
                 className="text-button"
                 onClick={() => attach(null)}
               >
-                Remove screenshot
+                {t("Remove screenshot")}
               </button>
             </div>
           )}
           <p>
-            We attach recent diagnostic events and save your report on this
-            server. Your description and diagnostics may become public on
-            GitHub. Screenshots stay on your server.
+            {t(
+              "We attach recent diagnostic events and save your report on this server. Your description and diagnostics may become public on GitHub. Screenshots stay on your server.",
+            )}
           </p>
           <button
             className="button button--primary"
             disabled={!description.trim()}
           >
-            {busy ? "Sending…" : "Send report"}
+            {busy ? t("Sending…") : t("Send report")}
           </button>
         </fieldset>
       </form>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
       <p role="status">{notice}</p>
     </section>
   );

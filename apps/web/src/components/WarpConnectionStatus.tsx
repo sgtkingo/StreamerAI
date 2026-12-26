@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { WarpHealth } from "../api/client";
 import { AdminIcon, AdminStatus } from "./AdminUI";
@@ -82,18 +83,23 @@ async function checkBrowserRoute(signal: AbortSignal): Promise<State> {
   return result[1] === "off" ? "notDetected" : "detected";
 }
 
-function serverStatus(health?: WarpHealth | null) {
+function serverStatus(t: Translate, health?: WarpHealth | null) {
   if (health === undefined) return null;
-  if (!health) return <AdminStatus>Server check unavailable</AdminStatus>;
+  if (!health)
+    return <AdminStatus>{t("Server check unavailable")}</AdminStatus>;
   if (health.connectors && !health.ready)
-    return <AdminStatus tone="warning">Local connectors offline</AdminStatus>;
+    return (
+      <AdminStatus tone="warning">{t("Local connectors offline")}</AdminStatus>
+    );
   if (health.ready < health.connectors)
-    return <AdminStatus tone="warning">Some connectors offline</AdminStatus>;
+    return (
+      <AdminStatus tone="warning">{t("Some connectors offline")}</AdminStatus>
+    );
   if (health.ready && health.gatewayVerified)
-    return <AdminStatus tone="success">Local checks passed</AdminStatus>;
+    return <AdminStatus tone="success">{t("Local checks passed")}</AdminStatus>;
   if (health.ready)
-    return <AdminStatus tone="warning">Gateway unverified</AdminStatus>;
-  return <AdminStatus>Tunnel unverified</AdminStatus>;
+    return <AdminStatus tone="warning">{t("Gateway unverified")}</AdminStatus>;
+  return <AdminStatus>{t("Tunnel unverified")}</AdminStatus>;
 }
 
 export function WarpConnectionStatus({
@@ -103,6 +109,7 @@ export function WarpConnectionStatus({
   addressStatus: string;
   health?: WarpHealth | null;
 }) {
+  const t = useTranslation();
   const readClient = (
     window as Window & {
       streamerDesktop?: { warpStatus?: () => Promise<ClientState> };
@@ -158,7 +165,7 @@ export function WarpConnectionStatus({
   }, [readClient, attempt]);
 
   const result = states[state] ?? states.unknown;
-  const badge = serverStatus(health);
+  const badge = serverStatus(t, health);
   return (
     <>
       <header className="cloudflare-tunnel__header">
@@ -166,8 +173,8 @@ export function WarpConnectionStatus({
           <AdminIcon name="cloud" />
         </span>
         <div>
-          <h2 id="cloudflare-tunnel-title">Cloudflare One (WARP)</h2>
-          <p>Private access to your home server</p>
+          <h2 id="cloudflare-tunnel-title">{t("Cloudflare One (WARP)")}</h2>
+          <p>{t("Private access to your home server")}</p>
         </div>
         {badge && (
           <span role="status" className="warp-status">
@@ -179,7 +186,7 @@ export function WarpConnectionStatus({
         <div>
           <AdminIcon name="connection" />
           <div>
-            <strong>Server tunnel</strong>
+            <strong>{t("Server tunnel")}</strong>
             <p>
               {addressStatus}.{" "}
               {health && (
@@ -188,14 +195,16 @@ export function WarpConnectionStatus({
                     ? health.ready +
                       " of " +
                       health.connectors +
-                      " local cloudflared connectors ready."
-                    : "No local cloudflared status available."}{" "}
+                      (" " + t("local cloudflared connectors ready."))
+                    : t("No local cloudflared status available.")}{" "}
                   {health.gatewayVerified
-                    ? "The local HTTPS gateway reached this server."
-                    : "Could not verify this server through a local HTTPS gateway."}{" "}
+                    ? t("The local HTTPS gateway reached this server.")
+                    : t(
+                        "Could not verify this server through a local HTTPS gateway.",
+                      )}{" "}
                 </>
               )}
-              Check remote access from an enrolled device.
+              {t("Check remote access from an enrolled device.")}
             </p>
           </div>
           <a
@@ -204,19 +213,19 @@ export function WarpConnectionStatus({
             target="_blank"
             rel="noreferrer"
           >
-            Open Cloudflare <AdminIcon name="arrow" />
+            {t("Open Cloudflare")} <AdminIcon name="arrow" />
           </a>
         </div>
         <div>
           <AdminIcon name="devices" />
           <div>
             <div className="warp-checks__heading">
-              <strong>This device</strong>
+              <strong>{t("This device")}</strong>
               <span role="status">
-                <AdminStatus tone={result.tone}>{result.label}</AdminStatus>
+                <AdminStatus tone={result.tone}>{t(result.label)}</AdminStatus>
               </span>
             </div>
-            <p>{result.hint}</p>
+            <p>{t(result.hint)}</p>
           </div>
           <button
             type="button"
@@ -229,10 +238,10 @@ export function WarpConnectionStatus({
           >
             <AdminIcon name="updates" />
             {checking
-              ? "Checking…"
+              ? t("Checking…")
               : state === "unchecked"
-                ? "Check WARP"
-                : "Refresh status"}
+                ? t("Check WARP")
+                : t("Refresh status")}
           </button>
         </div>
       </div>

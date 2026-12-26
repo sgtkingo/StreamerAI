@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import type { SubtitleWindow } from "@streamer-ai/contracts";
 import type { SubtitleCue } from "./webvtt";
 
@@ -18,7 +19,7 @@ export function parseSubtitleWindow(
   requestedStartMs: number,
 ): SubtitleWindow {
   if (!value || typeof value !== "object")
-    throw new Error("Invalid subtitle window.");
+    throw new Error(translate("Invalid subtitle window."));
   const window = value as Partial<SubtitleWindow>;
   if (
     typeof window.trackId !== "string" ||
@@ -29,7 +30,7 @@ export function parseSubtitleWindow(
     window.endMs > requestedStartMs + SUBTITLE_WINDOW_MS ||
     !Array.isArray(window.cues)
   ) {
-    throw new Error("Invalid subtitle window.");
+    throw new Error(translate("Invalid subtitle window."));
   }
   const endMs = window.endMs;
   const cues = window.cues
@@ -43,7 +44,7 @@ export function parseSubtitleWindow(
         typeof cue.text !== "string" ||
         (cue.settings !== undefined && typeof cue.settings !== "string")
       ) {
-        throw new Error("Invalid subtitle cue.");
+        throw new Error(translate("Invalid subtitle cue."));
       }
       return cue;
     })

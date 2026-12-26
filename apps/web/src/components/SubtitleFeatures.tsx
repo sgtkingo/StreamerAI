@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import {
   MAX_SUBTITLE_DICTIONARY_BYTES,
@@ -27,6 +28,7 @@ function Feature({
   onChange: (checked: boolean) => void;
   children?: ReactNode;
 }) {
+  const t = useTranslation();
   const id = useId();
   return (
     <div className="subtitle-feature">
@@ -43,7 +45,7 @@ function Feature({
           />
           <strong>{title}</strong>
         </label>
-        <AdminHelp label={"About " + title}>{help}</AdminHelp>
+        <AdminHelp label={t("About") + " " + title}>{help}</AdminHelp>
       </div>
       <div className="subtitle-feature__body">
         <label id={id + "-description"} htmlFor={id}>
@@ -70,6 +72,7 @@ function DictionaryUpload({
   change: Change;
   setReading: (value: boolean) => void;
 }) {
+  const t = useTranslation();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState("");
   const dictionary = draft.dictionary;
@@ -80,7 +83,7 @@ function DictionaryUpload({
       !/\.csv$/i.test(file.name) ||
       file.size > MAX_SUBTITLE_DICTIONARY_BYTES
     ) {
-      setError("Choose a UTF-8 CSV file up to 64 KB.");
+      setError(t("Choose a UTF-8 CSV file up to 64 KB."));
       return;
     }
     const reader = new FileReader();
@@ -88,7 +91,7 @@ function DictionaryUpload({
     reader.onloadend = () => {
       setReading(false);
       if (typeof reader.result !== "string" || reader.error) {
-        setError("Couldn’t read this file. Try another CSV.");
+        setError(t("Couldn’t read this file. Try another CSV."));
         return;
       }
       try {
@@ -98,7 +101,7 @@ function DictionaryUpload({
         setError(
           reason instanceof Error
             ? reason.message
-            : "Check your CSV and try again.",
+            : t("Check your CSV and try again."),
         );
       }
     };
@@ -111,7 +114,7 @@ function DictionaryUpload({
         ref={input}
         type="file"
         accept=".csv,text/csv"
-        aria-label="Dictionary CSV file"
+        aria-label={t("Dictionary CSV file")}
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
@@ -124,14 +127,14 @@ function DictionaryUpload({
           type="button"
           onClick={() => input.current?.click()}
         >
-          {dictionary ? "Replace CSV" : "Upload CSV"}
+          {dictionary ? t("Replace CSV") : t("Upload CSV")}
         </button>
         <a
           href={csvLink(SUBTITLE_DICTIONARY_TEMPLATE)}
           download="subtitle-dictionary-example.csv"
         >
           <AdminIcon name="download" />
-          Example CSV
+          {t("Example CSV")}
         </a>
         {dictionary && (
           <>
@@ -140,7 +143,7 @@ function DictionaryUpload({
               download="subtitle-dictionary.csv"
             >
               <AdminIcon name="download" />
-              Download CSV
+              {t("Download CSV")}
             </a>
             <button
               type="button"
@@ -150,7 +153,7 @@ function DictionaryUpload({
                 change({ dictionary: null, customDictionary: false });
               }}
             >
-              Remove
+              {t("Remove")}
             </button>
           </>
         )}
@@ -159,15 +162,17 @@ function DictionaryUpload({
       {dictionary && (
         <details>
           <summary>
-            {dictionary.length} {dictionary.length === 1 ? "term" : "terms"} ·
-            Preview
+            {dictionary.length} {t.unit(dictionary.length, "term")}{" "}
+            {t("· Preview")}
           </summary>
           <div className="subtitle-dictionary__preview">
             {dictionary.map((row) => (
               <div key={[row.from, row.to, row.tmdbId, row.source].join("/")}>
                 <small>
                   {row.from} → {row.to}
-                  {row.tmdbId ? " · TMDB " + row.tmdbId : " · All titles"}
+                  {row.tmdbId
+                    ? " · TMDB " + row.tmdbId
+                    : " " + t("· All titles")}
                 </small>
                 <span lang={row.from}>{row.source}</span>{" "}
                 <span aria-hidden="true">→</span>{" "}
@@ -179,7 +184,7 @@ function DictionaryUpload({
       )}
       {dictionary === null && (
         <small role="status">
-          Saving will remove your dictionary. Choose Discard to keep it.
+          {t("Saving will remove your dictionary. Choose Discard to keep it.")}
         </small>
       )}
     </div>
@@ -201,30 +206,41 @@ export function SubtitleFeatures({
   busy: boolean;
   setReading: (value: boolean) => void;
 }) {
+  const t = useTranslation();
   return (
     <fieldset disabled={busy}>
-      <legend>Features and dictionaries</legend>
+      <legend>{t("Features and dictionaries")}</legend>
       <div className="subtitle-features">
         <Feature
-          title="Use title context"
-          description="Help the translator understand what you’re watching."
-          help="Share the title, year, synopsis and episode with the translator when available. It remembers names during playback."
+          title={t("Use title context")}
+          description={t(
+            "Help the translator understand what you’re watching.",
+          )}
+          help={t(
+            "Share the title, year, synopsis and episode with the translator when available. It remembers names during playback.",
+          )}
           checked={useContext}
           onChange={(titleContext) => change({ titleContext })}
         />
         <Feature
-          title="Look up names on Wikipedia"
-          description="Check how names are translated in other languages."
-          help="Requires title context and Wikipedia in Harness. Only the title, year and language codes go to Wikipedia. Your dialogue stays out of the lookup."
+          title={t("Look up names on Wikipedia")}
+          description={t("Check how names are translated in other languages.")}
+          help={t(
+            "Requires title context and Wikipedia in Harness. Only the title, year and language codes go to Wikipedia. Your dialogue stays out of the lookup.",
+          )}
           disabled={!useContext}
           checked={useContext && !!draft.wikipedia}
           onChange={(wikipedia) => change({ wikipedia })}
         />
         {api.getMovieGlossary && (
           <Feature
-            title="Offline movie glossary"
-            description="Use familiar names for characters, places and objects when a glossary is available."
-            help="Requires title context. StreamerAI automatically matches the subtitle language, translation language, movie or series ID and release year. Browse the included glossaries below. They update with the app."
+            title={t("Offline movie glossary")}
+            description={t(
+              "Use familiar names for characters, places and objects when a glossary is available.",
+            )}
+            help={t(
+              "Requires title context. StreamerAI automatically matches the subtitle language, translation language, movie or series ID and release year. Browse the included glossaries below. They update with the app.",
+            )}
             disabled={!useContext}
             checked={useContext && (draft.movieGlossary ?? true)}
             onChange={(movieGlossary) => change({ movieGlossary })}
@@ -233,9 +249,13 @@ export function SubtitleFeatures({
           </Feature>
         )}
         <Feature
-          title="My dictionary"
-          description="Give your translations priority for all titles or a specific movie."
-          help="Upload one UTF-8 CSV with up to 500 terms (64 KB). Leave tmdb_id empty for all titles. Your translator receives only matching terms. Replacing the file takes effect when you save."
+          title={t("My dictionary")}
+          description={t(
+            "Give your translations priority for all titles or a specific movie.",
+          )}
+          help={t(
+            "Upload one UTF-8 CSV with up to 500 terms (64 KB). Leave tmdb_id empty for all titles. Your translator receives only matching terms. Replacing the file takes effect when you save.",
+          )}
           checked={!!draft.dictionary && !!draft.customDictionary}
           disabled={!draft.dictionary}
           onChange={(customDictionary) => change({ customDictionary })}

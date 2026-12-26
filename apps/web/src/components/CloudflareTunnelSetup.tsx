@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import {
   safeErrorMessage,
@@ -18,17 +19,18 @@ function ConnectionValue({
   value: string;
   action: string;
 }) {
+  const t = useTranslation();
   const inputRef = useRef<HTMLInputElement>(null);
   const [message, setMessage] = useState("");
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(value);
-      setMessage("Copied.");
+      setMessage(t("Copied."));
     } catch {
       inputRef.current?.focus();
       inputRef.current?.select();
-      setMessage("Copy the selected value manually.");
+      setMessage(t("Copy the selected value manually."));
     }
   }
 
@@ -64,6 +66,7 @@ export function CloudflareTunnelSetup({
   api: StreamerApi;
   onChanged?(): void;
 }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<CloudflareTunnelStatus | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -140,15 +143,19 @@ export function CloudflareTunnelSetup({
       if (detected) {
         setTeam(detected);
         setRouteMessage(
-          "Check the team name we found on this device. Choose Save team to share it.",
+          t(
+            "Check the team name we found on this device. Choose Save team to share it.",
+          ),
         );
       } else {
         setRouteMessage(
-          "No team shared. Check your Cloudflare One registration or enter the name manually.",
+          t(
+            "No team shared. Check your Cloudflare One registration or enter the name manually.",
+          ),
         );
       }
     } catch {
-      setRouteError("Could not read the team from Cloudflare One.");
+      setRouteError(t("Could not read the team from Cloudflare One."));
     } finally {
       setBusy(false);
     }
@@ -159,15 +166,15 @@ export function CloudflareTunnelSetup({
   const address = status?.advertisedOrigin;
   const statusLabel = !status
     ? error
-      ? "Status unavailable"
-      : "Loading settings"
+      ? t("Status unavailable")
+      : t("Loading settings")
     : !status.available
-      ? "Pairing required"
+      ? t("Pairing required")
       : !status.canManage
-        ? "Local setup required"
+        ? t("Local setup required")
         : address
-          ? "HTTPS address set"
-          : "HTTPS address not set";
+          ? t("HTTPS address set")
+          : t("HTTPS address not set");
 
   async function changeWarp(requiresWarp: boolean, warpTeam?: string | null) {
     if (busy || !api.setWarpInvites) return;
@@ -183,7 +190,9 @@ export function CloudflareTunnelSetup({
       setTeam(warpTeam === null ? "" : undefined);
       onChanged?.();
       setRouteMessage(
-        "Saved. Show a new QR code and server code to share this connection.",
+        t(
+          "Saved. Show a new QR code and server code to share this connection.",
+        ),
       );
     } catch (reason) {
       setRouteError(safeErrorMessage(reason));
@@ -204,16 +213,19 @@ export function CloudflareTunnelSetup({
           <div className="warp-invites">
             <label className="connection-row">
               <span>
-                <strong>Use WARP for auto-connect</strong>
+                <strong>{t("Use WARP for auto-connect")}</strong>
                 <span id="warp-invites-hint">
                   {address ? (
                     <>
-                      Share <b>{address}</b> via QR and server code. Clients
-                      will be prompted to connect Cloudflare One. Changing this
-                      stops the current invitation.
+                      {t("Share")} <b>{address}</b>{" "}
+                      {t(
+                        "via QR and server code. Clients will be prompted to connect Cloudflare One. Changing this stops the current invitation.",
+                      )}
                     </>
                   ) : (
-                    "Configure the private HTTPS address below to use WARP for pairing."
+                    t(
+                      "Configure the private HTTPS address below to use WARP for pairing.",
+                    )
                   )}
                 </span>
               </span>
@@ -221,7 +233,7 @@ export function CloudflareTunnelSetup({
                 className="connection-switch"
                 type="checkbox"
                 role="switch"
-                aria-label="Use WARP for auto-connect"
+                aria-label={t("Use WARP for auto-connect")}
                 aria-describedby="warp-invites-hint"
                 checked={status.requiresWarp}
                 disabled={busy || (!address && !status.requiresWarp)}
@@ -240,7 +252,7 @@ export function CloudflareTunnelSetup({
                 }}
               >
                 <label className="field">
-                  <span>Team name for invitations (optional)</span>
+                  <span>{t("Team name for invitations (optional)")}</span>
                   <input
                     value={team}
                     disabled={busy}
@@ -264,7 +276,7 @@ export function CloudflareTunnelSetup({
                     busy || !validTeam || team === (status.warpTeam ?? "")
                   }
                 >
-                  Save team
+                  {t("Save team")}
                 </button>
                 <span
                   id="warp-team-hint"
@@ -272,9 +284,15 @@ export function CloudflareTunnelSetup({
                 >
                   {validTeam
                     ? suggestion && draft === undefined
-                      ? "We found this team name in Cloudflare One on the server. Choose Save team to include it in new invitations. Anyone with a QR code or server code can see it. Saving ends the current invitation."
-                      : "Enter your Cloudflare Zero Trust team name to fill it in at sign-in, or leave it blank for manual setup. Anyone with a QR code or server code can see the name. Saving ends the current invitation."
-                    : "Enter only the short team name (1–63 letters, digits or internal hyphens)."}
+                      ? t(
+                          "We found this team name in Cloudflare One on the server. Choose Save team to include it in new invitations. Anyone with a QR code or server code can see it. Saving ends the current invitation.",
+                        )
+                      : t(
+                          "Enter your Cloudflare Zero Trust team name to fill it in at sign-in, or leave it blank for manual setup. Anyone with a QR code or server code can see the name. Saving ends the current invitation.",
+                        )
+                    : t(
+                        "Enter only the short team name (1–63 letters, digits or internal hyphens).",
+                      )}
                 </span>
                 {importTeam && !status.warpTeam && !team && (
                   <button
@@ -283,7 +301,7 @@ export function CloudflareTunnelSetup({
                     disabled={busy}
                     onClick={() => void importDeviceTeam()}
                   >
-                    Use team from this device
+                    {t("Use team from this device")}
                   </button>
                 )}
               </form>
@@ -298,10 +316,12 @@ export function CloudflareTunnelSetup({
           className="cloudflare-tunnel__panel cloudflare-tunnel__settings"
           aria-labelledby="cloudflare-settings-title"
         >
-          <h3 id="cloudflare-settings-title">Connect a device</h3>
+          <h3 id="cloudflare-settings-title">{t("Connect a device")}</h3>
 
           {!status && !error && (
-            <p className="cloudflare-tunnel__muted">Loading configuration…</p>
+            <p className="cloudflare-tunnel__muted">
+              {t("Loading configuration…")}
+            </p>
           )}
           {!status && error && (
             <button
@@ -312,19 +332,21 @@ export function CloudflareTunnelSetup({
                 setLoadAttempt((attempt) => attempt + 1);
               }}
             >
-              Retry loading settings
+              {t("Retry loading settings")}
             </button>
           )}
           {status?.available === false && (
             <AdminNote tone="warning">
-              Enable paired device access in StreamerAI to configure this
-              service.
+              {t(
+                "Enable paired device access in StreamerAI to configure this service.",
+              )}
             </AdminNote>
           )}
           {status?.available && !status.canManage && (
             <AdminNote>
-              Manage this service from the local server address as the paired
-              household owner.
+              {t(
+                "Manage this service from the local server address as the paired household owner.",
+              )}
             </AdminNote>
           )}
 
@@ -332,49 +354,54 @@ export function CloudflareTunnelSetup({
             (address ? (
               <>
                 <p>
-                  Before sharing, connect through WARP and check that this
-                  address points to your private IP.
+                  {t(
+                    "Before sharing, connect through WARP and check that this address points to your private IP.",
+                  )}
                 </p>
                 <ConnectionValue
-                  label="Advertised HTTPS address"
+                  label={t("Advertised HTTPS address")}
                   value={address}
-                  action="Copy address"
+                  action={t("Copy address")}
                   key={address}
                 />
                 {status.advertisedConnectionLink && (
                   <ConnectionValue
-                    label="StreamerAI connection link"
+                    label={t("StreamerAI connection link")}
                     value={status.advertisedConnectionLink}
-                    action="Copy link"
+                    action={t("Copy link")}
                     key={status.advertisedConnectionLink}
                   />
                 )}
                 <p>
-                  The link identifies your server. You’ll still need to approve
-                  each new device.
+                  {t(
+                    "The link identifies your server. You’ll still need to approve each new device.",
+                  )}
                 </p>
               </>
             ) : (
               <>
                 <p>
-                  Set the address in the server configuration. Replace this
-                  example with your private HTTPS address and port.
+                  {t(
+                    "Set the address in the server configuration. Replace this example with your private HTTPS address and port.",
+                  )}
                 </p>
                 <ConnectionValue
-                  label="Example server setting"
+                  label={t("Example server setting")}
                   value="STREAMERAI_ADVERTISE_URL=https://cinema.example.com:8445"
-                  action="Copy setting"
+                  action={t("Copy setting")}
                 />
                 <p>
-                  Keep <code>STREAMERAI_WEB_ORIGIN</code> on HTTPS. Restart the
-                  server after changing the settings, then reload this page to
-                  get your connection link.
+                  {t("Keep")} <code>STREAMERAI_WEB_ORIGIN</code>{" "}
+                  {t(
+                    "on HTTPS. Restart the server after changing the settings, then reload this page to get your connection link.",
+                  )}
                 </p>
               </>
             ))}
           <p className="cloudflare-tunnel__muted">
-            Manage routes and DNS in Cloudflare. Even when WARP is connected,
-            you’ll need to check that you can open this private address.
+            {t(
+              "Manage routes and DNS in Cloudflare. Even when WARP is connected, you’ll need to check that you can open this private address.",
+            )}
           </p>
           {error && (
             <p className="cloudflare-tunnel__error" role="alert">

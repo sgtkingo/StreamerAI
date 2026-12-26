@@ -1,3 +1,4 @@
+import { useTranslation, LanguagePicker, LanguageProvider } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
 import {
@@ -99,6 +100,15 @@ function sectionLabel(item: AdminSection) {
 }
 
 export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
+  return (
+    <LanguageProvider bindDocument>
+      <AdminScreen api={api} />
+    </LanguageProvider>
+  );
+}
+
+function AdminScreen({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const setupSession = useRef<Promise<unknown> | null>(null);
   const [installation, setInstallation] = useState<InstallationStatus | null>(
     null,
@@ -212,16 +222,17 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
     return (
       <main className="startup-status">
         <Brand />
-        <p role="status">Opening household administration…</p>
+        <p role="status">{t("Opening household administration…")}</p>
       </main>
     );
   if (error)
     return (
       <main className="installation-screen admin-state">
-        <h1>Your household, fully under your control</h1>
+        <LanguagePicker />
+        <h1>{t("Your household, fully under your control")}</h1>
         <p role="alert">{error}</p>
         <button className="button button--primary" onClick={reload}>
-          Try again
+          {t("Try again")}
         </button>
       </main>
     );
@@ -230,20 +241,25 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   if (recovering && installation.cloudLinked === false)
     return (
       <main className="installation-screen admin-state">
-        <h1>Master PIN recovery</h1>
+        <LanguagePicker />
+        <h1>{t("Master PIN recovery")}</h1>
         <p>
-          This household isn’t connected to a cloud account. You’ll need the
-          current Master PIN to change it.
+          {t(
+            "This household isn’t connected to a cloud account. You’ll need the current Master PIN to change it.",
+          )}
         </p>
-        <a href="/admin">Back to administration</a>
+        <a href="/admin">{t("Back to administration")}</a>
       </main>
     );
   if (recovering && installation.cloudRecoveryAuthorized)
     return (
       <main className="installation-screen admin-state">
+        <LanguagePicker />
         <MasterPinSetup
-          title="Reset your household Master PIN"
-          description="We’ve confirmed you own this household. Choose a new Master PIN for this server. You’ll still need the original PIN to open older backups."
+          title={t("Reset your household Master PIN")}
+          description={t(
+            "We’ve confirmed you own this household. Choose a new Master PIN for this server. You’ll still need the original PIN to open older backups.",
+          )}
           onSave={async (pin) => {
             await api.resetMasterPin!(pin, pin);
             window.location.assign("/admin");
@@ -279,8 +295,9 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   if (!auth)
     return (
       <main className="installation-screen admin-state">
-        <p>Household status is unavailable.</p>
-        <button onClick={reload}>Try again</button>
+        <LanguagePicker />
+        <p>{t("Household status is unavailable.")}</p>
+        <button onClick={reload}>{t("Try again")}</button>
       </main>
     );
   if (auth.householdSelectionRequired)
@@ -306,22 +323,25 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   if (importing || auth.householdRestoreRequired)
     return (
       <main className="account-login">
+        <LanguagePicker />
         <Brand />
         <section
           className="account-login__card household-import"
           aria-labelledby="household-import-title"
         >
-          <p className="eyebrow">Your cinema, together</p>
+          <p className="eyebrow">{t("Your cinema, together")}</p>
           <h1 id="household-import-title">
             {auth.householdRestoreRequired
-              ? "Restore your cloud household"
-              : "Import your household"}
+              ? t("Restore your cloud household")
+              : t("Import your household")}
           </h1>
           <p>
             {auth.householdRestoreRequired
-              ? "Enter the Master PIN that protects your cloud backup."
-              : "Choose your encrypted household file and enter the Master PIN that protected it."}{" "}
-            All profiles are restored together.
+              ? t("Enter the Master PIN that protects your cloud backup.")
+              : t(
+                  "Choose your encrypted household file and enter the Master PIN that protected it.",
+                )}{" "}
+            {t("All profiles are restored together.")}
           </p>
           <EncryptedRecovery
             restoreOnly
@@ -338,7 +358,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               type="button"
               onClick={() => setImporting(false)}
             >
-              Create a new household instead
+              {t("Create a new household instead")}
             </button>
           )}
         </section>
@@ -347,6 +367,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
   if (auth.masterPinSetupRequired && api.setupMasterPin)
     return (
       <main className="installation-screen">
+        <LanguagePicker />
         <MasterPinSetup
           onSave={async (pin) => {
             await api.setupMasterPin!(pin, pin);
@@ -365,7 +386,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
     );
   const first = profiles[0];
   const householdName =
-    installation.householdName ?? auth.account?.name ?? "Your household";
+    installation.householdName ?? auth.account?.name ?? t("Your household");
   if (installation.adminOnboardingPending)
     return (
       <AdminOnboarding
@@ -400,13 +421,14 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
       <header className="admin-header">
         <Brand />
         <span className="admin-header__context">
-          <span>Household administration</span>
+          <span>{t("Household administration")}</span>
           <strong>
             {installation.householdName ??
               auth.account?.name ??
-              "Your household"}
+              t("Your household")}
           </strong>
         </span>
+        <LanguagePicker />
         <button
           className="admin-header__report"
           type="button"
@@ -433,28 +455,28 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
             <path d="M8 8V6a4 4 0 0 1 8 0v2M12 8v13M5 11H3m18 0h-2M5 16H3m18 0h-2M6 7 4 5m14 2 2-2" />
             <rect x="5" y="8" width="14" height="13" rx="6" />
           </svg>
-          Report a bug
+          {t("Report a bug")}
         </button>
         <a className="admin-header__player" href="/">
-          Open player <AdminIcon name="arrow" />
+          {t("Open player")} <AdminIcon name="arrow" />
         </a>
       </header>
       <div className="admin-layout">
-        <nav className="admin-nav" aria-label="Household administration">
+        <nav className="admin-nav" aria-label={t("Household administration")}>
           <label className="admin-nav__mobile">
             <AdminIcon name={section} />
             <select
-              aria-label="Administration section"
+              aria-label={t("Administration section")}
               value={section}
               onChange={(event) =>
                 selectSection(event.currentTarget.value as AdminSection)
               }
             >
               {navGroups.map((group) => (
-                <optgroup key={group.label} label={group.label}>
+                <optgroup key={group.label} label={t(group.label)}>
                   {group.items.map((item) => (
                     <option key={item} value={item}>
-                      {sectionLabel(item)}
+                      {t(sectionLabel(item))}
                     </option>
                   ))}
                 </optgroup>
@@ -463,7 +485,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
           </label>
           {navGroups.map((group) => (
             <div className="admin-nav__group" key={group.label}>
-              <p>{group.label}</p>
+              <p>{t(group.label)}</p>
               {group.items.map((item) => (
                 <button
                   key={item}
@@ -472,7 +494,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                   onClick={() => selectSection(item)}
                 >
                   <AdminIcon name={item} />
-                  <span>{sectionLabel(item)}</span>
+                  <span>{t(sectionLabel(item))}</span>
                 </button>
               ))}
             </div>
@@ -482,10 +504,10 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               tone={installation.householdReady ? "success" : "warning"}
             >
               {installation.householdReady
-                ? "Household ready"
-                : "Setup pending"}
+                ? t("Household ready")
+                : t("Setup pending")}
             </AdminStatus>
-            <span>Managed on this server</span>
+            <span>{t("Managed on this server")}</span>
           </div>
         </nav>
         <main className="admin-content" data-admin-section={section}>
@@ -505,17 +527,18 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                     name={section === "connection" ? "devices" : "pair"}
                   />
                   {section === "connection"
-                    ? "Manage devices"
-                    : "Pair a device"}
+                    ? t("Manage devices")
+                    : t("Pair a device")}
                 </button>
               )}
             <p className="eyebrow">
-              Administration <span aria-hidden="true">/</span> {section}
+              {t("Administration")} <span aria-hidden="true">/</span>{" "}
+              {t(sectionLabel(section))}
             </p>
             <h1>
-              <AdminIcon name={section} /> {sectionLabel(section)}
+              <AdminIcon name={section} /> {t(sectionLabel(section))}
             </h1>
-            {sectionCopy[section] && <p>{sectionCopy[section]}</p>}
+            {sectionCopy[section] && <p>{t(sectionCopy[section])}</p>}
           </div>
           {section !== "updates" && (
             <ServerUpdateReminder onReview={() => selectSection("updates")} />
@@ -524,11 +547,14 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
           {section === "storage" && <StorageSettings api={api} />}
           {section === "household" && (
             <>
-              <div className="admin-overview" aria-label="Household overview">
+              <div
+                className="admin-overview"
+                aria-label={t("Household overview")}
+              >
                 <div>
                   <AdminIcon name="profiles" />
                   <span>
-                    Profiles
+                    {t("Profiles")}
                     <strong>
                       {profiles.length}
                       <small> / 5</small>
@@ -538,20 +564,22 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 <div>
                   <AdminIcon name="security" />
                   <span>
-                    Master PIN
+                    {t("Master PIN")}
                     <strong>
                       {installation.masterPinEnabled
-                        ? "Enabled"
-                        : "Not configured"}
+                        ? t("Enabled")
+                        : t("Not configured")}
                     </strong>
                   </span>
                 </div>
                 <div>
                   <AdminIcon name="cloud" />
                   <span>
-                    Cloud management
+                    {t("Cloud management")}
                     <strong>
-                      {auth.account?.cloudLinked ? "Connected" : "Local only"}
+                      {auth.account?.cloudLinked
+                        ? t("Connected")
+                        : t("Local only")}
                     </strong>
                   </span>
                 </div>
@@ -569,10 +597,11 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
               <HouseholdMerges api={api} onCompleted={reload} />
               {api.setAdminOnboarding && (
                 <section className="profile-page__section">
-                  <h2>Household setup</h2>
+                  <h2>{t("Household setup")}</h2>
                   <p>
-                    Walk through services, the AI agent, backups and devices
-                    again. Nothing changes until you save a step.
+                    {t(
+                      "Walk through services, the AI agent, backups and devices again. Nothing changes until you save a step.",
+                    )}
                   </p>
                   <div className="deployment-actions">
                     <button
@@ -590,15 +619,16 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                         )
                       }
                     >
-                      Run household setup again
+                      {t("Run household setup again")}
                     </button>
                   </div>
                 </section>
               )}
               <AdminNote>
-                <strong>Your household lives here.</strong> Your profiles,
-                settings and services stay on this server. Devices you’ve
-                already paired can still connect if the cloud is down.
+                <strong>{t("Your household lives here.")}</strong>{" "}
+                {t(
+                  "Your profiles, settings and services stay on this server. Devices you’ve already paired can still connect if the cloud is down.",
+                )}
               </AdminNote>
             </>
           )}
@@ -632,13 +662,13 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                 onCloud={() => selectSection("cloud")}
               />
             ) : (
-              <p>Create a profile before connecting services.</p>
+              <p>{t("Create a profile before connecting services.")}</p>
             ))}
           {section === "agent" && (
             <>
               {first ? (
                 <section className="profile-page__section">
-                  <h2>AI agent</h2>
+                  <h2>{t("AI agent")}</h2>
                   <AgentBackendSettings
                     api={api}
                     profileId={first.id}
@@ -647,7 +677,7 @@ export function AdminApp({ api = apiClient }: { api?: StreamerApi }) {
                   />
                 </section>
               ) : (
-                <p>Create a profile before choosing an agent.</p>
+                <p>{t("Create a profile before choosing an agent.")}</p>
               )}
               <SubtitleTranslationPanel
                 api={api}
@@ -693,6 +723,7 @@ function HouseholdName({
   name: string;
   onSaved: (name: string) => void;
 }) {
+  const t = useTranslation();
   const [value, setValue] = useState(name);
   const [savedName, setSavedName] = useState(name);
   const [pending, setPending] = useState(false);
@@ -701,14 +732,14 @@ function HouseholdName({
   const save = async (forUpdate = false) => {
     if (!api.renameHousehold || pending || !value.trim())
       throw new UpdateSaveError(
-        "Name your household before starting the update.",
+        t("Name your household before starting the update."),
       );
     setPending(true);
     setError("");
     try {
       await api.renameHousehold(value.trim());
       setSavedName(value.trim());
-      showToast("Household renamed.", "success");
+      showToast(t("Household renamed."), "success");
       if (!forUpdate) onSaved(value.trim());
     } catch (reason) {
       setError(safeErrorMessage(reason));
@@ -722,8 +753,10 @@ function HouseholdName({
   if (!api.renameHousehold) return null;
   return (
     <section className="profile-page__section">
-      <h2>Household name</h2>
-      <p>Pick a name you’ll recognise if you use more than one server.</p>
+      <h2>{t("Household name")}</h2>
+      <p>
+        {t("Pick a name you’ll recognise if you use more than one server.")}
+      </p>
       <form
         className="form-stack"
         data-update-autosave
@@ -734,7 +767,7 @@ function HouseholdName({
         }}
       >
         <label className="field">
-          <span>Household name</span>
+          <span>{t("Household name")}</span>
           <input
             value={value}
             maxLength={80}
@@ -749,10 +782,12 @@ function HouseholdName({
             disabled={pending || !value.trim() || value.trim() === savedName}
           >
             <AdminIcon name="check" />
-            {pending ? "Saving name…" : "Save household name"}
+            {pending ? t("Saving name…") : t("Save household name")}
           </button>
           <span className="settings-note">
-            Your household and the connected cloud account can see this name.
+            {t(
+              "Your household and the connected cloud account can see this name.",
+            )}
           </span>
         </div>
         {error && <p role="alert">{error}</p>}
@@ -768,6 +803,7 @@ function CloudHouseholdSelection({
   api: StreamerApi;
   onSelected: () => void;
 }) {
+  const t = useTranslation();
   const [data, setData] = useState<Awaited<
     ReturnType<NonNullable<StreamerApi["getCloudHouseholds"]>>
   > | null>(null);
@@ -789,9 +825,10 @@ function CloudHouseholdSelection({
   };
   return (
     <main className="installation-screen admin-state admin-household-selection">
-      <h1>Choose your household</h1>
-      <p>Select the household to restore on this server.</p>
-      {!data && !error && <p role="status">Loading households…</p>}
+      <LanguagePicker />
+      <h1>{t("Choose your household")}</h1>
+      <p>{t("Select the household to restore on this server.")}</p>
+      {!data && !error && <p role="status">{t("Loading households…")}</p>}
       <div className="admin-household-options">
         {data?.households.map((item) => (
           <button
@@ -810,7 +847,7 @@ function CloudHouseholdSelection({
           disabled={pending}
           onClick={() => choose({ create: true })}
         >
-          Create a new household
+          {t("Create a new household")}
         </button>
       )}
       {error && <p role="alert">{error}</p>}
@@ -827,15 +864,18 @@ function LegacyHouseholdPin({
   onVerified: () => void;
   cloudLinked: boolean;
 }) {
+  const t = useTranslation();
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   return (
     <main className="installation-screen admin-state">
-      <h1>Finish household setup</h1>
+      <LanguagePicker />
+      <h1>{t("Finish household setup")}</h1>
       <p>
-        Enter this household's current Master PIN once to enable automatic
-        encrypted backups.
+        {t(
+          "Enter this household's current Master PIN once to enable automatic encrypted backups.",
+        )}
       </p>
       <form
         className="form-stack"
@@ -850,7 +890,7 @@ function LegacyHouseholdPin({
         }}
       >
         <DigitSlotsInput
-          label="Current Master PIN"
+          label={t("Current Master PIN")}
           value={pin}
           onChange={setPin}
           disabled={pending}
@@ -859,17 +899,17 @@ function LegacyHouseholdPin({
           className="button button--primary"
           disabled={pending || !/^\d{8}$/.test(pin)}
         >
-          Continue
+          {t("Continue")}
         </button>
         {error && <p role="alert">{error}</p>}
       </form>
       {cloudLinked && (
         <p>
-          <a href="/admin/recover">Forgot PIN?</a>{" "}
-          <InfoTip label="How to recover your Master PIN">
-            Confirm ownership with your connected cloud account to reset the
-            Master PIN on this server. Existing backup files keep their original
-            PIN.
+          <a href="/admin/recover">{t("Forgot PIN?")}</a>{" "}
+          <InfoTip label={t("How to recover your Master PIN")}>
+            {t(
+              "Confirm ownership with your connected cloud account to reset the Master PIN on this server. Existing backup files keep their original PIN.",
+            )}
           </InfoTip>
         </p>
       )}
@@ -886,6 +926,7 @@ function AdminProfiles({
   profiles: ViewerProfile[];
   onChanged: () => void;
 }) {
+  const t = useTranslation();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState<{
@@ -910,10 +951,14 @@ function AdminProfiles({
   return (
     <section className="profile-page__section">
       <div className="admin-card-heading">
-        <h2>Household profiles</h2>
-        <AdminStatus>{profiles.length} of 5 profiles</AdminStatus>
+        <h2>{t("Household profiles")}</h2>
+        <AdminStatus>
+          {profiles.length} {t("of 5 profiles")}
+        </AdminStatus>
       </div>
-      <p>Every profile and its viewing data belongs to this household.</p>
+      <p>
+        {t("Every profile and its viewing data belongs to this household.")}
+      </p>
       {profiles.map((profile) => (
         <article className="admin-profile" key={profile.id}>
           <div className="admin-profile__identity">
@@ -925,12 +970,13 @@ function AdminProfiles({
               <div className="admin-profile__meta">
                 <AdminStatus tone={profile.pinEnabled ? "success" : "neutral"}>
                   {profile.pinEnabled
-                    ? "Profile PIN enabled"
-                    : "No profile PIN"}
+                    ? t("Profile PIN enabled")
+                    : t("No profile PIN")}
                 </AdminStatus>
-                <InfoTip label={`Profile access for ${profile.name}`}>
-                  A profile PIN limits who can open this profile. The household
-                  Master PIN can always unlock it too.
+                <InfoTip label={t("Profile access for {0}", profile.name)}>
+                  {t(
+                    "A profile PIN limits who can open this profile. The household Master PIN can always unlock it too.",
+                  )}
                 </InfoTip>
               </div>
             </div>
@@ -943,7 +989,7 @@ function AdminProfiles({
                 onClick={() => setConfirm({ id: profile.id, action: "reset" })}
               >
                 <AdminIcon name="lock" />
-                Reset profile PIN
+                {t("Reset profile PIN")}
               </button>
             )}
             <button
@@ -952,7 +998,7 @@ function AdminProfiles({
               onClick={() => setConfirm({ id: profile.id, action: "delete" })}
             >
               <AdminIcon name="trash" />
-              Delete profile
+              {t("Delete profile")}
             </button>
           </div>
           {confirm?.id === profile.id && (
@@ -961,14 +1007,20 @@ function AdminProfiles({
               role="alertdialog"
               aria-label={
                 confirm.action === "reset"
-                  ? "Reset profile PIN?"
-                  : "Delete profile?"
+                  ? t("Reset profile PIN?")
+                  : t("Delete profile?")
               }
             >
               <p>
                 {confirm.action === "reset"
-                  ? `Remove the PIN for ${profile.name}? Their viewing data will be kept.`
-                  : `Delete ${profile.name} and this profile's viewing data?`}
+                  ? t(
+                      "Remove the PIN for {0}? Their viewing data will be kept.",
+                      profile.name,
+                    )
+                  : t(
+                      "Delete {0} and this profile's viewing data?",
+                      profile.name,
+                    )}
               </p>
               <div className="deployment-actions">
                 <button
@@ -981,18 +1033,18 @@ function AdminProfiles({
                           ? api.resetProfilePin!(profile.id)
                           : api.deleteProfile(profile.id),
                       confirm.action === "reset"
-                        ? "Profile PIN reset."
-                        : "Profile deleted.",
+                        ? t("Profile PIN reset.")
+                        : t("Profile deleted."),
                     )
                   }
                 >
-                  {pending ? "Working…" : "Confirm"}
+                  {pending ? t("Working…") : t("Confirm")}
                 </button>
                 <button
                   className="button button--ghost"
                   onClick={() => setConfirm(null)}
                 >
-                  Cancel
+                  {t("Cancel")}
                 </button>
               </div>
             </div>
@@ -1005,6 +1057,7 @@ function AdminProfiles({
 }
 
 function AdminBackupSchedule({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const [schedule, setSchedule] = useState({
     enabled: true,
     intervalMinutes: 1440,
@@ -1029,7 +1082,9 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
       schedule.intervalMinutes > 10080
     )
       throw new UpdateSaveError(
-        "Choose how often to back up your household, from every 15 minutes to once a week.",
+        t(
+          "Choose how often to back up your household, from every 15 minutes to once a week.",
+        ),
       );
     setPending(true);
     setError("");
@@ -1037,7 +1092,7 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
       const value = await api.saveBackupSchedule(schedule);
       setSchedule(value);
       setSaved(value);
-      showToast("Backup schedule saved.", "success");
+      showToast(t("Backup schedule saved."), "success");
     } catch (reason) {
       setError(safeErrorMessage(reason));
       throw reason;
@@ -1063,25 +1118,27 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
     <section className="profile-page__section">
       <div className="admin-card-heading">
         <h2>
-          Automatic backup schedule{" "}
-          <InfoTip label="About automatic backups">
-            Your Master PIN protects both local and cloud backups. You can
-            download a copy any time between automatic backups.
+          {t("Automatic backup schedule")}{" "}
+          <InfoTip label={t("About automatic backups")}>
+            {t(
+              "Your Master PIN protects both local and cloud backups. You can download a copy any time between automatic backups.",
+            )}
           </InfoTip>
         </h2>
         <AdminStatus
           tone={!ready ? "neutral" : saved?.enabled ? "success" : "warning"}
         >
           {!ready
-            ? "Loading…"
+            ? t("Loading…")
             : saved?.enabled
-              ? "Scheduled"
-              : "Local backups paused"}
+              ? t("Scheduled")
+              : t("Local backups paused")}
         </AdminStatus>
       </div>
       <p>
-        This server saves encrypted backups locally. Connect a cloud account to
-        keep a copy online too.
+        {t(
+          "This server saves encrypted backups locally. Connect a cloud account to keep a copy online too.",
+        )}
       </p>
       <form
         className="form-stack"
@@ -1100,7 +1157,7 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
         }}
       >
         <fieldset className="admin-subsection">
-          <legend>On this server</legend>
+          <legend>{t("On this server")}</legend>
           <label className="admin-toggle">
             <input
               type="checkbox"
@@ -1111,17 +1168,19 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
               }
             />{" "}
             <span>
-              <strong>Create automatic local backups</strong>
+              <strong>{t("Create automatic local backups")}</strong>
               <small>
-                Save a backup on this server as often as you choose below.
+                {t(
+                  "Save a backup on this server as often as you choose below.",
+                )}
               </small>
             </span>
           </label>
           <label className="field">
-            <span>Backup interval (minutes)</span>
+            <span>{t("Backup interval (minutes)")}</span>
             <input
               type="number"
-              aria-label="Backup interval (minutes)"
+              aria-label={t("Backup interval (minutes)")}
               min={15}
               max={10080}
               value={schedule.intervalMinutes}
@@ -1135,11 +1194,11 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
             />
           </label>
           <p className="settings-note">
-            Choose between 15 minutes and 7 days (10,080 minutes).
+            {t("Choose between 15 minutes and 7 days (10,080 minutes).")}
           </p>
         </fieldset>
         <fieldset className="admin-subsection">
-          <legend>In the cloud</legend>
+          <legend>{t("In the cloud")}</legend>
           <label className="admin-toggle">
             <input
               type="checkbox"
@@ -1150,9 +1209,11 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
               }
             />{" "}
             <span>
-              <strong>Keep a copy in the cloud</strong>
+              <strong>{t("Keep a copy in the cloud")}</strong>
               <small>
-                You’ll need a connected cloud account and internet access.
+                {t(
+                  "You’ll need a connected cloud account and internet access.",
+                )}
               </small>
             </span>
           </label>
@@ -1169,9 +1230,11 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
             }
           >
             <AdminIcon name="check" />
-            {pending ? "Saving schedule…" : "Save backup schedule"}
+            {pending ? t("Saving schedule…") : t("Save backup schedule")}
           </button>
-          {dirty && <AdminStatus tone="warning">Unsaved changes</AdminStatus>}
+          {dirty && (
+            <AdminStatus tone="warning">{t("Unsaved changes")}</AdminStatus>
+          )}
         </div>
       </form>
       {error && <p role="alert">{error}</p>}
@@ -1180,6 +1243,7 @@ function AdminBackupSchedule({ api }: { api: StreamerApi }) {
 }
 
 function AdminPinResetRequests({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const [requests, setRequests] = useState<
     Awaited<
       ReturnType<NonNullable<StreamerApi["getProfilePinResetRequests"]>>
@@ -1221,22 +1285,22 @@ function AdminPinResetRequests({ api }: { api: StreamerApi }) {
   return (
     <section className="profile-page__section">
       <div className="admin-card-heading">
-        <h2>Profile access requests</h2>
+        <h2>{t("Profile access requests")}</h2>
         <AdminStatus tone="warning">
-          {requests.length} awaiting approval
+          {requests.length} {t("awaiting approval")}
         </AdminStatus>
       </div>
-      <p>Approve only requests from someone in your household.</p>
+      <p>{t("Approve only requests from someone in your household.")}</p>
       {requests.map((item) => (
         <div className="deployment-card" key={item.id}>
           <strong>{item.profileName}</strong>
           <p>
             {item.purpose === "unlock"
-              ? "Unlock profile"
+              ? t("Unlock profile")
               : item.purpose === "change"
-                ? "Change or remove profile PIN"
-                : "Reset profile PIN"}{" "}
-            · Requested from {item.deviceName}
+                ? t("Change or remove profile PIN")
+                : t("Reset profile PIN")}{" "}
+            {t("· Requested from")} {item.deviceName}
           </p>
           <div className="deployment-actions">
             <button
@@ -1244,19 +1308,19 @@ function AdminPinResetRequests({ api }: { api: StreamerApi }) {
               disabled={pending}
               onClick={() => void decide(item.id, true)}
             >
-              Approve{" "}
+              {t("Approve")}{" "}
               {item.purpose === "unlock"
-                ? "profile access"
+                ? t("profile access")
                 : item.purpose === "change"
-                  ? "PIN change or removal"
-                  : "PIN reset"}
+                  ? t("PIN change or removal")
+                  : t("PIN reset")}
             </button>
             <button
               className="button button--secondary"
               disabled={pending}
               onClick={() => void decide(item.id, false)}
             >
-              Deny
+              {t("Deny")}
             </button>
           </div>
         </div>

@@ -1,3 +1,4 @@
+import { type Translate, useTranslation } from "../i18n";
 import { useState } from "react";
 import type {
   BundledService,
@@ -41,10 +42,10 @@ function description(item: Service | PlannedService) {
   return "manifest" in item ? item.manifest : item;
 }
 
-function originLabel(item: Service | PlannedService) {
-  if ("preinstalled" in item) return "Included with StreamerAI";
-  if ("reserved" in item) return "StreamerAI catalog";
-  return item.repo === "official" ? "StreamerAI catalog" : item.repo;
+function originLabel(t: Translate, item: Service | PlannedService) {
+  if ("preinstalled" in item) return t("Included with StreamerAI");
+  if ("reserved" in item) return t("StreamerAI catalog");
+  return item.repo === "official" ? t("StreamerAI catalog") : item.repo;
 }
 
 function Reservation({
@@ -52,16 +53,19 @@ function Reservation({
   busy,
   perform,
 }: PluginControls & { item: PlannedService }) {
+  const t = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const { id, name, reserved, released } = item;
   if (reserved)
     return (
       <>
         <p>
-          <AdminStatus tone="success">Reserved</AdminStatus>{" "}
+          <AdminStatus tone="success">{t("Reserved")}</AdminStatus>{" "}
           {released
-            ? "Released. We’ll try installing it again at the next catalog check."
-            : "We’ll install this service when it’s released."}
+            ? t(
+                "Released. We’ll try installing it again at the next catalog check.",
+              )
+            : t("We’ll install this service when it’s released.")}
         </p>
         <div className="integration-block__actions">
           <button
@@ -70,7 +74,7 @@ function Reservation({
             onClick={() => void perform({ action: "cancel-reservation", id })}
           >
             <AdminIcon name="close" />
-            Cancel reservation
+            {t("Cancel reservation")}
           </button>
         </div>
       </>
@@ -84,21 +88,26 @@ function Reservation({
           onClick={() => setConfirming(true)}
         >
           <AdminIcon name="reserve" />
-          Reserve
+          {t("Reserve")}
         </button>
       </div>
     );
   return (
-    <div className="plugin-review" role="group" aria-label={"Reserve " + name}>
-      <strong>Reserve for the whole household?</strong>
+    <div
+      className="plugin-review"
+      role="group"
+      aria-label={t("Reserve") + " " + name}
+    >
+      <strong>{t("Reserve for the whole household?")}</strong>
       <p>
-        While you have a reservation, StreamerAI checks the official catalog
-        every 15 minutes. It installs the first release as soon as it finds it.
-        You can cancel any time before then.
+        {t(
+          "While you have a reservation, StreamerAI checks the official catalog every 15 minutes. It installs the first release as soon as it finds it. You can cancel any time before then.",
+        )}
       </p>
       <p>
-        If a service needs network access, it stays off until you review its
-        permissions and choose Enable in Installed.
+        {t(
+          "If a service needs network access, it stays off until you review its permissions and choose Enable in Installed.",
+        )}
       </p>
       <div className="integration-block__actions">
         <button
@@ -110,7 +119,7 @@ function Reservation({
           }}
         >
           <AdminIcon name="check" />
-          Confirm reservation
+          {t("Confirm reservation")}
         </button>
         <button
           type="button"
@@ -118,7 +127,7 @@ function Reservation({
           onClick={() => setConfirming(false)}
         >
           <AdminIcon name="close" />
-          Cancel
+          {t("Cancel")}
         </button>
       </div>
     </div>
@@ -134,6 +143,7 @@ function PlannedCard({
   item: PlannedService;
   canReserve: boolean;
 }) {
+  const t = useTranslation();
   return (
     <article className="integration-block plugin-card" aria-label={item.name}>
       <div className="integration-block__top">
@@ -142,16 +152,16 @@ function PlannedCard({
           <div>
             <h4>{item.name}</h4>
             <span className="integration-block__status">
-              {categories[item.category]}
+              {t(categories[item.category])}
             </span>
           </div>
         </div>
-        <AdminStatus tone="official">Official</AdminStatus>
+        <AdminStatus tone="official">{t("Official")}</AdminStatus>
       </div>
       {!item.released && (
         <p>
-          <AdminStatus tone="warning">Planned</AdminStatus> In development by
-          StreamerAI
+          <AdminStatus tone="warning">{t("Planned")}</AdminStatus>{" "}
+          {t("In development by StreamerAI")}
         </p>
       )}
       <p>{item.description}</p>
@@ -171,6 +181,7 @@ function Introduction({
   item: Service;
   previous?: string;
 }) {
+  const t = useTranslation();
   const {
     id,
     name,
@@ -190,17 +201,17 @@ function Introduction({
               <bdi>{name}</bdi>
             </h4>
             <span className="integration-block__status">
-              {categories[category]} · {previous && <>{previous} → </>}
+              {t(categories[category])} · {previous && <>{previous} → </>}
               {version}
             </span>
           </div>
         </div>
         <AdminStatus tone={publisher === "Official" ? "official" : "neutral"}>
-          {publisher}
+          {t(publisher)}
         </AdminStatus>
       </div>
       <p>
-        By <bdi>{author}</bdi> · <bdi>{originLabel(item)}</bdi>
+        {t("By")} <bdi>{author}</bdi> · <bdi>{originLabel(t, item)}</bdi>
       </p>
       <p>
         <bdi>{summary}</bdi>
@@ -210,10 +221,12 @@ function Introduction({
 }
 
 function UninstallWarning() {
+  const t = useTranslation();
   return (
     <AdminNote tone="warning">
-      This will disconnect every profile and delete the saved sign-in details
-      for this service. If you reinstall it, you’ll need to sign in again.
+      {t(
+        "This will disconnect every profile and delete the saved sign-in details for this service. If you reinstall it, you’ll need to sign in again.",
+      )}
     </AdminNote>
   );
 }
@@ -229,9 +242,10 @@ export function BundledCard({
   inline?: boolean;
   openSetup: (id: string) => void;
 }) {
+  const t = useTranslation();
   const [confirming, setConfirming] = useState(false);
   const { name, id, version, installed, connected, preinstalled } = item;
-  const label = installed ? "Uninstall" : "Install";
+  const label = installed ? t("Uninstall") : t("Install");
   const confirm = async () => {
     if (
       await perform({
@@ -254,8 +268,8 @@ export function BundledCard({
       {!inline && installed && (
         <p>
           <AdminStatus tone={connected ? "success" : "neutral"}>
-            {preinstalled ? "Preinstalled" : "Installed"}
-            {connected && " · Connected"}
+            {preinstalled ? t("Preinstalled") : t("Installed")}
+            {connected && " · " + t("Connected")}
           </AdminStatus>
         </p>
       )}
@@ -265,14 +279,18 @@ export function BundledCard({
           role="group"
           aria-label={label + " " + name}
         >
-          <strong>{label} for the whole household?</strong>
+          <strong>
+            {label} {t("for the whole household?")}
+          </strong>
           <code>
             {id} · {version}
           </code>
           {installed ? (
             <UninstallWarning />
           ) : (
-            <p>Setup opens next. You can connect the service when ready.</p>
+            <p>
+              {t("Setup opens next. You can connect the service when ready.")}
+            </p>
           )}
           <div className="integration-block__actions">
             <button
@@ -282,7 +300,7 @@ export function BundledCard({
               onClick={() => void confirm()}
             >
               <AdminIcon name={installed ? "trash" : "check"} />
-              Confirm {label.toLowerCase()}
+              {t("Confirm")} {label.toLowerCase()}
             </button>
             <button
               type="button"
@@ -290,7 +308,7 @@ export function BundledCard({
               onClick={() => setConfirming(false)}
             >
               <AdminIcon name="close" />
-              Cancel
+              {t("Cancel")}
             </button>
           </div>
         </div>
@@ -299,7 +317,7 @@ export function BundledCard({
           {!inline && installed && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
               <AdminIcon name="settings" />
-              {connected ? "Settings" : "Set up"}
+              {connected ? t("Settings") : t("Set up")}
             </button>
           )}
           {!preinstalled && (
@@ -326,28 +344,34 @@ function Permissions({
   item: PluginOffer;
   origins: string[];
 }) {
+  const t = useTranslation();
   if (isAccountService(item))
     return (
       <AdminNote tone="warning">
-        StreamerAI uses the {item.manifest.name} API to sign in, send searches
-        and stream selected files.
+        {t("StreamerAI uses the")} {item.manifest.name}{" "}
+        {t("API to sign in, send searches and stream selected files.")}
         {item.manifest.id === "webshare" &&
-          " Webshare supports downloads. Install Webshare Subtitles separately for subtitle lookup."}
+          " " +
+            t(
+              "Webshare supports downloads. Install Webshare Subtitles separately for subtitle lookup.",
+            )}
         {origins.map((origin) => (
           <code key={origin}>{origin}</code>
         ))}
         {item.legacyConnected && (
-          <p>Installing this version keeps existing profile connections.</p>
+          <p>
+            {t("Installing this version keeps existing profile connections.")}
+          </p>
         )}
-        <p>Manage account credentials in Installed.</p>
+        <p>{t("Manage account credentials in Installed.")}</p>
       </AdminNote>
     );
-  if (!origins.length) return <p>No network access required.</p>;
+  if (!origins.length) return <p>{t("No network access required.")}</p>;
   return (
     <AdminNote tone="warning">
-      This service may send your searches, selected titles, episode details and
-      language choices to the address below. Your account credentials stay on
-      this server.
+      {t(
+        "This service may send your searches, selected titles, episode details and language choices to the address below. Your account credentials stay on this server.",
+      )}
       {origins.map((origin) => (
         <code key={origin}>{origin}</code>
       ))}
@@ -372,6 +396,7 @@ export function PluginCard({
   installed: InstalledPlugin[];
   openSetup: (id: string) => void;
 }) {
+  const t = useTranslation();
   const { manifest, repo, artifact } = item;
   const { id, version, name } = manifest;
   const [review, setReview] = useState<Review | null>(null);
@@ -420,7 +445,7 @@ export function PluginCard({
       )}
       {status === "Update" && (
         <p>
-          <AdminStatus tone="success">Update available</AdminStatus>
+          <AdminStatus tone="success">{t("Update available")}</AdminStatus>
         </p>
       )}
       {reservation && (
@@ -428,7 +453,9 @@ export function PluginCard({
       )}
       {manifest.category === "media" && !account && (
         <p>
-          Direct streaming from external media add-ons is not available yet.
+          {t(
+            "Direct streaming from external media add-ons is not available yet.",
+          )}
         </p>
       )}
       {local && (
@@ -439,10 +466,10 @@ export function PluginCard({
             }
           >
             {local.revoked
-              ? "Withdrawn"
+              ? t("Withdrawn")
               : local.enabled
-                ? "Enabled"
-                : "Disabled"}
+                ? t("Enabled")
+                : t("Disabled")}
           </AdminStatus>
         </p>
       )}
@@ -450,9 +477,11 @@ export function PluginCard({
         <div
           className="plugin-review"
           role="group"
-          aria-label={review + " " + name}
+          aria-label={t(review) + " " + name}
         >
-          <strong>{review} for the whole household?</strong>
+          <strong>
+            {t(review)} {t("for the whole household?")}
+          </strong>
           <code>
             {repo} / {id} ·{" "}
             {review === "Roll back" ? local?.rollbackVersion : version}
@@ -461,7 +490,7 @@ export function PluginCard({
             account ? (
               <UninstallWarning />
             ) : (
-              <p>This service will be removed for every profile.</p>
+              <p>{t("This service will be removed for every profile.")}</p>
             )
           ) : (
             <Permissions
@@ -475,8 +504,10 @@ export function PluginCard({
           )}
           {(review === "Install" || review === "Update") && (
             <details>
-              <summary>Package details</summary>
-              <p>{artifact.bytes.toLocaleString()} bytes</p>
+              <summary>{t("Package details")}</summary>
+              <p>
+                {artifact.bytes.toLocaleString(t.locale)} {t("bytes")}
+              </p>
               <code>{artifact.url}</code>
               <p>SHA-256</p>
               <code>{artifact.sha256}</code>
@@ -490,7 +521,7 @@ export function PluginCard({
               onClick={() => void confirm()}
             >
               <AdminIcon name={review === "Uninstall" ? "trash" : "check"} />
-              Confirm {review.toLowerCase()}
+              {t("Confirm")} {t(review).toLowerCase()}
             </button>
             <button
               type="button"
@@ -498,7 +529,7 @@ export function PluginCard({
               onClick={() => setReview(null)}
             >
               <AdminIcon name="close" />
-              Cancel
+              {t("Cancel")}
             </button>
           </div>
         </div>
@@ -507,7 +538,7 @@ export function PluginCard({
           {!inline && canSetUp && (
             <button type="button" disabled={busy} onClick={() => openSetup(id)}>
               <AdminIcon name="settings" />
-              Connection settings
+              {t("Connection settings")}
             </button>
           )}
           {local ? (
@@ -522,7 +553,7 @@ export function PluginCard({
                     }
                   >
                     <AdminIcon name="pause" />
-                    Disable
+                    {t("Disable")}
                   </button>
                 ) : (
                   <button
@@ -531,7 +562,7 @@ export function PluginCard({
                     onClick={() => setReview("Enable")}
                   >
                     <AdminIcon name="power" />
-                    Enable
+                    {t("Enable")}
                   </button>
                 ))}
               {local.rollbackVersion && (
@@ -541,7 +572,7 @@ export function PluginCard({
                   onClick={() => setReview("Roll back")}
                 >
                   <AdminIcon name="backups" />
-                  Roll back
+                  {t("Roll back")}
                 </button>
               )}
               <button
@@ -551,7 +582,7 @@ export function PluginCard({
                 onClick={() => setReview("Uninstall")}
               >
                 <AdminIcon name="trash" />
-                Uninstall
+                {t("Uninstall")}
               </button>
             </>
           ) : status === "Install" || status === "Update" ? (
@@ -561,10 +592,10 @@ export function PluginCard({
               onClick={() => setReview(status)}
             >
               <AdminIcon name={status === "Install" ? "download" : "updates"} />
-              {status}
+              {t(status)}
             </button>
           ) : (
-            <AdminStatus>{status}</AdminStatus>
+            <AdminStatus>{t(status)}</AdminStatus>
           )}
         </div>
       )}
@@ -609,6 +640,7 @@ export function BrowsePlugins({
   initialCategory = "",
   ...props
 }: CardListProps & { initialCategory?: string }) {
+  const t = useTranslation();
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState(initialCategory);
   const [publisher, setPublisher] = useState("");
@@ -630,52 +662,52 @@ export function BrowsePlugins({
       manifest.name,
       "author" in manifest ? manifest.author : "StreamerAI",
       manifest.description,
-      source,
+      t(source),
       "reserved" in item
         ? item.reserved
-          ? "Planned Reserved"
-          : "Planned"
+          ? t("Planned Reserved")
+          : t("Planned")
         : "",
-      originLabel(item),
+      originLabel(t, item),
     ].some((value) => value.toLowerCase().includes(query.trim().toLowerCase()));
   });
   return (
     <>
       <div className="plugin-filters">
         <input
-          aria-label="Search services"
+          aria-label={t("Search services")}
           type="search"
-          placeholder="Search services or publishers"
+          placeholder={t("Search services or publishers")}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
         <select
-          aria-label="Category"
+          aria-label={t("Category")}
           value={activeCategory}
           onChange={(event) => setCategory(event.target.value)}
         >
-          <option value="">All categories</option>
+          <option value="">{t("All categories")}</option>
           {choices.map(([id, label]) => (
             <option value={id} key={id}>
-              {label}
+              {t(label)}
             </option>
           ))}
         </select>
         <select
-          aria-label="Publisher"
+          aria-label={t("Publisher")}
           value={publisher}
           onChange={(event) => setPublisher(event.target.value)}
         >
-          <option value="">All publishers</option>
-          <option>Official</option>
-          <option>Community</option>
-          <option>Custom</option>
+          <option value="">{t("All publishers")}</option>
+          <option value="Official">{t("Official")}</option>
+          <option value="Community">{t("Community")}</option>
+          <option value="Custom">{t("Custom")}</option>
         </select>
       </div>
       {filtered.length ? (
         <PluginCards items={filtered} {...props} />
       ) : (
-        <p>No services match your search.</p>
+        <p>{t("No services match your search.")}</p>
       )}
     </>
   );

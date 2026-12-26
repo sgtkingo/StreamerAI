@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
 import type { ViewerProfile } from "@streamer-ai/contracts";
@@ -44,6 +45,7 @@ function ProfilePinRecovery({
   onCancel: () => void;
   purpose?: "reset" | "unlock" | "change";
 }) {
+  const t = useTranslation();
   const [error, setError] = useState("");
   const [request, setRequest] = useState<ProfilePinResetRequest | null>(null);
   const [outcome, setOutcome] = useState("");
@@ -62,7 +64,7 @@ function ProfilePinRecovery({
     const poll = async (grant: ProfilePinResetRequest) => {
       if (!active) return;
       if (Date.parse(grant.expiresAt) <= Date.now()) {
-        setOutcome("This request has expired.");
+        setOutcome(t("This request has expired."));
         return;
       }
       try {
@@ -82,8 +84,8 @@ function ProfilePinRecovery({
         if (response.status === "denied" || response.status === "expired") {
           setOutcome(
             response.status === "denied"
-              ? "This request was declined."
-              : "This request has expired.",
+              ? t("This request was declined.")
+              : t("This request has expired."),
           );
           return;
         }
@@ -105,7 +107,7 @@ function ProfilePinRecovery({
       active = false;
       clearTimeout(timer);
     };
-  }, [api, profile.id, attempt, purpose]);
+  }, [t, api, profile.id, attempt, purpose]);
   useEffect(() => {
     dialogRef.current?.querySelector<HTMLElement>("button, a")?.focus();
   }, [request]);
@@ -117,8 +119,8 @@ function ProfilePinRecovery({
       aria-modal="true"
       aria-label={
         purpose === "reset"
-          ? "Reset profile PIN"
-          : "Request household owner approval"
+          ? t("Reset profile PIN")
+          : t("Request household owner approval")
       }
       onKeyDown={(event) => {
         if (event.key === "Escape") {
@@ -146,18 +148,20 @@ function ProfilePinRecovery({
     >
       <h2>
         {purpose === "reset"
-          ? "Reset profile PIN"
-          : "Waiting for owner approval"}
+          ? t("Reset profile PIN")
+          : t("Waiting for owner approval")}
       </h2>
       <p>
-        Ask the household owner to confirm{" "}
+        {t("Ask the household owner to confirm")}{" "}
         {purpose === "unlock"
-          ? "profile access"
+          ? t("profile access")
           : purpose === "change"
-            ? "a PIN change"
-            : "the reset"}{" "}
-        for {profile.name} in household administration on this server.
-        {purpose === "reset" && " Approval removes the current profile PIN."}
+            ? t("a PIN change")
+            : t("the reset")}{" "}
+        {t("for")} {profile.name}{" "}
+        {t("in household administration on this server.")}
+        {purpose === "reset" &&
+          " " + t("Approval removes the current profile PIN.")}
       </p>
       {request ? (
         <>
@@ -167,14 +171,14 @@ function ProfilePinRecovery({
             target="_blank"
             rel="noopener noreferrer"
           >
-            Open household administration
+            {t("Open household administration")}
           </a>
           <p role="status">
-            {outcome || "Waiting for household owner confirmation…"}
+            {outcome || t("Waiting for household owner confirmation…")}
           </p>
         </>
       ) : (
-        !error && <p role="status">Sending request…</p>
+        !error && <p role="status">{t("Sending request…")}</p>
       )}
       {error && <p role="alert">{error}</p>}
       {(outcome || error) && (
@@ -194,11 +198,11 @@ function ProfilePinRecovery({
             } else setAttempt((value) => value + 1);
           }}
         >
-          Try again
+          {t("Try again")}
         </button>
       )}
       <button className="text-button" type="button" onClick={onCancel}>
-        Cancel
+        {t("Cancel")}
       </button>
     </div>
   );
@@ -215,6 +219,7 @@ export function ProfilePinDialog({
   onUnlocked: () => void | Promise<void>;
   onCancel: () => void;
 }) {
+  const t = useTranslation();
   const [pin, setPin] = useState("");
   const [useMaster, setUseMaster] = useState(false);
   const [hasMaster, setHasMaster] = useState(false);
@@ -328,15 +333,17 @@ export function ProfilePinDialog({
           }
         }}
       >
-        <p className="profile-pin-card__eyebrow">Profile protected</p>
-        <h2 id="profile-pin-title">Welcome back, {profile.name}</h2>
+        <p className="profile-pin-card__eyebrow">{t("Profile protected")}</p>
+        <h2 id="profile-pin-title">
+          {t("Welcome back,")} {profile.name}
+        </h2>
         <p className="profile-pin-card__intro">
           {useMaster
-            ? "Enter your Master PIN to continue."
-            : "Enter your profile PIN to continue."}
+            ? t("Enter your Master PIN to continue.")
+            : t("Enter your profile PIN to continue.")}
         </p>
         <PinPad
-          label={useMaster ? "Master PIN" : "Profile PIN"}
+          label={useMaster ? t("Master PIN") : t("Profile PIN")}
           length={useMaster ? 8 : 4}
           value={pin}
           disabled={pending}
@@ -357,7 +364,7 @@ export function ProfilePinDialog({
               setError("");
             }}
           >
-            Forgot PIN?
+            {t("Forgot PIN?")}
           </button>
         )}
         {error && (
@@ -367,7 +374,7 @@ export function ProfilePinDialog({
         )}
         {pending && (
           <p className="pin-setup__feedback" role="status">
-            Unlocking…
+            {t("Unlocking…")}
           </p>
         )}
         <div className="profile-pin-card__footer">
@@ -377,13 +384,14 @@ export function ProfilePinDialog({
             disabled={pending}
             onClick={onCancel}
           >
-            Cancel
+            {t("Cancel")}
           </button>
         </div>
         {!hasMaster && !supportsOwnerReset && (
           <p className="settings-note">
-            Ask the household owner to reset this profile's PIN in household
-            administration.
+            {t(
+              "Ask the household owner to reset this profile's PIN in household administration.",
+            )}
           </p>
         )}
       </form>
@@ -400,6 +408,7 @@ export function ProfilePinSettings({
   profile: ViewerProfile;
   onProfileUpdated: (profile: ViewerProfile) => void;
 }) {
+  const t = useTranslation();
   const [pin, setPin] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [currentPin, setCurrentPin] = useState("");
@@ -421,7 +430,7 @@ export function ProfilePinSettings({
     ) {
       if (forUpdate)
         throw new UpdateSaveError(
-          "Enter your current profile PIN to save these changes.",
+          t("Enter your current profile PIN to save these changes."),
         );
       return;
     }
@@ -443,9 +452,9 @@ export function ProfilePinSettings({
       showToast(
         value
           ? wasEnabled
-            ? "Profile PIN changed."
-            : "Profile PIN saved."
-          : "Profile PIN removed.",
+            ? t("Profile PIN changed.")
+            : t("Profile PIN saved.")
+          : t("Profile PIN removed."),
         "success",
       );
     } catch (reason) {
@@ -459,22 +468,24 @@ export function ProfilePinSettings({
   useUpdateSave(Boolean(pin || confirmation || currentPin), async () => {
     if (!/^\d{4}$/.test(pin) || confirmation !== pin)
       throw new UpdateSaveError(
-        "Enter the same four digits in both PIN fields.",
+        t("Enter the same four digits in both PIN fields."),
       );
     await save(pin, true);
   });
   if (!api.setProfilePin) return null;
   return (
     <section className="profile-page__section">
-      <p className="eyebrow">Profile privacy</p>
-      <h2>Profile PIN</h2>
+      <p className="eyebrow">{t("Profile privacy")}</p>
+      <h2>{t("Profile PIN")}</h2>
       <p>
         {profile.pinEnabled
-          ? "This profile is protected with a PIN."
-          : "Set a PIN to control who can open this profile."}{" "}
+          ? t("This profile is protected with a PIN.")
+          : t("Set a PIN to control who can open this profile.")}{" "}
         {profile.pinEnabled
-          ? "Enter the current 4-digit profile PIN or 8-digit Master PIN to change or remove it."
-          : "Choose 4 digits."}
+          ? t(
+              "Enter the current 4-digit profile PIN or 8-digit Master PIN to change or remove it.",
+            )
+          : t("Choose 4 digits.")}
       </p>
       <form
         className="form-stack"
@@ -487,7 +498,7 @@ export function ProfilePinSettings({
           <>
             {!useMasterCurrent && !ownerApproved && (
               <DigitSlotsInput
-                label="Current profile PIN"
+                label={t("Current profile PIN")}
                 value={currentPin}
                 onChange={setCurrentPin}
                 className="field--compact"
@@ -498,8 +509,8 @@ export function ProfilePinSettings({
             {(useMasterCurrent || ownerApproved) && (
               <p role="status">
                 {ownerApproved
-                  ? "Household owner approved a PIN change."
-                  : "Save your changes to verify the Master PIN."}
+                  ? t("Household owner approved a PIN change.")
+                  : t("Save your changes to verify the Master PIN.")}
               </p>
             )}
             <button
@@ -516,13 +527,13 @@ export function ProfilePinSettings({
               }}
             >
               {useMasterCurrent || ownerApproved
-                ? "Use profile PIN instead"
-                : "Forgot PIN?"}
+                ? t("Use profile PIN instead")
+                : t("Forgot PIN?")}
             </button>
           </>
         )}
         <DigitSlotsInput
-          label="New PIN (4 digits)"
+          label={t("New PIN (4 digits)")}
           value={pin}
           onChange={setPin}
           className="field--compact"
@@ -531,7 +542,7 @@ export function ProfilePinSettings({
           disabled={pending}
         />
         <DigitSlotsInput
-          label="Confirm new PIN"
+          label={t("Confirm new PIN")}
           value={confirmation}
           onChange={setConfirmation}
           className="field--compact"
@@ -549,8 +560,8 @@ export function ProfilePinSettings({
             role="status"
           >
             {confirmation === pin
-              ? "The PINs match."
-              : "The PINs do not match."}
+              ? t("The PINs match.")
+              : t("The PINs do not match.")}
           </p>
         )}
         {error && (
@@ -571,7 +582,7 @@ export function ProfilePinSettings({
                 !/^(?:\d{4}|\d{8})$/.test(currentPin))
             }
           >
-            {pending ? "Saving…" : "Save PIN"}
+            {pending ? t("Saving…") : t("Save PIN")}
           </button>
           {profile.pinEnabled && (
             <button
@@ -583,7 +594,7 @@ export function ProfilePinSettings({
               }
               onClick={() => void save(null)}
             >
-              Remove PIN
+              {t("Remove PIN")}
             </button>
           )}
         </div>
@@ -622,7 +633,7 @@ export function ProfilePinSettings({
               setPin("");
               setConfirmation("");
               onProfileUpdated({ ...profile, pinEnabled: false });
-              showToast("Profile PIN removed.", "success");
+              showToast(t("Profile PIN removed."), "success");
             }}
           />
         </div>

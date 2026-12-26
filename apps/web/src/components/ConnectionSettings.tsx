@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import {
   useCallback,
   useEffect,
@@ -16,6 +17,7 @@ import { CloudflareTunnelSetup } from "./CloudflareTunnelSetup";
 import { AdminIcon } from "./AdminUI";
 
 function ServerCode({ code }: { code: string }) {
+  const t = useTranslation();
   const [feedback, setFeedback] = useState("");
   useEffect(() => {
     if (!feedback) return;
@@ -25,9 +27,9 @@ function ServerCode({ code }: { code: string }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(code);
-      setFeedback("Code copied");
+      setFeedback(t("Code copied"));
     } catch {
-      setFeedback("Select the digits to copy the code manually.");
+      setFeedback(t("Select the digits to copy the code manually."));
     }
   }
   return (
@@ -35,8 +37,8 @@ function ServerCode({ code }: { code: string }) {
       <strong>{code}</strong>
       <button
         type="button"
-        aria-label="Copy server code"
-        title="Copy server code"
+        aria-label={t("Copy server code")}
+        title={t("Copy server code")}
         onClick={() => void copy()}
       >
         <AdminIcon name={feedback === "Code copied" ? "check" : "copy"} />
@@ -57,6 +59,7 @@ export function ConnectionSettings({
   api: StreamerApi;
   pairedAccess: boolean;
 }) {
+  const t = useTranslation();
   const [settings, setSettings] = useState<ServerConnectionSettings>();
   const [invite, setInvite] = useState<
     ServerConnectionInvite & { expiresAt: number }
@@ -142,7 +145,7 @@ export function ConnectionSettings({
           setInvite(undefined);
           setError("");
           setRetryAt(undefined);
-          setNotice("Sharing ended. Check Devices to see who connected.");
+          setNotice(t("Sharing ended. Check Devices to see who connected."));
         }
       } catch {
         // A temporary connection failure does not invalidate the local timer.
@@ -166,7 +169,7 @@ export function ConnectionSettings({
       window.clearInterval(timer);
       window.clearTimeout(refresh);
     };
-  }, [invite, generate, api, retryAt]);
+  }, [t, invite, generate, api, retryAt]);
 
   async function stop() {
     const id = invite?.id ?? pendingStop;
@@ -183,7 +186,9 @@ export function ConnectionSettings({
     } catch {
       setPendingStop(id);
       setError(
-        "We couldn’t confirm that the cloud invitation was cancelled. Try cancelling it again.",
+        t(
+          "We couldn’t confirm that the cloud invitation was cancelled. Try cancelling it again.",
+        ),
       );
     } finally {
       inviteAction.current = false;
@@ -207,13 +212,17 @@ export function ConnectionSettings({
   const blocked =
     settings &&
     (!settings.cloudAvailable
-      ? "Set up StreamerAI Cloud to invite a device."
+      ? t("Set up StreamerAI Cloud to invite a device.")
       : !settings.cloudLinked
-        ? "Connect this household to StreamerAI Cloud to invite a device."
+        ? t("Connect this household to StreamerAI Cloud to invite a device.")
         : !settings.invitationOrigin
           ? settings.requiresWarp
-            ? "Set the private HTTPS address in the WARP settings or turn off WARP for auto-connect."
-            : "Set a reachable HTTPS address for this server to enable cloud pairing."
+            ? t(
+                "Set the private HTTPS address in the WARP settings or turn off WARP for auto-connect.",
+              )
+            : t(
+                "Set a reachable HTTPS address for this server to enable cloud pairing.",
+              )
           : "");
   const seconds = invite
     ? Math.max(0, Math.ceil((invite.expiresAt - now) / 1000))
@@ -232,15 +241,16 @@ export function ConnectionSettings({
                 <AdminIcon name="pair" />
               </span>
               <div>
-                <h2 id="cloud-pairing-title">Pair a device</h2>
+                <h2 id="cloud-pairing-title">{t("Pair a device")}</h2>
                 <p>
-                  Both devices need internet access. Check that the new device
-                  can reach this server too.
+                  {t(
+                    "Both devices need internet access. Check that the new device can reach this server too.",
+                  )}
                 </p>
               </div>
               {displayed && (
                 <span className="connection-clock" role="timer">
-                  <AdminIcon name="clock" /> Refreshes in{" "}
+                  <AdminIcon name="clock" /> {t("Refreshes in")}{" "}
                   {Math.floor(seconds / 60)}:
                   {String(seconds % 60).padStart(2, "0")}
                 </span>
@@ -254,11 +264,11 @@ export function ConnectionSettings({
                   className="button button--secondary"
                   onClick={() => setRevision((value) => value + 1)}
                 >
-                  Try again
+                  {t("Try again")}
                 </button>
               </div>
             ) : !settings ? (
-              <p role="status">Checking server settings…</p>
+              <p role="status">{t("Checking server settings…")}</p>
             ) : blocked ? (
               <div className="connection-actions">
                 <p>{blocked}</p>
@@ -270,7 +280,7 @@ export function ConnectionSettings({
                       className="button button--secondary"
                       onClick={onOpenCloud}
                     >
-                      Open Cloud <AdminIcon name="cloud" />
+                      {t("Open Cloud")} <AdminIcon name="cloud" />
                     </button>
                   )}
               </div>
@@ -280,62 +290,69 @@ export function ConnectionSettings({
                   <div className="connection-warp-note">
                     <AdminIcon name="cloud" />
                     <span>
-                      <strong>Cloudflare One (WARP) required</strong> · Connect
-                      the new device to{" "}
+                      <strong>{t("Cloudflare One (WARP) required")}</strong>{" "}
+                      {t("· Connect the new device to")}{" "}
                       {settings.warpTeam ? (
                         <b>{settings.warpTeam}</b>
                       ) : (
-                        "your team"
+                        t("your team")
                       )}{" "}
-                      in Cloudflare One before opening the private address.
+                      {t(
+                        "in Cloudflare One before opening the private address.",
+                      )}
                     </span>
                   </div>
                 )}
                 {displayed ? (
                   <div className="connection-methods">
                     <div>
-                      <h3>Scan with a phone or tablet</h3>
+                      <h3>{t("Scan with a phone or tablet")}</h3>
                       <img
                         src={invite.qrCodeDataUrl}
                         width={188}
                         height={188}
-                        alt="Scan to open the server pairing invitation"
+                        alt={t("Scan to open the server pairing invitation")}
                       />
                       <p>
-                        Scan with your camera to connect directly. Only show
-                        this QR code to someone you trust.
+                        {t(
+                          "Scan with your camera to connect directly. Only show this QR code to someone you trust.",
+                        )}
                       </p>
                     </div>
-                    <span className="connection-or">or</span>
+                    <span className="connection-or">{t("or")}</span>
                     <div>
-                      <h3>Enter the server code</h3>
+                      <h3>{t("Enter the server code")}</h3>
                       <ServerCode key={invite.id} code={invite.code} />
                       <p>
-                        Choose <strong>Use a server code</strong> in the app or{" "}
+                        {t("Choose")} <strong>{t("Use a server code")}</strong>{" "}
+                        {t("in the app or")}{" "}
                         <a
                           href={invite.connectUrl}
                           target="_blank"
                           rel="noreferrer"
                         >
-                          open code entry in a browser{" "}
+                          {t("open code entry in a browser")}{" "}
                           <AdminIcon name="arrow" />
                         </a>
                         .
                       </p>
                       <p className="connection-next">
                         <AdminIcon name="security" />
-                        Next, look for a confirmation code on the new device.
-                        Enter it in the request below.
+                        {t(
+                          "Next, look for a confirmation code on the new device. Enter it in the request below.",
+                        )}
                       </p>
                     </div>
                   </div>
                 ) : (
                   <p>
                     {pendingStop
-                      ? "Cancellation pending."
+                      ? t("Cancellation pending.")
                       : invite
-                        ? "The code expired. Waiting for a new invitation."
-                        : "Scan the QR code to connect directly, or enter the six-digit server code and wait for approval. Both codes refresh every five minutes while this page is open."}
+                        ? t("The code expired. Waiting for a new invitation.")
+                        : t(
+                            "Scan the QR code to connect directly, or enter the six-digit server code and wait for approval. Both codes refresh every five minutes while this page is open.",
+                          )}
                   </p>
                 )}
                 <div className="connection-actions">
@@ -352,10 +369,10 @@ export function ConnectionSettings({
                     >
                       <AdminIcon name={displayed ? "updates" : "pair"} />
                       {loading
-                        ? "Updating invitation…"
+                        ? t("Updating invitation…")
                         : displayed
-                          ? "Generate a new code"
-                          : "Show QR and server code"}
+                          ? t("Generate a new code")
+                          : t("Show QR and server code")}
                     </button>
                   )}
                   {(invite || pendingStop) && (
@@ -365,7 +382,9 @@ export function ConnectionSettings({
                       disabled={loading}
                       onClick={() => void stop()}
                     >
-                      {pendingStop ? "Retry cancellation" : "Stop sharing"}
+                      {pendingStop
+                        ? t("Retry cancellation")
+                        : t("Stop sharing")}
                     </button>
                   )}
                   <span className="connection-host">
@@ -388,19 +407,23 @@ export function ConnectionSettings({
               </span>
               <span>
                 <span className="connection-title" id="lan-discovery-title">
-                  Local network discovery
+                  {t("Local network discovery")}
                 </span>
                 <span id="lan-hint">
                   {settings && !settings.lanAvailable
-                    ? "This server’s settings prevent nearby apps from finding it automatically."
-                    : "Let nearby apps find this server. If you turn this off, you can still connect by entering its address."}
+                    ? t(
+                        "This server’s settings prevent nearby apps from finding it automatically.",
+                      )
+                    : t(
+                        "Let nearby apps find this server. If you turn this off, you can still connect by entering its address.",
+                      )}
                 </span>
               </span>
               <input
                 type="checkbox"
                 className="connection-switch"
                 role="switch"
-                aria-label="Discoverable on the local network"
+                aria-label={t("Discoverable on the local network")}
                 aria-describedby="lan-hint"
                 checked={settings?.lanVisible ?? false}
                 disabled={!settings?.lanAvailable || savingLan}

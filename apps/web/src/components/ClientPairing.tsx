@@ -1,3 +1,4 @@
+import { LanguagePicker, useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StreamerApi } from "../api/client";
 import type { InstallationStatus } from "./InstallationAccess";
@@ -27,8 +28,10 @@ export function ClientPairing({
   onConnected(): void;
   requestInstallation<T>(path: string, body?: unknown): Promise<T>;
 }) {
+  const t = useTranslation();
   const [restored] = useState(() => readPairingSession(status.serverId));
-  const [name, setName] = useState(restored?.name ?? "Home browser");
+  const [deviceName, setName] = useState(restored?.name);
+  const name = deviceName ?? t("Home browser");
   const [request, setRequest] = useState<PairingRequest | null>(
     restored?.request ?? null,
   );
@@ -112,7 +115,9 @@ export function ClientPairing({
           return;
         }
         setPollError(
-          "We can’t reach the server yet. We’ll keep trying until the code expires.",
+          t(
+            "We can’t reach the server yet. We’ll keep trying until the code expires.",
+          ),
         );
       }
       if (active) timer = setTimeout(() => void poll(), interval);
@@ -122,7 +127,7 @@ export function ClientPairing({
       active = false;
       clearTimeout(timer);
     };
-  }, [request, phase, signIn, requestInstallation]);
+  }, [t, request, phase, signIn, requestInstallation]);
 
   const submit = useCallback(async () => {
     if (running.current || !name.trim()) return;
@@ -139,7 +144,9 @@ export function ClientPairing({
         !/^\d{6}$/.test(next.code) ||
         !Number.isFinite(Date.parse(next.expiresAt))
       )
-        throw new Error("We couldn’t create a pairing code. Please try again.");
+        throw new Error(
+          t("We couldn’t create a pairing code. Please try again."),
+        );
       setRequest(next);
       savePairingSession(status.serverId, name.trim(), next);
       setRemaining(
@@ -157,20 +164,20 @@ export function ClientPairing({
       setError(
         reason instanceof Error
           ? reason.message
-          : "We couldn’t create a pairing code. Please try again.",
+          : t("We couldn’t create a pairing code. Please try again."),
       );
     } finally {
       running.current = false;
       setBusy(false);
     }
-  }, [name, requestInstallation, status.serverId]);
+  }, [t, name, requestInstallation, status.serverId]);
 
   useEffect(() => {
     const invitation = takeServerInvitation();
     if (!invitation) return;
     setOpening(false);
     if (!status.serverId || invitation.serverId !== status.serverId) {
-      setError("This invitation is for a different home server.");
+      setError(t("This invitation is for a different home server."));
       return;
     }
     if (invitation.key === "manual") {
@@ -197,7 +204,9 @@ export function ClientPairing({
         () => {
           setPhase("name");
           setError(
-            "This QR invitation is unavailable. Scan a new QR code or request access below.",
+            t(
+              "This QR invitation is unavailable. Scan a new QR code or request access below.",
+            ),
           );
         },
       )
@@ -206,11 +215,11 @@ export function ClientPairing({
         running.current = false;
         setBusy(false);
       });
-  }, [request, requestInstallation, status.serverId, submit]);
+  }, [t, request, requestInstallation, status.serverId, submit]);
   const authorize = async (masterPin: string) => {
     const input = {
       masterPin,
-      deviceName: name.trim() || "Home browser",
+      deviceName: name.trim() || t("Home browser"),
       admin: false,
     };
     if (api?.authorizeInstallation) await api.authorizeInstallation(input);
@@ -259,6 +268,7 @@ export function ClientPairing({
       <main className="client-pairing">
         <header className="client-pairing__brand">
           <Brand />
+          <LanguagePicker />
         </header>
         <div
           className="client-pairing__panel client-pairing__outcome"
@@ -267,8 +277,8 @@ export function ClientPairing({
           <AdminIcon name="connection" />
           <h1>
             {opening
-              ? "Connecting to your server…"
-              : "Preparing your confirmation code…"}
+              ? t("Connecting to your server…")
+              : t("Preparing your confirmation code…")}
           </h1>
         </div>
       </main>
@@ -278,9 +288,10 @@ export function ClientPairing({
     <main className="client-pairing">
       <header className="client-pairing__brand">
         <Brand />
+        <LanguagePicker />
         <span>
           <AdminIcon name="security" />
-          Household connection
+          {t("Household connection")}
         </span>
       </header>
       <section
@@ -295,16 +306,17 @@ export function ClientPairing({
             {ready && (phase === "name" || phase === "pending") && (
               <ol
                 className="client-pairing__progress"
-                aria-label="Pairing progress"
+                aria-label={t("Pairing progress")}
               >
                 <li aria-current={phase === "name" ? "step" : undefined}>
                   <span>
                     {phase === "name" ? "1" : <AdminIcon name="check" />}
                   </span>
-                  This device
+                  {t("This device")}
                 </li>
                 <li aria-current={phase !== "name" ? "step" : undefined}>
-                  <span>2</span>Approval
+                  <span>2</span>
+                  {t("Approval")}
                 </li>
               </ol>
             )}
@@ -312,26 +324,28 @@ export function ClientPairing({
           <h1 id="client-pairing-title">
             {!ready
               ? status.claimed
-                ? "Your household is not ready yet"
-                : "Set up your household first"
-              : "Connect this device"}
+                ? t("Your household is not ready yet")
+                : t("Set up your household first")
+              : t("Connect this device")}
           </h1>
           {!ready ? (
             <p>
-              The server owner can create a household or import a backup in
-              household administration.
+              {t(
+                "The server owner can create a household or import a backup in household administration.",
+              )}
             </p>
           ) : phase === "name" ? (
             <p>
-              Request approval from the server owner or sign in with your Master
-              PIN.
+              {t(
+                "Request approval from the server owner or sign in with your Master PIN.",
+              )}
             </p>
           ) : null}
           {status.householdName && (
             <div className="client-pairing__household">
               <AdminIcon name="household" />
               <span>
-                Connecting to <strong>{status.householdName}</strong>
+                {t("Connecting to")} <strong>{status.householdName}</strong>
               </span>
             </div>
           )}
@@ -339,7 +353,7 @@ export function ClientPairing({
         {!ready ? (
           <div className="client-pairing__setup">
             <a className="button button--primary" href="/admin">
-              Open household administration
+              {t("Open household administration")}
               <AdminIcon name="arrow" />
             </a>
           </div>
@@ -356,11 +370,11 @@ export function ClientPairing({
                   aria-labelledby="client-device-title"
                 >
                   <div className="client-pairing__form-heading">
-                    <h2 id="client-device-title">Name this device</h2>
+                    <h2 id="client-device-title">{t("Name this device")}</h2>
                   </div>
 
                   <label className="field" htmlFor="client-device-name">
-                    <span>Device name</span>
+                    <span>{t("Device name")}</span>
                     <input
                       ref={nameInput}
                       id="client-device-name"
@@ -368,13 +382,13 @@ export function ClientPairing({
                       maxLength={80}
                       required
                       disabled={busy}
-                      placeholder="For example, Living room TV"
+                      placeholder={t("For example, Living room TV")}
                       aria-describedby="client-device-hint"
                       onChange={(event) => setName(event.target.value)}
                     />
                   </label>
                   <p className="client-pairing__hint" id="client-device-hint">
-                    Choose a name the server owner will recognize.
+                    {t("Choose a name the server owner will recognize.")}
                   </p>
                   <button
                     className="button button--primary"
@@ -382,31 +396,36 @@ export function ClientPairing({
                     disabled={busy || !name.trim()}
                   >
                     <AdminIcon name="pair" />
-                    {busy ? "Preparing code..." : "Show pairing code"}
+                    {busy ? t("Preparing code...") : t("Show pairing code")}
                   </button>
                 </form>
                 <aside
                   className="client-pairing__guide"
                   aria-labelledby="client-pairing-guide-title"
                 >
-                  <h2 id="client-pairing-guide-title">What happens next?</h2>
+                  <h2 id="client-pairing-guide-title">
+                    {t("What happens next?")}
+                  </h2>
                   <ol>
                     <li>
                       <span>1</span>
                       <div>
-                        <strong>Share the confirmation code</strong>
+                        <strong>{t("Share the confirmation code")}</strong>
                         <p>
-                          Give the code on the next screen to the server owner.
+                          {t(
+                            "Give the code on the next screen to the server owner.",
+                          )}
                         </p>
                       </div>
                     </li>
                     <li>
                       <span>2</span>
                       <div>
-                        <strong>Wait for approval</strong>
+                        <strong>{t("Wait for approval")}</strong>
                         <p>
-                          Ask the owner to enter your code in Administration →
-                          Devices. This page updates automatically.
+                          {t(
+                            "Ask the owner to enter your code in Administration → Devices. This page updates automatically.",
+                          )}
                         </p>
                       </div>
                     </li>
@@ -422,45 +441,48 @@ export function ClientPairing({
                         src={request.qrCodeDataUrl}
                         width={208}
                         height={208}
-                        alt="Scan to approve this device on your home server"
+                        alt={t(
+                          "Scan to approve this device on your home server",
+                        )}
                       />
                     </div>
                   ) : null}
                   <strong>
                     {!loopback && request.qrCodeDataUrl
-                      ? "Or scan with the owner’s phone"
-                      : "For the server owner"}
+                      ? t("Or scan with the owner’s phone")
+                      : t("For the server owner")}
                   </strong>
                   <a
                     href={approvalUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                   >
-                    Open approval page
+                    {t("Open approval page")}
                     <AdminIcon name="arrow" />
                   </a>
                   {loopback && (
                     <p className="client-pairing__hint">
-                      This link opens on this computer. On another device, use
-                      your server's network address.
+                      {t(
+                        "This link opens on this computer. On another device, use your server's network address.",
+                      )}
                     </p>
                   )}
                 </div>
                 <div className="client-pairing__instructions">
                   <h2 ref={approvalHeading} tabIndex={-1}>
-                    Approve this device
+                    {t("Approve this device")}
                   </h2>
                   <p>
-                    Ask the owner to enter this confirmation code in{" "}
-                    <strong>Administration → Connection</strong> or{" "}
-                    <strong>Devices</strong>, then select{" "}
-                    <strong>Approve</strong>.
+                    {t("Ask the owner to enter this confirmation code in")}{" "}
+                    <strong>{t("Administration → Connection")}</strong>{" "}
+                    {t("or")} <strong>{t("Devices")}</strong>
+                    {t(", then select")} <strong>{t("Approve")}</strong>.
                   </p>
                   <div className="client-pairing__code-box">
-                    <span>Device confirmation code</span>
+                    <span>{t("Device confirmation code")}</span>
                     <div
                       className="client-pairing__code"
-                      aria-label={`Pairing code ${request.code}`}
+                      aria-label={t("Pairing code {0}", request.code)}
                     >
                       <span>{request.code.slice(0, 3)}</span>{" "}
                       <span>{request.code.slice(3)}</span>
@@ -476,8 +498,8 @@ export function ClientPairing({
                   >
                     <span aria-hidden="true" />
                     {pollError
-                      ? "Reconnecting to the server"
-                      : "Waiting for approval"}
+                      ? t("Reconnecting to the server")
+                      : t("Waiting for approval")}
                   </div>
                   <p
                     className="client-pairing__expiry"
@@ -485,13 +507,14 @@ export function ClientPairing({
                     aria-live="off"
                   >
                     <AdminIcon name="clock" />
-                    Expires in{" "}
+                    {t("Expires in")}{" "}
                     <strong>
                       {minutes}:{seconds}
                     </strong>
-                    <AdminHelp label="About the pairing code">
-                      Use this code to approve this device only. A server code
-                      helps you find the server.
+                    <AdminHelp label={t("About the pairing code")}>
+                      {t(
+                        "Use this code to approve this device only. A server code helps you find the server.",
+                      )}
                     </AdminHelp>
                   </p>
                   <button
@@ -500,7 +523,7 @@ export function ClientPairing({
                     disabled={busy}
                     onClick={editName}
                   >
-                    Change device name or start again
+                    {t("Change device name or start again")}
                   </button>
                 </div>
               </div>
@@ -511,21 +534,27 @@ export function ClientPairing({
                 </span>
                 <h2>
                   {phase === "expired"
-                    ? "Your pairing code has expired"
+                    ? t("Your pairing code has expired")
                     : phase === "denied"
-                      ? "This connection was declined"
+                      ? t("This connection was declined")
                       : phase === "unavailable"
-                        ? "This pairing request is no longer available"
-                        : "Device connected"}
+                        ? t("This pairing request is no longer available")
+                        : t("Device connected")}
                 </h2>
                 <p>
                   {phase === "expired"
-                    ? "Codes last five minutes. Get a new one when the owner is ready to approve this device."
+                    ? t(
+                        "Codes last five minutes. Get a new one when the owner is ready to approve this device.",
+                      )
                     : phase === "denied"
-                      ? "The household owner did not approve this request. Check with them before trying again."
+                      ? t(
+                          "The household owner did not approve this request. Check with them before trying again.",
+                        )
                       : phase === "unavailable"
-                        ? "The request can no longer be verified. Get a new code to connect this device."
-                        : "Opening your household..."}
+                        ? t(
+                            "The request can no longer be verified. Get a new code to connect this device.",
+                          )
+                        : t("Opening your household...")}
                 </p>
                 {phase !== "approved" && (
                   <div className="client-pairing__outcome-actions">
@@ -536,7 +565,7 @@ export function ClientPairing({
                       onClick={() => void submit()}
                     >
                       <AdminIcon name="pair" />
-                      {busy ? "Preparing code..." : "Get a new code"}
+                      {busy ? t("Preparing code...") : t("Get a new code")}
                     </button>
                     <button
                       className="button button--ghost"
@@ -544,7 +573,7 @@ export function ClientPairing({
                       disabled={busy}
                       onClick={editName}
                     >
-                      Change device name
+                      {t("Change device name")}
                     </button>
                   </div>
                 )}
@@ -565,8 +594,12 @@ export function ClientPairing({
                   <AdminIcon name="lock" />
                 </span>
                 <div>
-                  <h2 id="client-pairing-pin-title">Know the Master PIN?</h2>
-                  <p>Connect directly with your household's 8-digit PIN.</p>
+                  <h2 id="client-pairing-pin-title">
+                    {t("Know the Master PIN?")}
+                  </h2>
+                  <p>
+                    {t("Connect directly with your household's 8-digit PIN.")}
+                  </p>
                 </div>
                 <button
                   className="button button--secondary"
@@ -574,7 +607,7 @@ export function ClientPairing({
                   disabled={busy}
                   onClick={() => setSignIn(true)}
                 >
-                  Sign in on this device
+                  {t("Sign in on this device")}
                 </button>
               </section>
             )}
@@ -585,22 +618,24 @@ export function ClientPairing({
         <footer className="client-pairing__footer">
           <span>
             <AdminIcon name="security" />
-            After approval, this device connects directly to your server.
+            {t("After approval, this device connects directly to your server.")}
           </span>
           <a href="/admin">
-            Open household administration
+            {t("Open household administration")}
             <AdminIcon name="arrow" />
           </a>
         </footer>
       )}
       {signIn && (
         <MasterPinDialog
-          title="Enter your Master PIN"
-          description="Connect this device with your household's 8-digit Master PIN."
+          title={t("Enter your Master PIN")}
+          description={t(
+            "Connect this device with your household's 8-digit Master PIN.",
+          )}
           onSubmit={authorize}
           onCancel={() => setSignIn(false)}
           onAskOwner={() => void submit()}
-          askOwnerLabel="Ask household owner to approve this device"
+          askOwnerLabel={t("Ask household owner to approve this device")}
         />
       )}
     </main>

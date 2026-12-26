@@ -1,9 +1,11 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { TranscriptionSetup } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { SpeechModelPanel, type ModelState } from "./SpeechModelPanel";
 
 export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<TranscriptionSetup>();
   const [error, setError] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -53,7 +55,7 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
   if (error) {
     state = {
       phase: "offline",
-      message: "Could not reach the server.",
+      message: t("Could not reach the server."),
       retry: () => setError(false),
     };
   } else if (!status) {
@@ -61,17 +63,17 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
   } else if (!status.supported) {
     state = {
       phase: "unavailable",
-      message: "Requires a Windows or Linux x64 server.",
+      message: t("Requires a Windows or Linux x64 server."),
     };
   } else if (pending) {
     state = {
       phase: "transfer",
       heading:
         status.state === "installing"
-          ? "Installing faster-whisper…"
+          ? t("Installing faster-whisper…")
           : status.state === "verifying"
-            ? "Checking the model…"
-            : "Downloading faster-whisper…",
+            ? t("Checking the model…")
+            : t("Downloading faster-whisper…"),
       verifying: status.state === "verifying",
       total: status.totalBytes,
       received: downloading ? status.receivedBytes : undefined,
@@ -82,15 +84,17 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
     state = {
       phase: failed ? "failed" : "idle",
       error: failed
-        ? "Setup failed. Check the server connection and free space, then retry."
+        ? t(
+            "Setup failed. Check the server connection and free space, then retry.",
+          )
         : undefined,
       downloads: [
         {
-          action: "Download the multilingual Small model",
+          action: t("Download the multilingual Small model"),
           bytes: status.modelBytes,
         },
         {
-          action: "Download the faster-whisper runtime",
+          action: t("Download the faster-whisper runtime"),
           bytes: status.totalBytes - status.modelBytes,
         },
       ],

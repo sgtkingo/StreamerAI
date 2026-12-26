@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 export interface SubtitleCue {
   start: number;
   end: number;
@@ -31,7 +32,7 @@ function plainText(raw: string): string {
 export function parseWebVtt(raw: string): SubtitleCue[] {
   const normalized = raw.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
   if (!/^WEBVTT(?:\s|$)/.test(normalized))
-    throw new Error("The subtitle file is not WebVTT.");
+    throw new Error(translate("The subtitle file is not WebVTT."));
   const cues: SubtitleCue[] = [];
   for (const block of normalized.split(/\n\s*\n/)) {
     const lines = block.split("\n");

@@ -1,3 +1,4 @@
+import { uiLocale } from "./ui-locale.js";
 import {
   AppearancePreferencesSchema,
   DEFAULT_APPEARANCE_PREFERENCES,
@@ -270,6 +271,7 @@ export function registerSystemRoutes(
   });
 
   app.get("/api/v1/integrations", async (request, reply) => {
+    const locale = uiLocale(request, reply);
     const requestedProfileId = (request.query as { profileId?: unknown })
       .profileId;
     const profileId =
@@ -327,7 +329,7 @@ export function registerSystemRoutes(
         .map((descriptor) => {
           if (dependencies.isManaged?.(descriptor.id)) {
             return {
-              ...integrationCatalogItem(descriptor, "connected", true),
+              ...integrationCatalogItem(descriptor, "connected", true, locale),
               managed: true,
             };
           }
@@ -342,7 +344,7 @@ export function registerSystemRoutes(
                     ? "action_required"
                     : "not_configured";
             return {
-              ...integrationCatalogItem(descriptor, status, configured),
+              ...integrationCatalogItem(descriptor, status, configured, locale),
               selected: accountSync?.linked === true,
             };
           }
@@ -350,7 +352,7 @@ export function registerSystemRoutes(
           const media = dependencies.managedMedia?.(descriptor.id, profileId);
           if (media === "disabled")
             return {
-              ...integrationCatalogItem(descriptor, "connected", true),
+              ...integrationCatalogItem(descriptor, "connected", true, locale),
               managed: true,
               disabled: true,
             };
@@ -362,7 +364,12 @@ export function registerSystemRoutes(
             descriptor.id === "tmdb"
               ? tmdb.configured
               : state?.configured === true;
-          const item = integrationCatalogItem(descriptor, status, configured);
+          const item = integrationCatalogItem(
+            descriptor,
+            status,
+            configured,
+            locale,
+          );
           return media ? { ...item, managed: true } : item;
         }),
     };
@@ -434,6 +441,7 @@ export function registerSystemRoutes(
         descriptor,
         body.selected ? "action_required" : "not_configured",
         false,
+        uiLocale(request, reply),
       );
     },
   );

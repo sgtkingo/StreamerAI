@@ -32,6 +32,7 @@ vi.mock("./SupportPanel", () => ({
 }));
 
 afterEach(() => {
+  localStorage.removeItem("streamerai.uiLanguage");
   vi.unstubAllGlobals();
   window.history.replaceState({}, "", "/");
 });
@@ -796,4 +797,23 @@ it("resets a forgotten Master PIN locally only after fresh cloud owner approval"
   await screen.findByRole("alert");
   expect(api.resetMasterPin).toHaveBeenCalledWith("01234567", "01234567");
   expect(api.setupMasterPin).not.toHaveBeenCalled();
+});
+
+it("changes administration language without losing the open section", async () => {
+  window.history.replaceState({}, "", "/admin?tab=profiles");
+  render(<AdminApp api={apiWith()} />);
+  const picker = await screen.findByRole("combobox", {
+    name: "Interface language",
+  });
+  fireEvent.change(picker, { target: { value: "de" } });
+  expect(
+    await screen.findByRole("button", { name: "Profile", current: "page" }),
+  ).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("de");
+  fireEvent.change(picker, { target: { value: "cs" } });
+  expect(
+    await screen.findByRole("button", { name: "Profily", current: "page" }),
+  ).toBeInTheDocument();
+  expect(document.documentElement.lang).toBe("cs");
+  expect(window.location.search).toContain("profiles");
 });

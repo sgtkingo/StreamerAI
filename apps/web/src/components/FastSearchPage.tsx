@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { CatalogTitle, PlaybackGrant } from "@streamer-ai/contracts";
 import type {
@@ -49,13 +50,14 @@ const COLUMNS: { key: FastSearchSortKey; label: string }[] = [
 ];
 
 function MeasuredMark() {
+  const t = useTranslation();
   return (
     <span
       className="fast-search__measured"
-      title="Measured on the file by the source"
+      title={t("Measured on the file by the source")}
     >
       <Icon name="check" size={16} />
-      <span className="sr-only">(measured)</span>
+      <span className="sr-only">{t("(measured)")}</span>
     </span>
   );
 }
@@ -73,6 +75,7 @@ export function FastSearchPage({
   profileId: string;
   onPlaybackReady: (title: CatalogTitle, grant: PlaybackGrant) => void;
 }) {
+  const t = useTranslation();
   const manager = useDownloadManager();
   const { showToast } = useToasts();
   const [providers, setProviders] = useState<DirectSearchProvider[]>([]);
@@ -332,19 +335,20 @@ export function FastSearchPage({
   const providerStatus = (providerId: string) => {
     const state = results[providerId];
     if (!state) return "";
-    if (state.status === "loading") return "Searching…";
-    if (state.status === "error") return "Did not answer";
+    if (state.status === "loading") return t("Searching…");
+    if (state.status === "error") return t("Did not answer");
     return `${state.items.length}${state.hasMore ? "+" : ""}`;
   };
 
   return (
     <main className="fast-search">
       <header className="fast-search__header">
-        <p className="eyebrow">Direct search</p>
-        <h1>Fast search</h1>
+        <p className="eyebrow">{t("Direct search")}</p>
+        <h1>{t("Fast search")}</h1>
         <p>
-          Search file names directly in your connected sources. No AI and no
-          catalog matching: you see exactly what each source returns.
+          {t(
+            "Search file names directly in your connected sources. No AI and no catalog matching: you see exactly what each source returns.",
+          )}
         </p>
       </header>
 
@@ -357,13 +361,13 @@ export function FastSearchPage({
         }}
       >
         <label className="fast-search__input">
-          <span className="sr-only">Search file names</span>
+          <span className="sr-only">{t("Search file names")}</span>
           <Icon name="search" />
           <input
             type="search"
             value={query}
             maxLength={200}
-            placeholder="Title, release or file name"
+            placeholder={t("Title, release or file name")}
             onChange={(event) => setQuery(event.target.value)}
             autoFocus
           />
@@ -373,14 +377,14 @@ export function FastSearchPage({
           type="submit"
           disabled={!query.trim() || providers.length === 0}
         >
-          Search
+          {t("Search")}
         </button>
       </form>
 
       {loadingProviders ? (
         <p className="fast-search__notice" role="status">
           <Icon name="loading" />
-          Loading sources…
+          {t("Loading sources…")}
         </p>
       ) : providersError ? (
         <div className="fast-search__notice" role="alert">
@@ -393,7 +397,7 @@ export function FastSearchPage({
               onClick={() => setAttempt((n) => n + 1)}
             >
               <Icon name="updates" size={16} />
-              Retry
+              {t("Retry")}
             </button>
           </div>
         </div>
@@ -401,8 +405,9 @@ export function FastSearchPage({
         providers.length === 0 && (
           <p className="fast-search__notice">
             <Icon name="services" />
-            Connect a stream source or local folder in Administration → Services
-            to search files directly.
+            {t(
+              "Connect a stream source or local folder in Administration → Services to search files directly.",
+            )}
           </p>
         )
       )}
@@ -412,7 +417,7 @@ export function FastSearchPage({
           <div
             className="fast-search__sources"
             role="group"
-            aria-label="Sources"
+            aria-label={t("Sources")}
           >
             {providers.map((provider) => {
               const selected =
@@ -435,7 +440,7 @@ export function FastSearchPage({
                           ? "is-error"
                           : ""
                       }
-                      title={results[provider.id]?.error}
+                      title={t(results[provider.id]?.error ?? "") || undefined}
                     >
                       {providerStatus(provider.id)}
                     </small>
@@ -445,7 +450,7 @@ export function FastSearchPage({
             })}
           </div>
           <label className="fast-search__order">
-            <span>Order</span>
+            <span>{t("Order")}</span>
             <select
               value={sort.key === "provider" ? "provider" : "match"}
               onChange={(event) =>
@@ -455,30 +460,39 @@ export function FastSearchPage({
                 })
               }
             >
-              <option value="match">Best match</option>
-              <option value="provider">As the source returns it</option>
+              <option value="match">{t("Best match")}</option>
+              <option value="provider">{t("As the source returns it")}</option>
             </select>
           </label>
         </div>
       )}
 
       {submitted && (
-        <section className="fast-search__results" aria-label="Results">
+        <section className="fast-search__results" aria-label={t("Results")}>
           <p className="fast-search__summary" role="status">
             {loading && all.length === 0
-              ? `Searching for “${submitted}”…`
-              : `${shown.length} of ${all.length} files${loading ? " · still searching" : ""}`}
+              ? t("Searching for “{0}”…", submitted)
+              : t(
+                  "{0} of {1} files{2}",
+                  shown.length,
+                  all.length,
+                  loading ? " " + t("· still searching") : "",
+                )}
             {filtered && (
               <button
                 type="button"
                 className="text-button"
                 onClick={() => setFilters(EMPTY_FILTERS)}
               >
-                Clear filters
+                {t("Clear filters")}
               </button>
             )}
           </p>
-          <div className="fast-search__table" role="table" aria-label="Files">
+          <div
+            className="fast-search__table"
+            role="table"
+            aria-label={t("Files")}
+          >
             <div className="fast-search__row fast-search__row--head" role="row">
               {COLUMNS.map((column) => (
                 <div
@@ -494,7 +508,7 @@ export function FastSearchPage({
                   }
                 >
                   <button type="button" onClick={() => sortBy(column.key)}>
-                    {column.label}
+                    {t(column.label)}
                     {sort.key === column.key && (
                       <span aria-hidden="true">
                         {sort.direction === "asc" ? " ↑" : " ↓"}
@@ -507,7 +521,7 @@ export function FastSearchPage({
                 role="columnheader"
                 className="fast-search__cell fast-search__cell--actions"
               >
-                <span className="sr-only">Actions</span>
+                <span className="sr-only">{t("Actions")}</span>
               </div>
             </div>
             <div
@@ -524,8 +538,8 @@ export function FastSearchPage({
               >
                 <input
                   type="search"
-                  aria-label="Filter by name"
-                  placeholder="Filter"
+                  aria-label={t("Filter by name")}
+                  placeholder={t("Filter")}
                   value={filters.name}
                   onChange={(event) =>
                     setFilters({ ...filters, name: event.target.value })
@@ -537,13 +551,13 @@ export function FastSearchPage({
                 className="fast-search__cell fast-search__cell--format"
               >
                 <select
-                  aria-label="Filter by format"
+                  aria-label={t("Filter by format")}
                   value={filters.format}
                   onChange={(event) =>
                     setFilters({ ...filters, format: event.target.value })
                   }
                 >
-                  <option value="">Format</option>
+                  <option value="">{t("Format")}</option>
                   {options.formats.map((value) => (
                     <option key={value}>{value}</option>
                   ))}
@@ -554,13 +568,13 @@ export function FastSearchPage({
                 className="fast-search__cell fast-search__cell--video"
               >
                 <select
-                  aria-label="Filter by video"
+                  aria-label={t("Filter by video")}
                   value={filters.video}
                   onChange={(event) =>
                     setFilters({ ...filters, video: event.target.value })
                   }
                 >
-                  <option value="">Video</option>
+                  <option value="">{t("Video")}</option>
                   {options.videos.map((value) => (
                     <option key={value}>{value}</option>
                   ))}
@@ -571,13 +585,13 @@ export function FastSearchPage({
                 className="fast-search__cell fast-search__cell--audio"
               >
                 <select
-                  aria-label="Filter by audio language"
+                  aria-label={t("Filter by audio language")}
                   value={filters.audio}
                   onChange={(event) =>
                     setFilters({ ...filters, audio: event.target.value })
                   }
                 >
-                  <option value="">Audio</option>
+                  <option value="">{t("Audio")}</option>
                   {options.audio.map((value) => (
                     <option key={value}>{value}</option>
                   ))}
@@ -589,8 +603,8 @@ export function FastSearchPage({
               >
                 <input
                   inputMode="decimal"
-                  aria-label="Minimum size in GB"
-                  placeholder="Min GB"
+                  aria-label={t("Minimum size in GB")}
+                  placeholder={t("Min GB")}
                   value={filters.minSizeGb}
                   onChange={(event) =>
                     setFilters({ ...filters, minSizeGb: event.target.value })
@@ -598,8 +612,8 @@ export function FastSearchPage({
                 />
                 <input
                   inputMode="decimal"
-                  aria-label="Maximum size in GB"
-                  placeholder="Max GB"
+                  aria-label={t("Maximum size in GB")}
+                  placeholder={t("Max GB")}
                   value={filters.maxSizeGb}
                   onChange={(event) =>
                     setFilters({ ...filters, maxSizeGb: event.target.value })
@@ -639,7 +653,9 @@ export function FastSearchPage({
                     data-meta={meta}
                     title={
                       item.unavailable
-                        ? "The source no longer serves this file (removed or restricted)."
+                        ? t(
+                            "The source no longer serves this file (removed or restricted).",
+                          )
                         : undefined
                     }
                   >
@@ -649,7 +665,7 @@ export function FastSearchPage({
                     >
                       <SourceIcon providerId={item.providerId} />
                       <span className="sr-only">
-                        {sourceName(item.providerId)}
+                        {sourceName(item.providerId, t)}
                       </span>
                     </div>
                     <div
@@ -660,7 +676,7 @@ export function FastSearchPage({
                         type="button"
                         className="fast-search__name"
                         aria-expanded={expanded === key}
-                        title="Show verified details"
+                        title={t("Show verified details")}
                         onClick={() => toggleDetails(item)}
                       >
                         {item.releaseName}
@@ -678,21 +694,21 @@ export function FastSearchPage({
                       )}
                       {item.unavailable && (
                         <span className="fast-search__badge fast-search__badge--warn">
-                          Unavailable
+                          {t("Unavailable")}
                         </span>
                       )}
                     </div>
                     <div
                       role="cell"
                       className="fast-search__cell fast-search__cell--format"
-                      data-label="Format"
+                      data-label={t("Format")}
                     >
                       {formatLabel(item) || "—"}
                     </div>
                     <div
                       role="cell"
                       className="fast-search__cell fast-search__cell--video"
-                      data-label="Video"
+                      data-label={t("Video")}
                       title={pictureLabel(item.format.details) || undefined}
                     >
                       {videoLabel(item) || "—"}
@@ -701,7 +717,7 @@ export function FastSearchPage({
                     <div
                       role="cell"
                       className="fast-search__cell fast-search__cell--audio"
-                      data-label="Audio"
+                      data-label={t("Audio")}
                       title={tracks.map(trackLabel).join("\n") || undefined}
                     >
                       {audioLabel(item) || "—"}
@@ -710,7 +726,7 @@ export function FastSearchPage({
                     <div
                       role="cell"
                       className="fast-search__cell fast-search__cell--size"
-                      data-label="Size"
+                      data-label={t("Size")}
                     >
                       {item.sizeBytes === null
                         ? "—"
@@ -723,7 +739,7 @@ export function FastSearchPage({
                       <button
                         type="button"
                         className="fast-search__play"
-                        aria-label={`Play ${item.releaseName}`}
+                        aria-label={t("Play {0}", item.releaseName)}
                         aria-busy={starting === key || undefined}
                         disabled={starting !== null || item.unavailable}
                         onClick={() => void play(item)}
@@ -743,8 +759,10 @@ export function FastSearchPage({
                             ? ["local-files", "downloaded"].includes(
                                 item.providerId,
                               )
-                              ? "This file is already on the home server."
-                              : "This file is unavailable for offline saving."
+                              ? t("This file is already on the home server.")
+                              : t(
+                                  "This file is unavailable for offline saving.",
+                                )
                             : undefined
                         }
                       >
@@ -756,7 +774,7 @@ export function FastSearchPage({
                           disabled={
                             downloadBlocked || status.state === "complete"
                           }
-                          stopLabel="Stop"
+                          stopLabel={t("Stop")}
                           onClick={() => download(item)}
                         />
                       </span>
@@ -766,20 +784,20 @@ export function FastSearchPage({
                     <div className="fast-search__details" role="row">
                       <div role="cell">
                         {detail === "loading" || detail === undefined ? (
-                          <span role="status">Reading the file…</span>
+                          <span role="status">{t("Reading the file…")}</span>
                         ) : detail === "error" ? (
                           <span role="alert">
-                            The file details could not be read.
+                            {t("The file details could not be read.")}
                           </span>
                         ) : (
                           <dl>
                             <div>
-                              <dt>Format</dt>
+                              <dt>{t("Format")}</dt>
                               <dd>{detail.format.label}</dd>
                             </div>
                             {pictureLabel(detail.format.details) && (
                               <div>
-                                <dt>Picture</dt>
+                                <dt>{t("Picture")}</dt>
                                 <dd>{pictureLabel(detail.format.details)}</dd>
                               </div>
                             )}
@@ -787,7 +805,7 @@ export function FastSearchPage({
                               detail.format.details?.durationSeconds,
                             ) && (
                               <div>
-                                <dt>Length</dt>
+                                <dt>{t("Length")}</dt>
                                 <dd>
                                   {durationLabel(
                                     detail.format.details?.durationSeconds,
@@ -796,7 +814,7 @@ export function FastSearchPage({
                               </div>
                             )}
                             <div>
-                              <dt>Audio</dt>
+                              <dt>{t("Audio")}</dt>
                               <dd>
                                 {detail.format.details?.audioTracks.length
                                   ? detail.format.details.audioTracks
@@ -807,18 +825,18 @@ export function FastSearchPage({
                                       detail.format.audioLanguages
                                     )
                                       .map((code) => code.toUpperCase())
-                                      .join(", ") || "Unknown"}
+                                      .join(", ") || t("Unknown")}
                               </dd>
                             </div>
                             <div>
-                              <dt>Subtitles</dt>
+                              <dt>{t("Subtitles")}</dt>
                               <dd>
                                 {(
                                   detail.languages?.subtitleLanguages ??
                                   detail.format.subtitleLanguages
                                 )
                                   .map((code) => code.toUpperCase())
-                                  .join(", ") || "None found"}
+                                  .join(", ") || t("None found")}
                               </dd>
                             </div>
                           </dl>
@@ -833,13 +851,15 @@ export function FastSearchPage({
           {!loading && all.length === 0 && (
             <p className="fast-search__notice">
               <Icon name="search" />
-              No files found for “{submitted}”. Try fewer or different words.
+              {t("No files found for “")}
+              {submitted}
+              {t("”. Try fewer or different words.")}
             </p>
           )}
           {all.length > 0 && shown.length === 0 && (
             <p className="fast-search__notice">
               <Icon name="sliders" />
-              No file matches the filters.
+              {t("No file matches the filters.")}
             </p>
           )}
           {canLoadMore && (
@@ -849,7 +869,7 @@ export function FastSearchPage({
               disabled={loading}
               onClick={loadMore}
             >
-              Load more results
+              {t("Load more results")}
             </button>
           )}
         </section>

@@ -54,6 +54,41 @@ class MainActivity : ComponentActivity() {
     private var foreground = false
     private var microphoneRequest: android.webkit.PermissionRequest? = null
 
+    // The discovery and policy classes also run without an Android context.
+    private fun localizedError(message: String): String = when (message) {
+        "This invitation expired or is no longer available." -> getString(R.string.invite_expired)
+        "Too many code attempts. Wait a few minutes and try again." -> getString(R.string.too_many_attempts)
+        "Cloud pairing is unavailable. Try again shortly." -> getString(R.string.pairing_unavailable)
+        "Cloud pairing is unavailable. Check your internet connection and try again." -> getString(R.string.pairing_offline)
+        "Cloud pairing returned invalid server information." -> getString(R.string.pairing_invalid)
+        "This is not a StreamerAI server." -> getString(R.string.wrong_server)
+        "Invalid discovery response." -> getString(R.string.invalid_discovery)
+        "Invalid server identity." -> getString(R.string.invalid_identity)
+        "Check that Cloudflare One Client is connected to your organization. Sign in again if required." -> getString(R.string.organization_check)
+        "The server redirected discovery. Verify the server address." -> getString(R.string.discovery_redirect)
+        "The server cannot be reached. Check its address and network." -> getString(R.string.server_unreachable)
+        "Invalid server response." -> getString(R.string.response_invalid)
+        "This address did not return a StreamerAI server identity." -> getString(R.string.identity_missing)
+        "The server identity changed. Choose the server again before pairing." -> getString(R.string.identity_changed)
+        "A WARP connection needs a secure server address." -> getString(R.string.warp_https)
+        "Invalid Cloudflare organization. Request a new invitation." -> getString(R.string.invalid_team)
+        "The server name could not be resolved. Check the address." -> getString(R.string.dns_failed)
+        "The server is unreachable. Check your network connection." -> getString(R.string.network_failed)
+        "Check that your home server is running and that your network or VPN is connected." -> getString(R.string.network_check)
+        "Server address is too long." -> getString(R.string.address_length)
+        "Enter the server's HTTP or HTTPS address without a path or setup key." -> getString(R.string.address_format)
+        "Invalid server port." -> getString(R.string.invalid_port)
+        "Use HTTPS for a server outside your local network." -> getString(R.string.require_https)
+        "Invalid server QR link." -> getString(R.string.invalid_link)
+        "Ambiguous connection link. Request a new invitation." -> getString(R.string.ambiguous_link)
+        "Invalid server invitation." -> getString(R.string.invalid_invite)
+        "The server name could not be resolved. Check the address. For a private server, connect your VPN or sign in to Cloudflare One (WARP)." ->
+            getString(R.string.private_hint, getString(R.string.dns_failed))
+        "The server is unreachable. Check your network connection. For a private server, connect your VPN or sign in to Cloudflare One (WARP)." ->
+            getString(R.string.private_hint, getString(R.string.network_failed))
+        else -> message
+    }
+
     private fun cancelMicrophoneRequest() {
         microphoneRequest?.deny(); microphoneRequest = null
     }
@@ -101,9 +136,9 @@ class MainActivity : ComponentActivity() {
                 AlertDialog.Builder(this)
                     .setTitle("StreamerAI ${BuildConfig.VERSION_NAME}")
                     .setIcon(R.drawable.streamer_mark)
-                    .setMessage("Client ID\n$clientId")
-                    .setNegativeButton("Close", null)
-                    .setPositiveButton("Check for updates") { _, _ -> updates.checkDaily(force = true) }
+                    .setMessage(getString(R.string.client_id, clientId))
+                    .setNegativeButton(getString(R.string.close), null)
+                    .setPositiveButton(getString(R.string.check_updates)) { _, _ -> updates.checkDaily(force = true) }
                     .show()
             },
             cancel = ::cancelPairing,
@@ -133,9 +168,9 @@ class MainActivity : ComponentActivity() {
         if (remoteVisible || chooser.hasNotice()) return@registerForActivityResult
         if (allowed) launchScanner()
         else {
-            connectionNotice("Camera access needed", "Allow camera access to scan a QR code or use the six-digit server code without a camera.")
-            chooser.actions.addView(chooser.button("Enter server code", primary = true) { chooser.edit(chooser.code) })
-            chooser.actions.addView(chooser.button("App settings") {
+            connectionNotice(getString(R.string.camera_permission), getString(R.string.camera_details))
+            chooser.actions.addView(chooser.button(getString(R.string.enter_code), primary = true) { chooser.edit(chooser.code) })
+            chooser.actions.addView(chooser.button(getString(R.string.app_settings)) {
                 startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
             })
         }
@@ -145,7 +180,7 @@ class MainActivity : ComponentActivity() {
         val options = ScanOptions()
             .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             .setOrientationLocked(false)
-            .setPrompt("Scan the QR code in StreamerAI → Connection")
+            .setPrompt(getString(R.string.scan_prompt))
             .setBeepEnabled(false)
             .setBarcodeImageEnabled(false)
         scanner.launch(options)
@@ -155,13 +190,13 @@ class MainActivity : ComponentActivity() {
         if (remoteVisible || chooser.hasNotice()) return@registerForActivityResult
         val value = result.contents ?: return@registerForActivityResult
         if (CloudConnection.isPairingQr(value)) connect(value)
-        else requestNewInvite("This is not a StreamerAI pairing QR code.")
+        else requestNewInvite(getString(R.string.invalid_qr))
     }
 
     private fun requestNewInvite(reason: String) {
-        connectionNotice("Get a new invitation", "$reason Open Connection on the server for a fresh QR or six-digit code.")
-        if (canScan) chooser.actions.addView(chooser.button("Scan again", R.drawable.ic_scan, action = ::scanQr))
-        chooser.actions.addView(chooser.button("Enter a new code") {
+        connectionNotice(getString(R.string.new_invite), getString(R.string.new_invite_help, reason))
+        if (canScan) chooser.actions.addView(chooser.button(getString(R.string.scan_again), R.drawable.ic_scan, action = ::scanQr))
+        chooser.actions.addView(chooser.button(getString(R.string.new_code)) {
             chooser.code.text.clear()
             chooser.edit(chooser.code)
         })
@@ -179,7 +214,7 @@ class MainActivity : ComponentActivity() {
                 val found = Discovery.find(this).groupBy { it.serverId }
                 runOnUiThread {
                     if (isDestroyed || current !== chooser) return@runOnUiThread
-                    chooser.status.text = if (found.isEmpty()) "No servers found. Check your network or use a server code." else ""
+                    chooser.status.text = if (found.isEmpty()) getString(R.string.no_servers) else ""
                     chooser.status.visibility = if (found.isEmpty()) View.VISIBLE else View.GONE
                     alternatives = found.mapValues { (id, items) ->
                         val first = selected?.takeIf { it.serverId == id }?.url ?: items.first().url
@@ -205,7 +240,7 @@ class MainActivity : ComponentActivity() {
     ) {
         chooser.showNotice(title, detail, checking, icon)
         retry?.let {
-            val retryButton = chooser.button("Retry now", R.drawable.ic_refresh, primary = true, action = it)
+            val retryButton = chooser.button(getString(R.string.retry_now), R.drawable.ic_refresh, primary = true, action = it)
             chooser.actions.addView(retryButton)
             retryButton.requestFocus()
         }
@@ -229,7 +264,7 @@ class MainActivity : ComponentActivity() {
         web?.let { root.removeView(it); it.destroy() }
         web = null
         if (error is CloudConnectionError && error.expired) {
-            requestNewInvite(error.message.orEmpty())
+            requestNewInvite(localizedError(error.message.orEmpty()))
             return
         }
         val trustError = error is InvalidServerIdentity || error is javax.net.ssl.SSLPeerUnverifiedException || error is javax.net.ssl.SSLHandshakeException
@@ -237,35 +272,35 @@ class MainActivity : ComponentActivity() {
         val access = error is RemoteAccessRequired
         val willRetry = automatic && !trustError
         val detail = when {
-            access -> error.message.orEmpty()
-            error is CloudConnectionError -> error.message.orEmpty()
-            error is InvalidServerIdentity -> error.message.orEmpty()
-            trustError -> "The server certificate is not trusted. Check the server's certificate and your device's trusted CA settings."
-            else -> ServerPolicy.networkHint(error)
+            access -> localizedError(error.message.orEmpty())
+            error is CloudConnectionError -> localizedError(error.message.orEmpty())
+            error is InvalidServerIdentity -> localizedError(error.message.orEmpty())
+            trustError -> getString(R.string.cert_invalid)
+            else -> localizedError(ServerPolicy.networkHint(error))
         }
         connectionNotice(
             when {
-                access -> "Remote access needs attention"
-                trustError -> "Could not verify the server"
-                willRetry -> "Reconnecting to your home server"
-                else -> "Could not connect"
+                access -> getString(R.string.remote_access)
+                trustError -> getString(R.string.verification_failed)
+                willRetry -> getString(R.string.reconnecting)
+                else -> getString(R.string.connect_failed)
             },
-            if (willRetry) "$detail StreamerAI will try again automatically." else detail,
+            if (willRetry) getString(R.string.retry_automatic, detail) else detail,
             icon = if (access || trustError) R.drawable.ic_lock else R.drawable.ic_offline,
             retry = retry,
         )
         if (!automatic && (CloudConnection.isPairingQr(value) || value.startsWith("streamerai://"))) {
             // Do not display a QR secret in the plain text address field.
-            if (canScan) chooser.actions.addView(chooser.button("Scan again", R.drawable.ic_scan, action = ::scanQr))
+            if (canScan) chooser.actions.addView(chooser.button(getString(R.string.scan_again), R.drawable.ic_scan, action = ::scanQr))
         } else if (!automatic) {
             val isCode = CloudConnection.codePattern.matches(value)
             val field = if (isCode) chooser.code else chooser.address
             field.setText(value)
-            chooser.actions.addView(chooser.button(if (isCode) "Edit code" else "Edit address") {
+            chooser.actions.addView(chooser.button(if (isCode) getString(R.string.edit_code) else getString(R.string.edit_address)) {
                 if (isCode) chooser.edit(chooser.code) else chooser.showAddress(true)
                 field.selectAll()
             })
-            if (!isCode) chooser.actions.addView(chooser.label("Use the address you paired with. A different IP or hostname may need approval again.", 14))
+            if (!isCode) chooser.actions.addView(chooser.label(getString(R.string.same_address), 14))
         }
         if (willRetry) {
             retryAction = retry
@@ -277,22 +312,22 @@ class MainActivity : ComponentActivity() {
                               reopening: Boolean = false, retry: Boolean = false, verify: () -> Unit) {
         if (isDestroyed || version != connectionVersion) return
         if (target.qrExpired()) {
-            requestNewInvite("The QR invitation expired.")
+            requestNewInvite(getString(R.string.qr_expired))
             return
         }
         val installed = warpAgent.installed()
         val team = target.warpTeam.takeUnless { reopening }
-        val step = if (installed) "Open Cloudflare One Agent" else "Get Cloudflare One Agent"
+        val step = if (installed) getString(R.string.open_agent) else getString(R.string.get_agent)
         chooser.showWarp(target, installed, hint, reopening)
 
         fun check() {
             if (version != connectionVersion) return
             clearRetry()
             if (target.qrExpired()) {
-                requestNewInvite("The QR invitation expired.")
+                requestNewInvite(getString(R.string.qr_expired))
                 return
             }
-            connectionNotice("3 of 3  ·  Verify server", "Checking the server identity at ${target.url}…", checking = true)
+            connectionNotice(getString(R.string.verify_step), getString(R.string.verify_address, target.url), checking = true)
             worker.execute { verify() }
         }
 
@@ -300,26 +335,26 @@ class MainActivity : ComponentActivity() {
             if (version != connectionVersion) return
             clearRetry()
             if (target.qrExpired()) {
-                requestNewInvite("The QR invitation expired.")
+                requestNewInvite(getString(R.string.qr_expired))
                 return
             }
             if (installed && warpAgent.open(target.copy(warpTeam = team))) onWarpReturn = ::check
             else if (!installed && warpAgent.install()) onWarpReturn = { showWarpGuide(target, version, verify = verify) }
-            else showWarpGuide(target, version, "Could not open the app or store. Set up Cloudflare One manually, then check the connection.", reopening, retry, verify)
+            else showWarpGuide(target, version, getString(R.string.store_failed), reopening, retry, verify)
         }
 
         val action = chooser.button(step, R.drawable.ic_shield, primary = true) {
             if (installed && team != null) {
                 AlertDialog.Builder(this)
-                    .setTitle("Sign in to $team?")
-                    .setMessage("Only continue if you recognize this organization. It can manage network traffic on your device. Keep any existing registration you need.")
-                    .setNegativeButton("Cancel", null)
-                    .setPositiveButton("Continue") { _, _ -> launch() }
+                    .setTitle(getString(R.string.sign_in_team, team))
+                    .setMessage(getString(R.string.team_warning))
+                    .setNegativeButton(getString(R.string.cancel), null)
+                    .setPositiveButton(getString(R.string.continue_action)) { _, _ -> launch() }
                     .show()
             } else launch()
         }
         chooser.actions.addView(action)
-        val checkButton = chooser.button("Check server connection", R.drawable.ic_refresh, action = ::check)
+        val checkButton = chooser.button(getString(R.string.check_connection), R.drawable.ic_refresh, action = ::check)
         chooser.actions.addView(checkButton)
         (if (installed) checkButton else action).requestFocus()
         if (retry) {
@@ -343,10 +378,10 @@ class MainActivity : ComponentActivity() {
         val reopening = lookup == null && !value.startsWith("streamerai://")
         val input = try { if (lookup == null) ServerPolicy.connection(value) else null }
             catch (error: Exception) {
-                connectionNotice("Check the server address", error.message ?: "Enter the server address or connection link.")
+                connectionNotice(getString(R.string.check_address), error.message?.let(::localizedError) ?: getString(R.string.enter_link))
                 return
             }
-        connectionNotice(if (automatic) "Reconnecting to your home server" else "Connecting to your home server", "Checking the server address and identity…", checking = true)
+        connectionNotice(if (automatic) getString(R.string.reconnecting) else getString(R.string.connecting), getString(R.string.checking_identity), checking = true)
         fun failed(error: Exception) {
             runOnUiThread { if (!isDestroyed && version == connectionVersion) connectionFailed(value, expected, automatic, error) }
         }
@@ -364,7 +399,7 @@ class MainActivity : ComponentActivity() {
                 if (target.requiresWarp && (error is RemoteAccessRequired ||
                         (error is java.io.IOException && error !is javax.net.ssl.SSLException))) {
                     runOnUiThread {
-                        showWarpGuide(target, version, "Server unavailable. Check the organization and WARP connection.",
+                        showWarpGuide(target, version, getString(R.string.warp_unavailable),
                             reopening, retry = automatic && reopening) { verify(target) }
                     }
                 } else failed(error)
@@ -377,13 +412,13 @@ class MainActivity : ComponentActivity() {
             }
                 catch (error: Exception) { failed(error); return@execute }
             when {
-                target.qrExpired() -> failed(CloudConnectionError("The QR invitation expired.", expired = true))
+                target.qrExpired() -> failed(CloudConnectionError(getString(R.string.qr_expired), expired = true))
                 target.requiresWarp && !reopening -> runOnUiThread { showWarpGuide(target, version) { verify(target) } }
                 CloudConnection.isPairingQr(value) -> runOnUiThread {
                     if (isDestroyed || version != connectionVersion) return@runOnUiThread
-                    connectionNotice("Is this your server?", "Only continue if you recognize ${target.url}. The QR invitation gives this device access.")
-                    chooser.actions.addView(chooser.button("Connect to server", R.drawable.ic_arrow, primary = true) {
-                        connectionNotice("Connecting to your home server", "Checking the server address and identity…", checking = true)
+                    connectionNotice(getString(R.string.confirm_server), getString(R.string.confirm_invite, target.url))
+                    chooser.actions.addView(chooser.button(getString(R.string.connect_server), R.drawable.ic_arrow, primary = true) {
+                        connectionNotice(getString(R.string.connecting), getString(R.string.checking_identity), checking = true)
                         worker.execute { verify(target) }
                     })
                 }
@@ -431,14 +466,14 @@ class MainActivity : ComponentActivity() {
                 if (ServerPolicy.sameOrigin(request.url.toString(), server.url)) return false
                 if (request.isForMainFrame && request.hasGesture()) openExternal(request.url.toString())
                 else if (request.isForMainFrame && request.isRedirect) {
-                    view.post { fail(InvalidServerIdentity("The server redirected to a different address. Verify its URL before reconnecting.")) }
+                    view.post { fail(InvalidServerIdentity(getString(R.string.server_redirect))) }
                 }
                 return request.isForMainFrame
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 if (error.url == view.url || error.url == server.url || error.url == "${server.url}/")
-                    fail(javax.net.ssl.SSLPeerUnverifiedException("The server certificate is not trusted."))
+                    fail(javax.net.ssl.SSLPeerUnverifiedException(getString(R.string.untrusted_certificate)))
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (!request.isForMainFrame) return
@@ -446,7 +481,7 @@ class MainActivity : ComponentActivity() {
                     ERROR_HOST_LOOKUP -> java.net.UnknownHostException()
                     ERROR_CONNECT -> java.net.ConnectException()
                     ERROR_TIMEOUT -> java.net.SocketTimeoutException()
-                    else -> java.io.IOException("The home server is unavailable.")
+                    else -> java.io.IOException(getString(R.string.home_unavailable))
                 })
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
@@ -454,7 +489,7 @@ class MainActivity : ComponentActivity() {
                 val code = response.statusCode
                 if (code == 401 || code == 403) fail(RemoteAccessRequired())
                 else if (code >= 500) fail(java.io.IOException("HTTP $code"))
-                else if (!opened && code >= 400) fail(InvalidServerIdentity("The server could not open StreamerAI (HTTP $code)."))
+                else if (!opened && code >= 400) fail(InvalidServerIdentity(getString(R.string.http_failed, code)))
             }
             override fun onPageCommitVisible(view: WebView, url: String) {
                 if (web !== browser || !remoteVisible || !ServerPolicy.sameOrigin(url, server.url)) return

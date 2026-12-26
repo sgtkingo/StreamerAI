@@ -9738,3 +9738,36 @@ body:has(.discovery-chat) .connection-recovery {
   justify-content: flex-start;
   overflow-wrap: anywhere;
 }
+
+.language-picker {
+  flex: 0 0 auto;
+  border: 1px solid #ffffff36;
+  border-radius: 0.6rem;
+  padding: 0.55rem 0.7rem;
+  color: inherit;
+  background: #141419;
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.language-picker:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+.account-login > .language-picker,
+.installation-screen > .language-picker {
+  display: block;
+  margin: 0 0 1rem auto;
+}
+.client-pairing__brand,
+.admin-login__brand,
+.admin-header,
+.onboarding-header {
+  flex-wrap: wrap;
+}
+@media (max-width: 760px) {
+  .language-picker {
+    font-size: 0.8rem;
+    padding: 0.5rem;
+  }
+}

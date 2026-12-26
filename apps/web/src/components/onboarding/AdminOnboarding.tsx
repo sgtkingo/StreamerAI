@@ -1,3 +1,4 @@
+import { LanguagePicker, type Translate, useTranslation } from "../../i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StreamerApi } from "../../api/client";
 import { safeErrorMessage } from "../../api/client";
@@ -38,12 +39,12 @@ interface Summary {
   backups: string | null;
 }
 
-function intervalLabel(minutes: number): string {
+function intervalLabel(t: Translate, minutes: number): string {
   if (minutes % 1440 === 0)
-    return minutes === 1440 ? "daily" : `every ${minutes / 1440} days`;
+    return minutes === 1440 ? t("daily") : t("every {0} days", minutes / 1440);
   if (minutes % 60 === 0)
-    return minutes === 60 ? "hourly" : `every ${minutes / 60} hours`;
-  return `every ${minutes} minutes`;
+    return minutes === 60 ? t("hourly") : t("every {0} hours", minutes / 60);
+  return t("every {0} minutes", minutes);
 }
 
 /** First-run household setup for the owner: everything every profile shares. */
@@ -56,6 +57,7 @@ export function AdminOnboarding({
   devices,
   onComplete,
 }: AdminOnboardingProps) {
+  const t = useTranslation();
   // Survives administration reloads (e.g. after pairing a device) in this tab.
   const [step, setStepState] = useState(() => {
     try {
@@ -120,14 +122,17 @@ export function AdminOnboarding({
             : null,
         backups:
           schedule.status === "fulfilled" && schedule.value?.enabled
-            ? `Encrypted, ${intervalLabel(schedule.value.intervalMinutes)}`
+            ? t(
+                "Encrypted, {0}",
+                intervalLabel(t, schedule.value.intervalMinutes),
+              )
             : null,
       });
     });
     return () => {
       active = false;
     };
-  }, [api, profileId, step]);
+  }, [t, api, profileId, step]);
 
   const complete = async (destination: "admin" | "player") => {
     if (completing) return;
@@ -151,22 +156,26 @@ export function AdminOnboarding({
     <div className="onboarding-shell admin-onboarding">
       <header className="onboarding-header">
         <Brand />
-        <nav className="onboarding-header__actions" aria-label="Setup actions">
+        <LanguagePicker />
+        <nav
+          className="onboarding-header__actions"
+          aria-label={t("Setup actions")}
+        >
           <button
             className="text-button"
             type="button"
             onClick={() => setStep(FINISH)}
             disabled={step === FINISH || completing}
           >
-            Finish later
+            {t("Finish later")}
           </button>
         </nav>
       </header>
 
       <div className="onboarding-layout">
         <aside className="progress-panel">
-          <p className="eyebrow">Household setup</p>
-          <ol aria-label="Setup progress">
+          <p className="eyebrow">{t("Household setup")}</p>
+          <ol aria-label={t("Setup progress")}>
             {steps.map((label, index) => (
               <li
                 key={label}
@@ -186,42 +195,41 @@ export function AdminOnboarding({
                     String(index + 1).padStart(2, "0")
                   )}
                 </span>
-                {label}
+                {t(label)}
               </li>
             ))}
           </ol>
           <p className="progress-privacy">
-            Shared by every profile
+            {t("Shared by every profile")}
             <br />
-            Managed on this server
+            {t("Managed on this server")}
           </p>
         </aside>
 
         <main className="onboarding-main" ref={contentRef}>
           {step === 0 && (
             <div className="step-copy step-copy--welcome">
-              <p className="eyebrow">Household administration</p>
+              <p className="eyebrow">{t("Household administration")}</p>
               <h1 tabIndex={-1}>
-                Your home server.
+                {t("Your home server.")}
                 <br />
-                Ready to set up.
+                {t("Ready to set up.")}
               </h1>
               <p className="step-lead">
-                In a few steps you choose what the whole household shares:
-                streaming services, the AI agent, backups and the screens that
-                watch from this server.
+                {t(
+                  "In a few steps you choose what the whole household shares: streaming services, the AI agent, backups and the screens that watch from this server.",
+                )}
               </p>
               <div className="trust-note">
                 <span className="trust-icon" aria-hidden="true">
                   <Icon name="household" size={22} />
                 </span>
                 <div>
-                  <strong>Set it up once for everyone.</strong>
+                  <strong>{t("Set it up once for everyone.")}</strong>
                   <p>
-                    Services and the AI agent apply to every profile. Each
-                    profile keeps its own Library, history and preferences.
-                    Credentials stay on this server and are never saved in the
-                    browser.
+                    {t(
+                      "Services and the AI agent apply to every profile. Each profile keeps its own Library, history and preferences. Credentials stay on this server and are never saved in the browser.",
+                    )}
                   </p>
                 </div>
               </div>
@@ -230,11 +238,12 @@ export function AdminOnboarding({
 
           {step === 1 && (
             <div className="step-copy">
-              <p className="eyebrow">Your household</p>
-              <h1 tabIndex={-1}>Name your household.</h1>
+              <p className="eyebrow">{t("Your household")}</p>
+              <h1 tabIndex={-1}>{t("Name your household.")}</h1>
               <p className="step-lead">
-                The name appears in the apps on your TV and computers when they
-                look for this server.
+                {t(
+                  "The name appears in the apps on your TV and computers when they look for this server.",
+                )}
               </p>
               {household}
             </div>
@@ -242,17 +251,16 @@ export function AdminOnboarding({
 
           {step === 2 && (
             <div className="step-copy">
-              <p className="eyebrow">Bring your services</p>
+              <p className="eyebrow">{t("Bring your services")}</p>
               <h1 tabIndex={-1}>
-                Connect once.
+                {t("Connect once.")}
                 <br />
-                Every profile benefits.
+                {t("Every profile benefits.")}
               </h1>
               <p className="step-lead">
-                Choose the databases, video sources and subtitle services the
-                household uses. You can change them later in Administration →
-                Services. New profiles search for subtitles automatically.
-                Viewers can turn this off in Settings → Subtitles.
+                {t(
+                  "Choose the databases, video sources and subtitle services the household uses. You can change them later in Administration → Services. New profiles search for subtitles automatically. Viewers can turn this off in Settings → Subtitles.",
+                )}
               </p>
               <IntegrationManager
                 api={api}
@@ -260,8 +268,10 @@ export function AdminOnboarding({
                 profileId={profileId}
               />
               <p className="privacy-line">
-                <Icon name="security" size={16} /> Credentials are verified by
-                your home server and are never saved in browser storage.
+                <Icon name="security" size={16} />{" "}
+                {t(
+                  "Credentials are verified by your home server and are never saved in browser storage.",
+                )}
               </p>
             </div>
           )}
@@ -278,12 +288,12 @@ export function AdminOnboarding({
 
           {step === 4 && (
             <div className="step-copy">
-              <p className="eyebrow">Peace of mind</p>
-              <h1 tabIndex={-1}>Keep your household safe.</h1>
+              <p className="eyebrow">{t("Peace of mind")}</p>
+              <h1 tabIndex={-1}>{t("Keep your household safe.")}</h1>
               <p className="step-lead">
-                Backups protect profiles, viewing data and service connections
-                with your Master PIN. Keep the Master PIN somewhere safe: a
-                backup cannot be opened without it.
+                {t(
+                  "Backups protect profiles, viewing data and service connections with your Master PIN. Keep the Master PIN somewhere safe: a backup cannot be opened without it.",
+                )}
               </p>
               {backups}
             </div>
@@ -291,17 +301,16 @@ export function AdminOnboarding({
 
           {step === 5 && (
             <div className="step-copy">
-              <p className="eyebrow">Bring your screens</p>
+              <p className="eyebrow">{t("Bring your screens")}</p>
               <h1 tabIndex={-1}>
-                Watch on every
+                {t("Watch on every")}
                 <br />
-                screen at home.
+                {t("screen at home.")}
               </h1>
               <p className="step-lead">
-                Install the StreamerAI app on a TV, phone or another computer.
-                It finds this server on your network and shows a six-digit code
-                to enter here. You can pair more devices later in Administration
-                → Devices.
+                {t(
+                  "Install the StreamerAI app on a TV, phone or another computer. It finds this server on your network and shows a six-digit code to enter here. You can pair more devices later in Administration → Devices.",
+                )}
               </p>
               {devices}
             </div>
@@ -309,21 +318,24 @@ export function AdminOnboarding({
 
           {step === FINISH && (
             <div className="step-copy step-copy--finish">
-              <p className="eyebrow">All set</p>
-              <h1 tabIndex={-1}>{householdName} is ready.</h1>
+              <p className="eyebrow">{t("All set")}</p>
+              <h1 tabIndex={-1}>
+                {householdName} {t("is ready.")}
+              </h1>
               <p className="step-lead">
-                Next, open the player to create your profile. Everyone else can
-                add their own profile from the apps.
+                {t(
+                  "Next, open the player to create your profile. Everyone else can add their own profile from the apps.",
+                )}
               </p>
               <dl className="setup-summary">
                 <div>
-                  <dt>Services</dt>
+                  <dt>{t("Services")}</dt>
                   <dd>
                     {summary === null
-                      ? "Checking…"
+                      ? t("Checking…")
                       : summary.services.length
                         ? summary.services.join(", ")
-                        : "Connect later in Administration"}
+                        : t("Connect later in Administration")}
                   </dd>
                   <StatusBadge
                     status={
@@ -337,17 +349,17 @@ export function AdminOnboarding({
                       summary === null
                         ? undefined
                         : summary.services.length
-                          ? "Ready"
-                          : "Optional"
+                          ? t("Ready")
+                          : t("Optional")
                     }
                   />
                 </div>
                 <div>
-                  <dt>AI agent</dt>
+                  <dt>{t("AI agent")}</dt>
                   <dd>
                     {summary === null
-                      ? "Checking…"
-                      : (summary.agent ?? "Search works without one")}
+                      ? t("Checking…")
+                      : (summary.agent ?? t("Search works without one"))}
                   </dd>
                   <StatusBadge
                     status={
@@ -361,17 +373,17 @@ export function AdminOnboarding({
                       summary === null
                         ? undefined
                         : summary.agent
-                          ? "Ready"
-                          : "Optional"
+                          ? t("Ready")
+                          : t("Optional")
                     }
                   />
                 </div>
                 <div>
-                  <dt>Backups</dt>
+                  <dt>{t("Backups")}</dt>
                   <dd>
                     {summary === null
-                      ? "Checking…"
-                      : (summary.backups ?? "Automatic backups are off")}
+                      ? t("Checking…")
+                      : (summary.backups ?? t("Automatic backups are off"))}
                   </dd>
                   <StatusBadge
                     status={
@@ -385,8 +397,8 @@ export function AdminOnboarding({
                       summary === null
                         ? undefined
                         : summary.backups
-                          ? "On"
-                          : "Off"
+                          ? t("On")
+                          : t("Off")
                     }
                   />
                 </div>
@@ -410,7 +422,7 @@ export function AdminOnboarding({
                 onClick={() => setStep(step - 1)}
                 disabled={completing}
               >
-                Back
+                {t("Back")}
               </button>
             )}
             {step === FINISH && (
@@ -420,7 +432,7 @@ export function AdminOnboarding({
                 onClick={() => void complete("admin")}
                 disabled={completing}
               >
-                Go to administration
+                {t("Go to administration")}
               </button>
             )}
             <button
@@ -433,11 +445,11 @@ export function AdminOnboarding({
             >
               {step === FINISH
                 ? completing
-                  ? "Opening…"
-                  : "Open the player"
+                  ? t("Opening…")
+                  : t("Open the player")
                 : step === 0
-                  ? "Start setup"
-                  : "Continue"}
+                  ? t("Start setup")
+                  : t("Continue")}
               {!completing && <Icon name="forward" />}
             </button>
           </div>

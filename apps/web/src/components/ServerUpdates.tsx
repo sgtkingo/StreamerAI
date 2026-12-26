@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 import { useToasts } from "./ToastProvider";
@@ -62,7 +63,8 @@ async function request(
       error?: { code?: string; message?: string };
     } | null;
     throw new ServerUpdateRequestError(
-      failure?.error?.message ?? "Server updates are unavailable right now.",
+      failure?.error?.message ??
+        translate("Server updates are unavailable right now."),
       failure?.error?.code ?? "UPDATE_REQUEST_FAILED",
       response.status,
     );
@@ -155,6 +157,7 @@ export function useServerUpdates(enabled = true) {
 }
 
 export function ServerUpdatesPanel() {
+  const t = useTranslation();
   const { status, setStatus } = useServerUpdates();
   const [pending, setPending] = useState("");
   const [error, setError] = useState("");
@@ -175,7 +178,7 @@ export function ServerUpdatesPanel() {
         !value.error &&
         value.checkedAt
       )
-        showToast("Up to date", "success");
+        showToast(t("Up to date"), "success");
       return value;
     } catch (reason) {
       if (
@@ -187,7 +190,7 @@ export function ServerUpdatesPanel() {
         setError(
           reason instanceof Error
             ? reason.message
-            : "The update action failed.",
+            : t("The update action failed."),
         );
       return null;
     } finally {
@@ -197,22 +200,30 @@ export function ServerUpdatesPanel() {
   if (!status)
     return (
       <section className="profile-page__section">
-        <h2>Server updates</h2>
-        <p role="status">Checking update status…</p>
+        <h2>{t("Server updates")}</h2>
+        <p role="status">{t("Checking update status…")}</p>
       </section>
     );
   if (!status.supported)
     return (
       <section className="profile-page__section">
         <div className="admin-card-heading">
-          <h2>Server updates</h2>
-          <AdminStatus>Version {status.currentVersion}</AdminStatus>
+          <h2>{t("Server updates")}</h2>
+          <AdminStatus>
+            {t("Version")} {status.currentVersion}
+          </AdminStatus>
         </div>
         <AdminNote>
-          <strong>Automatic updates need the Windows server installer.</strong>{" "}
+          <strong>
+            {t("Automatic updates need the Windows server installer.")}
+          </strong>{" "}
           {status.unsupportedReason === "platform"
-            ? "Update this server with its package manager or a new release package."
-            : "For a source installation, pull the latest changes with Git. For Docker, update the container image."}
+            ? t(
+                "Update this server with its package manager or a new release package.",
+              )
+            : t(
+                "For a source installation, pull the latest changes with Git. For Docker, update the container image.",
+              )}
         </AdminNote>
       </section>
     );
@@ -237,15 +248,15 @@ export function ServerUpdatesPanel() {
           ? "neutral"
           : "success";
   const label = {
-    unsupported: "Unavailable",
-    idle: status.checkedAt ? "Up to date" : "Not checked yet",
-    checking: "Checking…",
-    available: `Version ${latestVersion} available`,
+    unsupported: t("Unavailable"),
+    idle: status.checkedAt ? t("Up to date") : t("Not checked yet"),
+    checking: t("Checking…"),
+    available: t("Version {0} available", latestVersion),
     downloading:
-      progress === null ? "Downloading…" : `Downloading ${progress}%`,
-    ready: `Version ${latestVersion} ready to install`,
-    installing: "Installing…",
-    error: "Check failed",
+      progress === null ? t("Downloading…") : t("Downloading {0}%", progress),
+    ready: t("Version {0} ready to install", latestVersion),
+    installing: t("Installing…"),
+    error: t("Check failed"),
   }[state];
   const saveSetting = (
     key: "autoDownload" | "nightlyInstall",
@@ -253,7 +264,7 @@ export function ServerUpdatesPanel() {
   ) =>
     void act(key, () => request("/settings", "PUT", { [key]: value })).then(
       (result) => {
-        if (result) showToast("Update preference saved.", "success");
+        if (result) showToast(t("Update preference saved."), "success");
       },
     );
   const install = (allowDuringPlayback = false) =>
@@ -267,7 +278,7 @@ export function ServerUpdatesPanel() {
       if (result) {
         setConfirmPlayback(false);
         showToast(
-          "Installing the update. StreamerAI restarts in a moment.",
+          t("Installing the update. StreamerAI restarts in a moment."),
           "success",
         );
       }
@@ -279,16 +290,16 @@ export function ServerUpdatesPanel() {
       aria-busy={state === "installing" || state === "downloading"}
     >
       <div className="admin-card-heading">
-        <h2>Server updates</h2>
+        <h2>{t("Server updates")}</h2>
         <AdminStatus tone={tone}>{label}</AdminStatus>
       </div>
       <dl className="server-updates__versions">
         <div>
-          <dt>Installed</dt>
+          <dt>{t("Installed")}</dt>
           <dd>{status.currentVersion}</dd>
         </div>
         <div>
-          <dt>Latest</dt>
+          <dt>{t("Latest")}</dt>
           <dd>
             {latestVersion ??
               (state === "idle" && status.checkedAt
@@ -302,27 +313,33 @@ export function ServerUpdatesPanel() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  What's new <AdminIcon name="arrow" />
+                  {t("What's new")} <AdminIcon name="arrow" />
                 </a>
               </>
             )}
           </dd>
         </div>
         <div>
-          <dt>Last checked</dt>
+          <dt>{t("Last checked")}</dt>
           <dd>
             {status.checkedAt
-              ? new Date(status.checkedAt).toLocaleString()
-              : "Not yet"}
+              ? new Date(status.checkedAt).toLocaleString(t.locale)
+              : t("Not yet")}
           </dd>
         </div>
       </dl>
       {result?.result === "installed" &&
         result.version === status.currentVersion && (
           <AdminNote>
-            <strong>Updated to {result.version}.</strong>
+            <strong>
+              {t("Updated to")} {result.version}.
+            </strong>
             {result.from
-              ? ` Previous version ${result.from} is kept for automatic rollback.`
+              ? " " +
+                t(
+                  "Previous version {0} is kept for automatic rollback.",
+                  result.from,
+                )
               : ""}
           </AdminNote>
         )}
@@ -330,21 +347,29 @@ export function ServerUpdatesPanel() {
         <AdminNote tone="warning">
           <strong>
             {result.result === "rolled-back"
-              ? `Version ${result.version} did not start, so ${result.from} was restored with its data.`
-              : `The update to ${result.version ?? "the new version"} could not be installed.`}
+              ? t(
+                  "Version {0} did not start, so {1} was restored with its data.",
+                  result.version,
+                  result.from,
+                )
+              : t(
+                  "The update to {0} could not be installed.",
+                  result.version ?? t("the new version"),
+                )}
           </strong>{" "}
-          {result.message}
+          {result.message && t(result.message)}
         </AdminNote>
       )}
       {state === "installing" && (
         <AdminNote>
-          <strong>Installing the update.</strong> StreamerAI will stop for a
-          minute or two. This page will reload when it’s back. If the update
-          won’t start, the server will restore the previous version.
+          <strong>{t("Installing the update.")}</strong>{" "}
+          {t(
+            "StreamerAI will stop for a minute or two. This page will reload when it’s back. If the update won’t start, the server will restore the previous version.",
+          )}
           <div
             className="server-updates__progress server-updates__progress--installing"
             role="progressbar"
-            aria-label="Installing update…"
+            aria-label={t("Installing update…")}
           >
             <span />
           </div>
@@ -356,7 +381,7 @@ export function ServerUpdatesPanel() {
             <div
               className="server-updates__progress server-updates__progress--installing"
               role="progressbar"
-              aria-label="Update download progress"
+              aria-label={t("Update download progress")}
             >
               <span />
             </div>
@@ -365,12 +390,12 @@ export function ServerUpdatesPanel() {
               className="server-updates__progress"
               max={100}
               value={progress}
-              aria-label="Update download progress"
+              aria-label={t("Update download progress")}
             />
           )}
           <small>
             {progress === null
-              ? "Starting download…"
+              ? t("Starting download…")
               : megabytes(status.downloadedBytes ?? 0) +
                 " of " +
                 megabytes(status.downloadBytes!) +
@@ -382,18 +407,20 @@ export function ServerUpdatesPanel() {
       )}
       {state === "ready" && status.downloadBytes && (
         <p>
-          The update ({megabytes(status.downloadBytes)}) has been downloaded and
-          verified. Installing it restarts the server. Your household, profiles
-          and settings stay the same.
+          {t("The update (")}
+          {megabytes(status.downloadBytes)}
+          {t(
+            ") has been downloaded and verified. Installing it restarts the server. Your household, profiles and settings stay the same.",
+          )}
         </p>
       )}
       {status.error && state !== "installing" && (
-        <p role="alert">{status.error}</p>
+        <p role="alert">{t(status.error)}</p>
       )}
       {confirmPlayback && (
         <AdminNote tone="warning">
-          <strong>Someone is watching right now.</strong> The update will
-          briefly interrupt playback on every device.
+          <strong>{t("Someone is watching right now.")}</strong>{" "}
+          {t("The update will briefly interrupt playback on every device.")}
           <div className="deployment-actions">
             <button
               className="button button--primary"
@@ -401,14 +428,14 @@ export function ServerUpdatesPanel() {
               disabled={!!pending}
               onClick={() => install(true)}
             >
-              Install anyway
+              {t("Install anyway")}
             </button>
             <button
               className="button button--ghost"
               type="button"
               onClick={() => setConfirmPlayback(false)}
             >
-              Wait
+              {t("Wait")}
             </button>
           </div>
         </AdminNote>
@@ -423,8 +450,8 @@ export function ServerUpdatesPanel() {
           >
             <AdminIcon name="download" />
             {pending === "install"
-              ? "Starting installation…"
-              : `Install ${latestVersion} now`}
+              ? t("Starting installation…")
+              : t("Install {0} now", latestVersion)}
           </button>
         )}
         {state === "available" && (
@@ -438,8 +465,8 @@ export function ServerUpdatesPanel() {
           >
             <AdminIcon name="download" />
             {pending === "download"
-              ? "Starting download…"
-              : `Download ${latestVersion}`}
+              ? t("Starting download…")
+              : t("Download {0}", latestVersion)}
           </button>
         )}
         {(state === "available" || state === "ready") && (
@@ -450,12 +477,13 @@ export function ServerUpdatesPanel() {
             onClick={() =>
               void act("remind", () => request("/remind-later", "POST")).then(
                 (value) =>
-                  value && showToast("We'll remind you tomorrow.", "success"),
+                  value &&
+                  showToast(t("We'll remind you tomorrow."), "success"),
               )
             }
           >
             <AdminIcon name="clock" />
-            Remind me tomorrow
+            {t("Remind me tomorrow")}
           </button>
         )}
         <button
@@ -465,12 +493,12 @@ export function ServerUpdatesPanel() {
           onClick={() => void act("check", () => request("/check", "POST"))}
         >
           {pending === "check" || state === "checking"
-            ? "Checking…"
-            : "Check for updates"}
+            ? t("Checking…")
+            : t("Check for updates")}
         </button>
       </div>
       <fieldset className="admin-subsection">
-        <legend>Automatic updates</legend>
+        <legend>{t("Automatic updates")}</legend>
         <label className="admin-toggle">
           <input
             type="checkbox"
@@ -481,11 +509,11 @@ export function ServerUpdatesPanel() {
             }
           />{" "}
           <span>
-            <strong>Download updates automatically</strong>
+            <strong>{t("Download updates automatically")}</strong>
             <small>
-              The server downloads and checks updates in the background. You
-              choose when to install them unless you enable automatic
-              installation below.
+              {t(
+                "The server downloads and checks updates in the background. You choose when to install them unless you enable automatic installation below.",
+              )}
             </small>
           </span>
         </label>
@@ -499,17 +527,18 @@ export function ServerUpdatesPanel() {
             }
           />{" "}
           <span>
-            <strong>Install updates automatically at night</strong>
+            <strong>{t("Install updates automatically at night")}</strong>
             <small>
-              Between {hour(status.nightlyWindow.startHour)} and{" "}
-              {hour(status.nightlyWindow.endHour)} server time, only when nobody
-              is watching. The server downloads the update if needed and
-              restores the previous version if installation fails.
+              {t("Between")} {hour(status.nightlyWindow.startHour)} {t("and")}{" "}
+              {hour(status.nightlyWindow.endHour)}{" "}
+              {t(
+                "server time, only when nobody is watching. The server downloads the update if needed and restores the previous version if installation fails.",
+              )}
             </small>
           </span>
         </label>
       </fieldset>
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{t(error)}</p>}
     </section>
   );
 }
@@ -519,6 +548,7 @@ export function ServerUpdatesPanel() {
  * tomorrow" until the update is installed.
  */
 export function ServerUpdateReminder({ onReview }: { onReview?: () => void }) {
+  const t = useTranslation();
   const { status, setStatus, unavailable } = useServerUpdates();
   const [hidden, setHidden] = useState(false);
   if (unavailable || hidden || !shouldRemind(status)) return null;
@@ -527,10 +557,12 @@ export function ServerUpdateReminder({ onReview }: { onReview?: () => void }) {
     <div className="server-update-reminder" role="status">
       <AdminIcon name="download" />
       <p>
-        <strong>StreamerAI {status!.latestVersion} is available.</strong>{" "}
+        <strong>
+          StreamerAI {status!.latestVersion} {t("is available.")}
+        </strong>{" "}
         {ready
-          ? "It is downloaded and ready to install."
-          : "Review the update when it suits you."}
+          ? t("It is downloaded and ready to install.")
+          : t("Review the update when it suits you.")}
       </p>
       <div>
         {onReview ? (
@@ -539,11 +571,11 @@ export function ServerUpdateReminder({ onReview }: { onReview?: () => void }) {
             type="button"
             onClick={onReview}
           >
-            Review update
+            {t("Review update")}
           </button>
         ) : (
           <a className="button button--primary" href="/admin?tab=updates">
-            Review update
+            {t("Review update")}
           </a>
         )}
         <button
@@ -556,7 +588,7 @@ export function ServerUpdateReminder({ onReview }: { onReview?: () => void }) {
               .catch(() => undefined);
           }}
         >
-          Remind me tomorrow
+          {t("Remind me tomorrow")}
         </button>
       </div>
     </div>

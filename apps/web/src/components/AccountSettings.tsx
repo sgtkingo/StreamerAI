@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
 import type { AccountOverview, StreamerApi } from "../api/client";
@@ -16,6 +17,7 @@ export function AccountSettings({
   profile?: ViewerProfile;
   section?: "account" | "cloud" | "all";
 }) {
+  const t = useTranslation();
   const [overview, setOverview] = useState<AccountOverview | null>(null);
   const [error, setError] = useState("");
   const { showToast } = useToasts();
@@ -63,12 +65,14 @@ export function AccountSettings({
     <>
       {section !== "cloud" && (
         <section className="profile-page__section">
-          <p className="eyebrow">Household identity</p>
-          <h2>{overview?.account.name || "Your StreamerAI account"}</h2>
+          <p className="eyebrow">{t("Household identity")}</p>
+          <h2>{overview?.account.name || t("Your StreamerAI account")}</h2>
           {overview ? (
             <>
               <div className="admin-identity">
-                <AdminStatus tone="success">Stored on this server</AdminStatus>
+                <AdminStatus tone="success">
+                  {t("Stored on this server")}
+                </AdminStatus>
                 {overview.account.email && (
                   <span>{overview.account.email}</span>
                 )}
@@ -88,24 +92,29 @@ export function AccountSettings({
                 <div>
                   <AdminIcon name="services" />
                   <div>
-                    <strong>Shared services</strong>
-                    <p>Everyone in this household can use these connections.</p>
+                    <strong>{t("Shared services")}</strong>
+                    <p>
+                      {t(
+                        "Everyone in this household can use these connections.",
+                      )}
+                    </p>
                   </div>
                 </div>
                 <div>
                   <AdminIcon name="profiles" />
                   <div>
-                    <strong>Personal viewing spaces</strong>
+                    <strong>{t("Personal viewing spaces")}</strong>
                     <p>
-                      Each profile keeps its own history, preferences and place
-                      in a video.
+                      {t(
+                        "Each profile keeps its own history, preferences and place in a video.",
+                      )}
                     </p>
                   </div>
                 </div>
               </div>
             </>
           ) : (
-            !error && <p role="status">Loading account…</p>
+            !error && <p role="status">{t("Loading account…")}</p>
           )}
           {error && (
             <p className="account-inline-error" role="alert">
@@ -115,7 +124,7 @@ export function AccountSettings({
                 type="button"
                 onClick={() => setRetry((value) => value + 1)}
               >
-                Try again
+                {t("Try again")}
               </button>
             </p>
           )}
@@ -131,17 +140,17 @@ export function AccountSettings({
                 type="button"
                 onClick={() => setRetry((value) => value + 1)}
               >
-                Try again
+                {t("Try again")}
               </button>
             </p>
           ) : (
-            <p role="status">Loading cloud settings…</p>
+            <p role="status">{t("Loading cloud settings…")}</p>
           )}
         </section>
       )}
       {section !== "account" && overview && (
         <section className="profile-page__section">
-          <h2>Cloud management</h2>
+          <h2>{t("Cloud management")}</h2>
           {section === "cloud" && error && <p role="alert">{error}</p>}
           <section
             className="admin-subsection"
@@ -150,35 +159,39 @@ export function AccountSettings({
             <div className="admin-card-heading">
               <h3 id="cloud-connection-title">
                 <AdminIcon name="cloud" />
-                Cloud connection{" "}
-                <InfoTip label="What changes when I connect a cloud account?">
-                  You’ll link this household to your online account. Your
-                  household and Master PIN stay the same.
+                {t("Cloud connection")}{" "}
+                <InfoTip
+                  label={t("What changes when I connect a cloud account?")}
+                >
+                  {t(
+                    "You’ll link this household to your online account. Your household and Master PIN stay the same.",
+                  )}
                 </InfoTip>
               </h3>
               <AdminStatus
                 tone={overview.account.cloudLinked ? "success" : "neutral"}
               >
                 {overview.account.cloudLinked
-                  ? "Connected"
+                  ? t("Connected")
                   : overview.cloudConfigured === false
-                    ? "Unavailable"
-                    : "Local only"}
+                    ? t("Unavailable")
+                    : t("Local only")}
               </AdminStatus>
             </div>
             <p>
-              Connect to the cloud to manage your household remotely, sync
-              profiles and back up automatically. Your household, profiles and
-              Master PIN stay on this server.
+              {t(
+                "Connect to the cloud to manage your household remotely, sync profiles and back up automatically. Your household, profiles and Master PIN stay on this server.",
+              )}
             </p>
             {overview.account.cloudLinked ? (
               <>
                 <p className="admin-connection-detail">
-                  Cloud services are connected.
+                  {t("Cloud services are connected.")}
                   {overview.account.email && (
                     <>
                       {" "}
-                      Signed in as <strong>{overview.account.email}</strong>.
+                      {t("Signed in as")}{" "}
+                      <strong>{overview.account.email}</strong>.
                     </>
                   )}
                 </p>
@@ -193,7 +206,9 @@ export function AccountSettings({
                           await api.disconnectCloud!();
                           setOverview(await api.getAccount!());
                           showToast(
-                            "Cloud disconnected. Your household and profiles are still available on this server.",
+                            t(
+                              "Cloud disconnected. Your household and profiles are still available on this server.",
+                            ),
                             "success",
                           );
                           window.dispatchEvent(
@@ -202,11 +217,12 @@ export function AccountSettings({
                         })
                       }
                     >
-                      Disconnect cloud
+                      {t("Disconnect cloud")}
                     </button>
                     <span className="settings-note">
-                      You can still use this household and the devices you’ve
-                      paired.
+                      {t(
+                        "You can still use this household and the devices you’ve paired.",
+                      )}
                     </span>
                   </div>
                 )}
@@ -221,7 +237,7 @@ export function AccountSettings({
                   onClick={() => setLinking(true)}
                 >
                   <AdminIcon name="cloud" />
-                  Connect cloud
+                  {t("Connect cloud")}
                 </button>
               </div>
             ) : null}
@@ -240,8 +256,9 @@ export function AccountSettings({
             {overview.cloudConfigured === false &&
               !overview.account.cloudLinked && (
                 <AdminNote>
-                  Cloud services aren’t set up on this server. You can still use
-                  your household locally.
+                  {t(
+                    "Cloud services aren’t set up on this server. You can still use your household locally.",
+                  )}
                 </AdminNote>
               )}
           </section>
@@ -253,10 +270,11 @@ export function AccountSettings({
               <div className="admin-card-heading">
                 <h3 id="cloud-sync-title">
                   <AdminIcon name="backups" />
-                  Profile synchronization{" "}
-                  <InfoTip label="Synchronization and backups">
-                    Sync keeps your profiles and viewing progress up to date. To
-                    manage encrypted copies of your household, go to Backups.
+                  {t("Profile synchronization")}{" "}
+                  <InfoTip label={t("Synchronization and backups")}>
+                    {t(
+                      "Sync keeps your profiles and viewing progress up to date. To manage encrypted copies of your household, go to Backups.",
+                    )}
                   </InfoTip>
                 </h3>
                 <AdminStatus
@@ -270,31 +288,38 @@ export function AccountSettings({
                   }
                 >
                   {overview.sync.error || overview.sync.status === "error"
-                    ? "Needs attention"
+                    ? t("Needs attention")
                     : overview.sync.status === "idle"
                       ? overview.sync.lastSyncedAt
-                        ? "Up to date"
-                        : "Ready to sync"
+                        ? t("Up to date")
+                        : t("Ready to sync")
                       : overview.sync.status === "syncing"
-                        ? "Syncing"
+                        ? t("Syncing")
                         : overview.sync.status === "pending"
-                          ? "Changes queued"
-                          : "Paused"}
+                          ? t("Changes queued")
+                          : t("Paused")}
                 </AdminStatus>
               </div>
               <p>
-                This server syncs profiles, your library and viewing progress
-                with your cloud account.
+                {t(
+                  "This server syncs profiles, your library and viewing progress with your cloud account.",
+                )}
               </p>
               <p className="settings-note">
                 {overview.sync.lastSyncedAt
-                  ? `Last synchronized ${new Date(overview.sync.lastSyncedAt).toLocaleString()}.`
-                  : "Waiting for the first sync to finish."}
+                  ? t(
+                      "Last synchronized {0}.",
+                      new Date(overview.sync.lastSyncedAt).toLocaleString(
+                        t.locale,
+                      ),
+                    )
+                  : t("Waiting for the first sync to finish.")}
               </p>
               {overview.sync.error && (
                 <AdminNote tone="warning">
-                  Sync hasn’t finished. Your viewing data is still on this
-                  server.
+                  {t(
+                    "Sync hasn’t finished. Your viewing data is still on this server.",
+                  )}
                 </AdminNote>
               )}
             </section>
@@ -306,18 +331,17 @@ export function AccountSettings({
             >
               <h3 id="cloud-portal-title">
                 <AdminIcon name="household" />
-                Manage your households{" "}
-                <InfoTip label="When should I use the account portal?">
-                  Use the portal to manage ownership, sign-in options and
-                  transfers. Stay here to manage profiles, devices and services
-                  on this server.
+                {t("Manage your households")}{" "}
+                <InfoTip label={t("When should I use the account portal?")}>
+                  {t(
+                    "Use the portal to manage ownership, sign-in options and transfers. Stay here to manage profiles, devices and services on this server.",
+                  )}
                 </InfoTip>
               </h3>
               <p>
-                In the portal you can transfer profiles, manage household
-                ownership and review merge requests. The owner receiving a
-                profile must approve the transfer. Your local service sign-in
-                details stay on this server.
+                {t(
+                  "In the portal you can transfer profiles, manage household ownership and review merge requests. The owner receiving a profile must approve the transfer. Your local service sign-in details stay on this server.",
+                )}
               </p>
               <div className="deployment-actions">
                 <a
@@ -326,9 +350,9 @@ export function AccountSettings({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  Open account portal <AdminIcon name="arrow" />
+                  {t("Open account portal")} <AdminIcon name="arrow" />
                 </a>
-                <span className="settings-note">Opens in a new tab</span>
+                <span className="settings-note">{t("Opens in a new tab")}</span>
               </div>
             </section>
           )}

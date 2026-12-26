@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useId } from "react";
 import { Icon } from "./Icon";
 import type {
@@ -29,6 +30,7 @@ export function ComputeBackend({
   disabled: boolean;
   onChange: (choice: ComputeChoice) => void;
 }) {
+  const t = useTranslation();
   const description = useId();
   const group = useId();
   const { hardware, running, runningBackend, gpuLayers } = telemetry?.hardware
@@ -48,27 +50,31 @@ export function ComputeBackend({
     (!gpu || hardware.accelerator === "vulkan");
   let reason: string | undefined;
   if (cudaMissing && status.docker)
-    reason =
-      "Docker cannot see an NVIDIA GPU. Start the server with node scripts/docker-up.mjs on a GPU-enabled host.";
+    reason = t(
+      "Docker cannot see an NVIDIA GPU. Start the server with node scripts/docker-up.mjs on a GPU-enabled host.",
+    );
   else if (!gpu && !status.backends.includes("vulkan"))
-    reason = "No supported GPU detected on the server.";
+    reason = t("No supported GPU detected on the server.");
   else if (
     running === model &&
     gpuLayers?.loaded === 0 &&
     selected?.backend !== "cpu"
   )
-    reason =
-      "llama.cpp reported no model layers on the GPU. Check available VRAM and verify the model again.";
+    reason = t(
+      "llama.cpp reported no model layers on the GPU. Check available VRAM and verify the model again.",
+    );
   else if (value === "auto" && recommended === "cpu" && gpu)
-    reason =
-      "Auto recommends CPU because there is not enough free VRAM for this model and its context.";
+    reason = t(
+      "Auto recommends CPU because there is not enough free VRAM for this model and its context.",
+    );
   else if (
     selected?.backend === "cpu" &&
     running === model &&
     runningBackend === "cpu"
   )
-    reason =
-      "This model was verified on CPU. Choose GPU and verify it to switch.";
+    reason = t(
+      "This model was verified on CPU. Choose GPU and verify it to switch.",
+    );
   return (
     <div>
       <fieldset
@@ -76,7 +82,7 @@ export function ComputeBackend({
         disabled={disabled}
         aria-describedby={description}
       >
-        <legend>Compute backend</legend>
+        <legend>{t("Compute backend")}</legend>
         <div className="compute-backend__options">
           {(["auto", ...status.backends] as const).map((backend) => {
             const { icon, label } = devices[backend];
@@ -94,13 +100,15 @@ export function ComputeBackend({
                 />
                 <span>
                   <Icon name={icon} size={21} />
-                  {label}
+                  {t(label)}
                   <small>
                     {backend === "auto"
-                      ? (recommended?.toUpperCase() ?? "Recommended")
-                      : devices[backend].detail}
+                      ? (recommended?.toUpperCase() ?? t("Recommended"))
+                      : t(devices[backend].detail)}
                   </small>
-                  {unavailable && <span className="sr-only">Unavailable</span>}
+                  {unavailable && (
+                    <span className="sr-only">{t("Unavailable")}</span>
+                  )}
                 </span>
               </label>
             );
@@ -113,30 +121,38 @@ export function ComputeBackend({
             {gpu}
             {vramMiB
               ? " · " +
-                (used !== null ? used.toLocaleString("en-US") + " / " : "") +
-                vramMiB.toLocaleString("en-US") +
-                (used !== null ? " MiB VRAM used (device total)" : " MiB VRAM")
+                (used !== null ? used.toLocaleString(t.locale) + " / " : "") +
+                vramMiB.toLocaleString(t.locale) +
+                (used !== null
+                  ? " " + t("MiB VRAM used (device total)")
+                  : " " + t("MiB VRAM"))
               : ""}
           </div>
         )}
         <div>
           {running
-            ? "Loaded · " +
+            ? t("Loaded ·") +
+              " " +
               running +
               (runningBackend ? " · " + runningBackend.toUpperCase() : "")
-            : "No llama.cpp model loaded"}
+            : t("No llama.cpp model loaded")}
           {running &&
             gpuLayers &&
-            " · " + gpuLayers.loaded + "/" + gpuLayers.total + " layers on GPU"}
+            " · " +
+              gpuLayers.loaded +
+              "/" +
+              gpuLayers.total +
+              (" " + t("layers on GPU"))}
           {running &&
             runningBackend &&
             runningBackend !== "cpu" &&
             !gpuLayers &&
-            " · GPU layer count unavailable"}
+            " " + t("· GPU layer count unavailable")}
         </div>
         {selected?.backend && running !== model && (
           <div>
-            {selected.label} · Last verified on {selected.backend.toUpperCase()}
+            {selected.label} {t("· Last verified on")}{" "}
+            {selected.backend.toUpperCase()}
           </div>
         )}
         {reason && <div>{reason}</div>}

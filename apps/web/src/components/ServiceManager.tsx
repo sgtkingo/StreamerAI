@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useState, type ReactNode } from "react";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 import type {
@@ -55,6 +56,7 @@ export function ServiceManager({
   onCloud?: () => void;
   children?: ReactNode;
 }) {
+  const t = useTranslation();
   const available = !!api.getPlugins && !!api.managePlugin;
   const [link, setLink] = useState(() =>
     readPluginLink(window.location.search),
@@ -67,6 +69,9 @@ export function ServiceManager({
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [loadRequest, setLoadRequest] = useState(1);
+  useEffect(() => {
+    setLoadRequest(1);
+  }, [t]);
   const reload = () => setLoadRequest((current) => current + 1);
   const [setupRequest, setSetupRequest] = useState<{ id: string }>();
   const { showToast } = useToasts();
@@ -90,7 +95,7 @@ export function ServiceManager({
     return () => {
       active = false;
     };
-  }, [api, available, busy, loadRequest]);
+  }, [api, available, busy, loadRequest, t]);
 
   const installed = catalog?.installed ?? [];
   const accounts = new Map<string, PluginOffer | InstalledPlugin>();
@@ -163,11 +168,11 @@ export function ServiceManager({
           current?.id === action.id ? undefined : current,
         );
       if (action.action !== "refresh")
-        showToast(results[action.action], "success");
+        showToast(t(results[action.action]), "success");
       else if (
         next.repositories.every((entry) => entry.status !== "unavailable")
       )
-        showToast("Service catalog refreshed.", "success");
+        showToast(t("Service catalog refreshed."), "success");
       if (action.action === "install") {
         const plugin = next.installed.find(
           (entry) => entry.manifest.id === action.id,
@@ -252,7 +257,7 @@ export function ServiceManager({
   return (
     <>
       {available && (
-        <div role="tablist" aria-label="Services" className="service-tabs">
+        <div role="tablist" aria-label={t("Services")} className="service-tabs">
           {tabs.map((name, index) => (
             <button
               key={name}
@@ -282,7 +287,7 @@ export function ServiceManager({
                 document.getElementById("services-" + tabs[next])?.focus();
               }}
             >
-              {name}
+              {t(name)}
               {name === "Updates" && updates.length > 0 && (
                 <span>{updates.length}</span>
               )}
@@ -299,7 +304,7 @@ export function ServiceManager({
             disabled={controls.busy}
             onClick={reload}
           >
-            Reload services
+            {t("Reload services")}
           </button>
         </div>
       )}
@@ -311,7 +316,7 @@ export function ServiceManager({
         className="services-installed"
       >
         <section className="profile-page__section">
-          <h2>Connected services</h2>
+          <h2>{t("Connected services")}</h2>
           <IntegrationManager
             api={api}
             context="settings"
@@ -375,13 +380,15 @@ export function ServiceManager({
           id={"services-panel-" + tab}
         >
           <div className="integration-block__top">
-            <h2>{tab === "Updates" ? "Service updates" : "Marketplace"}</h2>
+            <h2>
+              {tab === "Updates" ? t("Service updates") : t("Marketplace")}
+            </h2>
             {canRefresh && (
               <div className="integration-block__actions">
                 {lastRefresh && (
                   <time className="plugin-refresh-time" dateTime={lastRefresh}>
-                    Last refreshed{" "}
-                    {new Date(lastRefresh).toLocaleString(undefined, {
+                    {t("Last refreshed")}{" "}
+                    {new Date(lastRefresh).toLocaleString(t.locale, {
                       dateStyle: "short",
                       timeStyle: "short",
                     })}
@@ -393,7 +400,7 @@ export function ServiceManager({
                   onClick={() => void perform({ action: "refresh" })}
                 >
                   <AdminIcon name="updates" />
-                  Refresh catalog
+                  {t("Refresh catalog")}
                 </button>
               </div>
             )}
@@ -414,23 +421,23 @@ export function ServiceManager({
           )}
           {controls.busy && (
             <p role="status">
-              {busy ? "Applying changes…" : "Loading services…"}
+              {busy ? t("Applying changes…") : t("Loading services…")}
             </p>
           )}
           {catalog && (
             <>
               {disconnected?.length ? (
                 <AdminNote tone="warning">
-                  Could not refresh{" "}
-                  {disconnected.map((repo) => repo.id).join(", ")}. Updates may
-                  be incomplete.
+                  {t("Could not refresh")}{" "}
+                  {disconnected.map((repo) => repo.id).join(", ")}
+                  {t(". Updates may be incomplete.")}{" "}
                 </AdminNote>
               ) : null}
               {tab === "Updates" ? (
                 updates.length ? (
                   <PluginCards items={updates} {...cards} />
                 ) : (
-                  <p>No service updates in the local catalog.</p>
+                  <p>{t("No service updates in the local catalog.")}</p>
                 )
               ) : (
                 <>
@@ -441,18 +448,24 @@ export function ServiceManager({
                       ) : (
                         <p role="alert">
                           {link === "invalid"
-                            ? "This installation link is invalid."
+                            ? t("This installation link is invalid.")
                             : "reserve" in link
-                              ? "You can’t reserve this service right now. Refresh the catalog to see if it’s available to install."
+                              ? t(
+                                  "You can’t reserve this service right now. Refresh the catalog to see if it’s available to install.",
+                                )
                               : "bundle" in link
-                                ? "This service is not included with your server."
-                                : "This version isn’t in your local catalog. Refresh your repositories or ask the publisher for a new link."}
+                                ? t(
+                                    "This service is not included with your server.",
+                                  )
+                                : t(
+                                    "This version isn’t in your local catalog. Refresh your repositories or ask the publisher for a new link.",
+                                  )}
                         </p>
                       )}
                       <div className="integration-block__actions">
                         <button type="button" onClick={dismissLink}>
                           <AdminIcon name="back" />
-                          Show all services
+                          {t("Show all services")}
                         </button>
                       </div>
                     </>
@@ -465,14 +478,17 @@ export function ServiceManager({
                   ) : (
                     <p>
                       {canRefresh
-                        ? "Refresh the catalog to check for available services."
-                        : "Add a trusted repository to browse services."}
+                        ? t(
+                            "Refresh the catalog to check for available services.",
+                          )
+                        : t("Add a trusted repository to browse services.")}
                     </p>
                   )}
                   {official?.status === "unconfigured" && (
                     <AdminNote>
-                      This server needs a signing key to check the official
-                      catalog. You can still use installed services.
+                      {t(
+                        "This server needs a signing key to check the official catalog. You can still use installed services.",
+                      )}
                     </AdminNote>
                   )}
                   <PluginRepositories

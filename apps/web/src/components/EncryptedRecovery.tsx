@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import { getInstallationStatus } from "./InstallationAccess";
 import { useToasts } from "./ToastProvider";
@@ -33,13 +34,19 @@ async function performCall<T>(
     const code = data?.error?.code;
     throw new Error(
       code === "MASTER_PIN_REQUIRED"
-        ? "Complete household setup before creating a backup."
+        ? translate("Complete household setup before creating a backup.")
         : code === "HOUSEHOLD_AUTHENTICATION_FAILED" ||
             code === "INVALID_MASTER_PIN"
-          ? "We couldn’t open this backup. Enter the 8-digit Master PIN you used when you made it."
+          ? translate(
+              "We couldn’t open this backup. Enter the 8-digit Master PIN you used when you made it.",
+            )
           : code === "HOUSEHOLD_RESTORE_REQUIRES_EMPTY_ACCOUNT"
-            ? "You can only restore a backup to a new household with no profiles."
-            : "Check that you chose the right file and that you’re connected to the server, then try again.",
+            ? translate(
+                "You can only restore a backup to a new household with no profiles.",
+              )
+            : translate(
+                "Check that you chose the right file and that you’re connected to the server, then try again.",
+              ),
     );
   }
   return response.json() as Promise<T>;
@@ -103,6 +110,7 @@ export function EncryptedRecovery({
   clientMasterPinDialog?: boolean;
   onRestored?: () => void | Promise<void>;
 }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<Status | null>(null);
   const [pin, setPin] = useState("");
   const [pinDialogOpen, setPinDialogOpen] = useState(false);
@@ -117,7 +125,9 @@ export function EncryptedRecovery({
   useUpdatePending(busy);
   useUpdateSave(restoreOpen && Boolean(pin || envelope), async () => {
     throw new UpdateSaveError(
-      "Finish restoring your backup or close the form before updating. We won’t import the backup automatically.",
+      t(
+        "Finish restoring your backup or close the form before updating. We won’t import the backup automatically.",
+      ),
     );
   });
   useEffect(() => {
@@ -139,7 +149,7 @@ export function EncryptedRecovery({
             envelope: unknown | null;
           }>("/cloud");
           if (!copy.envelope)
-            throw new Error("There is no cloud backup to restore.");
+            throw new Error(t("There is no cloud backup to restore."));
           if (active) {
             setEnvelope(copy.envelope);
             setCloudRevision(copy.revision);
@@ -148,7 +158,9 @@ export function EncryptedRecovery({
       } catch {
         if (active && restoreOnly)
           setError(
-            "We can’t restore backups right now. Check your connection to the home server.",
+            t(
+              "We can’t restore backups right now. Check your connection to the home server.",
+            ),
           );
       }
     };
@@ -160,11 +172,11 @@ export function EncryptedRecovery({
       active = false;
       if (timer) clearInterval(timer);
     };
-  }, [restoreOnly, autoLoadCloud]);
+  }, [t, restoreOnly, autoLoadCloud]);
   if (!status)
     return restoreOnly ? (
       <p role={error ? "alert" : "status"}>
-        {error || "Loading backup recovery…"}
+        {error || t("Loading backup recovery…")}
       </p>
     ) : null;
   const run = async (operation: () => Promise<void>) => {
@@ -176,7 +188,7 @@ export function EncryptedRecovery({
       await operation();
     } catch (reason) {
       setError(
-        reason instanceof Error ? reason.message : "Recovery unavailable.",
+        reason instanceof Error ? reason.message : t("Recovery unavailable."),
       );
     } finally {
       setBusy(false);
@@ -193,28 +205,28 @@ export function EncryptedRecovery({
         <>
           <div className="admin-card-heading">
             <h2>
-              Household backups{" "}
-              <InfoTip label="What’s in a household backup?">
-                The encrypted file includes profiles, viewing data and sign-in
-                details for services that support transfers. To restore it,
-                you’ll need an empty household and the original Master PIN.
+              {t("Household backups")}{" "}
+              <InfoTip label={t("What’s in a household backup?")}>
+                {t(
+                  "The encrypted file includes profiles, viewing data and sign-in details for services that support transfers. To restore it, you’ll need an empty household and the original Master PIN.",
+                )}
               </InfoTip>
             </h2>
             <AdminStatus>
               <AdminIcon name="lock" />
-              Encrypted
+              {t("Encrypted")}
             </AdminStatus>
           </div>
           <p>
-            Save an encrypted copy of your profiles and viewing history. Keep
-            the Master PIN you use today. You’ll need it to restore this copy on
-            a new server.
+            {t(
+              "Save an encrypted copy of your profiles and viewing history. Keep the Master PIN you use today. You’ll need it to restore this copy on a new server.",
+            )}
           </p>
           <div className="deployment-card household-backup-cloud admin-subsection">
             <div className="admin-card-heading">
               <h3>
                 <AdminIcon name="cloud" />
-                Automatic cloud backup
+                {t("Automatic cloud backup")}
               </h3>
               <AdminStatus
                 tone={
@@ -228,14 +240,14 @@ export function EncryptedRecovery({
                 }
               >
                 {!status.cloudConfigured
-                  ? "Not connected"
+                  ? t("Not connected")
                   : status.cloudBackup?.status === "current"
-                    ? "Current"
+                    ? t("Current")
                     : status.cloudBackup?.status === "saving"
-                      ? "Saving"
+                      ? t("Saving")
                       : status.cloudBackup?.status === "error"
-                        ? "Needs attention"
-                        : "Waiting"}
+                        ? t("Needs attention")
+                        : t("Waiting")}
               </AdminStatus>
             </div>
             <p
@@ -247,19 +259,24 @@ export function EncryptedRecovery({
               }
             >
               {!status.cloudConfigured ? (
-                "Connect an online account to enable automatic cloud backups."
+                t(
+                  "Connect an online account to enable automatic cloud backups.",
+                )
               ) : status.cloudBackup?.status === "current" ? (
                 <>
-                  <AdminIcon name="success" /> Your encrypted backup is up to
-                  date. Last saved{" "}
-                  {new Date(status.cloudBackup.lastSavedAt!).toLocaleString()}.
+                  <AdminIcon name="success" />{" "}
+                  {t("Your encrypted backup is up to date. Last saved")}{" "}
+                  {new Date(status.cloudBackup.lastSavedAt!).toLocaleString(
+                    t.locale,
+                  )}
+                  .
                 </>
               ) : status.cloudBackup?.status === "saving" ? (
-                "Saving your encrypted backup to the cloud…"
+                t("Saving your encrypted backup to the cloud…")
               ) : status.cloudBackup?.status === "error" ? (
-                `Cloud backup needs attention: ${status.cloudBackup.error}`
+                t("Cloud backup needs attention: {0}", status.cloudBackup.error)
               ) : (
-                "Your next automatic backup will be saved to the cloud."
+                t("Your next automatic backup will be saved to the cloud.")
               )}
             </p>
           </div>
@@ -272,14 +289,14 @@ export function EncryptedRecovery({
                 void run(async () => {
                   const data = await call<unknown>("/export", "POST", {});
                   download("streamerai-household.json", JSON.stringify(data));
-                  showToast("Encrypted file ready to download.", "success");
-                  setNotice("This file is protected with your Master PIN.");
+                  showToast(t("Encrypted file ready to download."), "success");
+                  setNotice(t("This file is protected with your Master PIN."));
                 })
               }
             >
               <BackupActionIcon />
-              <span>Create</span>
-              <small aria-hidden="true">Download encrypted backup</small>
+              <span>{t("Create")}</span>
+              <small aria-hidden="true">{t("Download encrypted backup")}</small>
             </button>
             <button
               className="household-backup-action"
@@ -290,8 +307,10 @@ export function EncryptedRecovery({
               onClick={() => setRestoreOpen((open) => !open)}
             >
               <BackupActionIcon restore />
-              <span>Restore</span>
-              <small aria-hidden="true">Review a file or cloud backup</small>
+              <span>{t("Restore")}</span>
+              <small aria-hidden="true">
+                {t("Review a file or cloud backup")}
+              </small>
             </button>
           </div>
         </>
@@ -304,21 +323,24 @@ export function EncryptedRecovery({
           {restoreOnly ? (
             intro && (
               <p>
-                Enter the Master PIN you used when you made this backup.{" "}
-                <InfoTip label="What is a Master PIN?">
-                  Your 8-digit code unlocks any profile and protects local
-                  backups.
+                {t("Enter the Master PIN you used when you made this backup.")}{" "}
+                <InfoTip label={t("What is a Master PIN?")}>
+                  {t(
+                    "Your 8-digit code unlocks any profile and protects local backups.",
+                  )}
                 </InfoTip>
               </p>
             )
           ) : (
-            <h3>Restore to an empty household</h3>
+            <h3>{t("Restore to an empty household")}</h3>
           )}
           {!restoreOnly && (
             <AdminNote tone="warning">
-              Restore is available for an <strong>empty household</strong>.
-              Review the backup contents before confirming. Use the Master PIN
-              that protected that backup.
+              {t("Restore is available for an")}{" "}
+              <strong>{t("empty household")}</strong>
+              {t(
+                ". Review the backup contents before confirming. Use the Master PIN that protected that backup.",
+              )}{" "}
             </AdminNote>
           )}
           {status.cloudConfigured && !autoLoadCloud && (
@@ -333,23 +355,27 @@ export function EncryptedRecovery({
                     envelope: unknown | null;
                   }>("/cloud");
                   if (!copy.envelope)
-                    throw new Error("There is no cloud backup to restore yet.");
+                    throw new Error(
+                      t("There is no cloud backup to restore yet."),
+                    );
                   setEnvelope(copy.envelope);
                   setCloudRevision(copy.revision);
                   setPreview(null);
                   setPin("");
                   setNotice(
-                    "Cloud backup ready. Enter the original Master PIN to see what’s inside.",
+                    t(
+                      "Cloud backup ready. Enter the original Master PIN to see what’s inside.",
+                    ),
                   );
                 })
               }
             >
-              Restore from cloud backup
+              {t("Restore from cloud backup")}
             </button>
           )}
           {!autoLoadCloud && (
             <label className="field">
-              <span>Encrypted household file</span>
+              <span>{t("Encrypted household file")}</span>
               <input
                 type="file"
                 accept=".json,application/json"
@@ -363,7 +389,7 @@ export function EncryptedRecovery({
                   setError("");
                   if (!file) return;
                   if (file.size > 16 * 1024 * 1024) {
-                    setError("The household file is too large.");
+                    setError(t("The household file is too large."));
                     return;
                   }
                   void file
@@ -371,7 +397,9 @@ export function EncryptedRecovery({
                     .then((text) => setEnvelope(JSON.parse(text) as unknown))
                     .catch(() =>
                       setError(
-                        "We couldn’t read this file. Choose a StreamerAI household backup.",
+                        t(
+                          "We couldn’t read this file. Choose a StreamerAI household backup.",
+                        ),
                       ),
                     );
                 }}
@@ -386,13 +414,17 @@ export function EncryptedRecovery({
                 disabled={busy}
                 onClick={() => setPinDialogOpen(true)}
               >
-                {pin ? "Change backup Master PIN" : "Enter backup Master PIN"}
+                {pin
+                  ? t("Change backup Master PIN")
+                  : t("Enter backup Master PIN")}
               </button>
-              {pin && <p role="status">Backup Master PIN entered.</p>}
+              {pin && <p role="status">{t("Backup Master PIN entered.")}</p>}
               {pinDialogOpen && (
                 <MasterPinDialog
-                  title="Enter the backup Master PIN"
-                  description="Enter the Master PIN you used when you made this backup."
+                  title={t("Enter the backup Master PIN")}
+                  description={t(
+                    "Enter the Master PIN you used when you made this backup.",
+                  )}
                   onSubmit={(value) => {
                     setPin(value);
                     setPreview(null);
@@ -404,7 +436,7 @@ export function EncryptedRecovery({
             </>
           ) : (
             <DigitSlotsInput
-              label="Master PIN for this backup"
+              label={t("Master PIN for this backup")}
               value={pin}
               onChange={(value) => {
                 setPin(value);
@@ -427,22 +459,29 @@ export function EncryptedRecovery({
               )
             }
           >
-            Review contents
+            {t("Review contents")}
           </button>
           {preview && (
             <div className="deployment-card">
-              <h3>Review recovery</h3>
+              <h3>{t("Review recovery")}</h3>
               <p>
-                Profiles:{" "}
+                {t("Profiles:")}{" "}
                 {preview.profiles.map((profile) => profile.name).join(", ")}
               </p>
-              <p>{preview.credentials.length} portable service credentials.</p>
+              <p>
+                {preview.credentials.length}{" "}
+                {t("portable service credentials.")}
+              </p>
               <ul>
                 {preview.limitations.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
-              <p>Existing household data will not be merged or overwritten.</p>
+              <p>
+                {t(
+                  "Existing household data will not be merged or overwritten.",
+                )}
+              </p>
               <button
                 className="button button--secondary"
                 type="button"
@@ -460,13 +499,15 @@ export function EncryptedRecovery({
                     setCloudRevision(null);
                     setPreview(null);
                     setNotice(
-                      "Household restored. Reload the app to choose a profile.",
+                      t(
+                        "Household restored. Reload the app to choose a profile.",
+                      ),
                     );
                     await onRestored?.();
                   })
                 }
               >
-                Restore to this empty household
+                {t("Restore to this empty household")}
               </button>
             </div>
           )}

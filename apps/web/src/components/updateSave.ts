@@ -1,3 +1,4 @@
+import { translate } from "../i18n";
 import { useEffect, useRef } from "react";
 import { waitForUpdateWrites } from "../update-writes";
 
@@ -50,7 +51,9 @@ export async function saveBeforeUpdate(signal?: AbortSignal) {
     signal?.throwIfAborted();
     if (Date.now() - started > 30_000)
       throw new UpdateSaveError(
-        "A change is still being saved. Wait for it to finish, then try updating again.",
+        translate(
+          "A change is still being saved. Wait for it to finish, then try updating again.",
+        ),
       );
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

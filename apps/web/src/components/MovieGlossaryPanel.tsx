@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useState } from "react";
 import type {
   MovieGlossaryCatalog,
@@ -5,16 +6,6 @@ import type {
 } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { AdminIcon } from "./AdminUI";
-
-const languageNames =
-  typeof Intl.DisplayNames === "function"
-    ? new Intl.DisplayNames(["en"], { type: "language" })
-    : undefined;
-function pairLabel({ from, to }: MovieGlossaryPair) {
-  return (
-    (languageNames?.of(from) ?? from) + " → " + (languageNames?.of(to) ?? to)
-  );
-}
 
 function fold(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -25,6 +16,17 @@ export function MovieGlossaryPanel({
 }: {
   load: NonNullable<StreamerApi["getMovieGlossary"]>;
 }) {
+  const t = useTranslation();
+  const languageNames =
+    typeof Intl.DisplayNames === "function"
+      ? new Intl.DisplayNames([t.locale], { type: "language" })
+      : undefined;
+  function pairLabel({ from, to }: MovieGlossaryPair) {
+    return (
+      (languageNames?.of(from) ?? from) + " → " + (languageNames?.of(to) ?? to)
+    );
+  }
+
   const [catalog, setCatalog] = useState<MovieGlossaryCatalog>();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -61,8 +63,8 @@ export function MovieGlossaryPanel({
   const movies = catalog?.movies ?? [];
   const coverage = [
     (movies.length || !series.length) &&
-      `${movies.length} ${movies.length === 1 ? "movie" : "movies"}`,
-    series.length && `${series.length} series`,
+      `${movies.length} ${t.unit(movies.length, "movie")}`,
+    series.length && t("{0} series", series.length),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -84,22 +86,22 @@ export function MovieGlossaryPanel({
           aria-expanded={open}
           onClick={() => (open ? setOpen(false) : void browse())}
         >
-          {open ? "Hide glossary" : "Browse glossary"}
+          {open ? t("Hide glossary") : t("Browse glossary")}
           <AdminIcon name={open ? "chevronDown" : "chevronRight"} />
         </button>
       </div>
       {open && (
         <div className="movie-glossary__browser">
-          {loading && <span role="status">Opening glossary…</span>}
+          {loading && <span role="status">{t("Opening glossary…")}</span>}
           {failed && (
             <div role="alert">
-              Couldn’t load the preview.{" "}
+              {t("Couldn’t load the preview.")}{" "}
               <button
                 type="button"
                 className="text-button"
                 onClick={() => void browse(failed.pair)}
               >
-                Retry
+                {t("Retry")}
               </button>
             </div>
           )}
@@ -107,7 +109,7 @@ export function MovieGlossaryPanel({
             <>
               {catalog.availablePairs.length > 1 ? (
                 <label className="field">
-                  <span>Preview language pair</span>
+                  <span>{t("Preview language pair")}</span>
                   <select
                     disabled={loading}
                     value={catalog.from + "-" + catalog.to}
@@ -135,8 +137,8 @@ export function MovieGlossaryPanel({
                 <AdminIcon name="search" />
                 <input
                   type="search"
-                  aria-label="Search movies, series or terms"
-                  placeholder="Search movies, series or terms"
+                  aria-label={t("Search movies, series or terms")}
+                  placeholder={t("Search movies, series or terms")}
                   autoComplete="off"
                   value={query}
                   onChange={(event) => {
@@ -151,9 +153,15 @@ export function MovieGlossaryPanel({
               <span role="status">
                 {search
                   ? matches.length === 0
-                    ? "No matches. Try the title or a name in either language."
-                    : `${matches.length} matching ${matches.length === 1 ? "title" : "titles"}`
-                  : `${coverage} · ${catalog.termCount} ${catalog.termCount === 1 ? "term" : "terms"}`}
+                    ? t(
+                        "No matches. Try the title or a name in either language.",
+                      )
+                    : t(
+                        "{0} matching {1}",
+                        matches.length,
+                        t.unit(matches.length, "title"),
+                      )
+                  : `${coverage} · ${catalog.termCount} ${t.unit(catalog.termCount, "term")}`}
               </span>
               {matches.length > 0 && (
                 <div
@@ -167,7 +175,8 @@ export function MovieGlossaryPanel({
                         <summary>
                           {title}{" "}
                           <span>
-                            ({year}){series.includes(entry) && " · Series"}
+                            ({year})
+                            {series.includes(entry) && " · " + t("Series")}
                           </span>
                         </summary>
                         <dl>
@@ -198,7 +207,7 @@ export function MovieGlossaryPanel({
                       type="button"
                       onClick={() => setLimit((n) => n + 20)}
                     >
-                      Show more titles
+                      {t("Show more titles")}
                     </button>
                   )}
                 </div>

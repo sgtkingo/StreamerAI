@@ -1,3 +1,4 @@
+import { translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 type Report = {
@@ -27,7 +28,7 @@ async function request(path: string, options?: RequestInit) {
   if (!response.ok)
     throw Error(
       (await response.json().catch(() => ({}))).message ||
-        "Could not update reports. Try again.",
+        translate("Could not update reports. Try again."),
     );
   return response.json();
 }
@@ -54,6 +55,7 @@ function reportStatus(report: Report) {
 }
 
 export function ReportsAdmin() {
+  const t = useTranslation();
   const [data, setData] = useState<Reports | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -75,7 +77,7 @@ export function ReportsAdmin() {
       await run();
       setNotice(message);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Request failed.");
+      setError(e instanceof Error ? e.message : t("Request failed."));
     } finally {
       setBusy(false);
     }
@@ -86,17 +88,26 @@ export function ReportsAdmin() {
       action === "delete" &&
       !window.confirm(
         report.issue
-          ? "Delete this report from the server? The linked issue will stay on GitHub."
-          : "Delete this report and its screenshot from the server?",
+          ? t(
+              "Delete this report from the server? The linked issue will stay on GitHub.",
+            )
+          : t("Delete this report and its screenshot from the server?"),
       )
     )
       return;
-    void act(async () => {
-      await request("/" + report.id + "/" + action, { method: "POST" });
-      if (action === "delete")
-        setImage((current) => (current?.id === report.id ? null : current));
-      await refresh();
-    }, { approve: "Report published.", solve: "Report marked solved.", delete: "Report deleted." }[action]);
+    void act(
+      async () => {
+        await request("/" + report.id + "/" + action, { method: "POST" });
+        if (action === "delete")
+          setImage((current) => (current?.id === report.id ? null : current));
+        await refresh();
+      },
+      {
+        approve: t("Report published."),
+        solve: t("Report marked solved."),
+        delete: t("Report deleted."),
+      }[action],
+    );
   }
 
   const visible =
@@ -112,13 +123,13 @@ export function ReportsAdmin() {
           aria-labelledby="reports-publishing"
         >
           <div className="reports__header">
-            <h2 id="reports-publishing">GitHub publishing</h2>
+            <h2 id="reports-publishing">{t("GitHub publishing")}</h2>
             <AdminStatus tone={data.githubConfigured ? "success" : "neutral"}>
-              {data.githubConfigured ? "Configured" : "Local only"}
+              {data.githubConfigured ? t("Configured") : t("Local only")}
             </AdminStatus>
           </div>
           <label className="field">
-            Publishing mode
+            {t("Publishing mode")}
             <select
               disabled={busy}
               value={data.mode}
@@ -131,32 +142,38 @@ export function ReportsAdmin() {
                     body: JSON.stringify({ mode }),
                   });
                   setData((current) => current && { ...current, mode });
-                }, "Publishing preference saved.");
+                }, t("Publishing preference saved."));
               }}
             >
-              <option value="review">Review before publishing</option>
+              <option value="review">{t("Review before publishing")}</option>
               <option value="automatic">
-                Publish new reports automatically
+                {t("Publish new reports automatically")}
               </option>
             </select>
           </label>
           {data.githubConfigured ? (
             <p className="reports__meta">
               {data.mode === "review"
-                ? "You decide which reports to publish on GitHub. Until then, they stay on this server."
-                : "We’ll publish new reports on GitHub automatically and keep a copy on this server."}
+                ? t(
+                    "You decide which reports to publish on GitHub. Until then, they stay on this server.",
+                  )
+                : t(
+                    "We’ll publish new reports on GitHub automatically and keep a copy on this server.",
+                  )}
             </p>
           ) : (
             <AdminNote tone="warning">
               {data.official ? (
                 <>
-                  <a href="/admin?tab=cloud">Connect StreamerAI Cloud</a> and
-                  sign in to send reports to the StreamerAI project on GitHub.
-                  You can publish saved reports from this inbox after
-                  connecting.
+                  <a href="/admin?tab=cloud">{t("Connect StreamerAI Cloud")}</a>{" "}
+                  {t(
+                    "and sign in to send reports to the StreamerAI project on GitHub. You can publish saved reports from this inbox after connecting.",
+                  )}
                 </>
               ) : (
-                "Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server to enable publishing."
+                t(
+                  "Set STREAMERAI_GITHUB_REPO and STREAMERAI_ISSUES_PAT on the server to enable publishing.",
+                )
               )}
             </AdminNote>
           )}
@@ -165,31 +182,31 @@ export function ReportsAdmin() {
 
       <section className="reports__panel" aria-labelledby="reports-inbox">
         <div className="reports__header">
-          <h2 id="reports-inbox">Report inbox</h2>
+          <h2 id="reports-inbox">{t("Report inbox")}</h2>
           <button
             type="button"
             className="button button--secondary"
             disabled={busy}
-            onClick={() => void act(refresh, "Reports refreshed.")}
+            onClick={() => void act(refresh, t("Reports refreshed."))}
           >
-            <AdminIcon name="updates" /> Refresh
+            <AdminIcon name="updates" /> {t("Refresh")}
           </button>
         </div>
         {error && (
           <p className="reports__error" role="alert">
-            {error}
+            {t(error)}
           </p>
         )}
         {(busy || notice) && (
           <p className="reports__meta" role="status">
-            {busy ? "Working…" : notice}
+            {busy ? t("Working…") : notice}
           </p>
         )}
         {data && data.reports.length > 0 && (
           <div
             className="reports__filters"
             role="group"
-            aria-label="Filter reports by status"
+            aria-label={t("Filter reports by status")}
           >
             {statuses.map((status) => (
               <button
@@ -198,7 +215,7 @@ export function ReportsAdmin() {
                 aria-pressed={status === filter}
                 onClick={() => setFilter(status)}
               >
-                {status}
+                {t(status)}
                 <span>
                   {status === "All reports"
                     ? data.reports.length
@@ -213,8 +230,8 @@ export function ReportsAdmin() {
         {data && visible.length === 0 && (
           <p className="reports__empty">
             {data.reports.length
-              ? "No reports with this status."
-              : "When someone reports a problem, you’ll see it here."}
+              ? t("No reports with this status.")
+              : t("When someone reports a problem, you’ll see it here.")}
           </p>
         )}
         <div className="reports__list">
@@ -236,15 +253,18 @@ export function ReportsAdmin() {
                           : "warning"
                     }
                   >
-                    {status}
+                    {t(status)}
                   </AdminStatus>
                   <time className="reports__meta" dateTime={report.created}>
-                    {new Date(report.created).toLocaleString()}
+                    {new Date(report.created).toLocaleString(t.locale)}
                   </time>
                 </div>
                 <p className="reports__description">{report.description}</p>
                 {!report.issue && !report.solved && report.publishError && (
-                  <p>Last automatic publication failed. {report.publishError}.</p>
+                  <p>
+                    {t("Last automatic publication failed.")}{" "}
+                    {report.publishError}.
+                  </p>
                 )}
                 {report.issue && (
                   <a
@@ -258,11 +278,15 @@ export function ReportsAdmin() {
                     target="_blank"
                     rel="noreferrer"
                   >
-                    GitHub issue #{report.issue} <AdminIcon name="arrow" />
+                    {t("GitHub issue #")}
+                    {report.issue} <AdminIcon name="arrow" />
                   </a>
                 )}
                 <details className="reports__evidence">
-                  <summary>Diagnostics and logs ({report.logs.length})</summary>
+                  <summary>
+                    {t("Diagnostics and logs (")}
+                    {report.logs.length})
+                  </summary>
                   <pre>
                     {JSON.stringify(
                       { diagnostics: report.diagnostics, events: report.logs },
@@ -290,15 +314,15 @@ export function ReportsAdmin() {
                     }}
                   >
                     {image?.id === report.id
-                      ? "Hide screenshot"
-                      : "View screenshot"}
+                      ? t("Hide screenshot")
+                      : t("View screenshot")}
                   </button>
                 )}
                 {image?.id === report.id && (
                   <img
                     className="reports__image"
                     src={image.src}
-                    alt="Report screenshot"
+                    alt={t("Report screenshot")}
                   />
                 )}
                 <div className="reports__actions">
@@ -311,7 +335,7 @@ export function ReportsAdmin() {
                         disabled={busy}
                         onClick={() => updateReport(report, "approve")}
                       >
-                        {actionLabels.approve}
+                        {t(actionLabels.approve)}
                       </button>
                     )}
                   {!report.solved && (
@@ -321,7 +345,7 @@ export function ReportsAdmin() {
                       disabled={busy}
                       onClick={() => updateReport(report, "solve")}
                     >
-                      {actionLabels.solve}
+                      {t(actionLabels.solve)}
                     </button>
                   )}
                   <button
@@ -330,7 +354,7 @@ export function ReportsAdmin() {
                     disabled={busy}
                     onClick={() => updateReport(report, "delete")}
                   >
-                    <AdminIcon name="trash" /> {actionLabels.delete}
+                    <AdminIcon name="trash" /> {t(actionLabels.delete)}
                   </button>
                 </div>
               </article>

@@ -1,3 +1,4 @@
+import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import type {
   LocalFolderConfig,
@@ -51,26 +52,27 @@ export function FolderBrowser({
   add: (folder: string) => void;
   cancel: () => void;
 }) {
+  const t = useTranslation();
   const location = useRef<HTMLElement>(null);
   useEffect(() => {
     location.current?.focus();
   }, [browser]);
   return (
     <fieldset className="folder-browser" disabled={busy}>
-      <legend>Choose a server folder</legend>
+      <legend>{t("Choose a server folder")}</legend>
       <div>
         {browser.path && (
           <button
             type="button"
-            title="Up one level"
-            aria-label="Up one level"
+            title={t("Up one level")}
+            aria-label={t("Up one level")}
             onClick={() => void browse(browser.parent ?? undefined)}
           >
             <Icon name="up" />
           </button>
         )}
         <strong tabIndex={-1} ref={location}>
-          {browser.path ?? "Drives and mounts"}
+          {browser.path ?? t("Drives and mounts")}
         </strong>
       </div>
       {browser.folders.length ? (
@@ -88,13 +90,13 @@ export function FolderBrowser({
       ) : (
         <p>
           {browser.path
-            ? "No visible subfolders."
-            : "No drives or mounts found."}
+            ? t("No visible subfolders.")
+            : t("No drives or mounts found.")}
         </p>
       )}
       <div>
         <button type="button" onClick={cancel}>
-          Cancel
+          {t("Cancel")}
         </button>
         <button
           type="button"
@@ -104,7 +106,7 @@ export function FolderBrowser({
             if (browser.path) add(browser.path);
           }}
         >
-          Use this folder
+          {t("Use this folder")}
         </button>
       </div>
     </fieldset>
@@ -118,6 +120,7 @@ export function LocalFolderSettings({
   api: StreamerApi;
   onConfigured: (configured: boolean) => void;
 }) {
+  const t = useTranslation();
   const [config, setConfig] = useState<LocalFolderConfig | null>(null);
   const [path, setPath] = useState("");
   const [manual, setManual] = useState(false);
@@ -182,8 +185,8 @@ export function LocalFolderSettings({
     setManual(false);
     setRemoving(null);
     if (!api.browseServerFolders)
-      return run("Selecting folder…", () => api.selectLocalFolder());
-    setPending("Reading server folders…");
+      return run(t("Selecting folder…"), () => api.selectLocalFolder());
+    setPending(t("Reading server folders…"));
     setError("");
     try {
       setBrowser(await api.browseServerFolders(folder));
@@ -196,7 +199,7 @@ export function LocalFolderSettings({
 
   function add(folder: string) {
     if (busy || !folder.trim()) return;
-    void run("Connecting folder…", async () => {
+    void run(t("Connecting folder…"), async () => {
       const next = await api.addLocalFolder(folder);
       if (manual) setPath("");
       setBrowser(null);
@@ -210,12 +213,12 @@ export function LocalFolderSettings({
       <div className="local-folder-settings">
         <p role="alert">{error}</p>
         <button type="button" disabled={busy} onClick={() => setError("")}>
-          Retry
+          {t("Retry")}
         </button>
       </div>
     ) : (
       <p className="integration-block__hint" role="status">
-        Loading folders…
+        {t("Loading folders…")}
       </p>
     );
 
@@ -224,7 +227,11 @@ export function LocalFolderSettings({
   const failed = scan.state === "failed";
   const downloads = scan.downloadCount ?? 0;
   const total = scan.fileCount + downloads;
-  const summary = `${total.toLocaleString()} ${total === 1 ? "file" : "files"} ${downloads ? "found" : "indexed"}`;
+  const summary = t(
+    downloads ? "{0} {1} found" : "{0} {1} indexed",
+    total.toLocaleString(t.locale),
+    t.unit(total, "file"),
+  );
   return (
     <div className="local-folder-settings">
       {roots.length > 0 && (
@@ -234,24 +241,32 @@ export function LocalFolderSettings({
             <div>
               <strong>
                 {scanning
-                  ? "Scanning folders…"
+                  ? t("Scanning folders…")
                   : failed
-                    ? "Scan failed"
+                    ? t("Scan failed")
                     : summary}
               </strong>
               {scan.state === "complete" && downloads > 0 && (
                 <small>
-                  {downloads.toLocaleString()} saved{" "}
-                  {downloads === 1 ? "download" : "downloads"}
+                  {t(
+                    "{0} saved {1}",
+                    downloads.toLocaleString(t.locale),
+                    t.unit(downloads, "download"),
+                  )}
                   {scan.fileCount > 0 &&
-                    ` · ${scan.fileCount.toLocaleString()} other ${scan.fileCount === 1 ? "file" : "files"}`}
+                    " " +
+                      t(
+                        "· {0} other {1}",
+                        scan.fileCount.toLocaleString(t.locale),
+                        t.unit(scan.fileCount, "file"),
+                      )}
                 </small>
               )}
               {scan.completedAt && (
                 <small>
-                  Last scan{" "}
+                  {t("Last scan")}{" "}
                   <time dateTime={scan.completedAt}>
-                    {new Date(scan.completedAt).toLocaleString(undefined, {
+                    {new Date(scan.completedAt).toLocaleString(t.locale, {
                       dateStyle: "medium",
                       timeStyle: "short",
                     })}
@@ -264,21 +279,21 @@ export function LocalFolderSettings({
             type="button"
             disabled={busy || scanning}
             onClick={() =>
-              void run("Starting scan…", () => api.scanLocalFolders())
+              void run(t("Starting scan…"), () => api.scanLocalFolders())
             }
           >
             <Icon name="scan" />
-            {failed ? "Retry scan" : "Scan now"}
+            {failed ? t("Retry scan") : t("Scan now")}
           </button>
         </div>
       )}
-      {scan.error && <p role="alert">{scan.error}</p>}
+      {scan.error && <p role="alert">{t(scan.error)}</p>}
 
       <div className="local-folders">
         {roots.length ? (
           <>
             <h4>
-              Folders to scan <span>{roots.length}</span>
+              {t("Folders to scan")} <span>{roots.length}</span>
             </h4>
             <ul className="local-roots">
               {roots.map((root) => (
@@ -294,8 +309,8 @@ export function LocalFolderSettings({
                     <button
                       type="button"
                       disabled={busy}
-                      title="Remove folder"
-                      aria-label={`Remove ${root.path}`}
+                      title={t("Remove folder")}
+                      aria-label={t("Remove {0}", root.path)}
                       aria-expanded={removing === root.id}
                       onClick={() => {
                         setBrowser(null);
@@ -310,28 +325,29 @@ export function LocalFolderSettings({
                   {removing === root.id && (
                     <div className="local-confirm">
                       <p>
-                        Stop scanning this folder? Existing files and downloads
-                        will stay in place.
+                        {t(
+                          "Stop scanning this folder? Existing files and downloads will stay in place.",
+                        )}
                       </p>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() => setRemoving(null)}
                       >
-                        Cancel
+                        {t("Cancel")}
                       </button>
                       <button
                         type="button"
                         disabled={busy}
                         onClick={() =>
-                          void run("Removing folder…", async () => {
+                          void run(t("Removing folder…"), async () => {
                             const next = await api.removeLocalFolder(root.id);
                             setRemoving(null);
                             return next;
                           })
                         }
                       >
-                        Remove folder
+                        {t("Remove folder")}
                       </button>
                     </div>
                   )}
@@ -341,10 +357,11 @@ export function LocalFolderSettings({
           </>
         ) : (
           <>
-            <h4>Connect your first folder</h4>
+            <h4>{t("Connect your first folder")}</h4>
             <p>
-              Choose a folder or drive on your home server to search for videos.
-              Read-only folders work too.
+              {t(
+                "Choose a folder or drive on your home server to search for videos. Read-only folders work too.",
+              )}
             </p>
           </>
         )}
@@ -363,7 +380,7 @@ export function LocalFolderSettings({
             aria-expanded={api.browseServerFolders ? !!browser : undefined}
           >
             <Icon name="add" />
-            Select folder
+            {t("Select folder")}
           </button>
           <button
             type="button"
@@ -377,7 +394,7 @@ export function LocalFolderSettings({
             }}
           >
             <Icon name="path" />
-            Enter path
+            {t("Enter path")}
           </button>
         </div>
         {manual && (
@@ -389,7 +406,7 @@ export function LocalFolderSettings({
             }}
           >
             <label className="field">
-              <span>Folder or mounted drive path</span>
+              <span>{t("Folder or mounted drive path")}</span>
               <input
                 autoFocus
                 value={path}
@@ -405,9 +422,9 @@ export function LocalFolderSettings({
               className="local-primary"
               disabled={busy || !path.trim()}
             >
-              Add folder
+              {t("Add folder")}
             </button>
-            <p>In Docker, use the mounted path inside the container.</p>
+            <p>{t("In Docker, use the mounted path inside the container.")}</p>
           </form>
         )}
         {browser && (
@@ -425,36 +442,36 @@ export function LocalFolderSettings({
         )}
         {pending && <p role="status">{pending}</p>}
         {error && <p role="alert">{error}</p>}
-        <p>We’ll check subfolders too, but skip symbolic links.</p>
+        <p>{t("We’ll check subfolders too, but skip symbolic links.")}</p>
         <label className="local-auto">
-          Automatic scan
+          {t("Automatic scan")}
           <select
             disabled={busy}
             value={config.scanIntervalHours ?? 0}
             onChange={(event) => {
               const hours = Number(event.target.value);
-              void run("Saving schedule…", () =>
+              void run(t("Saving schedule…"), () =>
                 api.setLocalScanInterval(hours),
               );
             }}
           >
-            <option value="0">Off</option>
-            <option value="1">Hourly</option>
-            <option value="6">Every 6 hours</option>
-            <option value="24">Daily</option>
+            <option value="0">{t("Off")}</option>
+            <option value="1">{t("Hourly")}</option>
+            <option value="6">{t("Every 6 hours")}</option>
+            <option value="24">{t("Daily")}</option>
           </select>
         </label>
         <p>
-          Your downloads appear automatically. Scan folders to add other videos
-          to your library. To manage downloads, go to Administration → Storage
-          &amp; Downloads.
+          {t(
+            "Your downloads appear automatically. Scan folders to add other videos to your library. To manage downloads, go to Administration → Storage & Downloads.",
+          )}
         </p>
       </div>
       <fieldset className="local-formats" disabled={busy}>
         <legend>
-          Video formats{" "}
+          {t("Video formats")}{" "}
           <span>
-            {extensions.length} of {availableExtensions.length}
+            {extensions.length} {t("of")} {availableExtensions.length}
           </span>
         </legend>
         <div>
@@ -464,7 +481,7 @@ export function LocalFolderSettings({
                 type="checkbox"
                 checked={extensions.includes(extension)}
                 onChange={() =>
-                  void run("Saving formats…", () =>
+                  void run(t("Saving formats…"), () =>
                     api.setLocalFormats(
                       extensions.includes(extension)
                         ? extensions.filter((value) => value !== extension)
@@ -478,7 +495,7 @@ export function LocalFolderSettings({
           ))}
         </div>
         {!extensions.length && (
-          <p role="status">Select at least one format to find videos.</p>
+          <p role="status">{t("Select at least one format to find videos.")}</p>
         )}
       </fieldset>
     </div>

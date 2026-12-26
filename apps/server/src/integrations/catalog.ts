@@ -2,6 +2,7 @@ import type {
   IntegrationDescriptor,
   IntegrationId,
   ProviderDescriptor,
+  SupportedLocale,
 } from "@streamer-ai/contracts";
 import type { IntegrationConnectionStatus } from "../stores/integration-state-store.js";
 
@@ -29,11 +30,12 @@ export function integrationCatalogItem(
   descriptor: IntegrationDescriptor,
   status: IntegrationConnectionStatus,
   configured: boolean,
+  locale: SupportedLocale = "en",
 ): IntegrationCatalogItem {
   return {
     id: descriptor.id,
-    name: descriptor.name.en,
-    description: descriptor.description.en,
+    name: descriptor.name[locale],
+    description: descriptor.description[locale],
     category: descriptor.kind,
     required: !descriptor.optional,
     planned: descriptor.planned === true,

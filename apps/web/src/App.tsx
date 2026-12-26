@@ -1,3 +1,10 @@
+import {
+  useTranslation,
+  LanguagePicker,
+  LanguageProvider,
+  LanguageScope,
+  useLanguage,
+} from "./i18n";
 import { useCallback, useEffect, useState } from "react";
 import type { ViewerProfile } from "@streamer-ai/contracts";
 import {
@@ -31,7 +38,17 @@ export interface AppProps {
   forceOnboarding?: boolean;
 }
 
-export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
+export function App(props: AppProps) {
+  return (
+    <LanguageProvider>
+      <ViewerApp {...props} />
+    </LanguageProvider>
+  );
+}
+
+function ViewerApp({ api = apiClient, forceOnboarding = false }: AppProps) {
+  const t = useTranslation();
+  const deviceLocale = useLanguage();
   const [setupState, setSetupState] = useState<
     "loading" | "required" | "complete"
   >(forceOnboarding ? "required" : "loading");
@@ -246,7 +263,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     if (rerunProfile) {
       const completed: ViewerProfile = {
         ...rerunProfile,
-        name: draft.name.trim() || "Viewer",
+        name: draft.name.trim() || t("Viewer"),
         locale: draft.locale,
         genres: draft.preferences,
         playback: draft.playback,
@@ -274,14 +291,15 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     if (disconnected)
       return (
         <main className="installation-screen">
+          <LanguagePicker />
           <Brand />
-          <h1>Disconnected from server</h1>
+          <h1>{t("Disconnected from server")}</h1>
           <button
             type="button"
             className="button button--primary"
             onClick={() => setDisconnected(false)}
           >
-            Reconnect
+            {t("Reconnect")}
           </button>
         </main>
       );
@@ -299,17 +317,18 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     if (!forceOnboarding && authError)
       return (
         <main className="installation-screen">
-          <h1>Home server unavailable</h1>
-          <p role="alert">{authError}</p>
+          <LanguagePicker />
+          <h1>{t("Home server unavailable")}</h1>
+          <p role="alert">{t(authError)}</p>
           <button
             className="button button--primary"
             type="button"
             onClick={() => setAuthVersion((value) => value + 1)}
           >
-            Try again
+            {t("Try again")}
           </button>
           <a className="button button--secondary" href="/admin">
-            Open household administration
+            {t("Open household administration")}
           </a>
         </main>
       );
@@ -323,14 +342,16 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     )
       return (
         <main className="installation-screen">
+          <LanguagePicker />
           <Brand />
-          <h1>Your household is not ready yet</h1>
+          <h1>{t("Your household is not ready yet")}</h1>
           <p>
-            Open household administration to create a household or restore its
-            backup. Devices connect to this server after setup is complete.
+            {t(
+              "Open household administration to create a household or restore its backup. Devices connect to this server after setup is complete.",
+            )}
           </p>
           <a className="button button--primary" href="/admin">
-            Open household administration
+            {t("Open household administration")}
           </a>
         </main>
       );
@@ -338,7 +359,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
       return (
         <main className="startup-status" aria-live="polite" aria-busy="true">
           <BrandLoading />
-          <p>Connecting to your home server…</p>
+          <p>{t("Connecting to your home server…")}</p>
         </main>
       );
     }
@@ -362,7 +383,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
         return (
           <main className="startup-status" aria-live="polite" aria-busy="true">
             <Brand className="brand--loading" />
-            <p>Loading profiles…</p>
+            <p>{t("Loading profiles…")}</p>
           </main>
         );
       return (
@@ -379,7 +400,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
             onCreate={async (name) => {
               const created = await api.createProfile({
                 name,
-                locale: profiles[0]?.locale ?? "en",
+                locale: deviceLocale,
               });
               setProfiles((current) => [...current, created]);
               setRerunProfile(created);
@@ -398,7 +419,7 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
                 const selected = items?.find(
                   (item) => item.id === lockedProfile.id,
                 );
-                if (!selected) throw new Error("Profile unavailable");
+                if (!selected) throw new Error(t("Profile unavailable"));
                 if (selected.onboardingComplete) setActiveProfile(selected);
                 else setRerunProfile(selected);
                 setLockedProfile(null);
@@ -449,13 +470,26 @@ export function App({ api = apiClient, forceOnboarding = false }: AppProps) {
     );
   };
 
+  const screen = renderScreen();
+  const onboarding =
+    (setupState === "required" || rerunProfile) && !disconnected && !authError;
   return (
     <ThemeProvider
       api={api}
       profile={activeProfile}
       onProfileUpdated={updateProfile}
     >
-      {renderScreen()}
+      {onboarding ? (
+        screen
+      ) : (
+        <LanguageScope
+          locale={
+            activeProfile?.locale ?? lockedProfile?.locale ?? deviceLocale
+          }
+        >
+          {screen}
+        </LanguageScope>
+      )}
       {!forceOnboarding && !disconnected && api === apiClient && (
         <ConnectionRecovery
           onRecovered={() => {

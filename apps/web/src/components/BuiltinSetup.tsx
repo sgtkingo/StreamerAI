@@ -1,3 +1,5 @@
+import { agentStatus } from "./agent-status";
+import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { BuiltinInferenceStatus } from "@streamer-ai/contracts";
 import { ComputeBackend, type ComputeChoice } from "./ComputeBackend";
@@ -28,6 +30,7 @@ export function BuiltinSetup({
   onModel: (value: string) => void;
   onReady: (value: boolean) => void;
 }) {
+  const t = useTranslation();
   const [status, setStatus] = useState<BuiltinInferenceStatus | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
@@ -96,18 +99,20 @@ export function BuiltinSetup({
   const bytes = downloads.reduce((sum, d) => sum + (d.bytes ?? 0), 0);
   return (
     <div className="agent-backend__settings">
-      <strong>StreamerAI Inference</strong>
+      <strong>{t("StreamerAI Inference")}</strong>
       {confirming && (
         <DownloadConfirmation
           downloads={downloads}
-          note="The server will test the model after downloading it. Local AI may pause briefly during the test."
+          note={t(
+            "The server will test the model after downloading it. Local AI may pause briefly during the test.",
+          )}
           onDecision={(accepted) => {
             setConfirming(false);
             if (accepted) void request("prepare");
           }}
         />
       )}
-      {error && <p role="alert">{error}</p>}
+      {error && <p role="alert">{agentStatus(t, error)}</p>}
       {status && (
         <>
           <p>
@@ -116,15 +121,19 @@ export function BuiltinSetup({
           </p>
           {!status.backends.length ? (
             <p>
-              To run this model here, the server needs Linux or Windows x64.
+              {t(
+                "To run this model here, the server needs Linux or Windows x64.",
+              )}
             </p>
           ) : (
             <>
               <label
                 className="field"
-                title="Download one of the listed models or choose a GGUF file already on your server."
+                title={t(
+                  "Download one of the listed models or choose a GGUF file already on your server.",
+                )}
               >
-                <span>GGUF model</span>
+                <span>{t("GGUF model")}</span>
                 <select
                   value={model}
                   disabled={pending || working}
@@ -133,14 +142,21 @@ export function BuiltinSetup({
                   }}
                 >
                   {!selected && (
-                    <option value={model}>Choose an available model</option>
+                    <option value={model}>
+                      {t("Choose an available model")}
+                    </option>
                   )}
                   {status.models.map((m) => (
                     <option key={m.id} value={m.id}>
                       {m.label} · {size(m.bytes)}
-                      {m.id === status.recommendedModel ? " · recommended" : ""}
+                      {m.id === status.recommendedModel
+                        ? " · " + t("recommended")
+                        : ""}
                       {m.backend
-                        ? " · verified on " + m.backend.toUpperCase()
+                        ? " " +
+                          t("· verified on") +
+                          " " +
+                          m.backend.toUpperCase()
                         : ""}
                     </option>
                   ))}
@@ -155,8 +171,10 @@ export function BuiltinSetup({
                 onChange={onChoice}
               />
               <p>
-                For a custom model, place a trusted .gguf file in the server
-                data folder under <code>inference/models</code> and refresh.
+                {t(
+                  "For a custom model, place a trusted .gguf file in the server data folder under",
+                )}{" "}
+                <code>inference/models</code> {t("and refresh.")}
               </p>
               {working && job ? (
                 <div role="status">
@@ -174,38 +192,42 @@ export function BuiltinSetup({
                   <button
                     type="button"
                     className="button button--ghost"
-                    title="Stop setup and delete any unfinished downloads."
+                    title={t("Stop setup and delete any unfinished downloads.")}
                     disabled={pending}
                     onClick={() => void request("cancel")}
                   >
-                    Cancel preparation
+                    {t("Cancel preparation")}
                   </button>
                 </div>
               ) : (
                 <>
                   {job?.model === model && job.message && (
-                    <p role="status">{job.message}</p>
+                    <p role="status">{agentStatus(t, job.message)}</p>
                   )}
                   {ready ? (
                     <p>
-                      Verified on {target?.toUpperCase()}. Save your preference
-                      to use this model.
+                      {t("Verified on")} {target?.toUpperCase()}
+                      {t(". Save your preference to use this model.")}{" "}
                     </p>
                   ) : (
                     <p>
                       {bytes
-                        ? "Downloads " +
+                        ? t("Downloads") +
+                          " " +
                           size(bytes) +
-                          " from GitHub or Hugging Face. "
+                          (" " + t("from GitHub or Hugging Face.") + " ")
                         : ""}
-                      We’ll test the model on this server. Local AI may pause
-                      briefly during the test.
+                      {t(
+                        "We’ll test the model on this server. Local AI may pause briefly during the test.",
+                      )}
                     </p>
                   )}
                   <button
                     type="button"
                     className="button button--secondary"
-                    title="Download any missing files and check that the model can reply in the format StreamerAI needs."
+                    title={t(
+                      "Download any missing files and check that the model can reply in the format StreamerAI needs.",
+                    )}
                     disabled={pending || !selected || !api.prepareInference}
                     onClick={() =>
                       downloads.length
@@ -214,14 +236,18 @@ export function BuiltinSetup({
                     }
                   >
                     {ready
-                      ? "Verify again"
+                      ? t("Verify again")
                       : bytes
-                        ? "Download and verify"
-                        : "Verify model"}
+                        ? t("Download and verify")
+                        : t("Verify model")}
                   </button>
                 </>
               )}
-              {status.pending > 0 && <p>{status.pending} pending</p>}
+              {status.pending > 0 && (
+                <p>
+                  {status.pending} {t("pending")}
+                </p>
+              )}
             </>
           )}
         </>
@@ -229,11 +255,11 @@ export function BuiltinSetup({
       <button
         type="button"
         className="button button--ghost"
-        title="Look for GGUF files you’ve added to the model folder."
+        title={t("Look for GGUF files you’ve added to the model folder.")}
         disabled={pending}
         onClick={() => void request("refresh")}
       >
-        Refresh local models
+        {t("Refresh local models")}
       </button>
     </div>
   );
