@@ -195,6 +195,7 @@ browser context; they are not part of this profile PATCH.
 | Method | Path | Purpose |
 | --- | --- | --- |
 | `GET` | `/home?profileId=default` | Populated Home sections for one profile. |
+| `POST` | `/discovery/plan` | Check whether a new search would benefit from a quick question. |
 | `POST` | `/discovery/fast` | Bounded metadata/media lookup without an agent; returns provisional validated titles for a shared session. |
 | `POST` | `/discovery/sessions` | Run or continue conversational discovery. |
 | `POST` | `/discovery/cancel` | Cancel the deep discovery request by `profileId` and `idempotencyKey`; a parallel fast request continues. |
@@ -229,7 +230,27 @@ response, while reusing the key for different input returns
 `DISCOVERY_SESSION_NOT_FOUND` unless an initial parallel request explicitly
 sets `createSession: true`.
 
-Live Home searches start `POST /discovery/fast` and `POST /discovery/sessions`
+Before a new live Home search, the client can send `profileId` and `message`
+to `POST /discovery/plan`. Local harness rules check the wording without
+creating a session, calling a model or contacting a catalog. Direct title
+lookups, chat refinements and searches with the harness disabled proceed
+without a prompt. The response has one of three shapes.
+
+- `question: "depth"` recommends `top` for a shortlist or `deep` for a broader search.
+- `question: "format"` recommends `any` and lets the viewer choose movies or series.
+- `question: null` skips the question and can carry an explicit `searchDepth`.
+
+Home accepts the recommended option after eight seconds. Viewers can pause
+the countdown or return to editing. Hidden tabs pause the countdown too.
+After a choice or an explicit depth, Home sends the original message once to
+`POST /discovery/sessions` with optional `searchKind` (`movie` or `series`,
+omitted for either) and `searchDepth` (`top` or `deep`). Both fields count
+toward request identity. A format choice carries over to short corrections
+until the viewer changes it. Top picks limit suggestions to three and skip
+Wikipedia and retries. Deep search considers more candidates within the
+existing model, time and Wikipedia settings.
+
+Other live Home searches start `POST /discovery/fast` and `POST /discovery/sessions`
 in parallel with the same client-generated `sessionId`, message and request
 key. The fast route uses only metadata/media adapters, persists newly validated
 titles, and does not invoke Ollama. Its bounded candidate shortlist passes

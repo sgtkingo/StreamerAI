@@ -150,9 +150,12 @@ function expandTitleAbbreviations(message: string) {
 
 // Apply corrections in order. A format change keeps earlier exclusions,
 // and the last explicit choice wins if the viewer changes their mind.
-function refinementFilters(messages: string[]): SearchFilters {
+export function refinementFilters(
+  messages: string[],
+  kind: SearchFilters["kind"] = "any",
+): SearchFilters {
   const filters: SearchFilters = {
-    kind: "any",
+    kind,
     includeGenres: [],
     excludeGenres: [],
     person: null,
@@ -220,6 +223,7 @@ export function discoveryWording(
   }
   if (modifier) {
     const clues: string[] = [];
+    let priorKind: SearchFilters["kind"] = "any";
     if (prior?.reply && conversation) {
       // A chain like "plot → film → anime" still needs its initial plot.
       // Stop at the latest independent search, never resurrect an old topic.
@@ -228,6 +232,9 @@ export function discoveryWording(
         if (!isSearchClue(conversation.messages, i)) continue;
         const text = userText(turn.content);
         if (!text?.trim()) break;
+        const choice = object(turn.content)?.searchKind;
+        if (priorKind === "any" && (choice === "movie" || choice === "series"))
+          priorKind = choice;
         clues.unshift(expandTitleAbbreviations(text.trim()));
         if (!shortSearchModifier(text)) break;
       }
@@ -244,7 +251,7 @@ export function discoveryWording(
             (title) => title?.toLowerCase() === name.toLowerCase(),
           ),
         );
-      const filters = refinementFilters([...clues, request.message]);
+      const filters = refinementFilters([...clues, request.message], priorKind);
       return {
         filters,
         query: refinedTitle ? name : request.message,

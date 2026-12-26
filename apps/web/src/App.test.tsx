@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { AdminApp } from "./components/AdminApp";
 import { ToastProvider } from "./components/ToastProvider";
@@ -49,6 +49,170 @@ it("fills the search field with the local transcript and searches without anothe
     view.unmount();
     capture.mockRestore();
   }
+});
+
+describe("quick questions before discovery", () => {
+  async function start(
+    plan:
+      Awaited<ReturnType<NonNullable<StreamerApi["planDiscovery"]>>> | Error,
+  ) {
+    const api = createApi();
+    vi.mocked(api.getHome).mockResolvedValue({
+      profileId: "default",
+      mode: "live",
+      generatedAt: "2026-09-27T12:00:00.000Z",
+      sections: [],
+    });
+    api.discoverFast = vi.fn().mockImplementation(() => new Promise(() => {}));
+    api.planDiscovery =
+      plan instanceof Error
+        ? vi.fn().mockRejectedValue(plan)
+        : vi.fn().mockResolvedValue(plan);
+    window.history.replaceState({}, "", "/");
+    const view = render(
+      <StrictMode>
+        <App api={api} />
+      </StrictMode>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /alex/i }));
+    const input = await screen.findByLabelText(/ask streamerai/i);
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Loading your Home sections…"),
+      ).not.toBeInTheDocument(),
+    );
+    const message = "A warm 90s comedy";
+    fireEvent.change(input, { target: { value: message } });
+    vi.useFakeTimers();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Find something" }));
+    });
+    return { api, input, message, view };
+  }
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it.each([
+    [
+      { question: "depth", recommended: "top" },
+      /Deep search/i,
+      { searchDepth: "deep" },
+    ],
+    [
+      { question: "format", recommended: "any" },
+      /Series/i,
+      { searchKind: "series" },
+    ],
+    [
+      { question: "format", recommended: "any" },
+      /Movies/i,
+      { searchKind: "movie" },
+    ],
+  ] as const)(
+    "waits for a click before sending the selected option (%j, %s)",
+    async (plan, label, option) => {
+      const { api, message } = await start(plan);
+      expect(api.planDiscovery).toHaveBeenCalledWith(
+        { profileId: "default", message },
+        expect.any(AbortSignal),
+      );
+      expect(api.discoverFast).not.toHaveBeenCalled();
+      expect(api.discover).not.toHaveBeenCalled();
+      expect(api.getInferenceResidency).not.toHaveBeenCalled();
+      vi.mocked(api.getInferenceResidency).mockImplementationOnce(
+        () => new Promise(() => {}),
+      );
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: label }));
+      });
+      await act(() => vi.advanceTimersByTimeAsync(12000));
+      expect(api.discover).toHaveBeenCalledTimes(1);
+      expect(api.discover).toHaveBeenCalledWith(
+        expect.objectContaining({ ...option, message }),
+        expect.any(AbortSignal),
+      );
+      expect(api.discoverFast).not.toHaveBeenCalled();
+    },
+  );
+  it("pauses and resumes the timer and applies only the recommended answer", async () => {
+    const { api } = await start({ question: "depth", recommended: "deep" });
+    expect(
+      screen.getByRole("button", { name: /Deep search.*Recommended/i }),
+    ).toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(3000));
+    fireEvent.click(screen.getByRole("button", { name: "Pause countdown" }));
+    await act(() => vi.advanceTimersByTimeAsync(12000));
+    expect(api.discover).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Resume countdown" }));
+    await act(() => vi.advanceTimersByTimeAsync(4900));
+    expect(api.discover).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(api.discover).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.discover).mock.calls[0]![0].searchDepth).toBe("deep");
+  });
+  it("lets a viewer edit without starting or cancelling a server search", async () => {
+    const { api, input, message } = await start({
+      question: "depth",
+      recommended: "top",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Edit request" }));
+    expect(input).toHaveValue(message);
+    expect(input).toHaveFocus();
+    expect(input).not.toHaveAttribute("readonly");
+    await act(() => vi.advanceTimersByTimeAsync(12000));
+    expect(api.discover).not.toHaveBeenCalled();
+    expect(api.cancelDiscovery).not.toHaveBeenCalled();
+  });
+  it("does not choose on a hidden tab and defaults to both formats when visible again", async () => {
+    const { api } = await start({ question: "format", recommended: "any" });
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    try {
+      fireEvent(document, new Event("visibilitychange"));
+      await act(() => vi.advanceTimersByTimeAsync(15000));
+      expect(api.discover).not.toHaveBeenCalled();
+      hidden.mockReturnValue(false);
+      fireEvent(document, new Event("visibilitychange"));
+      await act(() => vi.advanceTimersByTimeAsync(8000));
+      expect(api.discover).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(api.discover).mock.calls[0]![0]).not.toHaveProperty(
+        "searchKind",
+      );
+    } finally {
+      hidden.mockRestore();
+    }
+  });
+  it("returns to the original request on Escape", async () => {
+    const { api, input } = await start({
+      question: "depth",
+      recommended: "top",
+    });
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(input).toHaveFocus();
+    await act(() => vi.advanceTimersByTimeAsync(8000));
+    expect(api.discover).not.toHaveBeenCalled();
+  });
+  it("cancels the timer on navigation", async () => {
+    const { api, view } = await start({
+      question: "depth",
+      recommended: "top",
+    });
+    view.unmount();
+    await act(() => vi.advanceTimersByTimeAsync(12000));
+    expect(api.discover).not.toHaveBeenCalled();
+  });
+  it("uses explicit depth immediately without prompting", async () => {
+    const { api } = await start({ question: null, searchDepth: "top" });
+    expect(vi.mocked(api.discover).mock.calls[0]![0].searchDepth).toBe("top");
+    expect(api.discoverFast).not.toHaveBeenCalled();
+  });
+  it.each([{ question: null }, new Error("older server")])(
+    "keeps ordinary parallel searches available (%s)",
+    async (plan) => {
+      const { api } = await start(plan);
+      expect(api.discoverFast).toHaveBeenCalledTimes(1);
+      expect(api.discover).toHaveBeenCalledTimes(1);
+    },
+  );
 });
 
 function createApi(): StreamerApi {

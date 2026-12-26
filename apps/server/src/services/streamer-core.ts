@@ -1,6 +1,7 @@
 import {
   AppearancePreferencesSchema,
   CatalogTitleSchema,
+  DiscoveryPlanSchema,
   DiscoveryRequestSchema,
   DiscoveryResponseSchema,
   HistoryResponseSchema,
@@ -103,6 +104,8 @@ function discoveryRequestHash(request: DiscoveryRequest): string {
         profileId: request.profileId,
         sessionId: request.sessionId ?? null,
         message: request.message,
+        searchDepth: request.searchDepth,
+        searchKind: request.searchKind,
         ...(request.visibleTitleIds && {
           visibleTitleIds: request.visibleTitleIds,
         }),
@@ -449,19 +452,28 @@ export class StreamerCore {
       throw new DiscoverySessionClosedError(sessionId);
     }
     const prior = this.database.discoverySessions
-      .listMessages<{ message?: string }>(sessionId)
+      .listMessages<Partial<DiscoveryRequest>>(sessionId)
       .find(
         (item) =>
           item.role === "user" && item.requestId === request.idempotencyKey,
       );
-    if (prior && prior.content.message !== request.message)
+    if (
+      prior &&
+      (prior.content.message !== request.message ||
+        prior.content.searchDepth !== request.searchDepth ||
+        prior.content.searchKind !== request.searchKind)
+    )
       throw new IdempotencyConflictError(request.idempotencyKey);
     if (!prior) {
       this.database.discoverySessions.appendMessage({
         id: randomUUID(),
         sessionId,
         role: "user",
-        content: { message: request.message },
+        content: {
+          message: request.message,
+          searchKind: request.searchKind,
+          searchDepth: request.searchDepth,
+        },
         requestId: request.idempotencyKey,
       });
     }
@@ -544,6 +556,15 @@ export class StreamerCore {
       question: null,
       exclusions: { titleIds: [...titleIds], titles: [...new Set(titles)] },
     };
+  }
+
+  planDiscovery(profileId: string, message: string) {
+    this.requireProfile(profileId);
+    return DiscoveryPlanSchema.parse(
+      this.contentProvider.planDiscovery?.(profileId, message) ?? {
+        question: null,
+      },
+    );
   }
 
   async discoverFast(

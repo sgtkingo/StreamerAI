@@ -262,6 +262,128 @@ describe("LiveContentCoordinator", () => {
     message: "anime",
   };
   const clue = "Hledám film o dívce, jejíž rodiče se promění v prasata.";
+
+  it("plans without inference and skips questions for a custom harness", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    expect(coordinator.planDiscovery("default", clue)).toEqual({
+      question: "depth",
+      recommended: "deep",
+    });
+    const disabled = {
+      ...deps,
+      harnessForProfile: () => ({
+        ...DEFAULT_HARNESS_SETTINGS,
+        enabled: false,
+      }),
+    };
+    const custom = await seriesCoordinator(disabled);
+    expect(custom.planDiscovery("default", clue)).toEqual({ question: null });
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+    expect(deps.metadata.search).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["top", 4],
+    ["deep", 12],
+  ] as const)(
+    "uses the %s retrieval budget and applies the chosen format",
+    async (searchDepth, limit) => {
+      const deps = coordinatorDependencies();
+      const discover = vi.fn().mockResolvedValue([]);
+      deps.metadata.discover = discover;
+      const coordinator = await seriesCoordinator(deps);
+      await coordinator.discover(
+        { ...search, message: "něco sci-fi", searchKind: "movie", searchDepth },
+        NOW,
+      );
+      expect(discover).toHaveBeenCalledTimes(1);
+      expect(discover).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: "movie", limit }),
+        expect.anything(),
+      );
+      expect(deps.generateStructured.mock.calls[0]![0].messages).toContainEqual(
+        { role: "user", content: expect.stringContaining('"kind":"movie"') },
+      );
+    },
+  );
+
+  it("does not offer provisional literal matches for a chosen format", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discoverFast(
+      { ...search, message: "něco na večer", searchKind: "series" },
+      NOW,
+    );
+    expect(result.bestMatch).toBeNull();
+    expect(result.available).toEqual([]);
+    expect(deps.metadata.search).not.toHaveBeenCalled();
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  it("bounds top picks even if an agent returns a longer list and does not retry or use Wikipedia", async () => {
+    const deps = coordinatorDependencies();
+    const wikipedia = { search: vi.fn() };
+    const options = { ...deps, wikipedia };
+    const coordinator = await seriesCoordinator(options);
+    deps.generateStructured.mockResolvedValue({
+      output: {
+        people: [],
+        candidates: ["One", "Two", "Three", "Four", "Five"].map((title) => ({
+          title,
+          kind: "movie",
+          year: null,
+          reason: "Best",
+          matchPercent: 87,
+        })),
+      },
+    });
+    vi.mocked(deps.metadata.search).mockResolvedValue([]);
+    await coordinator.discover(
+      { ...search, message: clue, searchDepth: "top" },
+      NOW,
+    );
+    expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+    expect(deps.metadata.search).toHaveBeenCalledTimes(3);
+    expect(wikipedia.search).not.toHaveBeenCalled();
+  });
+
+  it("keeps a format choice across a new chat correction and lets the user override it", async () => {
+    const deps = coordinatorDependencies();
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    try {
+      const core = new StreamerCore(
+        db,
+        () => new Date(NOW),
+        await seriesCoordinator(deps),
+      );
+      await core.discover({
+        ...search,
+        message: "něco na večer",
+        searchKind: "series",
+        createSession: true,
+      });
+      for (const [message, kind] of [
+        ["anime", "series"],
+        ["film", "movie"],
+      ] as const) {
+        deps.generateStructured.mockClear();
+        await core.discover({
+          ...search,
+          message,
+          idempotencyKey: "another-turn-" + message,
+        });
+        expect(
+          deps.generateStructured.mock.calls[0]![0].messages,
+        ).toContainEqual({
+          role: "user",
+          content: expect.stringContaining('"kind":"' + kind + '"'),
+        });
+      }
+    } finally {
+      db.close();
+    }
+  });
   function feedback(message: string) {
     return {
       sessionId: search.sessionId,

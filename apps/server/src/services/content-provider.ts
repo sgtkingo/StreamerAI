@@ -4,6 +4,7 @@ import {
   HomeFeedSchema,
   type CatalogTitle,
   type ContentMode,
+  type DiscoveryPlan,
   type DiscoveryRequest,
   type DiscoveryResponse,
   type HomeFeed,
@@ -32,6 +33,8 @@ export interface StreamerContentProvider {
   readonly mode: ContentMode;
   bootstrapTitles(): readonly CatalogTitle[];
   buildHome(input: HomeFeedInput): HomeFeed;
+  /** Local intent check. Does not start a search or persist a turn. */
+  planDiscovery?(profileId: string, message: string): DiscoveryPlan;
   discover(
     request: DiscoveryRequest,
     completedAt: string,

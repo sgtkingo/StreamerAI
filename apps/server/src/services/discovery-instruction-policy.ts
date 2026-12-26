@@ -1,4 +1,4 @@
-import { agentFamily } from "@streamer-ai/contracts";
+import { agentFamily, type SearchDepth } from "@streamer-ai/contracts";
 type DiscoveryPolicyTier = "compact" | "balanced" | "extended";
 
 export interface DiscoveryInstructionPolicy {
@@ -14,6 +14,7 @@ export interface DiscoveryInstructionPolicy {
 
 export interface DiscoveryInstructionPolicyOptions {
   readonly tierOverride?: DiscoveryPolicyTier;
+  readonly searchDepth?: SearchDepth;
   readonly model: string;
   readonly parameterSize?: string | null;
   readonly contextTokens: number;
@@ -97,7 +98,11 @@ export function discoveryInstructionPolicy(
             ? 4
             : 6;
   const candidateCount = Math.min(
-    desiredCount,
+    options.searchDepth === "top"
+      ? Math.min(3, desiredCount)
+      : options.searchDepth === "deep"
+        ? desiredCount + 2
+        : desiredCount,
     outputCandidateCapacity(options.maxOutputTokens),
   );
   const temperature =
@@ -150,7 +155,8 @@ export function discoveryInstructionPolicy(
 
   return {
     tier,
-    ...(family === "Large"
+    // A requested deep search must be able to compare several plausible plot matches.
+    ...(family === "Large" && options.searchDepth !== "deep"
       ? {
           identify:
             "Identify ONE real movie or TV series from the plot description. Interpret clues in English. Use the best-known English release title for the title field, never translate it yourself. Prioritize unique events and characters over genre. Set people to [] unless the viewer explicitly named someone. Give the year if known. Write a single short reason in the viewer's language. JSON only.",
@@ -159,7 +165,14 @@ export function discoveryInstructionPolicy(
     candidateCount,
     temperature,
     retryTemperature,
-    instruction,
+    instruction:
+      options.searchDepth === "top"
+        ? instruction +
+          " Prefer well-known, widely liked matches. Keep the shortlist brief."
+        : options.searchDepth === "deep"
+          ? instruction +
+            " Compare close alternatives, including less familiar titles. Check each clue before ranking."
+          : instruction,
     displayInstruction,
     retryInstruction(previousTitles) {
       const rejected = previousTitles

@@ -245,6 +245,43 @@ export function registerContentRoutes(
     },
   );
 
+  const searchOptions = {
+    searchDepth: { type: "string", enum: ["top", "deep"] },
+    searchKind: { type: "string", enum: ["movie", "series"] },
+    visibleTitleIds: {
+      type: "array",
+      maxItems: 100,
+      items: { type: "string", minLength: 1, maxLength: 160 },
+    },
+  };
+  app.post(
+    "/api/v1/discovery/plan",
+    {
+      schema: {
+        body: {
+          type: "object",
+          additionalProperties: false,
+          required: ["profileId", "message"],
+          properties: {
+            profileId: { type: "string", minLength: 1, maxLength: 120 },
+            message: { type: "string", minLength: 2, maxLength: 2000 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const { profileId, message } = DiscoveryRequestSchema.pick({
+          profileId: true,
+          message: true,
+        }).parse(request.body);
+        return dependencies.core.planDiscovery(profileId, message);
+      } catch (error) {
+        return sendDomainError(reply, error);
+      }
+    },
+  );
+
   app.post(
     "/api/v1/discovery/sessions",
     {
@@ -257,6 +294,7 @@ export function registerContentRoutes(
             profileId: { type: "string", minLength: 1, maxLength: 120 },
             message: { type: "string", minLength: 2, maxLength: 2_000 },
             sessionId: { type: "string", minLength: 1, maxLength: 120 },
+            ...searchOptions,
             createSession: { type: "boolean" },
             useWikipedia: { type: "boolean" },
             idempotencyKey: { type: "string", minLength: 8, maxLength: 120 },
@@ -300,6 +338,7 @@ export function registerContentRoutes(
           required: ["profileId", "message", "sessionId", "idempotencyKey"],
           additionalProperties: false,
           properties: {
+            ...searchOptions,
             profileId: { type: "string", minLength: 1, maxLength: 120 },
             message: { type: "string", minLength: 2, maxLength: 2_000 },
             sessionId: { type: "string", minLength: 1, maxLength: 120 },

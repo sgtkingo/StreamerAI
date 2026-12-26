@@ -59,6 +59,101 @@ describe("provider-neutral content API", () => {
     });
   });
 
+  it("asks the live provider for a plan and sends the answer with the original text", async () => {
+    const planDiscovery = vi.fn(
+      () => ({ question: "depth", recommended: "top" }) as const,
+    );
+    const discover = vi.fn<StreamerContentProvider["discover"]>(
+      async (request, completedAt) =>
+        DiscoveryResponseSchema.parse({
+          sessionId: request.sessionId,
+          mode: "live",
+          stage: "completed",
+          reply: "No matches.",
+          bestMatch: null,
+          available: [],
+          unavailable: [],
+          unverified: [],
+          warnings: [],
+          completedAt,
+        }),
+    );
+    const instance = createApp({
+      environment: "test",
+      logger: false,
+      fetch: unusedFetch,
+      contentProvider: {
+        id: "planner-test",
+        mode: "live",
+        bootstrapTitles: () => [],
+        buildHome: vi.fn(),
+        planDiscovery,
+        discover,
+      },
+    });
+    apps.push(instance);
+    const input = { profileId: "default", message: "film na večer" };
+    const plan = await instance.inject({
+      method: "POST",
+      url: "/api/v1/discovery/plan",
+      payload: input,
+    });
+    expect(plan.json()).toEqual({ question: "depth", recommended: "top" });
+    expect(planDiscovery).toHaveBeenCalledWith(input.profileId, input.message);
+    expect(discover).not.toHaveBeenCalled();
+    const search = await instance.inject({
+      method: "POST",
+      url: "/api/v1/discovery/sessions",
+      payload: {
+        ...input,
+        searchDepth: "deep",
+        idempotencyKey: "live-question-key",
+      },
+    });
+    expect(search.statusCode).toBe(200);
+    const [request, , context] = discover.mock.calls[0]!;
+    expect(request).toMatchObject({ ...input, searchDepth: "deep" });
+    expect(context?.messages).toMatchObject([
+      {
+        role: "user",
+        content: { message: input.message, searchDepth: "deep" },
+      },
+    ]);
+  });
+
+  it("skips planning for preview and binds choices to the idempotency key", async () => {
+    const instance = app();
+    const input = { profileId: "default", message: "film na večer" };
+    const post = (path: string, payload: Record<string, unknown>) =>
+      instance.inject({
+        method: "POST",
+        url: "/api/v1/discovery/" + path,
+        payload,
+      });
+    expect((await post("plan", input)).json()).toEqual({ question: null });
+    expect(
+      (await post("plan", { ...input, profileId: "missing" })).statusCode,
+    ).toBe(404);
+    const request = {
+      ...input,
+      sessionId: "question-session",
+      createSession: true,
+      idempotencyKey: "question-search-key",
+      searchDepth: "deep",
+      searchKind: "movie",
+    };
+    expect(
+      (await post("sessions", { ...request, searchDepth: "other" })).statusCode,
+    ).toBe(400);
+    expect((await post("sessions", request)).statusCode).toBe(200);
+    expect(
+      (await post("sessions", { ...request, searchDepth: "top" })).statusCode,
+    ).toBe(409);
+    expect(
+      (await post("sessions", { ...request, searchKind: "series" })).statusCode,
+    ).toBe(409);
+  });
+
   it("stores a title priority and records explicit detail opens", async () => {
     const instance = app();
     const home = await instance.inject({

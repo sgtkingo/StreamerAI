@@ -11,6 +11,7 @@ import {
 } from "../connection-recovery";
 import type {
   DiscoveryRequest,
+  DiscoveryPlan,
   HarnessSettings,
   SubtitleTranslationSettings,
   ModelKeepAlive,
@@ -49,6 +50,7 @@ import type {
 } from "@streamer-ai/contracts";
 import {
   AppearancePreferencesSchema,
+  DiscoveryPlanSchema,
   MediaSourcePreferencesSchema,
   SourceFeedbackResponseSchema,
   SourceFeedbackSettingsSchema,
@@ -902,6 +904,10 @@ export interface StreamerApi {
     titleId: string,
     episode: EpisodeSelection,
   ): Promise<{ detail: TitleDetail; sources: TitleSource[] }>;
+  planDiscovery?(
+    input: Pick<DiscoveryRequest, "profileId" | "message">,
+    signal: AbortSignal,
+  ): Promise<DiscoveryPlan>;
   discover(
     request: DiscoveryRequest,
     signal?: AbortSignal,
@@ -2128,6 +2134,14 @@ export const apiClient: StreamerApi = {
     request<{ detail: TitleDetail; sources: TitleSource[] }>(
       `/profiles/${encodeURIComponent(profileId)}/titles/${encodeURIComponent(titleId)}/episodes/force-search`,
       { method: "POST", body: JSON.stringify(episode) },
+    ),
+  planDiscovery: async (payload, signal) =>
+    DiscoveryPlanSchema.parse(
+      await request<unknown>("/discovery/plan", {
+        method: "POST",
+        body: JSON.stringify(payload),
+        signal,
+      }),
     ),
   discover: (payload, signal) =>
     request<DiscoveryResponse>("/discovery/sessions", {

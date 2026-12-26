@@ -484,6 +484,26 @@ export const DISCOVERY_STAGES = [
 export const DiscoveryStageSchema = z.enum(DISCOVERY_STAGES);
 export type DiscoveryStage = z.infer<typeof DiscoveryStageSchema>;
 
+const SearchDepthSchema = z.enum(["top", "deep"]);
+export type SearchDepth = z.infer<typeof SearchDepthSchema>;
+
+// The server supplies decisions only. Clients own the wording and controls.
+export const DiscoveryPlanSchema = z.union([
+  z.strictObject({
+    question: z.null(),
+    searchDepth: SearchDepthSchema.optional(),
+  }),
+  z.strictObject({
+    question: z.literal("depth"),
+    recommended: SearchDepthSchema,
+  }),
+  z.strictObject({
+    question: z.literal("format"),
+    recommended: z.literal("any"),
+  }),
+]);
+export type DiscoveryPlan = z.infer<typeof DiscoveryPlanSchema>;
+
 export const DiscoveryRequestSchema = z
   .object({
     profileId: z.string().trim().min(1).max(120),
@@ -496,6 +516,8 @@ export const DiscoveryRequestSchema = z
       .array(z.string().trim().min(1).max(160))
       .max(100)
       .optional(),
+    searchDepth: SearchDepthSchema.optional(),
+    searchKind: MediaKindSchema.optional(),
     /** False skips Wikipedia for this request. Household restrictions always apply. */
     useWikipedia: z.boolean().optional(),
     idempotencyKey: z.string().trim().min(8).max(120),

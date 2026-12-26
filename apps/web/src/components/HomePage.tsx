@@ -18,6 +18,11 @@ import { usePlaybackChecks } from "./usePlaybackChecks";
 import { WinterSearchIce } from "../theme/WinterSearchIce";
 import { useUpdateDraft } from "./updateDraft";
 import { VoiceSearch } from "./VoiceSearch";
+import {
+  DiscoveryQuestion,
+  type PendingQuestion,
+  type SearchChoice,
+} from "./DiscoveryQuestion";
 
 interface HomePageProps {
   api: StreamerApi;
@@ -83,6 +88,9 @@ export function HomePage({
   const [resultPhase, setResultPhase] = useState<"quick" | "deep" | null>(null);
   const [visibleCandidateCount, setVisibleCandidateCount] = useState(3);
   const [isSearching, setIsSearching] = useState(false);
+  const [planning, setPlanning] = useState(false);
+  const [pendingQuestion, setPendingQuestion] =
+    useState<PendingQuestion | null>(null);
   const [isStopping, setIsStopping] = useState(false);
   const [showSearchOrb, setShowSearchOrb] = useState(false);
   const [searchStopped, setSearchStopped] = useState(false);
@@ -339,7 +347,7 @@ export function HomePage({
   }, [notice, showToast]);
 
   useEffect(() => {
-    if (!isSearching || isStopping) return;
+    if (!isSearching || isStopping || planning) return;
     searchComposerRef.current?.scrollIntoView?.({
       behavior: "smooth",
       block: "start",
@@ -348,7 +356,7 @@ export function HomePage({
       setSearchMessageIndex((index) => (index + 1) % searchMessages.length);
     }, 3_000);
     return () => window.clearInterval(interval);
-  }, [isSearching, isStopping]);
+  }, [isSearching, isStopping, planning]);
 
   useEffect(() => {
     if (!showSearchOrb || isSearching || isStopping) return;
@@ -411,6 +419,17 @@ export function HomePage({
     if (isStopping) return;
     searchSerial.current += 1;
     const key = activeSearchKey.current;
+    if (planning) {
+      activeSearch.current?.abort();
+      activeSearch.current = null;
+      setPendingQuestion(null);
+      setPlanning(false);
+      setPrimaryQuery("");
+      setIsSearching(false);
+      setAnnouncement("");
+      searchComposerRef.current?.querySelector("textarea")?.focus();
+      return;
+    }
     setIsStopping(true);
     setIsWakingAgent(false);
     setAnnouncement("Stopping search…");
@@ -505,20 +524,72 @@ export function HomePage({
     setResultPhase(null);
     setVisibleCandidateCount(3);
     setTurns([]);
-    orbStartedAt.current = Date.now();
-    setShowSearchOrb(true);
+    setShowSearchOrb(false);
     setSearchStopped(false);
     activeSearch.current = controller;
-    activeSearchKey.current = idempotencyKey;
+    activeSearchKey.current = null;
     setIsSearching(true);
     setIsStopping(false);
     setIsWakingAgent(false);
     setSearchMessageIndex(0);
     setError("");
     setNotice("");
+    let choice: SearchChoice | undefined;
+    if (feed?.mode === "live" && api.planDiscovery) {
+      setQuery(message);
+      setPlanning(true);
+      setAnnouncement("");
+      const { signal } = controller;
+      try {
+        const plan = await api.planDiscovery(
+          { profileId, message },
+          AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+        );
+        if (signal.aborted || serial !== searchSerial.current) return;
+        if (plan.question) {
+          choice = await new Promise<SearchChoice>((resolve) => {
+            const cancel = () => resolve({});
+            signal.addEventListener("abort", cancel, { once: true });
+            setPendingQuestion({
+              plan,
+              answer: (value) => {
+                signal.removeEventListener("abort", cancel);
+                resolve(value);
+              },
+            });
+          });
+        } else if (plan.searchDepth) choice = { searchDepth: plan.searchDepth };
+      } catch {
+        // Older servers and unavailable planners keep the normal search path.
+      }
+      if (signal.aborted || serial !== searchSerial.current) return;
+      setPendingQuestion(null);
+      setPlanning(false);
+    }
+    orbStartedAt.current = Date.now();
+    setShowSearchOrb(true);
+    activeSearchKey.current = idempotencyKey;
     setAnnouncement("StreamerAI is finding and validating titles.");
+    // The wake-up indicator is optional. A slow probe must not delay the search.
+    if (feed?.mode === "live") {
+      void api
+        .getInferenceResidency(controller.signal, true, profileId)
+        .then((status) => {
+          if (
+            activeSearch.current === controller &&
+            !controller.signal.aborted &&
+            status.state === "unloaded"
+          ) {
+            setIsWakingAgent(true);
+            setAnnouncement("");
+          }
+        })
+        .catch(() => undefined);
+    }
     const discoverFast = api.discoverFast;
-    if (feed?.mode === "live" && discoverFast) {
+    // A literal Fast result must never outrank an explicit format or a
+    // requested shortlist. Run the coordinated search once for these answers.
+    if (feed?.mode === "live" && discoverFast && !choice) {
       dualSearchingRef.current = true;
       const fastController = new AbortController();
       activeFast.current = fastController;
@@ -610,45 +681,15 @@ export function HomePage({
           setIsSearching(false);
           setIsWakingAgent(false);
         });
-      void api
-        .getInferenceResidency(controller.signal, true, profileId)
-        .then((status) => {
-          if (
-            serial === searchSerial.current &&
-            !controller.signal.aborted &&
-            status.state === "unloaded"
-          ) {
-            setIsWakingAgent(true);
-          }
-        })
-        .catch(() => undefined);
       return;
     }
     try {
-      if (feed?.mode === "live") {
-        try {
-          const status = await api.getInferenceResidency(
-            controller.signal,
-            true,
-            profileId,
-          );
-          if (serial !== searchSerial.current || controller.signal.aborted)
-            return;
-          if (status.state === "unloaded") {
-            setIsWakingAgent(true);
-            setAnnouncement("");
-          }
-        } catch {
-          if (serial !== searchSerial.current || controller.signal.aborted)
-            return;
-          // A failed probe must not prevent discovery.
-        }
-      }
       const response = await api.discover(
         {
           profileId,
           message,
           idempotencyKey,
+          ...choice,
         },
         controller.signal,
       );
@@ -878,6 +919,7 @@ export function HomePage({
             id="discovery-query"
             rows={1}
             value={query}
+            readOnly={planning}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Enter" && !event.shiftKey) {
@@ -924,24 +966,34 @@ export function HomePage({
             </button>
           </div>
         </form>
-        <div className="prompt-examples" aria-label="Example searches">
-          {[
-            "A clever mystery for tonight",
-            "A warm 90s comedy",
-            "A complete sci-fi series",
-          ].map((example) => (
-            <button
-              key={example}
-              type="button"
-              onClick={() => setQuery(example)}
-            >
-              {example}
-            </button>
-          ))}
-        </div>
+        {pendingQuestion ? (
+          <DiscoveryQuestion
+            pending={pendingQuestion}
+            locale={locale}
+            onEdit={() => void stopSearch()}
+          />
+        ) : (
+          !planning && (
+            <div className="prompt-examples" aria-label="Example searches">
+              {[
+                "A clever mystery for tonight",
+                "A warm 90s comedy",
+                "A complete sci-fi series",
+              ].map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  onClick={() => setQuery(example)}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
+          )
+        )}
       </section>
 
-      {isSearching && (
+      {isSearching && !planning && (
         <>
           <section
             className="pipeline"
@@ -979,7 +1031,7 @@ export function HomePage({
           Best suggestion for <span>“{primaryQuery}”</span>
         </p>
       )}
-      {(result || isSearching) && (
+      {(result || (isSearching && !planning)) && (
         <section
           className="discovery-results"
           aria-labelledby="results-heading"
@@ -1154,7 +1206,7 @@ export function HomePage({
           </section>
         ))}
       </div>
-      {primaryQuery && (
+      {primaryQuery && !planning && (
         <aside
           className={`discovery-chat${chatOpen && !showSearchOrb ? " is-open" : ""}${showSearchOrb || (chatSearching && !chatOpen) ? " is-orb" : ""}`}
           aria-label="StreamerAI chat"

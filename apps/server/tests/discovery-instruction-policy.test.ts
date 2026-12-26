@@ -37,6 +37,29 @@ describe("discovery instruction policy", () => {
     );
   });
 
+  it.each(["qwen3.5:2b", "qwen3.5:4b", "qwen3:8b"])(
+    "compares more titles for deep searches on %s within the output limit",
+    (model) => {
+      const input = {
+        model,
+        locale: "cs",
+        contextTokens: 4096,
+        maxOutputTokens: 512,
+      } as const;
+      const top = discoveryInstructionPolicy({ ...input, searchDepth: "top" });
+      const deep = discoveryInstructionPolicy({
+        ...input,
+        searchDepth: "deep",
+      });
+      expect(top.candidateCount).toBeLessThanOrEqual(3);
+      expect(deep.candidateCount).toBeGreaterThan(top.candidateCount);
+      expect(deep.candidateCount).toBeLessThanOrEqual(4);
+      expect(deep.identify).toBeUndefined();
+      if (model === "qwen3:8b")
+        expect(discoveryInstructionPolicy(input).identify).toContain("ONE");
+    },
+  );
+
   it("uses context and output limits even with a large model", () => {
     const policy = discoveryInstructionPolicy({
       model: "large:70b",
