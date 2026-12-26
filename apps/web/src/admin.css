@@ -1694,6 +1694,27 @@ header .connection-icon {
 .speech-model__ready [data-icon="bolt"] {
   fill: currentColor;
 }
+@container subtitles (min-width: 520px) {
+  .speech-model__body:has(.speech-model__ready + .speech-model__tools) {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .speech-model__body > [role="group"] {
+    grid-column: 1/-1;
+  }
+}
+.speech-model__tools {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 8px;
+}
+.speech-model__tools button[aria-label] {
+  min-width: 38px;
+  min-height: 38px;
+  padding: 8px;
+  border: 1px solid #39393e;
+}
 .speech-model__progress > div {
   display: flex;
   align-items: baseline;

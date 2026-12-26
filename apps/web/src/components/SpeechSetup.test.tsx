@@ -5,6 +5,45 @@ import { SpeechSetup } from "./SpeechSetup";
 import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
 
 afterEach(() => vi.useRealTimers());
+it("confirms updates and deletion separately and returns to setup", async () => {
+  const prepareSpeech = vi.fn().mockResolvedValue({});
+  const removeSpeechModel = vi.fn().mockResolvedValue({});
+  const getSpeechSetup = vi
+    .fn()
+    .mockResolvedValueOnce({ ...idle, ready: true })
+    .mockResolvedValueOnce({
+      ...idle,
+      ready: true,
+      error: "SPEECH_UPDATE_FAILED",
+    })
+    .mockResolvedValue(idle);
+  render(
+    <SpeechSetup
+      api={
+        {
+          getSpeechSetup,
+          prepareSpeech,
+          removeSpeechModel,
+        } as unknown as StreamerApi
+      }
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Update Whisper Small" }),
+  );
+  expect(screen.getByRole("dialog")).toHaveTextContent("190.1 MB");
+  expect(prepareSpeech).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("previous model");
+  expect(prepareSpeech).toHaveBeenCalledWith(true);
+  fireEvent.click(screen.getByRole("button", { name: "Delete Whisper Small" }));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(removeSpeechModel).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Delete Whisper Small" }));
+  fireEvent.click(screen.getByText("Delete model"));
+  expect(await screen.findByText("Enable voice search")).toBeVisible();
+  expect(removeSpeechModel).toHaveBeenCalledOnce();
+});
 const idle = {
   runtime: true,
   ready: false,

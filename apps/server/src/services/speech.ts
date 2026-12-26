@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync, unlinkSync } from "node:fs";
 import {
   mkdir,
   mkdtemp,
@@ -89,7 +89,8 @@ export class SpeechService {
       !this.preparing &&
       runtime &&
       this.modelStamp() !== null &&
-      this.preparationError === null;
+      (this.preparationError === null ||
+        this.preparationError === "SPEECH_UPDATE_FAILED");
     const state = this.preparing
       ? this.preparationPhase
       : this.preparationError
@@ -107,6 +108,7 @@ export class SpeechService {
         : null;
     return {
       runtime,
+      installed: existsSync(this.model),
       ready,
       downloading: this.preparing !== null,
       modelBytes: MODEL_BYTES,
@@ -124,20 +126,34 @@ export class SpeechService {
       },
     };
   }
-  /** Owner-only route calls this explicitly; transcription cannot initiate a download. */
-  async prepare(): Promise<void> {
+  removeModel() {
+    this.checkCancelled();
+    if (this.active || this.preparing) throw new SpeechError("SPEECH_BUSY");
+    // Only the managed voice-search file. Never touch the transcription runtime.
+    if (existsSync(this.model)) unlinkSync(this.model);
+    this.verifiedStamp = null;
+    this.preparationError = null;
+    this.receivedBytes = 0;
+  }
+  /** Only the owner can start a download. Updates replace the file after verification. */
+  async prepare(update = false): Promise<void> {
     this.checkCancelled();
     if (!existsSync(this.executable))
       throw new SpeechError("SPEECH_NOT_INSTALLED");
     if (!this.preparing) {
+      const previous = update && this.status().ready ? this.modelStamp() : null;
       this.preparationError = null;
-      this.receivedBytes = this.modelStamp() ? MODEL_BYTES : 0;
+      this.receivedBytes = !update && this.modelStamp() ? MODEL_BYTES : 0;
       this.transferStartedAt = 0;
       this.lastChunkAt = 0;
-      this.preparationPhase = this.modelStamp() ? "verifying" : "connecting";
-      this.preparing = this.prepareModel()
+      this.preparationPhase =
+        !update && this.modelStamp() ? "verifying" : "connecting";
+      this.preparing = this.prepareModel(update)
         .catch((reason: unknown) => {
-          this.preparationError = "SPEECH_MODEL_DOWNLOAD_FAILED";
+          this.preparationError =
+            previous && previous === this.modelStamp()
+              ? "SPEECH_UPDATE_FAILED"
+              : "SPEECH_MODEL_DOWNLOAD_FAILED";
           throw reason;
         })
         .finally(() => {
@@ -190,8 +206,8 @@ export class SpeechService {
     if (this.lifetime.signal.aborted || signal?.aborted)
       throw new SpeechError("SPEECH_CANCELLED");
   }
-  private async prepareModel() {
-    if (await this.modelValid()) return;
+  private async prepareModel(update: boolean) {
+    if (!update && (await this.modelValid())) return;
     this.checkCancelled();
     await this.download();
     this.verifiedStamp = this.modelStamp();

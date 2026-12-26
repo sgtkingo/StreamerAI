@@ -35,6 +35,24 @@ export function registerSpeechRoutes(
     if (!options.requireProfile(request, reply)) return;
     return service.status();
   });
+  app.delete("/api/v1/admin/speech/model", async (request, reply) => {
+    if (!options.requireOwner(request, reply)) return;
+    try {
+      service.removeModel();
+      return service.status();
+    } catch (reason) {
+      const code = failure(reason);
+      return reply.code(code === "SPEECH_BUSY" ? 409 : 503).send({
+        error: {
+          code,
+          message:
+            code === "SPEECH_BUSY"
+              ? "Voice search is busy. Try again in a moment."
+              : "Couldn’t remove the voice search model.",
+        },
+      });
+    }
+  });
   app.post("/api/v1/admin/speech/prepare", async (request, reply) => {
     reply.header("cache-control", "no-store");
     if (!options.requireOwner(request, reply)) return;
@@ -42,7 +60,9 @@ export function registerSpeechRoutes(
       if (!service.status().runtime)
         throw new SpeechError("SPEECH_NOT_INSTALLED");
       // Return immediately: the model download can outlast a reverse proxy timeout.
-      void service.prepare().catch(() => undefined);
+      const update =
+        (request.body as { update?: unknown } | null)?.update === true;
+      void service.prepare(update).catch(() => undefined);
       return reply.code(202).send(service.status());
     } catch (reason) {
       return reply.code(503).send({ error: { code: failure(reason) } });

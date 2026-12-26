@@ -493,6 +493,7 @@ export interface StreamerApi {
     import("@streamer-ai/contracts").TranscriptionSetup
   >;
   getSpeechSetup?(): Promise<{
+    installed?: boolean;
     download?: {
       state:
         "idle" | "connecting" | "downloading" | "verifying" | "ready" | "error";
@@ -508,7 +509,8 @@ export interface StreamerApi {
     downloading: boolean;
     modelBytes: number;
   }>;
-  prepareSpeech?(): Promise<{ ready: boolean }>;
+  prepareSpeech?(update?: boolean): Promise<{ ready: boolean }>;
+  removeSpeechModel?(): Promise<{ ready: boolean }>;
   transcribeSpeech?(
     profileId: string,
     audio: Blob,
@@ -1506,8 +1508,12 @@ export const apiClient: StreamerApi = {
   prepareTranscription: () =>
     request("/admin/transcription/prepare", { method: "POST", body: "{}" }),
   getSpeechSetup: () => request("/admin/speech"),
-  prepareSpeech: () =>
-    request("/admin/speech/prepare", { method: "POST", body: "{}" }),
+  prepareSpeech: (update = false) =>
+    request("/admin/speech/prepare", {
+      method: "POST",
+      body: JSON.stringify({ update }),
+    }),
+  removeSpeechModel: () => request("/admin/speech/model", { method: "DELETE" }),
   transcribeSpeech: (profileId, audio, signal) =>
     request(`/profiles/${encodeURIComponent(profileId)}/speech/transcribe`, {
       method: "POST",

@@ -37,6 +37,38 @@ export function wave(amplitude = 0, seconds = 1) {
   return audio;
 }
 afterEach(() => vi.restoreAllMocks());
+it("keeps the previous file after an invalid update and deletes only the search model", async () => {
+  const directory = mkdtempSync(join(tmpdir(), "streamer-voice-update-"));
+  const model = join(directory, "ggml-small-q5_1.bin");
+  const service = new SpeechService(directory, process.execPath);
+  try {
+    writeFileSync(model, "old");
+    truncateSync(model, service.status().modelBytes);
+    writeFileSync(join(directory, "other"), "keep");
+    const request = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response("broken"));
+    const job = service.prepare(true);
+    expect(() => service.removeModel()).toThrow("SPEECH_BUSY");
+    await expect(job).rejects.toThrow("SPEECH_MODEL_DOWNLOAD_FAILED");
+    expect(request).toHaveBeenCalledOnce();
+    expect(service.status()).toMatchObject({
+      ready: true,
+      installed: true,
+      error: "SPEECH_UPDATE_FAILED",
+    });
+    service.removeModel();
+    expect(service.status()).toMatchObject({
+      ready: false,
+      installed: false,
+      error: null,
+    });
+    expect(readdirSync(directory)).toEqual(["other"]);
+  } finally {
+    await service.close();
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
 it("reports actual streamed bytes and keeps progress when a download fails", async () => {
   const directory = mkdtempSync(join(tmpdir(), "streamer-speech-progress-"));
   let stream!: ReadableStreamDefaultController<Uint8Array>;
@@ -193,6 +225,16 @@ it("requires pairing, household membership, profile unlock and owner access for 
       payload: { masterPin: "01234567", admin: false },
     });
     const viewerHeaders = { ...headers, cookie: cookie(viewer) };
+    const remove = {
+      method: "DELETE",
+      url: "/api/v1/admin/speech/model",
+    } as const;
+    expect(
+      (await app.inject({ ...remove, headers: viewerHeaders })).statusCode,
+    ).toBe(403);
+    expect(
+      (await app.inject({ ...remove, headers: ownerHeaders })).statusCode,
+    ).toBe(200);
     expect(
       (await app.inject({ url: status, headers: viewerHeaders })).statusCode,
     ).toBe(200);

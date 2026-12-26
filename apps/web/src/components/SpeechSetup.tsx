@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
+import { AdminIcon } from "./AdminUI";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 import { SpeechModelPanel, type ModelState } from "./SpeechModelPanel";
 
 export function SpeechSetup({ api }: { api: StreamerApi }) {
   const [status, setStatus] = useState<Awaited<
     ReturnType<NonNullable<StreamerApi["getSpeechSetup"]>>
   > | null>(null);
-  const [busy, setBusy] = useState(false),
+  const [confirm, setConfirm] = useState<"update" | "remove" | null>(null);
+  const [busy, setBusy] = useState<"install" | "update" | "remove" | null>(
+      null,
+    ),
     [error, setError] = useState("");
   const [fetchError, setFetchError] = useState("");
   const generation = useRef(0),
@@ -54,7 +59,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
     };
   }, [api, invalidateRequests]);
   if (!api.getSpeechSetup || !api.prepareSpeech) return null;
-  const pending = busy || status?.downloading === true;
+  const pending = !!busy || status?.downloading === true;
   const ready = status?.ready === true;
   const failed = !pending && !ready && !!(error || status?.error);
   const download = status?.download;
@@ -68,16 +73,20 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
     : connecting
       ? "Connecting to download…"
       : "Downloading speech model…";
-  const enable = () => {
+  const enable = (mode: "install" | "update" | "remove" = "install") => {
     if (busy || status?.downloading) return;
     clearTimerRef.current();
-    const id = ++generation.current,
-      operation = ++action.current;
-    setBusy(true);
+    generation.current++;
+    const operation = ++action.current;
+    setBusy(mode);
     setError("");
-    void api.prepareSpeech!()
+    void (
+      mode === "remove"
+        ? api.removeSpeechModel!()
+        : api.prepareSpeech!(mode === "update")
+    )
       .then(() => {
-        if (mounted.current && id === generation.current)
+        if (mounted.current && operation === action.current)
           return refreshRef.current();
       })
       .catch((reason) => {
@@ -85,7 +94,7 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
           setError(safeErrorMessage(reason));
       })
       .finally(() => {
-        if (mounted.current && operation === action.current) setBusy(false);
+        if (mounted.current && operation === action.current) setBusy(null);
       });
   };
   let state: ModelState;
@@ -96,6 +105,8 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
       retry: () => void refreshRef.current(),
     };
   } else if (!status) {
+    state = { phase: "loading" };
+  } else if (busy === "remove") {
     state = { phase: "loading" };
   } else if (pending) {
     state = {
@@ -130,5 +141,88 @@ export function SpeechSetup({ api }: { api: StreamerApi }) {
       enable,
     };
   }
-  return <SpeechModelPanel kind="search" state={state} />;
+  const manage = !pending && !fetchError && (ready || status?.installed);
+  const updateLabel = "Update Whisper Small";
+  const removeLabel = "Delete Whisper Small";
+  return (
+    <SpeechModelPanel kind="search" state={state}>
+      {manage && (
+        <>
+          {ready && (error || status?.error === "SPEECH_UPDATE_FAILED") && (
+            <p role="alert">
+              {error || "Update failed. The previous model is still installed."}
+            </p>
+          )}
+          <div className="speech-model__tools">
+            {ready && (
+              <button
+                className="button button--ghost"
+                type="button"
+                aria-label={updateLabel}
+                title="Download the supported Whisper Small model again"
+                onClick={() => setConfirm("update")}
+              >
+                <AdminIcon name="updates" />
+              </button>
+            )}
+            {api.removeSpeechModel && (
+              <button
+                className="button button--ghost admin-danger-button"
+                type="button"
+                aria-label={removeLabel}
+                title="Delete the voice search model from this server"
+                onClick={() => setConfirm("remove")}
+              >
+                <AdminIcon name="trash" />
+              </button>
+            )}
+          </div>
+          {confirm === "update" && ready && (
+            <DownloadConfirmation
+              downloads={[
+                {
+                  action:
+                    "Download the Whisper Small version supported by this server",
+                  bytes: total,
+                },
+              ]}
+              note="Voice search pauses during the update. The current model is replaced only after the download is verified."
+              onDecision={(ok) => {
+                setConfirm(null);
+                if (ok) enable("update");
+              }}
+            />
+          )}
+          {confirm === "remove" && (
+            <div role="group" aria-label="Confirm model deletion">
+              <p>
+                Delete Whisper Small? Voice search will stop on all paired
+                devices until you download it again. Subtitle transcription will
+                still work.
+              </p>
+              <div className="speech-model__tools">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => setConfirm(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="button button--ghost admin-danger-button"
+                  onClick={() => {
+                    setConfirm(null);
+                    enable("remove");
+                  }}
+                >
+                  Delete model
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </SpeechModelPanel>
+  );
 }

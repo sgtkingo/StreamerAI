@@ -208,7 +208,9 @@ function ModelBody({ model, state }: { model: Model; state: ModelState }) {
 export function SpeechModelPanel({
   kind,
   state,
+  children,
 }: {
+  children?: React.ReactNode;
   kind: keyof typeof models;
   state: ModelState;
 }) {
@@ -236,6 +238,7 @@ export function SpeechModelPanel({
       </div>
       <div className="speech-model__body">
         <ModelBody model={model} state={state} />
+        {children}
       </div>
     </section>
   );
