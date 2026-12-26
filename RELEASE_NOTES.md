@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.30.0 (2026-12-26)
+
 ### Added
 
 - Use StreamerAI in Czech, English or German across the client and server
