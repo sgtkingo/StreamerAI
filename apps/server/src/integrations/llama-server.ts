@@ -55,6 +55,8 @@ export function serverArgs(options: LlamaOptions, port: number) {
     "1",
     "-c",
     String(options.contextTokens),
+    // b13368 omits the offload count at its default verbosity (3).
+    ...(options.backend === "cpu" ? [] : ["-lv", "4"]),
     ...(options.backend === "cuda" ? ["--device", "CUDA0"] : []),
     "-ngl",
     options.backend === "cpu" ? "0" : "auto",
@@ -99,6 +101,31 @@ export function parseLayerOffload(line: string) {
   return { loaded: Number(match[1]), total: Number(match[2]) };
 }
 
+// b13368 can report "offloaded N/N" even with only CPU buffers. Require a
+// nonempty model allocation on the requested backend, not a host or KV buffer.
+export function createOffloadProbe(backend: LlamaOptions["backend"]) {
+  let tail = "";
+  let layers: ReturnType<typeof parseLayerOffload>;
+  let allocated = false;
+  return (chunk: string) => {
+    if (backend === "cpu") return;
+    const text = tail + chunk;
+    tail = text.slice(-128);
+    layers ??= parseLayerOffload(text);
+    if (!allocated) {
+      for (const match of text.matchAll(
+        /load_tensors:\s+(CUDA|Vulkan)\d+\s+model buffer size\s*=\s*([\d.]+) MiB/gi,
+      )) {
+        if (match[1]?.toLowerCase() === backend && Number(match[2]) > 0) {
+          allocated = true;
+          break;
+        }
+      }
+    }
+    return allocated ? layers : undefined;
+  };
+}
+
 // One process, one context and a bounded queue. Never share credentials with
 // a remote API or propagate application secrets to the child environment.
 export class LlamaServer implements AgentProvider {
@@ -117,6 +144,10 @@ export class LlamaServer implements AgentProvider {
   constructor(readonly options: LlamaOptions) {}
   get pid() {
     return this.child?.pid;
+  }
+  assertGpuOffload() {
+    if (this.options.backend !== "cpu" && !this.gpuLayers?.loaded)
+      throw Error("LLAMA_NO_GPU_LAYERS");
   }
   get pending() {
     return this.queue.length + Number(!!this.active);
@@ -203,12 +234,10 @@ export class LlamaServer implements AgentProvider {
     this.child = child;
     this.gpuLayers = undefined;
     // Keep only the layer counts, never model output or request logs.
-    let tail = "";
+    const probe = createOffloadProbe(this.options.backend);
     const readLayers = (chunk: string) => {
       if (this.child !== child || this.gpuLayers) return;
-      const text = tail + chunk;
-      this.gpuLayers = parseLayerOffload(text);
-      tail = text.slice(-96);
+      this.gpuLayers = probe(chunk);
     };
     child.stderr.setEncoding("utf8").on("data", readLayers);
     const onExit = () => {
@@ -236,7 +265,7 @@ export class LlamaServer implements AgentProvider {
             throw new Error("LLAMA_MODEL_MISMATCH");
           if (this.child !== child) throw Error("LLAMA_START_FAILED");
           child.stderr.off("data", readLayers).resume();
-          tail = "";
+          this.assertGpuOffload();
           return;
         }
         await check?.body?.cancel();

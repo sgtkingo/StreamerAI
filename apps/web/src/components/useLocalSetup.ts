@@ -21,6 +21,7 @@ export function useLocalSetup(
   const [pending, setPending] = useState(false);
   const [answering, setAnswering] = useState(false);
   const [error, setError] = useState("");
+  const [pollError, setPollError] = useState("");
   const [revision, setRevision] = useState(0);
   const latest = useRef(onReady);
   useEffect(() => {
@@ -33,12 +34,29 @@ export function useLocalSetup(
     if (!api.getBuiltinInference || !api.startAutoAgent) return;
     let live = true;
     let timer: number | undefined;
+    const scheduleRefresh = () => {
+      timer = window.setTimeout(updateHardware, 12000);
+    };
+    const updateHardware = () => {
+      if (!live) return;
+      if (document.hidden || starting.current) {
+        scheduleRefresh();
+        return;
+      }
+      rescan.current = true;
+      void poll();
+    };
     const poll = async () => {
       try {
         const refresh = rescan.current;
         rescan.current = false;
         const result = await api.getBuiltinInference!(refresh);
-        if (!live || starting.current) return;
+        if (!live) return;
+        if (starting.current) {
+          scheduleRefresh();
+          return;
+        }
+        setPollError("");
         setStatus(result);
         const job = result.auto;
         if (
@@ -59,20 +77,14 @@ export function useLocalSetup(
         if (watching.current && job?.stage === "failed") setError(job.message);
         watching.current = false;
         setPending(false);
-        const updateHardware = () => {
-          if (document.hidden) {
-            timer = window.setTimeout(updateHardware, 12000);
-            return;
-          }
-          rescan.current = true;
-          void poll();
-        };
-        timer = window.setTimeout(updateHardware, 12000);
+        scheduleRefresh();
       } catch (cause) {
-        if (live && !starting.current) {
-          setError(safeErrorMessage(cause));
+        if (!live) return;
+        if (!starting.current) {
+          setPollError(safeErrorMessage(cause));
           setPending(false);
         }
+        scheduleRefresh();
       }
     };
     void poll();
@@ -135,7 +147,7 @@ export function useLocalSetup(
     confirmation,
     answering,
     respond,
-    error,
+    error: error || pollError,
     start,
     cancel,
     refresh: () => {

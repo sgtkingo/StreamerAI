@@ -35,7 +35,9 @@ export function ComputeBackend({
     ? telemetry
     : status;
   const selected = status.models.find((m) => m.id === model);
-  const recommended = selected?.recommendedBackend;
+  const recommended =
+    telemetry?.models.find((m) => m.id === model)?.recommendedBackend ??
+    selected?.recommendedBackend;
   const { gpu, vramMiB, freeVramMiB } = hardware;
   const used =
     vramMiB && freeVramMiB !== undefined
@@ -132,6 +134,11 @@ export function ComputeBackend({
             !gpuLayers &&
             " · GPU layer count unavailable"}
         </div>
+        {selected?.backend && running !== model && (
+          <div>
+            {selected.label} · Last verified on {selected.backend.toUpperCase()}
+          </div>
+        )}
         {reason && <div>{reason}</div>}
       </div>
     </div>

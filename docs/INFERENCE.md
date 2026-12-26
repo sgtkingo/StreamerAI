@@ -94,8 +94,18 @@ test bez změny služeb spustíte po sestavení obrazů pomocí `--check`.
 Při nastavení domácnosti nebo v **Administration → Agent** vyberte
 **Compute backend**. Volba CPU nebo GPU při automatickém výběru modelu
 zachová zvolené zařízení. U dříve ověřeného modelu změnu potvrďte novým
-ověřením. Obsazení VRAM se vztahuje na celou kartu. Počet vrstev na GPU
-pochází z výstupu běžícího llama.cpp, pokud jej daná verze uvádí.
+ověřením. Údaj **Last verified on** popisuje poslední úspěšné ověření.
+Při dalším spuštění **Auto** se zařízení vybírá znovu podle aktuálních
+podmínek. Pokud už model prokazatelně běží na GPU, Auto zachová jeho
+rodinu a zařízení i při nízké zbývající kapacitě VRAM. Při ruční volbě
+GPU s méně než 2 560 MiB volné paměti a bez běžícího modelu nabídne
+automatický výběr nejmenší model Mini.
+
+Obsazení VRAM se vztahuje na celou kartu. Při spuštění přes CUDA nebo
+Vulkan vyžaduje StreamerAI od llama.cpp potvrzení alespoň jedné vrstvy
+na GPU a přidělení paměti pro model na zvoleném zařízení. Pokud některý
+údaj chybí, ověření selže. Po výpadku spojení se administrace pokusí
+údaje o zařízení znovu načíst, jakmile je karta prohlížeče viditelná.
 
 Pro ruční spuštění s NVIDIA v Dockeru použijte na hostiteli s funkčním předáním GPU
 `docker compose -f compose.yaml -f compose.cuda.yaml up -d`. Běžný Compose

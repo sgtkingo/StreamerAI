@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import {
   PrepareInferenceSchema,
   AGENT_FAMILIES,
+  agentFamily,
   type AgentGenerationRequest,
   type BuiltinInferenceStatus,
   type InferenceBackend,
@@ -108,12 +109,13 @@ async function hardware(): Promise<Hardware> {
 
 // Reserve VRAM for the context, runtime and desktop. Avoid CPU-only 8B
 // even on high-memory servers, where prompt latency dominates discovery.
-export function recommendedFamily(hw: Hardware) {
+export function recommendedFamily(hw: Hardware, requested?: InferenceBackend) {
   const [large, optimal, mini] = AGENT_FAMILIES;
-  const gpu = hw.freeVramMiB ?? hw.vramMiB ?? 0;
+  const gpu = requested === "cpu" ? 0 : (hw.freeVramMiB ?? hw.vramMiB ?? 0);
   if (gpu >= 7168 && hw.ramMiB >= 8192) return large;
   if (gpu >= 4096) return optimal;
-  if (gpu >= 2560) return mini;
+  if (gpu >= 2560 || requested === "cuda" || requested === "vulkan")
+    return mini;
   return hw.ramMiB >= 8000 ? optimal : mini;
 }
 
@@ -128,6 +130,7 @@ export class BuiltinInference {
     private db: StreamerDatabase,
     private root: string,
     private readonly idleMs?: (profileId: string) => number,
+    private readonly detectHardware = hardware,
   ) {}
   refreshIdleTimeout() {
     this.server?.refreshIdleTimeout();
@@ -199,14 +202,24 @@ export class BuiltinInference {
   }
   async status(refresh = false): Promise<BuiltinInferenceStatus> {
     if (refresh) this.probe = undefined;
-    const hw = await (this.probe ??= hardware());
-    const models = this.list().map((m) => ({
+    const hw = await (this.probe ??= this.detectHardware());
+    // Free VRAM excludes our own resident model. Its measured offload is
+    // stronger evidence than a fresh estimate for that same model.
+    const active = this.server?.pid ? this.server : undefined;
+    const resident =
+      active?.gpuLayers?.loaded && active.options.backend !== "cpu"
+        ? active.options
+        : undefined;
+    const models: BuiltinInferenceStatus["models"] = this.list().map((m) => ({
       ...m,
-      recommendedBackend: (hw.accelerator &&
-      runtimes[hw.accelerator] &&
-      (hw.freeVramMiB ?? hw.vramMiB ?? 0) > m.bytes / 1048576 + 1300
-        ? hw.accelerator
-        : "cpu") as InferenceBackend,
+      recommendedBackend:
+        resident?.model === m.id
+          ? resident.backend
+          : hw.accelerator &&
+              runtimes[hw.accelerator] &&
+              (hw.freeVramMiB ?? hw.vramMiB ?? 0) > m.bytes / 1048576 + 1300
+            ? hw.accelerator
+            : "cpu",
     }));
     const runtimeBytes: BuiltinInferenceStatus["runtimeBytes"] = {};
     for (const backend of backends)
@@ -219,16 +232,16 @@ export class BuiltinInference {
       backends,
       models,
       runtimeBytes,
-      recommendedModel: recommendedFamily(hw).builtin,
+      recommendedModel: (
+        agentFamily(resident?.model ?? "") ?? recommendedFamily(hw)
+      ).builtin,
       job: this.job,
       running: this.running,
-      ...(this.server?.pid
+      ...(active
         ? {
             runningBackend:
-              this.server.gpuLayers?.loaded === 0
-                ? "cpu"
-                : this.server.options.backend,
-            gpuLayers: this.server.gpuLayers,
+              active.options.backend === "cpu" ? "cpu" : resident?.backend,
+            gpuLayers: active.gpuLayers,
           }
         : {}),
       docker: existsSync("/.dockerenv"),
@@ -321,8 +334,7 @@ export class BuiltinInference {
         })
         .finally(() => server.close());
       if (result.output.ready !== true) throw Error("Not ready");
-      if (job.backend !== "cpu" && server.gpuLayers?.loaded === 0)
-        throw Error("No GPU layers");
+      server.assertGpuOffload();
       signal.throwIfAborted();
       this.db.settings.set(key(job.model), {
         backend: job.backend,
@@ -336,9 +348,11 @@ export class BuiltinInference {
         ? "Preparation cancelled."
         : error instanceof Error && error.message === "Invalid checksum"
           ? "Checksum mismatch. Check the local model file and retry."
-          : job.stage === "checking"
-            ? "Model check failed. Check GGUF compatibility and memory, or try CPU."
-            : "Installation failed. Check connectivity, available disk space and tar.";
+          : error instanceof Error && error.message === "LLAMA_NO_GPU_LAYERS"
+            ? "No model layers were confirmed on the GPU. Check GPU access and free VRAM, or choose CPU."
+            : job.stage === "checking"
+              ? "Model check failed. Check GGUF compatibility and memory, or try CPU."
+              : "Installation failed. Check connectivity, available disk space and tar.";
       job.stage = cancel.aborted ? "cancelled" : "failed";
     }
   }

@@ -36,9 +36,11 @@ export function BuiltinSetup({
   const working =
     !!job && ["downloading", "installing", "checking"].includes(job.stage);
   const selected = status?.models.find((m) => m.id === model);
-  const backend =
-    choice ?? (working ? job?.backend : selected?.backend) ?? "auto";
-  const target = backend === "auto" ? selected?.recommendedBackend : backend;
+  const backend = choice ?? "auto";
+  const recommended =
+    telemetry?.models.find((m) => m.id === model)?.recommendedBackend ??
+    selected?.recommendedBackend;
+  const target = backend === "auto" ? recommended : backend;
   const ready = !!selected?.backend && selected.backend === target && !working;
   useEffect(() => {
     if (!api.getBuiltinInference) return;

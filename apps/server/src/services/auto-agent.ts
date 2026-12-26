@@ -129,14 +129,14 @@ export class AutoAgentSetup {
         (requested === "cuda" && status.hardware.accelerator !== "cuda"))
     )
       throw Error("BACKEND_UNAVAILABLE");
+    const resident =
+      status.runningBackend === requested && status.gpuLayers?.loaded
+        ? agentFamily(status.running ?? "")
+        : undefined;
     const family =
       choice?.family ??
-      (requested === "cpu"
-        ? recommendedFamily({
-            ramMiB: status.hardware.ramMiB,
-            gpu: null,
-            vramMiB: null,
-          })
+      (requested
+        ? (resident ?? recommendedFamily(status.hardware, requested))
         : agentFamily(status.recommendedModel));
     if (!family) throw Error("Unknown model");
     const activate = async () => {

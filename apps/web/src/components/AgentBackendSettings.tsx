@@ -391,7 +391,8 @@ export function AgentBackendSettings({
   });
   const busy = saving || setup.pending || timer.busy;
   const builtinModel = setup.status?.models.find((m) => m.id === localModel);
-  const computeChoice = compute ?? builtinModel?.backend ?? "auto";
+  // A verified backend describes the previous run, not a device override.
+  const computeChoice = compute ?? "auto";
   const requestedBackend = computeChoice === "auto" ? undefined : computeChoice;
   const computePicker = setup.status?.hardware &&
     setup.status.backends.length > 0 && (

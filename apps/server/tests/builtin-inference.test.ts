@@ -17,8 +17,10 @@ import { createApp } from "../src/app.js";
 import { readRuntimeConfig } from "../src/runtime-config.js";
 import { BuiltinInference } from "../src/services/builtin-inference.js";
 import { executable, runtimes } from "../src/services/inference-assets.js";
+import * as assets from "../src/services/inference-assets.js";
 import {
   LlamaServer,
+  createOffloadProbe,
   parseLayerOffload,
   completionBody,
   serverArgs,
@@ -63,6 +65,31 @@ afterEach(() => {
 });
 
 describe("local model process", () => {
+  it("requires a real allocation on the requested GPU even when the CPU build reports all layers offloaded", () => {
+    const probe = createOffloadProbe("vulkan");
+    expect(
+      probe("load_tensors: offloaded 25/25 layers to GPU\n"),
+    ).toBeUndefined();
+    for (const device of ["CPU_Mapped", "CPU_REPACK", "CUDA0", "Vulkan_Host"])
+      expect(
+        probe("load_tensors: " + device + " model buffer size = 1211.05 MiB\n"),
+      ).toBeUndefined();
+    expect(
+      probe("load_tensors: Vulkan1 model buffer size = 0.00 MiB\n"),
+    ).toBeUndefined();
+    expect(probe("load_tensors: Vulkan1 model buf")).toBeUndefined();
+    expect(probe("fer size = 1211.05 MiB\r\n")).toEqual({
+      loaded: 25,
+      total: 25,
+    });
+    const cuda = createOffloadProbe("cuda");
+    expect(
+      cuda(
+        "load_tensors: CUDA0 model buffer size = 1211.05 MiB\nload_tensors: offlo",
+      ),
+    ).toBeUndefined();
+    expect(cuda("aded 9/25 layers to GPU")).toEqual({ loaded: 9, total: 25 });
+  });
   it("reports measured GPU offload separately from requested hardware", () => {
     expect(
       parseLayerOffload("load_tensors: offloaded 28/33 layers to GPU"),
@@ -74,6 +101,17 @@ describe("local model process", () => {
     expect(parseLayerOffload("offloading 32 layers to GPU")).toBeUndefined();
     expect(parseLayerOffload("offloaded 3/0 layers to GPU")).toBeUndefined();
     expect(serverArgs({ ...opts, backend: "cuda" }, 1234)).toContain("CUDA0");
+    for (const backend of ["cuda", "vulkan"] as const) {
+      expect(serverArgs({ ...opts, backend }, 1234).join(" ")).toContain(
+        "-lv 4",
+      );
+      const gpu = new LlamaServer({ ...opts, backend });
+      expect(() => gpu.assertGpuOffload()).toThrow("LLAMA_NO_GPU_LAYERS");
+      gpu.gpuLayers = { loaded: 0, total: 25 };
+      expect(() => gpu.assertGpuOffload()).toThrow("LLAMA_NO_GPU_LAYERS");
+      gpu.gpuLayers = { loaded: 1, total: 25 };
+      expect(() => gpu.assertGpuOffload()).not.toThrow();
+    }
     expect(serverArgs(opts, 1234)).toContain("0");
   });
   it("binds only loopback, disables network features and uses one system turn", () => {
@@ -191,7 +229,9 @@ describe("local model process", () => {
 });
 
 describe.runIf(!!runtimes.cpu)("managed inference", () => {
-  function fixture() {
+  function fixture(
+    detectHardware?: ConstructorParameters<typeof BuiltinInference>[3],
+  ) {
     dir = mkdtempSync(join(tmpdir(), "streamer-gguf-"));
     const root = join(dir, "inference");
     const database = openStreamerDatabase({ filename: ":memory:" });
@@ -204,7 +244,12 @@ describe.runIf(!!runtimes.cpu)("managed inference", () => {
         STREAMERAI_DATA_DIR: dir,
       }),
     });
-    const service = new BuiltinInference(database, root);
+    const service = new BuiltinInference(
+      database,
+      root,
+      undefined,
+      detectHardware,
+    );
     const status = async () =>
       (await app.inject({ url: "/api/v1/admin/inference" })).json();
     const prepare = (payload: object) =>
@@ -233,6 +278,74 @@ describe.runIf(!!runtimes.cpu)("managed inference", () => {
       },
     };
   }
+  it.runIf(!!runtimes.cuda)(
+    "only verifies measured offload and keeps a running family on GPU",
+    async () => {
+      const f = fixture(async () => ({
+        accelerator: "cuda",
+        gpu: "GPU",
+        ramMiB: 16000,
+        vramMiB: 8192,
+        freeVramMiB: 512,
+      }));
+      try {
+        const model = "qwen3-8b";
+        const file = join(f.root, "models", model + ".gguf");
+        const exe = executable(f.root, "cuda");
+        mkdirSync(dirname(file), { recursive: true });
+        mkdirSync(dirname(exe), { recursive: true });
+        writeFileSync(file, "GGUF");
+        writeFileSync(exe, "test");
+        // The small test fixture stands in for an already installed 8B model.
+        vi.spyOn(assets, "installAssets").mockResolvedValue(undefined);
+        let measured: LlamaServer["gpuLayers"];
+        vi.spyOn(
+          LlamaServer.prototype,
+          "generateStructured",
+        ).mockImplementation(async function (this: LlamaServer) {
+          this.gpuLayers = measured;
+          return {
+            output: { ready: true },
+            finishReason: "completed",
+          } as never;
+        });
+        vi.spyOn(LlamaServer.prototype, "pid", "get").mockReturnValue(123);
+        const verify = () =>
+          f.service.verify(
+            { model, backend: "cuda", approvedBytes: 0 },
+            new AbortController().signal,
+          );
+        expect(await verify()).toBe(false);
+        expect((await f.service.status()).job?.message).toContain(
+          "No model layers",
+        );
+        measured = { loaded: 0, total: 33 };
+        expect(await verify()).toBe(false);
+        expect(f.service.catalog().models).toHaveLength(0);
+        measured = { loaded: 30, total: 33 };
+        expect(await verify()).toBe(true);
+        await f.service.generateStructured({ ...req, model }, context(), 4096);
+        const status = await f.service.status(true);
+        expect(status).toMatchObject({
+          running: model,
+          recommendedModel: model,
+          runningBackend: "cuda",
+          gpuLayers: measured,
+          hardware: { freeVramMiB: 512 },
+        });
+        expect(
+          status.models.find((m) => m.id === model)?.recommendedBackend,
+        ).toBe("cuda");
+        expect(
+          status.models.find((m) => m.id === "qwen3.5-2b")?.recommendedBackend,
+        ).toBe("cpu");
+        await f.service.release();
+        expect((await f.service.status()).recommendedModel).toBe("qwen3.5-4b");
+      } finally {
+        await f.close();
+      }
+    },
+  );
   // Prepare and auto setup can each probe the GPU (2.5s NVIDIA + 3s Vulkan on Windows).
   it(
     "waits for consent before installing and refuses expired or changed downloads",

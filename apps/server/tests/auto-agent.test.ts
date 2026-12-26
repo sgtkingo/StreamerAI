@@ -67,6 +67,37 @@ function fixture() {
   return { deps, setup, finish, status };
 }
 describe("Automatic local setup", () => {
+  it.each([2400, 2559, 2560, 2600])(
+    "keeps a forced GPU on Mini at %i MiB free",
+    async (freeVramMiB) => {
+      const { setup, deps, finish, status } = fixture();
+      status.hardware.accelerator = "cuda";
+      status.hardware.freeVramMiB = freeVramMiB;
+      status.recommendedModel = recommendedFamily(status.hardware).builtin;
+      setup.start("viewer", undefined, "cuda");
+      expect(await finish()).toMatchObject({
+        stage: "ready",
+        model: AGENT_FAMILIES[2].builtin,
+      });
+      expect(deps.builtin.verify).toHaveBeenCalledWith(
+        expect.objectContaining({ backend: "cuda" }),
+        expect.any(AbortSignal),
+      );
+    },
+  );
+  it("keeps the active GPU family when its own allocations leave little VRAM", async () => {
+    const { setup, finish, status } = fixture();
+    status.hardware.accelerator = "cuda";
+    status.hardware.freeVramMiB = 500;
+    status.running = AGENT_FAMILIES[0].builtin;
+    status.runningBackend = "cuda";
+    status.gpuLayers = { loaded: 29, total: 33 };
+    setup.start("viewer", undefined, "cuda");
+    expect(await finish()).toMatchObject({
+      stage: "ready",
+      model: status.running,
+    });
+  });
   it("chooses a CPU-sized family when the owner forces CPU on a GPU host", async () => {
     const { deps, setup, finish } = fixture();
     setup.start("viewer", undefined, "cpu");

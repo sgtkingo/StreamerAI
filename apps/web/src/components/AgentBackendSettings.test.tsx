@@ -360,6 +360,13 @@ describe("AgentBackendSettings", () => {
       accepted: true,
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
+    expect(local.getByRole("radio", { name: /^Auto/ })).toBeChecked();
+    expect(local.getByText(/Last verified on CUDA/)).toBeVisible();
+    await user.click(local.getByRole("button", { name: "Auto" }));
+    expect(api.startAutoAgent).toHaveBeenLastCalledWith({
+      profileId: "default",
+    });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(local.getByLabelText("Model family")).toHaveValue("qwen3.5-2b");
     expect(local.getByLabelText("Local provider")).toHaveDisplayValue(
       "Auto (llama.cpp)",
@@ -368,6 +375,7 @@ describe("AgentBackendSettings", () => {
       "Auto (Mini · 2B)",
     );
     await user.click(local.getByRole("button", { name: "Settings" }));
+    expect(await local.findByRole("radio", { name: /^Auto/ })).toBeChecked();
     expect(local.getByLabelText("Local provider")).toBeEnabled();
     expect(local.getByLabelText("Model family")).toHaveDisplayValue(
       "Mini · 2B",
