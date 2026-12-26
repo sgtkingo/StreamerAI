@@ -6,7 +6,28 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Use StreamerAI in Czech, English or German across the client and server
+  administration. Desktop and Android clients follow the system language;
+  Android also supports per-app language settings where available.
+- Choose quick, balanced or deep discovery, answer follow-up questions and
+  keep search context when refining a request.
+- Improve AI subtitles with a browsable offline movie glossary, your own CSV
+  dictionary and optional title context. The global agent can translate
+  subtitles automatically or on request.
+- Save generated subtitles per source and audio track, reuse them later or
+  regenerate them. The player shows subtitle origins and processing status.
+- Choose automatic, CPU or GPU inference during setup and review accelerator
+  availability and memory use.
+
+### Improved
+
+- Search for preferred subtitles automatically and adjust player volume with
+  the mouse wheel. Speech model setup now supports updates and removal.
+- WARP pairing and reconnection preserve connection choices and give clearer
+  setup guidance. Playback recovery and automatic issue reporting are more
+  resilient to temporary failures.
 
 ## v0.29.2 (2026-12-25)
 
