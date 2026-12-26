@@ -63,8 +63,10 @@ Generate the encryption key only on the first installation.
 git clone https://github.com/sgtkingo/StreamerAI.git
 cd StreamerAI
 node scripts/generate-master-key.mjs
-docker compose up --build -d
+node scripts/docker-up.mjs
 ```
+
+The launcher checks NVIDIA access in a disposable container and selects the CUDA override when available. Use `--cpu` to skip GPU access or `--gpu` to require it. Choose the local model’s compute backend during household setup or in Administration → Agent.
 
 Open [Administration](http://localhost:8080/admin) or the [viewing app](http://localhost:8080/).
 For LAN discovery, set `STREAMERAI_ADVERTISE_URL` to an address other devices can reach.

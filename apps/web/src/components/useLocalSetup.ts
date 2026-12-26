@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   type BuiltinInferenceStatus,
   type AgentFamily,
+  type InferenceBackend,
 } from "@streamer-ai/contracts";
 import {
   safeErrorMessage,
@@ -27,7 +28,7 @@ export function useLocalSetup(
   }, [onReady]);
   const watching = useRef(false);
   const starting = useRef(false);
-  const rescan = useRef(false);
+  const rescan = useRef(true);
   useEffect(() => {
     if (!api.getBuiltinInference || !api.startAutoAgent) return;
     let live = true;
@@ -58,6 +59,15 @@ export function useLocalSetup(
         if (watching.current && job?.stage === "failed") setError(job.message);
         watching.current = false;
         setPending(false);
+        const updateHardware = () => {
+          if (document.hidden) {
+            timer = window.setTimeout(updateHardware, 12000);
+            return;
+          }
+          rescan.current = true;
+          void poll();
+        };
+        timer = window.setTimeout(updateHardware, 12000);
       } catch (cause) {
         if (live && !starting.current) {
           setError(safeErrorMessage(cause));
@@ -72,8 +82,9 @@ export function useLocalSetup(
     };
   }, [api, profileId, revision]);
   async function start(choice?: {
-    model: AgentFamily["builtin"] | AgentFamily["ollama"];
-    provider: "builtin" | "ollama";
+    model?: AgentFamily["builtin"] | AgentFamily["ollama"];
+    provider?: "builtin" | "ollama";
+    backend?: InferenceBackend;
   }) {
     if (!api.startAutoAgent || pending || starting.current) return;
     starting.current = true;

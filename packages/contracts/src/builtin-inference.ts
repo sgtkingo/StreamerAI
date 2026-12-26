@@ -134,5 +134,8 @@ export interface BuiltinInferenceStatus {
     message: string;
   } | null;
   running: string | null;
+  runningBackend?: InferenceBackend;
+  gpuLayers?: { loaded: number; total: number };
+  docker?: boolean;
   pending: number;
 }

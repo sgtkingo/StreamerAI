@@ -87,7 +87,17 @@ Rychlosti obou modelů byly měřené na různém hardwaru.
 Na Windows x64 je dostupné CPU, CUDA a Vulkan. Na Linuxu x64 je k dispozici
 CPU a CUDA. Linuxová sestava CUDA 12.8 potřebuje novější knihovny včetně
 glibc 2.38 a GLIBCXX_3.4.32. Běhový obraz používá Debian Trixie.
-Pro NVIDIA v Dockeru použijte na hostiteli s funkčním předáním GPU
+Příkaz `node scripts/docker-up.mjs` ověří přístup k NVIDIA GPU v dočasném
+kontejneru a podle výsledku přidá konfiguraci CUDA. Parametr `--cpu` vynutí
+provoz bez GPU, `--gpu` zastaví nasazení při neúspěšné detekci. Samotný
+test bez změny služeb spustíte po sestavení obrazů pomocí `--check`.
+Při nastavení domácnosti nebo v **Administration → Agent** vyberte
+**Compute backend**. Volba CPU nebo GPU při automatickém výběru modelu
+zachová zvolené zařízení. U dříve ověřeného modelu změnu potvrďte novým
+ověřením. Obsazení VRAM se vztahuje na celou kartu. Počet vrstev na GPU
+pochází z výstupu běžícího llama.cpp, pokud jej daná verze uvádí.
+
+Pro ruční spuštění s NVIDIA v Dockeru použijte na hostiteli s funkčním předáním GPU
 `docker compose -f compose.yaml -f compose.cuda.yaml up -d`. Běžný Compose
 GPU nevyžaduje. Obě varianty používají stejný datový svazek.
 

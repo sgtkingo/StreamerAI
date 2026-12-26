@@ -5,8 +5,12 @@ import {
   type AgentDownload,
   type AgentFamily,
   type AutoAgentJob,
+  type InferenceBackend,
 } from "@streamer-ai/contracts";
-import type { BuiltinInference } from "./builtin-inference.js";
+import {
+  recommendedFamily,
+  type BuiltinInference,
+} from "./builtin-inference.js";
 import type { ManagedOllama } from "./managed-ollama.js";
 
 export interface AutoSetupDependencies {
@@ -84,6 +88,7 @@ export class AutoAgentSetup {
   start(
     profile: string,
     choice?: { family: AgentFamily; provider: "ollama" | "builtin" },
+    backend?: InferenceBackend,
   ) {
     if (this.closed || this.busy || this.deps.builtin.busy) throw Error("Busy");
     const controller = (this.controller = new AbortController());
@@ -93,12 +98,16 @@ export class AutoAgentSetup {
       model: "",
       message: "Checking server memory and GPU…",
     });
-    this.pending = this.run(profile, job, controller.signal, choice)
-      .catch(() => {
+    this.pending = this.run(profile, job, controller.signal, choice, backend)
+      .catch((cause) => {
         job.stage = controller.signal.aborted ? "cancelled" : "failed";
         job.message = controller.signal.aborted
           ? "Setup cancelled."
-          : "Setup failed. Check disk space, connectivity and the model in Settings.";
+          : cause instanceof Error && cause.message === "BACKEND_UNAVAILABLE"
+            ? "The selected compute device is unavailable. Check GPU access or select CPU."
+            : backend
+              ? "Could not verify the selected compute device. Check the model, available memory and drivers in Settings."
+              : "Setup failed. Check disk space, connectivity and the model in Settings.";
       })
       .finally(() => {
         this.controller = undefined;
@@ -110,10 +119,25 @@ export class AutoAgentSetup {
     job: AutoAgentJob,
     cancel: AbortSignal,
     choice?: { family: AgentFamily; provider: "ollama" | "builtin" },
+    requested?: InferenceBackend,
   ) {
     const signal = AbortSignal.any([cancel, AbortSignal.timeout(3600000)]);
     const status = await this.deps.builtin.status(true);
-    const family = choice?.family ?? agentFamily(status.recommendedModel);
+    if (
+      requested &&
+      (!status.backends.includes(requested) ||
+        (requested === "cuda" && status.hardware.accelerator !== "cuda"))
+    )
+      throw Error("BACKEND_UNAVAILABLE");
+    const family =
+      choice?.family ??
+      (requested === "cpu"
+        ? recommendedFamily({
+            ramMiB: status.hardware.ramMiB,
+            gpu: null,
+            vramMiB: null,
+          })
+        : agentFamily(status.recommendedModel));
     if (!family) throw Error("Unknown model");
     const activate = async () => {
       signal.throwIfAborted();
@@ -126,11 +150,11 @@ export class AutoAgentSetup {
     signal.throwIfAborted();
     if (choice?.provider !== "ollama" && status.backends.length) {
       job.model = family.builtin;
-      job.message =
-        "Preparing and verifying " + family.name + " with llama.cpp…";
       const model = status.models.find((m) => m.id === family.builtin);
       if (!model) throw Error("Missing model information");
-      const backend = model.recommendedBackend;
+      const backend = requested ?? model.recommendedBackend;
+      job.message =
+        "Preparing " + family.name + " on " + backend.toUpperCase() + "…";
       const downloads = builtinDownloads(status, model.id, backend);
       await this.confirm(job, signal, downloads);
       let verified = false;
@@ -152,7 +176,8 @@ export class AutoAgentSetup {
       if (verified) return activate();
     }
     signal.throwIfAborted();
-    if (choice?.provider === "builtin") throw Error("llama.cpp unavailable");
+    if (requested || choice?.provider === "builtin")
+      throw Error("llama.cpp unavailable");
     job.provider = "ollama";
     job.model = family.ollama;
     job.message = "Checking Ollama on this server…";

@@ -222,6 +222,16 @@ export class BuiltinInference {
       recommendedModel: recommendedFamily(hw).builtin,
       job: this.job,
       running: this.running,
+      ...(this.server?.pid
+        ? {
+            runningBackend:
+              this.server.gpuLayers?.loaded === 0
+                ? "cpu"
+                : this.server.options.backend,
+            gpuLayers: this.server.gpuLayers,
+          }
+        : {}),
+      docker: existsSync("/.dockerenv"),
       pending: this.server?.pending ?? 0,
     };
   }
@@ -249,6 +259,8 @@ export class BuiltinInference {
     const backend =
       input.backend === "auto" ? model.recommendedBackend : input.backend;
     if (!backends.includes(backend)) throw Error("Unsupported platform");
+    if (backend === "cuda" && status.hardware.accelerator !== "cuda")
+      throw Error("CUDA unavailable");
     if (this.closed || this.installation) throw Error("Busy");
     const total =
       (model.local ? 0 : model.bytes) + status.runtimeBytes[backend]!;
@@ -309,6 +321,8 @@ export class BuiltinInference {
         })
         .finally(() => server.close());
       if (result.output.ready !== true) throw Error("Not ready");
+      if (job.backend !== "cpu" && server.gpuLayers?.loaded === 0)
+        throw Error("No GPU layers");
       signal.throwIfAborted();
       this.db.settings.set(key(job.model), {
         backend: job.backend,

@@ -472,6 +472,7 @@ export interface StreamerApi {
   getBuiltinInference?(refresh?: boolean): Promise<BuiltinInferenceStatus>;
   startAutoAgent?(input: {
     profileId: string;
+    backend?: Exclude<PrepareInference["backend"], "auto">;
     provider?: "builtin" | "ollama";
     model?: string;
   }): Promise<AutoAgentJob>;

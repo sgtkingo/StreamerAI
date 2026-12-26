@@ -247,8 +247,14 @@ describe("AgentBackendSettings", () => {
     };
     api.getBuiltinInference = vi.fn().mockImplementation(async () => ({
       build: "test",
-      hardware: { gpu: "NVIDIA", ramMiB: 8000, vramMiB: 3000 },
-      backends: ["cuda"],
+      hardware: {
+        gpu: "NVIDIA",
+        ramMiB: 8000,
+        vramMiB: 3000,
+        freeVramMiB: 1500,
+        accelerator: "cuda",
+      },
+      backends: ["cpu", "cuda"],
       recommendedModel: ready.model,
       models: [
         {
@@ -296,8 +302,9 @@ describe("AgentBackendSettings", () => {
       "Settings",
     ]);
     expect(
-      local.queryByRole("combobox", { name: "Compute backend" }),
-    ).toBeNull();
+      local.getByRole("combobox", { name: "Compute backend" }),
+    ).toHaveValue("auto");
+    expect(local.getByText(/1,500 \/ 3,000 MiB VRAM/)).toBeVisible();
     expect(
       within(local.getByLabelText("Model family"))
         .getAllByRole("option")
@@ -319,11 +326,15 @@ describe("AgentBackendSettings", () => {
       await screen.findByRole("dialog", { name: "Agent choice guide" }),
     );
     expect(guide.queryByText(/Set up StreamerAI Inference/)).toBeNull();
+    await user.selectOptions(guide.getByLabelText("Compute backend"), "cuda");
     const auto = guide.getByRole("button", { name: "Auto" });
     await user.click(auto);
     expect(auto).toHaveAttribute("aria-busy", "true");
     expect(guide.queryByRole("button", { name: /Next/ })).toBeNull();
-    expect(api.startAutoAgent).toHaveBeenCalledWith({ profileId: "default" });
+    expect(api.startAutoAgent).toHaveBeenCalledWith({
+      profileId: "default",
+      backend: "cuda",
+    });
     const dialog = await screen.findByRole("dialog", {
       name: "Allow this download?",
     });
@@ -352,6 +363,83 @@ describe("AgentBackendSettings", () => {
       "Mini · 2B",
     );
     expect(api.setAgentSelection).not.toHaveBeenCalled();
+  });
+  it("shows the running device and honours CPU when saving a different model during household setup", async () => {
+    const api = createApi();
+    const user = userEvent.setup();
+    vi.mocked(api.getAgentSelection).mockResolvedValue({
+      mode: "api",
+      provider: "builtin",
+      model: "qwen3.5-2b",
+      effectiveModel: "qwen3.5-2b",
+      available: true,
+      code: "CONFIGURED",
+      message: "Ready",
+    });
+    const status = {
+      build: "test",
+      hardware: {
+        gpu: "NVIDIA",
+        accelerator: "cuda",
+        vramMiB: 8000,
+        freeVramMiB: 4000,
+        ramMiB: 16000,
+      },
+      backends: ["cpu", "cuda"],
+      runtimeBytes: { cpu: 0, cuda: 0 },
+      job: null,
+      pending: 0,
+      running: "qwen3.5-2b",
+      runningBackend: "cuda",
+      gpuLayers: { loaded: 28, total: 30 },
+      recommendedModel: "qwen3.5-4b",
+      models: ["qwen3.5-2b", "qwen3.5-4b"].map((id) => ({
+        id,
+        label: id,
+        local: true,
+        bytes: 1024,
+        backend: "cuda",
+        recommendedBackend: "cuda",
+      })),
+    };
+    api.getBuiltinInference = vi.fn().mockResolvedValue(status);
+    api.startAutoAgent = vi.fn().mockRejectedValue(Error("Test stop"));
+    render(
+      <AgentBackendSettings admin guideAtTop api={api} profileId="default" />,
+    );
+    expect(
+      await screen.findByText(
+        /Loaded · qwen3.5-2b · CUDA · 28\/30 layers on GPU/,
+      ),
+    ).toBeVisible();
+    const select = screen.getByLabelText("Compute backend");
+    await user.selectOptions(select, "cpu");
+    await user.selectOptions(
+      screen.getByLabelText("Model family"),
+      "qwen3.5-4b",
+    );
+    expect(select).toHaveValue("cpu");
+    await user.click(
+      screen.getByRole("button", { name: "Download & activate" }),
+    );
+    expect(api.startAutoAgent).toHaveBeenCalledWith({
+      profileId: "default",
+      provider: "builtin",
+      model: "qwen3.5-4b",
+      backend: "cpu",
+    });
+    api.getBuiltinInference = vi.fn().mockResolvedValue({
+      ...status,
+      docker: true,
+      hardware: { gpu: null, ramMiB: 16000, vramMiB: null },
+    });
+    await user.click(screen.getByRole("button", { name: "Discover" }));
+    expect(
+      await screen.findByText(/Docker cannot see an NVIDIA GPU/),
+    ).toBeVisible();
+    expect(
+      within(select).getByRole("option", { name: /NVIDIA CUDA/ }),
+    ).toBeDisabled();
   });
   it("shows download progress for the active Auto job and can cancel it", async () => {
     const api = createApi();

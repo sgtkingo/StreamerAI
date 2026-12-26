@@ -65,7 +65,7 @@ export function LocalAiStep({
       </h1>
       <p className="step-lead">
         {household
-          ? "Select Auto to download and verify a local model for this server. You can also choose a provider or skip this step. Change it later in Administration → Agent. External providers receive the requests you send."
+          ? "Choose CPU or GPU for the household’s local agent, or leave Compute backend on Auto. Select Auto to pick and verify a model. You can skip this step or change it later in Administration → Agent. External providers receive the requests you send."
           : "Pick one AI connection, or continue without one. You can change this later in Administration → Agent. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI."}
       </p>
 

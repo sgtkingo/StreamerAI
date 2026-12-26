@@ -67,6 +67,46 @@ function fixture() {
   return { deps, setup, finish, status };
 }
 describe("Automatic local setup", () => {
+  it("chooses a CPU-sized family when the owner forces CPU on a GPU host", async () => {
+    const { deps, setup, finish } = fixture();
+    setup.start("viewer", undefined, "cpu");
+    expect(await finish()).toMatchObject({
+      stage: "ready",
+      model: "qwen3.5-4b",
+    });
+    expect(deps.builtin.verify).toHaveBeenCalledWith(
+      expect.objectContaining({ backend: "cpu" }),
+      expect.any(AbortSignal),
+    );
+  });
+  it("honours forced GPU even when Auto recommends CPU and never falls back silently", async () => {
+    const { deps, setup, finish, status } = fixture();
+    status.hardware.accelerator = "cuda";
+    status.models[2]!.recommendedBackend = "cpu";
+    deps.builtin.verify.mockResolvedValue(false);
+    setup.start(
+      "viewer",
+      { provider: "builtin", family: AGENT_FAMILIES[2] },
+      "cuda",
+    );
+    expect(await finish()).toMatchObject({ stage: "failed" });
+    expect(deps.builtin.verify).toHaveBeenCalledWith(
+      expect.objectContaining({ backend: "cuda" }),
+      expect.any(AbortSignal),
+    );
+    expect(deps.ollama.prepare).not.toHaveBeenCalled();
+    expect(deps.activate).not.toHaveBeenCalled();
+  });
+  it("rejects unavailable CUDA before downloading", async () => {
+    const { setup, deps, finish } = fixture();
+    setup.start("viewer", undefined, "cuda");
+    expect(await finish()).toMatchObject({
+      stage: "failed",
+      message: expect.stringMatching(/unavailable/),
+    });
+    expect(deps.builtin.verify).not.toHaveBeenCalled();
+    expect(deps.ollama.prepare).not.toHaveBeenCalled();
+  });
   it.each([
     [16384, 7200, "Large"],
     [16000, 6000, "Optimal"],

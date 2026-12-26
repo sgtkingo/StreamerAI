@@ -4,6 +4,7 @@ import type { ManagedOllama } from "../services/managed-ollama.js";
 import { SERVER_OLLAMA_ORIGIN } from "../services/ollama-setup.js";
 import {
   agentFamily,
+  InferenceBackendSchema,
   HarnessSettingsSchema,
   ModelKeepAliveSchema,
   type ModelKeepAlive,
@@ -131,7 +132,13 @@ export function registerInferenceRoutes(
   app.addHook("onClose", () => automatic.close());
   app.post("/api/v1/admin/inference/auto", async (request, reply) => {
     const body = request.body as
-      { profileId?: unknown; model?: unknown; provider?: unknown } | undefined;
+      | {
+          profileId?: unknown;
+          model?: unknown;
+          provider?: unknown;
+          backend?: unknown;
+        }
+      | undefined;
     if (
       !body ||
       typeof body.profileId !== "string" ||
@@ -148,7 +155,12 @@ export function registerInferenceRoutes(
       family && (provider === "builtin" || provider === "ollama")
         ? ({ family, provider } as const)
         : undefined;
-    if ((body.model !== undefined || provider !== undefined) && !choice)
+    const backend = InferenceBackendSchema.optional().safeParse(body.backend);
+    if (
+      !backend.success ||
+      (backend.data && provider === "ollama") ||
+      ((body.model !== undefined || provider !== undefined) && !choice)
+    )
       return reply.code(400).send({
         error: {
           code: "INVALID_INFERENCE",
@@ -156,7 +168,9 @@ export function registerInferenceRoutes(
         },
       });
     try {
-      return reply.code(202).send(automatic.start(body.profileId, choice));
+      return reply
+        .code(202)
+        .send(automatic.start(body.profileId, choice, backend.data));
     } catch {
       return reply.code(409).send({
         error: {

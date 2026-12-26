@@ -19,6 +19,7 @@ import { BuiltinInference } from "../src/services/builtin-inference.js";
 import { executable, runtimes } from "../src/services/inference-assets.js";
 import {
   LlamaServer,
+  parseLayerOffload,
   completionBody,
   serverArgs,
 } from "../src/integrations/llama-server.js";
@@ -62,6 +63,19 @@ afterEach(() => {
 });
 
 describe("local model process", () => {
+  it("reports measured GPU offload separately from requested hardware", () => {
+    expect(
+      parseLayerOffload("load_tensors: offloaded 28/33 layers to GPU"),
+    ).toEqual({ loaded: 28, total: 33 });
+    expect(parseLayerOffload("offloaded 0/33 layers to GPU")).toEqual({
+      loaded: 0,
+      total: 33,
+    });
+    expect(parseLayerOffload("offloading 32 layers to GPU")).toBeUndefined();
+    expect(parseLayerOffload("offloaded 3/0 layers to GPU")).toBeUndefined();
+    expect(serverArgs({ ...opts, backend: "cuda" }, 1234)).toContain("CUDA0");
+    expect(serverArgs(opts, 1234)).toContain("0");
+  });
   it("binds only loopback, disables network features and uses one system turn", () => {
     const args = serverArgs(opts, 4321);
     expect(args.slice(0, 4)).toEqual(["--host", "127.0.0.1", "--port", "4321"]);
@@ -297,6 +311,8 @@ describe.runIf(!!runtimes.cpu)("managed inference", () => {
       for (const choice of [
         { provider: "builtin", model: "private.gguf" },
         { provider: "custom", model: "qwen3.5-2b" },
+        { backend: "invalid" },
+        { provider: "ollama", model: "qwen3.5:4b", backend: "cpu" },
         { provider: "ollama" },
         { model: "qwen3.5:4b" },
       ])

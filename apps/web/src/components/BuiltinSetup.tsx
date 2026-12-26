@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
-import type {
-  BuiltinInferenceStatus,
-  PrepareInference,
-} from "@streamer-ai/contracts";
+import type { BuiltinInferenceStatus } from "@streamer-ai/contracts";
+import { ComputeBackend, type ComputeChoice } from "./ComputeBackend";
 import { safeErrorMessage, type StreamerApi } from "../api/client";
 import { builtinDownloads } from "@streamer-ai/contracts";
 import { DownloadConfirmation } from "./DownloadConfirmation";
@@ -18,16 +16,19 @@ export function BuiltinSetup({
   model,
   onModel,
   onReady,
+  choice,
+  onChoice,
+  telemetry,
 }: {
+  telemetry: BuiltinInferenceStatus | null;
+  choice: ComputeChoice | null;
+  onChoice: (choice: ComputeChoice | null) => void;
   api: StreamerApi;
   model: string;
   onModel: (value: string) => void;
   onReady: (value: boolean) => void;
 }) {
   const [status, setStatus] = useState<BuiltinInferenceStatus | null>(null);
-  const [choice, setBackend] = useState<PrepareInference["backend"] | null>(
-    null,
-  );
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -45,7 +46,7 @@ export function BuiltinSetup({
     let timer: number | undefined;
     const refresh = async () => {
       try {
-        const result = await api.getBuiltinInference!();
+        const result = await api.getBuiltinInference!(!working);
         if (!disposed) {
           setStatus(result);
           setError("");
@@ -80,7 +81,7 @@ export function BuiltinSetup({
           })
         : action === "cancel"
           ? api.cancelInference!()
-          : api.getBuiltinInference!());
+          : api.getBuiltinInference!(true));
       setStatus(result);
     } catch (cause) {
       setError(safeErrorMessage(cause));
@@ -110,12 +111,6 @@ export function BuiltinSetup({
           <p>
             llama.cpp {status.build} · {size(status.hardware.ramMiB * 1048576)}{" "}
             RAM
-            {status.hardware.gpu &&
-              " · " +
-                status.hardware.gpu +
-                " · " +
-                size((status.hardware.vramMiB ?? 0) * 1048576) +
-                " VRAM"}
           </p>
           {!status.backends.length ? (
             <p>
@@ -133,7 +128,6 @@ export function BuiltinSetup({
                   disabled={pending || working}
                   onChange={(event) => {
                     onModel(event.target.value);
-                    setBackend(null);
                   }}
                 >
                   {!selected && (
@@ -150,30 +144,14 @@ export function BuiltinSetup({
                   ))}
                 </select>
               </label>
-              <label
-                className="field"
-                title="Auto checks how much GPU memory is free. Choose CPU to run the model without a GPU."
-              >
-                <span>Compute backend</span>
-                <select
-                  value={backend}
-                  disabled={pending || working}
-                  onChange={(event) =>
-                    setBackend(
-                      event.target.value as PrepareInference["backend"],
-                    )
-                  }
-                >
-                  <option value="auto">
-                    Auto ({selected?.recommendedBackend.toUpperCase()})
-                  </option>
-                  {status.backends.map((b) => (
-                    <option value={b} key={b}>
-                      {b.toUpperCase()}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <ComputeBackend
+                status={status}
+                telemetry={telemetry}
+                model={model}
+                value={backend}
+                disabled={pending || working}
+                onChange={onChoice}
+              />
               <p>
                 For a custom model, place a trusted .gguf file in the server
                 data folder under <code>inference/models</code> and refresh.
@@ -241,10 +219,7 @@ export function BuiltinSetup({
                   </button>
                 </>
               )}
-              <p>
-                {status.running ? "Loaded · " + status.running : "Idle"} ·{" "}
-                {status.pending} pending
-              </p>
+              {status.pending > 0 && <p>{status.pending} pending</p>}
             </>
           )}
         </>

@@ -42,7 +42,7 @@ Generate the installation key without printing it:
 
 ```sh
 node scripts/generate-master-key.mjs
-docker compose up --build
+node scripts/docker-up.mjs
 ```
 
 The generator refuses to overwrite an existing key. Back up both the Docker
@@ -50,8 +50,12 @@ data volume and `.secrets/streamerai_master_key`; losing the key makes saved
 provider credentials intentionally unrecoverable. Do not copy the key into the
 data volume or source control.
 
-The server can run [managed GGUF inference](INFERENCE.md) directly. Add
-`-f compose.yaml -f compose.cuda.yaml` to Docker Compose for NVIDIA access.
+The launcher builds the images, probes NVIDIA access inside Docker and adds
+`-f compose.cuda.yaml` when available. Use `--cpu` to skip the probe or
+`--gpu` to stop before starting services if the probe fails. With images already
+built, `node scripts/docker-up.mjs --check` only checks the configuration and GPU.
+Use the launcher again for upgrades. Plain `docker compose up` omits GPU access.
+See [managed GGUF inference](INFERENCE.md) for model setup.
 The optional Ollama connection defaults to
 `http://host.docker.internal:11434` and the installed model
 `qwen3.5:4b`. The API remains private behind nginx and the web app is

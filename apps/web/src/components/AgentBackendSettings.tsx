@@ -22,6 +22,7 @@ import {
 import { useToasts } from "./ToastProvider";
 import { Icon } from "./Icon";
 import { BuiltinSetup } from "./BuiltinSetup";
+import { ComputeBackend, type ComputeChoice } from "./ComputeBackend";
 import {
   ModelKeepAliveSettings,
   useModelKeepAlive,
@@ -292,6 +293,7 @@ export function AgentBackendSettings({
   const [contextTokens, setContextTokens] = useState("");
   const [localModel, setLocalModel] = useState("");
   const [builtinReady, setBuiltinReady] = useState(false);
+  const [compute, setCompute] = useState<ComputeChoice | null>(null);
   const [externalModel, setExternalModel] = useState("");
   const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
   const [externalSettingsOpen, setExternalSettingsOpen] = useState(false);
@@ -366,6 +368,7 @@ export function AgentBackendSettings({
   const saveTimerAfterSetup = useRef(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
   const setup = useLocalSetup(api, profileId, (next) => {
+    setCompute(null);
     setCurrent(next);
     setSide("local");
     setLocalProvider(next.provider as LocalProvider);
@@ -387,6 +390,23 @@ export function AgentBackendSettings({
     saveTimerAfterSetup.current = false;
   });
   const busy = saving || setup.pending || timer.busy;
+  const builtinModel = setup.status?.models.find((m) => m.id === localModel);
+  const computeChoice = compute ?? builtinModel?.backend ?? "auto";
+  const requestedBackend = computeChoice === "auto" ? undefined : computeChoice;
+  const computePicker = setup.status?.hardware &&
+    setup.status.backends.length > 0 && (
+      <ComputeBackend
+        status={setup.status}
+        model={localModel}
+        value={computeChoice}
+        disabled={busy}
+        onChange={(choice) => {
+          chooseSide("local");
+          setCompute(choice);
+          setBuiltinReady(false);
+        }}
+      />
+    );
   useEffect(() => {
     if (
       !setup.status ||
@@ -397,9 +417,13 @@ export function AgentBackendSettings({
       return;
     if (!localModel) setLocalModel(setup.status.recommendedModel);
     setBuiltinReady(
-      !!setup.status.models.find((m) => m.id === localModel)?.backend,
+      !!builtinModel?.backend &&
+        builtinModel.backend ===
+          (requestedBackend ?? builtinModel.recommendedBackend),
     );
   }, [
+    builtinModel,
+    requestedBackend,
     setup.status,
     setup.pending,
     localModel,
@@ -1002,6 +1026,9 @@ export function AgentBackendSettings({
       void setup.start({
         provider: localProvider,
         model: family[localProvider],
+        ...(localProvider === "builtin" && requestedBackend
+          ? { backend: requestedBackend }
+          : {}),
       });
       return false;
     }
@@ -1118,7 +1145,11 @@ export function AgentBackendSettings({
       saveTimerAfterSetup.current = false;
       setShowDiscovery(false);
       setLocalSettingsOpen(false);
-      await setup.start();
+      await setup.start(
+        requestedBackend && (localProvider === "builtin" || guideOpen)
+          ? { backend: requestedBackend }
+          : undefined,
+      );
       return;
     }
     const found = (await discover()).providers;
@@ -1654,6 +1685,7 @@ export function AgentBackendSettings({
       effort,
       contextTokens,
       localModel,
+      compute,
       externalModel,
       selectionEdited,
     },
@@ -1719,6 +1751,13 @@ export function AgentBackendSettings({
       if (typeof draft.contextTokens === "string")
         setContextTokens(draft.contextTokens);
       if (typeof draft.localModel === "string") setLocalModel(draft.localModel);
+      if (
+        draft.compute === "cpu" ||
+        draft.compute === "cuda" ||
+        draft.compute === "vulkan" ||
+        draft.compute === "auto"
+      )
+        setCompute(draft.compute);
       if (typeof draft.externalModel === "string")
         setExternalModel(draft.externalModel);
       setSelectionEdited(draft.selectionEdited === true);
@@ -1936,6 +1975,7 @@ export function AgentBackendSettings({
                 chooseSide("local");
                 setBuiltinReady(false);
                 setConnectionEdited(false);
+                setCompute(null);
                 setLocalProvider(event.target.value as LocalProvider);
                 setLocalModel("");
               }}
@@ -2016,6 +2056,10 @@ export function AgentBackendSettings({
                 )}
             </select>
           </label>
+          {localProvider === "builtin" &&
+            api.startAutoAgent &&
+            !localSettingsOpen &&
+            computePicker}
           <div className="agent-backend__card-actions">
             <div className="agent-backend__card-actions-group">
               <button
@@ -2109,6 +2153,9 @@ export function AgentBackendSettings({
               <BuiltinSetup
                 key={localRevision}
                 api={api}
+                choice={compute}
+                onChoice={setCompute}
+                telemetry={setup.status}
                 model={localModel}
                 onModel={setLocalModel}
                 onReady={setBuiltinReady}
@@ -2614,6 +2661,7 @@ export function AgentBackendSettings({
                     </h4>
                     {api.startAutoAgent && (
                       <>
+                        {computePicker}
                         <AutoButton
                           pending={setup.pending}
                           disabled={busy || !loaded || discovering}
@@ -2622,9 +2670,10 @@ export function AgentBackendSettings({
                         {setupStatus}
                         {!setup.pending && (
                           <p>
-                            Auto checks your hardware, picks a provider and
-                            model, then tests and activates your agent. We’ll
-                            ask before downloading anything.
+                            Auto selects and tests a model for your server.
+                            Choosing CPU or GPU keeps the agent on that device
+                            with llama.cpp. We’ll ask before downloading
+                            anything.
                           </p>
                         )}
                       </>

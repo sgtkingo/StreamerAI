@@ -92,9 +92,17 @@ interface Job {
   priority: boolean;
 }
 
+export function parseLayerOffload(line: string) {
+  const match = /offloaded (\d+)\/(\d+) layers to GPU/i.exec(line);
+  if (!match || Number(match[1]) > Number(match[2]) || !Number(match[2]))
+    return;
+  return { loaded: Number(match[1]), total: Number(match[2]) };
+}
+
 // One process, one context and a bounded queue. Never share credentials with
 // a remote API or propagate application secrets to the child environment.
 export class LlamaServer implements AgentProvider {
+  gpuLayers?: ReturnType<typeof parseLayerOffload>;
   private child?: ChildProcess;
   private url = "";
   private token = "";
@@ -189,10 +197,20 @@ export class LlamaServer implements AgentProvider {
     const child = spawn(exe, serverArgs(this.options, port), {
       cwd: dirname(exe),
       windowsHide: true,
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
       env,
     });
     this.child = child;
+    this.gpuLayers = undefined;
+    // Keep only the layer counts, never model output or request logs.
+    let tail = "";
+    const readLayers = (chunk: string) => {
+      if (this.child !== child || this.gpuLayers) return;
+      const text = tail + chunk;
+      this.gpuLayers = parseLayerOffload(text);
+      tail = text.slice(-96);
+    };
+    child.stderr.setEncoding("utf8").on("data", readLayers);
     const onExit = () => {
       child.kill();
     };
@@ -217,6 +235,8 @@ export class LlamaServer implements AgentProvider {
           if (!catalog.data?.some((row) => row.id === this.options.model))
             throw new Error("LLAMA_MODEL_MISMATCH");
           if (this.child !== child) throw Error("LLAMA_START_FAILED");
+          child.stderr.off("data", readLayers).resume();
+          tail = "";
           return;
         }
         await check?.body?.cancel();
