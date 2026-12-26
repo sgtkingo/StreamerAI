@@ -16,6 +16,9 @@ section moves under the new version and is copied into the GitHub release.
 - Improve AI subtitles with a browsable offline movie glossary, your own CSV
   dictionary and optional title context. The global agent can translate
   subtitles automatically or on request.
+- Resume unfinished AI translations and reuse completed SRT files on later
+  viewings. Your provider may charge for translating the full subtitle track
+  even if you only watch a few seconds.
 - Save generated subtitles per source and audio track, reuse them later or
   regenerate them. The player shows subtitle origins and processing status.
 - Choose automatic, CPU or GPU inference during setup and review accelerator

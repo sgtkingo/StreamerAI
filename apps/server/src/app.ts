@@ -1612,7 +1612,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     new SavedTranscriptions(
       resolve(runtimeConfig.server.dataDir, "generated-subtitles"),
     ),
-    resolve(runtimeConfig.server.dataDir, "generated-subtitles", "translations"),
+    resolve(
+      runtimeConfig.server.dataDir,
+      "generated-subtitles",
+      "translations",
+    ),
   );
   const managedOllama = new ManagedOllama(
     resolve(runtimeConfig.server.dataDir, "inference"),
