@@ -301,9 +301,19 @@ describe("AgentBackendSettings", () => {
       "Auto",
       "Settings",
     ]);
-    expect(
-      local.getByRole("combobox", { name: "Compute backend" }),
-    ).toHaveValue("auto");
+    const devices = local.getByRole("group", { name: "Compute backend" });
+    expect(within(devices).getByRole("radio", { name: /Auto/ })).toBeChecked();
+    for (const [value, icon] of [
+      ["auto", "gauge"],
+      ["cpu", "cpu"],
+      ["cuda", "gpu"],
+    ]) {
+      expect(
+        devices.querySelector(
+          `input[value="${value}"] + span [data-icon="${icon}"]`,
+        ),
+      ).toBeVisible();
+    }
     expect(local.getByText(/1,500 \/ 3,000 MiB VRAM/)).toBeVisible();
     expect(
       within(local.getByLabelText("Model family"))
@@ -326,7 +336,7 @@ describe("AgentBackendSettings", () => {
       await screen.findByRole("dialog", { name: "Agent choice guide" }),
     );
     expect(guide.queryByText(/Set up StreamerAI Inference/)).toBeNull();
-    await user.selectOptions(guide.getByLabelText("Compute backend"), "cuda");
+    await user.click(guide.getByRole("radio", { name: /NVIDIA CUDA/ }));
     const auto = guide.getByRole("button", { name: "Auto" });
     await user.click(auto);
     expect(auto).toHaveAttribute("aria-busy", "true");
@@ -412,13 +422,16 @@ describe("AgentBackendSettings", () => {
         /Loaded · qwen3.5-2b · CUDA · 28\/30 layers on GPU/,
       ),
     ).toBeVisible();
-    const select = screen.getByLabelText("Compute backend");
-    await user.selectOptions(select, "cpu");
+    const devices = within(
+      screen.getByRole("group", { name: "Compute backend" }),
+    );
+    const cpu = devices.getByRole("radio", { name: /^CPU/ });
+    await user.click(cpu);
     await user.selectOptions(
       screen.getByLabelText("Model family"),
       "qwen3.5-4b",
     );
-    expect(select).toHaveValue("cpu");
+    expect(cpu).toBeChecked();
     await user.click(
       screen.getByRole("button", { name: "Download & activate" }),
     );
@@ -437,9 +450,7 @@ describe("AgentBackendSettings", () => {
     expect(
       await screen.findByText(/Docker cannot see an NVIDIA GPU/),
     ).toBeVisible();
-    expect(
-      within(select).getByRole("option", { name: /NVIDIA CUDA/ }),
-    ).toBeDisabled();
+    expect(devices.getByRole("radio", { name: /NVIDIA CUDA/ })).toBeDisabled();
   });
   it("shows download progress for the active Auto job and can cancel it", async () => {
     const api = createApi();
@@ -604,7 +615,7 @@ describe("AgentBackendSettings", () => {
     expect(screen.getByRole("dialog")).not.toHaveTextContent("Download Test");
     await user.click(screen.getByRole("button", { name: "Decline" }));
     expect(api.prepareInference).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByLabelText("Compute backend"), "cpu");
+    await user.click(screen.getByRole("radio", { name: /^CPU/ }));
     await user.click(screen.getByRole("button", { name: "Verify model" }));
     expect(api.prepareInference).toHaveBeenCalledWith({
       model: model.id,

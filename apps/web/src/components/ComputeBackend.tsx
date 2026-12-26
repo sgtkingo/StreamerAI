@@ -1,10 +1,18 @@
 import { useId } from "react";
+import { Icon } from "./Icon";
 import type {
   BuiltinInferenceStatus,
   PrepareInference,
 } from "@streamer-ai/contracts";
 
 export type ComputeChoice = PrepareInference["backend"];
+
+const devices = {
+  auto: { icon: "gauge", label: "Auto" },
+  cpu: { icon: "cpu", label: "CPU", detail: "Processor" },
+  cuda: { icon: "gpu", label: "GPU", detail: "NVIDIA CUDA" },
+  vulkan: { icon: "gpu", label: "GPU", detail: "Vulkan" },
+} as const;
 
 export function ComputeBackend({
   status,
@@ -22,6 +30,7 @@ export function ComputeBackend({
   onChange: (choice: ComputeChoice) => void;
 }) {
   const description = useId();
+  const group = useId();
   const { hardware, running, runningBackend, gpuLayers } = telemetry?.hardware
     ? telemetry
     : status;
@@ -60,29 +69,42 @@ export function ComputeBackend({
       "This model was verified on CPU. Choose GPU and verify it to switch.";
   return (
     <div>
-      <label className="field">
-        <span>Compute backend</span>
-        <select
-          value={value}
-          disabled={disabled}
-          aria-describedby={description}
-          onChange={(event) => onChange(event.target.value as ComputeChoice)}
-        >
-          <option value="auto">
-            Auto{recommended ? " · " + recommended.toUpperCase() : ""}
-          </option>
-          {status.backends.map((b) => (
-            <option key={b} value={b} disabled={b === "cuda" && cudaMissing}>
-              {b === "cpu"
-                ? "CPU"
-                : b === "cuda"
-                  ? "GPU · NVIDIA CUDA"
-                  : "GPU · Vulkan"}
-              {b === "cuda" && cudaMissing ? " (unavailable)" : ""}
-            </option>
-          ))}
-        </select>
-      </label>
+      <fieldset
+        className="compute-backend"
+        disabled={disabled}
+        aria-describedby={description}
+      >
+        <legend>Compute backend</legend>
+        <div className="compute-backend__options">
+          {(["auto", ...status.backends] as const).map((backend) => {
+            const { icon, label } = devices[backend];
+            const unavailable = backend === "cuda" && cudaMissing;
+            return (
+              <label key={backend}>
+                <input
+                  className="sr-only"
+                  type="radio"
+                  name={group}
+                  value={backend}
+                  checked={value === backend}
+                  disabled={unavailable}
+                  onChange={() => onChange(backend)}
+                />
+                <span>
+                  <Icon name={icon} size={21} />
+                  {label}
+                  <small>
+                    {backend === "auto"
+                      ? (recommended?.toUpperCase() ?? "Recommended")
+                      : devices[backend].detail}
+                  </small>
+                  {unavailable && <span className="sr-only">Unavailable</span>}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
       <div id={description} className="settings-note">
         {gpu && (
           <div>
