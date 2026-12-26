@@ -100,6 +100,84 @@ describe("offline movie glossary", () => {
       ]),
     ).toThrow("Unknown glossary term");
   });
+  it("scopes the bilingual Harry Potter series to the verified TV identity", () => {
+    const series = {
+      ...film,
+      kind: "series",
+      year: 2026,
+      metadataRef: {
+        ...film.metadataRef,
+        entityType: "series",
+        externalId: "224377",
+      },
+    } as const;
+    const english = movieGlossaryTerms(series, "en", "cs");
+    const czech = movieGlossaryTerms(series, "cs", "en");
+    expect(english).toContainEqual({
+      source: "Privet Drive",
+      target: "Zobí ulice",
+    });
+    expect(english).toContainEqual(hogwarts);
+    expect(czech).toEqual(
+      english.map(({ source, target }) => ({ source: target, target: source })),
+    );
+    expect(movieGlossaryTerms({ ...series, year: 2001 }, "en", "cs")).toEqual(
+      [],
+    );
+    expect(
+      movieGlossaryTerms(
+        {
+          ...series,
+          metadataRef: { ...series.metadataRef, externalId: "671" },
+        },
+        "en",
+        "cs",
+      ),
+    ).toEqual([]);
+    expect(
+      movieGlossaryTerms(
+        {
+          ...series,
+          kind: "movie",
+          metadataRef: { ...series.metadataRef, entityType: "movie" },
+        },
+        "en",
+        "cs",
+      ),
+    ).toEqual([]);
+    expect(movieGlossaryTerms(series, "cs", "de")).toEqual([]);
+    expect(
+      customDictionaryTerms(
+        [
+          {
+            from: "cs",
+            to: "en",
+            source: "Bradavice",
+            target: "School",
+            tmdbId: "224377",
+          },
+        ],
+        series,
+        "cs",
+        "en",
+      ),
+    ).toEqual([]);
+  });
+  it("rejects ambiguous reverse names instead of choosing one", () => {
+    const data = {
+      from: "en",
+      to: "cs",
+      tmdb: 123,
+      wikidata: "Q1",
+      title: "Example",
+      year: 2026,
+      bidirectional: [
+        ["Foo", "Jedna"],
+        ["Bar", "jedna"],
+      ],
+    };
+    expect(() => createMovieGlossaries([], [data])).toThrow("Ambiguous");
+  });
   it("gives the exact movie priority over global entries and built-in translations", () => {
     const row = {
       from: "en",
@@ -153,7 +231,7 @@ describe("offline movie glossary", () => {
     (direction) => {
       const seen = new Set<string>();
       const catalog = movieGlossaryCatalog(direction)!;
-      for (const movie of catalog.movies) {
+      for (const movie of [...catalog.movies, ...(catalog.series ?? [])]) {
         const glossary = new SubtitleGlossary([], [], movie.terms);
         const sources = new Set<string>();
         for (const pair of movie.terms) {

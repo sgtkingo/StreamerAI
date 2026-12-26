@@ -675,11 +675,107 @@ describe("subtitle translation harness", () => {
       availablePairs: expect.arrayContaining([{ from: "en", to: "cs" }]),
     });
     expect((await app.inject(path + "?from=en&to=cs")).json()).toEqual(preview);
-    expect((await app.inject(path + "?from=cs&to=en")).statusCode).toBe(404);
+    const reverse = (await app.inject(path + "?from=cs&to=en")).json();
+    expect(reverse.movies).toEqual([]);
+    expect(reverse.series).toEqual([
+      expect.objectContaining({
+        title: "Harry Potter",
+        year: 2026,
+        terms: expect.arrayContaining([
+          { source: "Bradavice", target: "Hogwarts" },
+        ]),
+      }),
+    ]);
+    expect(preview.series[0]).not.toHaveProperty("tmdb");
+    expect((await app.inject(path + "?from=cs&to=de")).statusCode).toBe(404);
     for (const query of ["from=cs", "from=zz&to=cs", "from=en&to=en"])
       expect((await app.inject(path + "?" + query)).statusCode).toBe(400);
     expect(preview.movies[0]).not.toHaveProperty("tmdb");
   });
+
+  it.each([
+    ["eng", "cs", "Privet Drive", "Zobí ulice", 1],
+    ["ces", "en", "Zobí ulice", "Privet Drive", 2],
+  ] as const)(
+    "uses the series glossary in episode %s → %s",
+    async (language, to, source, target, episodeNumber) => {
+      const {
+        app,
+        grant,
+        info,
+        inference,
+        wikipediaFetch,
+        database,
+        extract,
+        set,
+      } = await setup(false);
+      set({ autoFindSubtitles: true }, to);
+      info.subtitleTracks.push({ ...embedded, language });
+      const record = new PreviewContentProvider()
+        .bootstrapTitles()
+        .find((item) => item.kind === "series")!;
+      database.titles.upsert({
+        ...record,
+        id: "film",
+        title: "Harry Potter",
+        originalTitle: null,
+        year: 2026,
+        metadataProvider: "tmdb",
+        metadataRef: {
+          providerId: "tmdb",
+          externalId: "224377",
+          entityType: "series",
+        },
+        metadataProvenance: {
+          providerId: "tmdb",
+          retrievedAt: new Date().toISOString(),
+          connectorVersion: "1",
+          confidence: 1,
+          validationState: "verified",
+          expiresAt: null,
+        },
+      });
+      expect(
+        (
+          await app.inject({
+            method: "PUT",
+            url,
+            payload: { ...config, titleContext: true, movieGlossary: true },
+          })
+        ).statusCode,
+      ).toBe(200);
+      extract.mockResolvedValueOnce(
+        Buffer.from(
+          "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\n" + source + "!\n",
+        ),
+      );
+      const base = grant("webshare", undefined, {
+        seasonNumber: 1,
+        episodeNumber,
+      });
+      await app.inject(base + "/manifest");
+      inference
+        .mockResolvedValueOnce(localModel())
+        .mockResolvedValueOnce(
+          answer({ lines: [{ id: 0, text: target + "!" }], terms: [] }),
+        );
+      const response = await app.inject(
+        base + "/subtitles/3/window?startMs=0&translate=" + to,
+      );
+      expect(response.statusCode).toBe(200);
+      const input = JSON.parse(
+        JSON.parse(inference.mock.calls[1]![1].body!).messages[1].content,
+      );
+      expect(input.work).toMatchObject({
+        kind: "series",
+        season: 1,
+        episode: episodeNumber,
+      });
+      expect(input.lines[0].names).toEqual([source + " → " + target]);
+      expect(JSON.stringify(input)).not.toMatch(/224377|Q117662601|Hermione/);
+      expect(wikipediaFetch).not.toHaveBeenCalled();
+    },
+  );
 
   it.each([
     [undefined, true, 2001, true],

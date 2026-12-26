@@ -224,7 +224,7 @@ export function SubtitleFeatures({
           <Feature
             title="Offline movie glossary"
             description="Use familiar names for characters, places and objects when a glossary is available."
-            help="Requires title context. StreamerAI automatically matches the subtitle language, translation language, movie ID and year. Browse the included glossaries below. They update with the app."
+            help="Requires title context. StreamerAI automatically matches the subtitle language, translation language, movie or series ID and release year. Browse the included glossaries below. They update with the app."
             disabled={!useContext}
             checked={useContext && (draft.movieGlossary ?? true)}
             onChange={(movieGlossary) => change({ movieGlossary })}

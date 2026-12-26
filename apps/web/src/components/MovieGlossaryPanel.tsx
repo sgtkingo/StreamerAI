@@ -57,9 +57,18 @@ export function MovieGlossaryPanel({
       (fold(pair.source).includes(search) || fold(pair.target).includes(search))
     );
   }
+  const series = catalog?.series ?? [];
+  const movies = catalog?.movies ?? [];
+  const coverage = [
+    (movies.length || !series.length) &&
+      `${movies.length} ${movies.length === 1 ? "movie" : "movies"}`,
+    series.length && `${series.length} series`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const matches =
     open && catalog
-      ? catalog.movies.filter(
+      ? [...series, ...movies].filter(
           (movie) =>
             !search ||
             fold(movie.title + " " + movie.year).includes(search) ||
@@ -126,8 +135,8 @@ export function MovieGlossaryPanel({
                 <AdminIcon name="search" />
                 <input
                   type="search"
-                  aria-label="Search movies or terms"
-                  placeholder="Search movies or terms"
+                  aria-label="Search movies, series or terms"
+                  placeholder="Search movies, series or terms"
                   autoComplete="off"
                   value={query}
                   onChange={(event) => {
@@ -142,21 +151,24 @@ export function MovieGlossaryPanel({
               <span role="status">
                 {search
                   ? matches.length === 0
-                    ? "No matches. Try the movie title or a name in either language."
-                    : `${matches.length} matching ${matches.length === 1 ? "movie" : "movies"}`
-                  : `${catalog.movies.length} movies · ${catalog.termCount} terms`}
+                    ? "No matches. Try the title or a name in either language."
+                    : `${matches.length} matching ${matches.length === 1 ? "title" : "titles"}`
+                  : `${coverage} · ${catalog.termCount} ${catalog.termCount === 1 ? "term" : "terms"}`}
               </span>
               {matches.length > 0 && (
                 <div
                   className="movie-glossary__list"
                   key={catalog.from + "-" + catalog.to + ":" + query}
                 >
-                  {matches
-                    .slice(0, limit)
-                    .map(({ title, year, terms }, index) => (
+                  {matches.slice(0, limit).map((entry, index) => {
+                    const { title, year, terms } = entry;
+                    return (
                       <details key={title + year + index}>
                         <summary>
-                          {title} <span>({year})</span>
+                          {title}{" "}
+                          <span>
+                            ({year}){series.includes(entry) && " · Series"}
+                          </span>
                         </summary>
                         <dl>
                           {terms
@@ -178,14 +190,15 @@ export function MovieGlossaryPanel({
                             ))}
                         </dl>
                       </details>
-                    ))}
+                    );
+                  })}
                   {matches.length > limit && (
                     <button
                       className="text-button"
                       type="button"
                       onClick={() => setLimit((n) => n + 20)}
                     >
-                      Show more movies
+                      Show more titles
                     </button>
                   )}
                 </div>

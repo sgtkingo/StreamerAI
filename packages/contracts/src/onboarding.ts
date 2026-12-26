@@ -116,14 +116,16 @@ export const SubtitleTranslationSettingsSchema = z
 export type SubtitleTranslationSettings = z.infer<
   typeof SubtitleTranslationSettingsSchema
 >;
+type GlossaryTitle = {
+  title: string;
+  year: number;
+  terms: { source: string; target: string }[];
+};
 export type MovieGlossaryCatalog = MovieGlossaryPair & {
   availablePairs: MovieGlossaryPair[];
   termCount: number;
-  movies: {
-    title: string;
-    year: number;
-    terms: { source: string; target: string }[];
-  }[];
+  movies: GlossaryTitle[];
+  series?: GlossaryTitle[];
 };
 
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {

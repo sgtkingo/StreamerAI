@@ -6,8 +6,12 @@ V **Admin → Agent → AI subtitle translation** zapněte překlad. V části
 **Features and dictionaries** zaškrtněte **Use title context**. Volba
 **Offline movie glossary** je při zapnutém kontextu ve výchozím stavu
 aktivní. Jazykový pár se vybere podle jazyka původních titulků a jazyka,
-do kterého je překládáte. V aplikaci je zatím jen **angličtina → čeština**.
-Pro opačný směr je potřeba samostatný balíček.
+do kterého je překládáte. Filmy mají slovníček **angličtina → čeština**.
+Pro **Harry Potter (2026) · Series** jsou dostupné oba směry mezi češtinou
+a angličtinou. Všechny epizody sdílejí [44 dvojic jmen a pojmů](../apps/server/src/services/series-glossary.harry-potter-2026.json).
+Jde o pomůcku pro překlad založenou na zavedených českých názvech.
+Identitu seriálu a rok premiéry uvádějí [Wikidata](https://www.wikidata.org/wiki/Q117662601)
+a [HBO Max](https://www.hbomax.com/cz/cs/show/9d3f89d6-da94-4780-88d1-d12a36887992).
 
 Změny uložte přes **Save subtitle settings**. Nastavení platí od dalšího
 přehrávání pro všechny profily účtu. Při změně překladače se souhlas resetuje.
@@ -15,12 +19,13 @@ přehrávání pro všechny profily účtu. Při změně překladače se souhlas
 V **Browse glossary** uvidíte dostupný směr překladu. Pokud je balíčků
 víc, můžete mezi nimi přepínat v **Preview language pair**. Výběr platí
 jen pro náhled. Z vlastního serveru se vždy načte jeden slovníček.
-Podle názvu filmu, roku a hesel v obou jazycích lze hledat i bez diakritiky.
+Podle názvu filmu či seriálu, roku a hesel v obou jazycích lze hledat i bez diakritiky.
 Vyhledávací dotaz zůstane v prohlížeči.
 
 - [Server](../apps/server/src/services/movie-glossary.ts) vybírá podle
-  ověřeného TMDB ID filmu a přesného roku. Při chybějících údajích, jiné
-  jazykové kombinaci nebo u seriálu pokračuje překlad bez balíčku.
+  typu díla, ověřeného TMDB ID a roku premiéry filmu či seriálu. Rok
+  vysílání jednotlivých epizod nerozhoduje. Bez shody pokračuje překlad bez
+  balíčku. Film a seriál se stejným číselným ID mají oddělená hesla.
 - Jedna replika může dostat až čtyři relevantní hesla. Celá dávka nejvýše
   osm. Vestavěné krátké tvary mají přednost před balíčkem a ten před
   Wikipedií. U hesel balíčku se respektují velká písmena. Ze jména
@@ -178,8 +183,13 @@ Před vydáním je potřeba hodnotit také význam, rod a pády na nezávislé s
 
 ## Jak přidat další jazykový pár
 
-Pro každý směr připravte samostatnou sadu. Například pro němčinu
-a francouzštinu začněte příkazem
+Pro filmy připravte pro každý směr samostatnou sadu. U seriálů jsou
+v poli `bidirectional` jen dvojice jednoznačné v obou směrech.
+Každý seriál má vlastní soubor s ID na TMDB a Wikidatech, rokem premiéry
+a názvem. Při registraci v druhém argumentu `createMovieGlossaries` se
+kontroluje jedinečnost hesel v obou jazycích.
+
+Například pro němčinu a francouzštinu začněte příkazem
 
 ```powershell
 python scripts/experiments/glossary_review.py review-de-fr.json --languages de fr

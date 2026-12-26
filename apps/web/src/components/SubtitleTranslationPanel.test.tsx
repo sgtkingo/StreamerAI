@@ -170,6 +170,39 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
   );
 });
 
+it("finds a series by year and marks it separately from the films", async () => {
+  const user = userEvent.setup();
+  const pair = { from: "cs", to: "en" };
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      enabled: true,
+    }),
+    saveSubtitleTranslation: vi.fn(),
+    getMovieGlossary: async () => ({
+      ...pair,
+      availablePairs: [pair],
+      termCount: 1,
+      movies: [],
+      series: [
+        {
+          title: "Harry Potter",
+          year: 2026,
+          terms: [{ source: "Bradavice", target: "Hogwarts" }],
+        },
+      ],
+    }),
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Browse glossary" }),
+  );
+  expect(await screen.findByText(/1 series/)).toBeVisible();
+  await user.type(screen.getByRole("searchbox"), "Harry Potter 2026");
+  await user.click(screen.getByText("(2026) · Series"));
+  expect(screen.getByText("Bradavice")).toBeVisible();
+  expect(screen.getByText("Hogwarts")).toBeVisible();
+});
 it("previews only the selected language direction and keeps playback settings unchanged", async () => {
   const user = userEvent.setup();
   const first = { from: "en", to: "cs" },
