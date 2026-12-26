@@ -434,7 +434,7 @@ export const PlaybackMediaInfoSchema = z
     subtitleTranslation: z
       .object({
         trackId: z.string().min(1).max(260),
-        storage: z.enum(["background", "confirm", "saved"]).optional(),
+        storage: z.enum(["background", "saved"]).optional(),
         completedStarts: z
           .array(z.number().int().nonnegative().multipleOf(30000))
           .max(2880)

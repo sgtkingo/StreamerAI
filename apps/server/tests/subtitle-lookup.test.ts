@@ -531,7 +531,7 @@ describe("subtitle translation harness", () => {
         const offered = (await app.inject(base + "/manifest")).json()
           .subtitleTranslation;
         expect(offered.manualOnly).toBe(auto ? undefined : true);
-        expect(offered.storage).toBe("confirm");
+        expect(offered.storage).toBe("background");
         expect(offered).toMatchObject({
           agent: provider,
           to: "cs",
@@ -568,28 +568,6 @@ describe("subtitle translation harness", () => {
         expect((await app.inject(selected)).statusCode).not.toBe(200);
         expect(generate).toHaveBeenCalledOnce();
         expect(inference).not.toHaveBeenCalled();
-        for (const confirmPaidTranslation of [false, true]) {
-          const updated = await app.inject({
-            method: "PUT",
-            url,
-            payload: {
-              ...config,
-              engine: "agent",
-              agentAuto: auto,
-              confirmPaidTranslation,
-            },
-          });
-          expect(updated.statusCode).toBe(200);
-          expect((await app.inject(url)).json().confirmPaidTranslation).toBe(
-            confirmPaidTranslation,
-          );
-          const next = (await app.inject(grant() + "/manifest")).json()
-            .subtitleTranslation;
-          expect(next.storage).toBe(
-            confirmPaidTranslation ? "confirm" : "background",
-          );
-          expect(next.manualOnly).toBe(auto ? undefined : true);
-        }
       } finally {
         generate.mockRestore();
       }
@@ -964,6 +942,26 @@ describe("subtitle translation harness", () => {
       );
     },
   );
+  it("keeps translation settings from builds with the former confirmation switch", async () => {
+    const { app, database } = await setup(false);
+    database.settings.set(
+      "agent.subtitle-translation." +
+        database.profiles.getRequired("default").accountId,
+      {
+        ...config,
+        engine: "agent",
+        agentAuto: true,
+        confirmPaidTranslation: true,
+      },
+    );
+    const settings = (await app.inject(url)).json();
+    expect(settings).toMatchObject({
+      ...config,
+      engine: "agent",
+      agentAuto: true,
+    });
+    expect(settings).not.toHaveProperty("confirmPaidTranslation");
+  });
   it("resumes a partial translation, publishes one SRT and replays after restart without the source track or AI", async () => {
     const dir = await mkdtemp(join(tmpdir(), "streamer-translation-"));
     close.push(() => rm(dir, { recursive: true, force: true }));
@@ -1069,7 +1067,6 @@ describe("subtitle translation harness", () => {
     expect((await save(config)).json()).toEqual(config);
     expect((await app.inject(url)).json()).toEqual({
       ...config,
-      confirmPaidTranslation: true,
       movieGlossary: true,
     });
     set({ autoFindSubtitles: true }, "off");

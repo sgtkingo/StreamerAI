@@ -1408,15 +1408,19 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     return saved ? SubtitleDictionarySchema.safeParse(saved).data : undefined;
   };
   const readTranslation = (id: string) => {
+    // Older builds stored a confirmation switch. Keep all other preferences.
+    const stored = database.settings.get(translationKey(id));
     const saved = SubtitleTranslationSettingsSchema.safeParse(
-      database.settings.get(translationKey(id)),
+      stored && typeof stored === "object" && "confirmPaidTranslation" in stored
+        ? Object.fromEntries(
+            Object.entries(stored).filter(
+              ([key]) => key !== "confirmPaidTranslation",
+            ),
+          )
+        : stored,
     );
     return saved.success
-      ? {
-          ...saved.data,
-          confirmPaidTranslation: saved.data.confirmPaidTranslation ?? true,
-          movieGlossary: saved.data.movieGlossary ?? true,
-        }
+      ? { ...saved.data, movieGlossary: saved.data.movieGlossary ?? true }
       : DEFAULT_SUBTITLE_TRANSLATION;
   };
   const translator = new SubtitleTranslationHarness(

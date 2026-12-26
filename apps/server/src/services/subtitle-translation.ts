@@ -158,9 +158,6 @@ export class SubtitleTranslationHarness {
       return {
         ...settings,
         selection: JSON.stringify(selection),
-        confirm:
-          settings.confirmPaidTranslation !== false &&
-          selection.provider !== "builtin",
         provider: selection.provider,
         model: selection.model ?? selection.provider,
       };
@@ -176,7 +173,6 @@ export class SubtitleTranslationHarness {
         ...parseManualAgentConfig(settings),
         selection: undefined,
         provider: undefined,
-        confirm: false,
       };
     } catch {
       return;
@@ -202,8 +198,7 @@ export class SubtitleTranslationHarness {
       if (!desired || (config.provider ? !config.agentAuto : config.manualOnly))
         plan.manualOnly = true;
       if (config.provider) plan.agent = config.provider;
-      if (config.confirm) plan.storage = "confirm";
-      else if (persist) plan.storage = "background";
+      if (persist) plan.storage = "background";
       this.plans.set(plan.to + ":" + plan.trackId, {
         plan,
         selection: config.selection,

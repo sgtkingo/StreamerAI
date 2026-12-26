@@ -207,7 +207,6 @@ export function VideoPlayer({
     starts: Set<number>;
     status?: string | null;
   }>();
-  const [approvedTranslation, setApprovedTranslation] = useState<string>();
   const [audioOutputError, setAudioOutputError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [retryingPlayback, setRetryingPlayback] = useState(false);
@@ -714,19 +713,6 @@ export function VideoPlayer({
     const keydown = (event: KeyboardEvent) => {
       if (closingRef.current) return;
       revealControls();
-      if (showConsent) {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          answerConsent(false);
-        } else if (event.key === "Tab") {
-          const buttons = consentRef.current?.querySelectorAll("button");
-          if (buttons?.length === 2) {
-            event.preventDefault();
-            buttons[document.activeElement === buttons[0] ? 1 : 0]?.focus();
-          }
-        }
-        return;
-      }
       if (event.code === "Space") {
         event.preventDefault();
         event.stopPropagation();
@@ -828,39 +814,8 @@ export function VideoPlayer({
     translating && hasTranslation
       ? grant.url + "/subtitles/translated/" + translating.to
       : null;
-  const needsConsent =
-    translating?.storage === "confirm" &&
-    !hasTranslation &&
-    approvedTranslation !== translationKey;
-  const showConsent = needsConsent && !resumePrompt && !closing;
-  const consentRef = useRef<HTMLElement>(null);
-  const resumeAfterConsent = useRef(false);
-  useEffect(() => {
-    if (!showConsent) return;
-    consentRef.current?.querySelector("button")?.focus();
-    const video = videoRef.current;
-    if (video && !video.paused) {
-      resumeAfterConsent.current = true;
-      video.pause();
-    }
-  }, [showConsent]);
-
-  const answerConsent = (allowed: boolean) => {
-    if (allowed) setApprovedTranslation(translationKey);
-    else selectSubtitle("off");
-    if (resumeAfterConsent.current) {
-      resumeAfterConsent.current = false;
-      resumeAfterLoadRef.current = false;
-      void videoRef.current
-        ?.play()
-        .then(() => setNeedsClick(false))
-        .catch(() => setNeedsClick(true));
-    }
-  };
   const remoteSubtitleUrl =
-    savedTranslationUrl || needsConsent || (translating && closing)
-      ? null
-      : windowUrl;
+    savedTranslationUrl || (translating && closing) ? null : windowUrl;
   const completeTranslation =
     !!translating &&
     !closing &&
@@ -868,9 +823,7 @@ export function VideoPlayer({
     duration <= 86400 &&
     !hasTranslation &&
     translationProgress?.status !== "unsaved" &&
-    (translating.storage === "background" ||
-      (translating.storage === "confirm" &&
-        approvedTranslation === translationKey));
+    translating.storage === "background";
   const subtitleLookupPosition =
     duration > 0 ? Math.min(position, Math.max(0, duration - 0.001)) : position;
   const currentSubtitleWindowStartMs = canonicalSubtitleWindowStart(
@@ -1479,10 +1432,6 @@ export function VideoPlayer({
               }
               setRetryingPlayback(false);
               if (!resumeAfterLoadRef.current || resumePrompt) return;
-              if (needsConsent) {
-                resumeAfterConsent.current = true;
-                return;
-              }
               resumeAfterLoadRef.current = false;
               void videoRef.current
                 ?.play()
@@ -1490,11 +1439,6 @@ export function VideoPlayer({
                 .catch(() => setNeedsClick(true));
             }}
             onPlay={() => {
-              if (needsConsent) {
-                resumeAfterConsent.current = true;
-                videoRef.current?.pause();
-                return;
-              }
               startedRef.current = true;
               setHasEnded(false);
               setPlaying(true);
@@ -1686,51 +1630,6 @@ export function VideoPlayer({
               <Icon name="updates" />
               {t("Retry playback")}
             </button>
-          </div>
-        )}
-        {showConsent && (
-          <div className="video-player__resume-backdrop">
-            <section
-              ref={consentRef}
-              className="video-player__resume-dialog"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="translation-title"
-              aria-describedby="translation-cost"
-            >
-              <p className="video-player__eyebrow">{translating.agent}</p>
-              <h3 id="translation-title">
-                {t("AI translation")} · {translating.from.toUpperCase()} →{" "}
-                {translating.to.toUpperCase()}
-              </h3>
-              <p id="translation-cost">
-                {duration
-                  ? t(
-                      "This sends all subtitle text to the agent. Charges may apply.",
-                    )
-                  : t(
-                      "The agent receives subtitle text as you watch. Charges may apply.",
-                    )}
-              </p>
-              <div className="video-player__resume-actions">
-                <button
-                  type="button"
-                  className="button button--secondary"
-                  onClick={() => answerConsent(false)}
-                >
-                  {t("Cancel")}
-                </button>
-                <button
-                  type="button"
-                  className="button button--primary"
-                  onClick={() => answerConsent(true)}
-                >
-                  {duration
-                    ? t("Translate and save the whole video")
-                    : t("Translate while watching")}
-                </button>
-              </div>
-            </section>
           </div>
         )}
         {resumePrompt && info && (

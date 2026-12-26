@@ -66,7 +66,11 @@ it("defaults to the global agent for manual translation", async () => {
   expect(screen.getByRole("radio", { name: "Manual" })).toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Auto" }));
   expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
-  expect(screen.getByText(/may incur charges/)).toBeVisible();
+  expect(
+    screen.getByText(
+      /may charge for translating the entire subtitle track even if you only watch a few seconds/,
+    ),
+  ).toBeVisible();
   await user.click(
     screen.getByRole("button", { name: "Save subtitle settings" }),
   );
@@ -78,46 +82,6 @@ it("defaults to the global agent for manual translation", async () => {
         agentAuto: true,
       }),
     ),
-  );
-});
-
-it("defaults paid translation confirmation on and saves it independently of Auto", async () => {
-  const user = userEvent.setup();
-  const save = vi.fn(async (value) => value);
-  const api = {
-    getSubtitleTranslation: async () => ({
-      ...DEFAULT_SUBTITLE_TRANSLATION,
-      enabled: true,
-      agentAuto: true,
-      confirmPaidTranslation: undefined,
-    }),
-    saveSubtitleTranslation: save,
-  } as unknown as StreamerApi;
-  render(<SubtitleTranslationPanel api={api} />);
-  const name = "Ask before paid translations";
-  const toggle = await screen.findByRole("checkbox", { name });
-  expect(toggle).toBeChecked();
-  const submit = screen.getByRole("button", { name: "Save subtitle settings" });
-  expect(submit).toBeDisabled();
-  await user.click(toggle);
-  await user.click(submit);
-  expect(save).toHaveBeenCalledWith(
-    expect.objectContaining({ confirmPaidTranslation: false, agentAuto: true }),
-  );
-  expect(toggle).not.toBeChecked();
-  await user.click(toggle);
-  await user.click(screen.getByRole("button", { name: "Discard" }));
-  expect(toggle).not.toBeChecked();
-  await user.click(
-    screen.getByRole("radio", { name: "Dedicated local Ollama" }),
-  );
-  expect(screen.queryByRole("checkbox", { name })).not.toBeInTheDocument();
-  await user.click(submit);
-  expect(save).toHaveBeenLastCalledWith(
-    expect.objectContaining({
-      confirmPaidTranslation: false,
-      engine: "ollama",
-    }),
   );
 });
 
@@ -387,7 +351,6 @@ it("saves the independent subtitle harness with an installed model and batch siz
       engine: "ollama",
       model: "qwen3.5:4b",
       manualOnly: true,
-      confirmPaidTranslation: true,
       batchSize: 4,
       movieGlossary: true,
       titleContext: undefined,
@@ -468,7 +431,6 @@ it("discards changes and never saves hidden local edits when switching engines",
   expect(api.saveSubtitleTranslation).toHaveBeenCalledWith({
     ...saved,
     engine: "agent",
-    confirmPaidTranslation: true,
   });
   expect(submit).toBeDisabled();
 });

@@ -530,7 +530,7 @@ describe("VideoPlayer output and episode flow", () => {
     );
     await waitFor(() => expect(order).toEqual([60000, 120000, 0, 30000]));
   });
-  it.each(["background", "confirm", "saved"] as const)(
+  it.each(["background", "saved"] as const)(
     "loads a complete SRT with %s storage",
     async (storage) => {
       const starts: number[] = [];
@@ -577,7 +577,7 @@ describe("VideoPlayer output and episode flow", () => {
                 from: "en",
                 to: "cs",
                 storage,
-                agent: storage === "confirm" ? "codex" : undefined,
+                agent: storage === "background" ? "codex" : undefined,
               },
             }),
           })}
@@ -589,25 +589,9 @@ describe("VideoPlayer output and episode flow", () => {
           onClose={vi.fn()}
         />,
       );
-      if (storage === "confirm") {
-        const approve = await screen.findByRole("button", {
-          name: /Translate and save the whole video/,
-        });
-        expect(fetchWindow).not.toHaveBeenCalled();
-        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-        expect(fetchWindow).not.toHaveBeenCalled();
-        expect(approve).not.toBeInTheDocument();
-        fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
-        fireEvent.click(
-          screen.getByRole("button", { name: /AI translation.*codex/ }),
-        );
-        expect(fetchWindow).not.toHaveBeenCalled();
-        fireEvent.click(
-          await screen.findByRole("button", {
-            name: /Translate and save the whole video/,
-          }),
-        );
-      }
+      expect(
+        screen.queryByRole("dialog", { name: /AI translation/ }),
+      ).not.toBeInTheDocument();
       expect(await screen.findByText("Hotovo")).toBeVisible();
       expect(starts).toEqual(storage === "saved" ? [] : [0, 30000, 60000]);
       expect(

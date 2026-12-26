@@ -171,12 +171,10 @@ přehrávač překlad nenabídne.
 Přehrávač začíná 30sekundovým úsekem u aktuální scény. U samostatné místní
 Ollamy a vestavěného modelu se známou délkou videa pak postupně překládá až
 do konce a doplní i vynechaný začátek. Při posunu dostane přednost nová scéna.
-U ostatních agentů přehrávač ve výchozím nastavení vyžádá potvrzení před
-odesláním první repliky i v režimu Auto. Správce může v **AI subtitle translation**
-u volby **Same as global agent** vypnout **Ask before paid translations**.
-Agent pak může přeložit titulky k celému videu bez dotazu a poskytovatel
-může účtovat každou dávku. Při neznámé délce videa zůstává dostupný jen
-průběžný překlad.
+Poskytovatel může účtovat překlad celé stopy, i když divák přehraje jen pár sekund.
+Na možné náklady upozorňuje nastavení AI překladu i nabídka titulků v přehrávači.
+Při neznámé délce videa
+zůstává dostupný jen průběžný překlad.
 
 Server ukládá průběh do `generated-subtitles/translations` v datovém adresáři.
 Po přepnutí stopy nebo ukončení přehrávání se práce zastaví. Při dalším spuštění
