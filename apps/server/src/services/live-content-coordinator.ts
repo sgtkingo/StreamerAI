@@ -65,6 +65,7 @@ import {
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
 import {
   discoveryHistory,
+  discoveryWording,
   resolveFollowUp,
   followUpMessages,
   selectedCatalogCandidate,
@@ -874,7 +875,8 @@ function fastTitleSearch(message: string): {
   year: number | null;
 } {
   const yearSuffix = /^(.+?)\s*\(((?:18|19|20)\d{2})\)\s*$/.exec(message);
-  const title = yearSuffix?.[1]?.trim() || message;
+  const raw = yearSuffix?.[1]?.trim() || message;
+  const title = /^["„“«](.+)["“”»]$/u.exec(raw)?.[1] ?? raw;
   const year = yearSuffix ? Number(yearSuffix[2]) : null;
   const normalized = normalize(title);
   const seriesWord = "(?:series|serial|serie|serien|tv show)";
@@ -891,6 +893,17 @@ function fastTitleSearch(message: string): {
   return query
     ? { query, kind: "series", year }
     : { query: title, kind: null, year };
+}
+
+function matchesSearchName(
+  name: string | null,
+  query: string,
+  allowSubtitle = false,
+) {
+  if (!name) return false;
+  const title = normalize(name);
+  const target = normalize(query);
+  return title === target || (allowSubtitle && title.startsWith(target + " "));
 }
 
 function plainTitleQuery(message: string): boolean {
@@ -1286,11 +1299,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?.signal?.throwIfAborted();
     const harness = this.#harnessForProfile(request.profileId);
     const enabled = harness.enabled !== false;
-    const directEpisode = enabled && directEpisodeRequest(request.message);
+    const wording = enabled ? discoveryWording(request, conversation) : null;
+    const query = wording?.query ?? request.message;
+    const directEpisode = enabled && directEpisodeRequest(query);
     if (directEpisode)
       return this.discoverFast(request, completedAt, conversation);
     const followUp = enabled ? resolveFollowUp(request, conversation) : null;
-    const titleSearch = fastTitleSearch(request.message);
+    const titleSearch = fastTitleSearch(query);
+    const proposalOnly = !!(followUp || wording?.refinement);
+    const regex =
+      !enabled || proposalOnly ? null : parseThematicDiscoveryIntent(query);
     const missing = await this.missingRequiredIntegrations(
       true,
       request.profileId,
@@ -1314,12 +1332,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     if (
-      enabled &&
+      wording &&
       !followUp &&
-      (titleSearch.kind === "series" ||
+      (!wording.refinement || wording.refinedTitle) &&
+      !regex &&
+      (wording.refinedTitle ||
+        wording.directAlias ||
+        titleSearch.kind === "series" ||
         titleSearch.year !== null ||
-        plainTitleQuery(request.message)) &&
-      !parseThematicDiscoveryIntent(request.message)
+        plainTitleQuery(query))
     ) {
       try {
         const direct = await this.discoverFast(
@@ -1333,10 +1354,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               (titleSearch.kind === null || item.title.kind === "series") &&
               (titleSearch.year === null ||
                 item.title.year === titleSearch.year) &&
-              [item.title.title, item.title.originalTitle].some(
-                (name) =>
-                  name !== null &&
-                  normalize(name) === normalize(titleSearch.query),
+              [item.title.title, item.title.originalTitle].some((name) =>
+                matchesSearchName(name, titleSearch.query, wording.directAlias),
               ),
           )
         ) {
@@ -1352,13 +1371,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
 
     const locale = context.locale;
-    const regex =
-      !enabled || followUp
-        ? null
-        : parseThematicDiscoveryIntent(request.message);
     const web =
       enabled &&
-      !followUp &&
+      !proposalOnly &&
+      query === request.message &&
       harness.wikipedia &&
       request.useWikipedia !== false &&
       titleSearch.year === null &&
@@ -1367,15 +1383,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         0) <= 1
         ? this.#wikipedia
         : undefined;
-    let filters: DiscoveryFilters | undefined;
+    let filters: DiscoveryFilters | undefined = wording?.filters;
     let thematicIntent = web ? null : regex;
     if (
-      !followUp &&
+      !proposalOnly &&
       !web &&
       enabled &&
       harness.parseFilters &&
       titleSearch.year === null &&
-      needsFilterModel(request.message, regex) &&
+      needsFilterModel(query, regex) &&
       [...this.#metadataProviders.values()].some(
         (provider) => provider.discover,
       )
@@ -1386,12 +1402,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           filters = await parseDiscoveryFilters(
             this.#agent,
             this.#inferenceForProfile(request.profileId).model,
-            request.message,
+            query,
             step,
           );
           thematicIntent = filters.similarTo
             ? null
-            : (asThematicIntent(filters, request.message) ?? regex);
+            : (asThematicIntent(filters, query) ?? regex);
         } catch {
           context.signal?.throwIfAborted();
           this.trace("DISCOVERY_FILTER_FALLBACK", context);
@@ -1461,7 +1477,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         web,
         enabled && harness.retrySuggestions,
         followUp,
-        enabled,
+        wording,
       );
       const response =
         initial && thematicIntent
@@ -1504,9 +1520,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     web: SearchProvider | undefined,
     retrySuggestions: boolean,
     followUp: DiscoveryFollowUp | null,
-    enabled: boolean,
+    wording: ReturnType<typeof discoveryWording> | null,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
+    const enabled = !!wording;
+    const latest = wording?.refinement ?? wording?.query ?? request.message;
     const history = (
       followUp ? [] : discoveryHistory(request, conversation)
     ).flatMap((message) => {
@@ -1517,7 +1535,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             .slice(0, 6)
         : [];
       if (data?.stage === "quick") {
-        return previousTitles.length > 0
+        return !wording?.refinement && previousTitles.length > 0
           ? [
               {
                 role: "system" as const,
@@ -1554,9 +1572,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       enabled &&
       !followUp &&
       policy.identify &&
+      !wording.refinement &&
       isDescription(request.message) &&
       !alreadyChecked.length;
-    const instruction = identify ? policy.identify! : policy.instruction;
+    const instruction = wording?.refinement
+      ? policy.instruction +
+        " The latest constraint describes the work, never its title. Refine the previous search using all plot clues and corrections. Keep the requested format unless corrected."
+      : identify
+        ? policy.identify!
+        : policy.instruction;
     const displayInstruction = policy.displayInstruction;
     const catalogNote = rejectedThematicTitles.length
       ? `These catalog titles did not fit this request. Propose different titles: ${rejectedThematicTitles.map((title) => JSON.stringify(title)).join(", ")}.`
@@ -1571,6 +1595,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const rejectedNames = new Set(
       [...rejectedThematicTitles, ...checkedNames].map(normalize),
     );
+    if (wording?.blockedTitle)
+      rejectedNames.add(normalize(wording.blockedTitle));
     const excludedIds = new Set([
       ...rejectedThematicIds,
       ...alreadyChecked.map((item) => item.title.id),
@@ -1608,7 +1634,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const current = history.findLastIndex((m) => m.role === "user");
     if (current >= 0 && history[current]?.content === request.message)
       history.splice(current, 1);
-    remaining = Math.max(0, remaining - request.message.length);
+    remaining = Math.max(0, remaining - latest.length);
     const older = history.slice(0, Math.max(0, history.length - 6));
     const olderUserRequests = older
       .filter((message) => message.role === "user")
@@ -1659,7 +1685,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             ...(note ? [{ role: "system" as const, content: note }] : []),
             ...compactHistory,
             ...filterMessages,
-            { role: "user" as const, content: request.message },
+            { role: "user" as const, content: latest },
           ];
     const selected = followUp && selectedCatalogCandidate(followUp, locale);
     let plan: AgentPlan;
@@ -1685,7 +1711,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 ...compactHistory,
                 { role: "system", content: expansionNote },
                 ...filterMessages,
-                { role: "user", content: request.message },
+                { role: "user", content: latest },
               ]
             : agentMessages,
           outputSchemaName: alreadyChecked.length
@@ -2381,7 +2407,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?: DiscoveryConversationContext,
   ): Promise<DiscoveryResponse> {
     conversation?.signal?.throwIfAborted();
-    const directEpisode = directEpisodeRequest(request.message);
+    const wording =
+      this.#harnessForProfile(request.profileId).enabled !== false
+        ? discoveryWording(request, conversation)
+        : null;
+    const query = wording?.query ?? request.message;
+    const directEpisode = directEpisodeRequest(query);
     const missing = await this.missingRequiredIntegrations(
       false,
       request.profileId,
@@ -2407,25 +2438,32 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       conversation?.signal,
     );
     const locale = context.locale;
-    const thematicIntent = parseThematicDiscoveryIntent(request.message);
+    const thematicIntent = parseThematicDiscoveryIntent(query);
     if (
-      !directEpisode &&
-      thematicIntent &&
-      (
-        await this.activeProviders(
-          this.#metadataProviders,
-          context.profileId ?? "default",
-        )
-      ).some(([, provider]) => typeof provider.discover === "function")
+      (wording?.refinement && !wording.refinedTitle) ||
+      (!wording?.refinedTitle &&
+        !directEpisode &&
+        thematicIntent &&
+        (
+          await this.activeProviders(
+            this.#metadataProviders,
+            context.profileId ?? "default",
+          )
+        ).some(([, provider]) => typeof provider.discover === "function"))
     ) {
-      // The full pass will search by genre. A title-text search and unrelated
-      // trending fallback do not provide a meaningful provisional result.
+      // A title search could turn the viewer's correction into an exact
+      // match before the model has a chance to interpret the conversation.
       return DiscoveryResponseSchema.parse({
         sessionId: request.sessionId,
         mode: "live",
         stage: "completed",
-        reply:
-          locale === "cs"
+        reply: wording?.refinement
+          ? locale === "cs"
+            ? "Upřesňuji hledání."
+            : locale === "de"
+              ? "Ich grenze die Suche ein."
+              : "Refining the search."
+          : locale === "cs"
             ? "Hledám odpovídající tituly podle žánru."
             : locale === "de"
               ? "Ich suche passende Titel nach Genre."
@@ -2440,7 +2478,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
     const titleSearch = directEpisode
       ? { query: directEpisode.titleQuery, kind: "series" as const, year: null }
-      : fastTitleSearch(request.message);
+      : fastTitleSearch(query);
     let matches: MetadataCandidate[] = [];
     try {
       matches = await this.searchMetadata(
@@ -2460,13 +2498,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
     context.signal?.throwIfAborted();
     let usedFallback = false;
-    if (titleSearch.year !== null) {
+    if (
+      titleSearch.year !== null ||
+      wording?.directAlias ||
+      wording?.refinedTitle
+    ) {
       matches = matches.filter(
         (candidate) =>
-          candidate.year === titleSearch.year &&
-          [candidate.title, candidate.originalTitle].some(
-            (name) =>
-              name !== null && normalize(name) === normalize(titleSearch.query),
+          (titleSearch.year === null || candidate.year === titleSearch.year) &&
+          [candidate.title, candidate.originalTitle].some((name) =>
+            matchesSearchName(name, titleSearch.query, wording?.directAlias),
           ),
       );
     } else if (matches.length === 0) {
@@ -2491,7 +2532,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         score: fastSimilarity(
           titleSearch.year !== null || directEpisode
             ? titleSearch.query
-            : request.message,
+            : query,
           candidate,
           position,
         ),
@@ -2540,6 +2581,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 false,
                 directEpisode?.episode,
                 alternatives.map((item) => item.candidate.ref),
+                undefined,
+                wording?.filters,
               );
               if (
                 validated.ranked.title.availability === "available" ||

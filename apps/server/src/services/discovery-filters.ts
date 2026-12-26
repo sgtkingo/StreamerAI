@@ -160,6 +160,8 @@ const aliases: Record<string, string[]> = {
   dobrodruzny: ["Adventure"],
   abenteuer: ["Adventure"],
   animovany: ["Animation"],
+  anime: ["Animation"],
+  animace: ["Animation"],
   zeichentrick: ["Animation"],
   krimi: ["Crime"],
   dokumentarni: ["Documentary"],

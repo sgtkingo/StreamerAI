@@ -253,6 +253,295 @@ function numberedSeriesStructure() {
 }
 
 describe("LiveContentCoordinator", () => {
+  const search = {
+    profileId: "default",
+    sessionId: "feedback",
+    idempotencyKey: "feedback-request",
+    message: "anime",
+  };
+  const clue = "Hledám film o dívce, jejíž rodiče se promění v prasata.";
+  function feedback(message: string) {
+    return {
+      sessionId: search.sessionId,
+      messages: [
+        { role: "user" as const, content: { message: clue }, createdAt: NOW },
+        {
+          role: "assistant" as const,
+          content: {
+            reply: "Je to to, co jsi hledal?",
+            titles: ["Babe", "Penelope"],
+            titleIds: ["babe", "penelope"],
+          },
+          createdAt: NOW,
+        },
+        { role: "user" as const, content: { message }, createdAt: NOW },
+      ],
+    };
+  }
+
+  it.each(["anime", "spíš anime", "sci-fi", "thriller", "komedie", "seriál"])(
+    "keeps the previous plot and visible suggestions when the viewer replies %s",
+    async (message) => {
+      const deps = coordinatorDependencies();
+      const discover = vi.fn().mockResolvedValue([]);
+      deps.metadata.discover = discover;
+      const coordinator = await seriesCoordinator(deps);
+      const request = { ...search, message, visibleTitleIds: ["penelope"] };
+      const conversation = feedback(message);
+      const quick = await coordinator.discoverFast(request, NOW, conversation);
+      expect(quick.bestMatch).toBeNull();
+      expect(deps.metadata.search).not.toHaveBeenCalled();
+      await coordinator.discover(request, NOW, conversation);
+      expect(discover).not.toHaveBeenCalled();
+      const input = deps.generateStructured.mock.calls[0]![0];
+      expect(input.outputSchemaName).toBe("streamer_ai_discovery_candidates");
+      expect(input.messages).toContainEqual({
+        role: "assistant",
+        content: expect.stringContaining("1. Penelope"),
+      });
+      expect(JSON.stringify(input.messages)).not.toContain("Babe");
+      expect(input.messages.at(-1).content).toContain(clue);
+      expect(input.messages.at(-1).content).toContain(message);
+    },
+  );
+
+  it("looks for the animated version of a confirmed title without carrying over the live-action year", async () => {
+    const deps = coordinatorDependencies();
+    const name = "Ghost in the Shell";
+    const movie = {
+      ...metadataPayload("1", name),
+      year: 1995,
+      genres: ["Animation"],
+    };
+    const remake = { ...metadataPayload("2", name), year: 2017 };
+    vi.mocked(deps.metadata.search).mockResolvedValue(
+      [remake, movie].map(({ ref, kind, title, originalTitle, year }) => ({
+        ref,
+        kind,
+        title,
+        originalTitle,
+        year,
+        confidence: 1,
+        provenance,
+      })),
+    );
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
+      ref.externalId === "1" ? movie : remake,
+    );
+    const conversation = feedback("anime");
+    conversation.messages[0]!.content = { message: name + " (2017)" };
+    conversation.messages[1]!.content = {
+      reply: "Je to to, co jsi hledal?",
+      titles: [name],
+      titleIds: ["remake"],
+    };
+    const coordinator = await seriesCoordinator(deps);
+    for (const result of [
+      await coordinator.discoverFast(search, NOW, conversation),
+      await coordinator.discover(search, NOW, conversation),
+    ]) {
+      expect(result.unavailable.map((item) => item.title.year)).toEqual([1995]);
+    }
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+    for (const [input] of vi.mocked(deps.metadata.search).mock.calls)
+      expect(input).toMatchObject({ query: name, year: null });
+  });
+
+  it("keeps a catalog-confirmed animation over a higher-ranked live-action suggestion", async () => {
+    const deps = coordinatorDependencies();
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) => {
+      const animated = ref.externalId === "1";
+      return {
+        ...metadataPayload(
+          ref.externalId,
+          animated ? "Animated match" : "Live action",
+        ),
+        genres: [animated ? "Animovaný" : "Drama"],
+      };
+    });
+    const coordinator = await seriesCoordinator(deps);
+    const response = await coordinator.discover(search, NOW, feedback("anime"));
+    expect(JSON.stringify(response)).toContain("Animated match");
+    expect(JSON.stringify(response)).not.toContain("Live action");
+    expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a literal Anime proposal without looking it up or losing the plot", async () => {
+    const deps = coordinatorDependencies();
+    deps.generateStructured.mockResolvedValueOnce({
+      output: {
+        people: [],
+        candidates: [
+          {
+            title: "Anime",
+            kind: "movie",
+            year: null,
+            reason: "Title",
+            matchPercent: 99,
+          },
+        ],
+      },
+    });
+    const coordinator = await seriesCoordinator(deps);
+    await coordinator.discover(search, NOW, feedback("anime"));
+    expect(deps.generateStructured).toHaveBeenCalledTimes(2);
+    for (const [input] of deps.generateStructured.mock.calls) {
+      expect(input.messages.at(-1).content).toContain(clue);
+      expect(JSON.stringify(input.messages)).toContain("Japanese animation");
+    }
+    expect(
+      vi.mocked(deps.metadata.search).mock.calls.map(([q]) => q.query),
+    ).not.toContain("Anime");
+  });
+
+  it.each([
+    [
+      "LOTR",
+      "The Lord of the Rings",
+      "The Lord of the Rings: The Fellowship of the Ring",
+    ],
+    [
+      "L.O.T.R.",
+      "The Lord of the Rings",
+      "The Lord of the Rings: The Two Towers",
+    ],
+    [
+      "lotr",
+      "The Lord of the Rings",
+      "The Lord of the Rings: The Return of the King",
+    ],
+    ["BTTF", "Back to the Future", "Back to the Future"],
+  ])(
+    "resolves %s in the catalog before accepting a literal collision",
+    async (message, query, title) => {
+      const deps = coordinatorDependencies();
+      const movie = metadataPayload("1", title);
+      const literal = metadataPayload("2", "Lotr");
+      vi.mocked(deps.metadata.search).mockResolvedValue(
+        [literal, movie].map(({ ref, kind, title, originalTitle, year }) => ({
+          ref,
+          kind,
+          title,
+          originalTitle,
+          year,
+          confidence: 1,
+          provenance,
+        })),
+      );
+      vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
+        ref.externalId === "1" ? movie : literal,
+      );
+      const coordinator = await seriesCoordinator(deps);
+      const request = { ...search, message };
+      const quick = await coordinator.discoverFast(request, NOW);
+      const deep = await coordinator.discover(request, NOW);
+      for (const result of [quick, deep]) {
+        expect(
+          result.bestMatch?.title.title ?? result.unavailable[0]?.title.title,
+        ).toBe(title);
+        expect(JSON.stringify(result)).not.toContain('"Lotr"');
+      }
+      expect(deps.generateStructured).not.toHaveBeenCalled();
+      for (const [input] of vi.mocked(deps.metadata.search).mock.calls)
+        expect(input.query).toBe(query);
+    },
+  );
+
+  it.each(["LOTR", "anime"])(
+    "leaves %s untouched when the harness is disabled",
+    async (message) => {
+      const deps = coordinatorDependencies();
+      const options = {
+        ...deps,
+        harnessForProfile: () => ({
+          ...DEFAULT_HARNESS_SETTINGS,
+          enabled: false,
+        }),
+      };
+      const coordinator = await seriesCoordinator(options);
+      const request = { ...search, message };
+      await coordinator.discoverFast(request, NOW, feedback(message));
+      expect(vi.mocked(deps.metadata.search).mock.calls[0]![0].query).toBe(
+        message,
+      );
+      await coordinator.discover(request, NOW, feedback(message));
+      expect(deps.generateStructured.mock.calls[0]![0].messages.at(-1)).toEqual(
+        { role: "user", content: message },
+      );
+    },
+  );
+
+  it("keeps the expanded title in a comparison and never substitutes the abbreviation", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    await coordinator.discover({ ...search, message: "něco jako LOTR" }, NOW);
+    expect(
+      deps.generateStructured.mock.calls[0]![0].messages.at(-1).content,
+    ).toBe("něco jako The Lord of the Rings");
+  });
+
+  it("expands LOTR before both the quick catalog lookup and the model call", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    const request = { ...search, message: "LOTR" };
+    await coordinator.discoverFast(request, NOW);
+    expect(deps.metadata.search).toHaveBeenCalledWith(
+      expect.objectContaining({ query: "The Lord of the Rings" }),
+      expect.anything(),
+    );
+    await coordinator.discover(request, NOW);
+    expect(
+      deps.generateStructured.mock.calls[0]![0].messages.at(-1).content,
+    ).toContain("The Lord of the Rings");
+    expect(
+      vi.mocked(deps.metadata.search).mock.calls.map(([q]) => q.query),
+    ).not.toContain("LOTR");
+  });
+
+  it("preserves the original plot across successive corrections without reviving an earlier topic", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    const conversation = feedback("film");
+    conversation.messages.unshift({
+      role: "user",
+      content: { message: "Old topic" },
+      createdAt: NOW,
+    });
+    conversation.messages.push(...feedback("anime").messages.slice(1));
+    await coordinator.discover(search, NOW, conversation);
+    const latest =
+      deps.generateStructured.mock.calls[0]![0].messages.at(-1).content;
+    expect(latest).toContain(clue);
+    expect(latest).toContain("anime");
+    expect(latest).not.toContain("Old topic");
+  });
+
+  it.each([
+    "Lotr",
+    "IT",
+    "UP",
+    "DUNE",
+    "Arrival",
+    "„Anime“",
+    '"LOTR"',
+    "Horror Express",
+    "Anime Supremacy!",
+  ])(
+    "keeps literal titles searchable after a previous result: %s",
+    async (message) => {
+      const deps = coordinatorDependencies();
+      const coordinator = await seriesCoordinator(deps);
+      await coordinator.discover(
+        { ...search, message },
+        NOW,
+        feedback(message),
+      );
+      expect(vi.mocked(deps.metadata.search).mock.calls[0]![0].query).toBe(
+        message.replace(/["„“]/g, ""),
+      );
+    },
+  );
+
   it("tries the requested series before a spin-off, then prefers its requested audio on a fresh search", async () => {
     const dependencies = coordinatorDependencies();
     const title = new PreviewContentProvider()

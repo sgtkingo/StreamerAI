@@ -22,7 +22,7 @@ function normalize(value: string): string {
     .trim();
 }
 
-const GENRES: ReadonlyArray<readonly [string, RegExp]> = [
+const GENRES = [
   [
     "Science fiction",
     /\b(?:sci fi|sci fy|scifi|scify|science fiction|sciencefiction|vedecka fantastika|vedeckofantastick\w*|wissenschaftsfiktion)\b/,
@@ -42,7 +42,7 @@ const GENRES: ReadonlyArray<readonly [string, RegExp]> = [
   ["Adventure", /\b(?:adventure|dobrodruz\w*|abenteuer\w*)\b/],
   ["Action", /\b(?:action|akcni|aktionsfilm\w*)\b/],
   ["Documentary", /\b(?:documentar\w*|dokument\w*)\b/],
-];
+] as const;
 
 const MOVIE_WORDS =
   /\b(?:movie|movies|film|films|filmy|filmu|filme|spielfilm\w*)\b/;
@@ -55,6 +55,30 @@ const COMPLETE_WORDS =
 // contain a genre word. Quotes and "called" are strong signals across languages.
 const TITLE_SIGNALS =
   /\b(?:called|titled|named|entitled|s nazvem|jmenem|ktery se jmenuje|namens|heisst|mit dem titel)\b/;
+
+export function namesTitle(message: string) {
+  return /["“”„«»`]/u.test(message) || TITLE_SIGNALS.test(normalize(message));
+}
+
+// Require the whole reply to describe a constraint. A genre word inside
+// "Horror Express" or "The Comedy of Errors" isn't a correction.
+export function shortSearchModifier(message: string) {
+  if (message.length > 100 || namesTitle(message)) return null;
+  const text = normalize(message)
+    .replace(
+      /^(?:(?:ne|nein|spis|spise|radeji|radsi|myslim|rather|actually|eher|lieber|jen|only|nur|zanr|genre) )+/,
+      "",
+    )
+    .replace(/ (?:prosim|please|bitte)$/, "");
+  const genre = text.replace(MOVIE_WORDS, "").replace(SERIES_WORDS, "").trim();
+  if (!genre && text) return { label: text, anime: false, genre: null };
+  if (genre === "anime")
+    return { label: genre, anime: true, genre: "Animation" as const };
+  const entry = GENRES.find(
+    ([, pattern]) => pattern.exec(genre)?.[0] === genre,
+  );
+  return entry ? { label: genre, anime: false, genre: entry[0] } : null;
+}
 
 export function requestedKind(message: string) {
   const text = normalize(message);
@@ -72,7 +96,7 @@ export function parseThematicDiscoveryIntent(
   message: string,
 ): ThematicDiscoveryIntent | null {
   if (!message.trim()) return null;
-  if (/["“”„«»`]/u.test(message)) return null;
+  if (namesTitle(message)) return null;
   // Genre discovery cannot enforce a person or a comparison title. Preserve
   // those requests for the agent and its title-level catalog validation.
   if (
@@ -84,7 +108,6 @@ export function parseThematicDiscoveryIntent(
     return null;
 
   const text = normalize(message);
-  if (TITLE_SIGNALS.test(text)) return null;
 
   // Coordinated exclusions ("no horror or romance") are not positive genre
   // filters. Leave their full interpretation to the proposal harness.

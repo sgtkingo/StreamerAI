@@ -266,6 +266,18 @@ ends with a question inviting feedback. A cancellation that arrives before
 the deep request is registered is remembered briefly, so it cannot start
 afterward.
 
+With the harness enabled, short genre and format replies such as `anime`,
+`sci-fi` or `seriál` refine the preceding search in the same session. Deep
+keeps the earlier clues and checks the requested format and genre against the
+catalog. For anime it checks Animation and asks the agent to identify Japanese
+animation. If the viewer previously searched for an exact title that appeared
+in the results, both paths first check for a matching version of that title.
+They never search for the correction itself as a title.
+Both paths expand known title abbreviations such as `LOTR` and `BTTF`.
+Use quotes for a literal title, for example `"LOTR"` or `"Anime"`.
+In chat, other uppercase initials can select a unique visible title or
+original title when no literal title competes. Stored messages stay unchanged.
+
 Deep discovery can parse complex requests into genres, exclusions, date
 ranges, a person and a comparison title. It uses TMDB discovery or person
 credits when available. Comparisons use title suggestions. Unsupported TV

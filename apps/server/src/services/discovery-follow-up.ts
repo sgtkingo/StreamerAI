@@ -1,6 +1,13 @@
-import type { DiscoveryRequest } from "@streamer-ai/contracts";
+import type {
+  DiscoveryFilters,
+  DiscoveryRequest,
+} from "@streamer-ai/contracts";
 import type { DiscoveryConversationContext } from "./content-provider.js";
-import { requestedKind } from "./thematic-discovery-intent.js";
+import {
+  namesTitle,
+  requestedKind,
+  shortSearchModifier,
+} from "./thematic-discovery-intent.js";
 
 function object(value: unknown): Record<string, unknown> | undefined {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -75,6 +82,121 @@ function previousTurn(
   return { titles: visible, query, start, end, reply: primary ?? quick };
 }
 
+// An acronym must be a complete token with a known expansion. Preserve the
+// viewer's spelling for ordinary titles (including "Lotr", "It" and "Up").
+const abbreviations = new Map([
+  ["LOTR", "The Lord of the Rings"],
+  ["FOTR", "The Lord of the Rings: The Fellowship of the Ring"],
+  ["ROTK", "The Lord of the Rings: The Return of the King"],
+  ["GOT", "Game of Thrones"],
+  ["HOTD", "House of the Dragon"],
+  ["TLOU", "The Last of Us"],
+  ["BTTF", "Back to the Future"],
+  ["POTC", "Pirates of the Caribbean"],
+  ["TDK", "The Dark Knight"],
+]);
+
+function expandTitleAbbreviations(message: string) {
+  if (namesTitle(message)) return message;
+  return message.replace(
+    /(?<![\p{L}\p{N}])(?:[A-Z]{3,5}|(?:[A-Z]\.){2,4}[A-Z]\.?|lotr)(?![\p{L}\p{N}])/gu,
+    (token) => {
+      // Avoid reading the English verb in an all-caps sentence as a TV show.
+      if (
+        token === "GOT" &&
+        /\b(?:I|YOU|HE|SHE|WE|THEY|HAVE|HAS) GOT\b/i.test(message)
+      )
+        return token;
+      return (
+        abbreviations.get(token.replaceAll(".", "").toUpperCase()) ?? token
+      );
+    },
+  );
+}
+
+// Fast and Deep must agree before either can accept an exact catalog hit.
+// Keep the original turn intact for session identity and visible-card checks.
+export function discoveryWording(
+  request: DiscoveryRequest,
+  conversation?: DiscoveryConversationContext,
+) {
+  const modifier = shortSearchModifier(request.message);
+  if (modifier) {
+    const prior = conversation && previousTurn(request, conversation);
+    const clues: string[] = [];
+    if (prior?.reply && conversation) {
+      // A chain like "plot → film → anime" still needs its initial plot.
+      // Stop at the latest independent search, never resurrect an old topic.
+      for (let i = prior.start; i >= 0 && clues.length < 5; i--) {
+        const turn = conversation.messages[i]!;
+        if (turn.role !== "user") continue;
+        const text = object(turn.content)?.message ?? turn.content;
+        if (typeof text !== "string" || !text.trim()) break;
+        clues.unshift(expandTitleAbbreviations(text.trim()));
+        if (!shortSearchModifier(text)) break;
+      }
+    }
+    const previousSearch = clues.join(" · ").slice(0, 800);
+    if (previousSearch || modifier.anime) {
+      // Only carry over a specific name when the viewer searched for it
+      // and the preceding results confirmed it. A plot guess is not a title.
+      const name = clues[0]?.replace(/\s*\(\d{4}\)$/, "").trim();
+      const refinedTitle =
+        !!name &&
+        prior?.titles.some((item) =>
+          [item.title, item.originalTitle].some(
+            (title) => title?.toLowerCase() === name.toLowerCase(),
+          ),
+        );
+      const latestFirst = [request.message, ...clues.reverse()];
+      const genre = modifier.genre
+        ? modifier
+        : latestFirst
+            .slice(1)
+            .map(shortSearchModifier)
+            .find((item) => item?.genre);
+      const kind =
+        latestFirst.map(requestedKind).find((k) => k !== "any") ?? "any";
+      // Catalogs commonly expose Animation but no separate Anime genre.
+      // Let the agent distinguish the style, then validate genre and format.
+      const filters: DiscoveryFilters = {
+        kind,
+        includeGenres: genre?.genre ? [genre.genre] : [],
+        excludeGenres: [],
+        person: null,
+        similarTo: null,
+        yearFrom: null,
+        yearTo: null,
+      };
+      return {
+        filters,
+        query: refinedTitle ? name : request.message,
+        refinedTitle,
+        directAlias: false,
+        blockedTitle: modifier.label,
+        refinement: JSON.stringify({
+          ...(previousSearch && { previousSearch }),
+          constraint: request.message,
+          ...(genre?.anime && { style: "anime (Japanese animation)" }),
+        }),
+      };
+    }
+  }
+  const query = expandTitleAbbreviations(request.message);
+  return {
+    query,
+    filters: undefined,
+    refinedTitle: false,
+    directAlias:
+      query !== request.message &&
+      [...abbreviations.values()].includes(
+        query.replace(/\s*\(\d{4}\)$/, "").trim(),
+      ),
+    blockedTitle: query === request.message ? null : request.message,
+    refinement: null,
+  };
+}
+
 // For open-ended corrections the model needs the same shortlist as the viewer.
 // Avoid feeding provisional matches back as instructions in a later turn.
 export function discoveryHistory(
@@ -139,6 +261,38 @@ function selectedPosition(text: string, size: number) {
   return undefined;
 }
 
+// An unfamiliar abbreviation can select a visible title if its initials
+// are unambiguous. Never guess from initials when a literal title competes.
+function visibleInitials(
+  message: string,
+  titles: ReturnType<typeof readTitles>,
+) {
+  const token = message.trim();
+  if (
+    !/^[A-Z]{3,8}$/.test(token) ||
+    abbreviations.has(token) ||
+    shortSearchModifier(token)
+  )
+    return undefined;
+  const matches: number[] = [];
+  for (const [i, title] of titles.entries()) {
+    const names = [title.title, title.originalTitle];
+    if (names.some((name) => name?.toUpperCase() === token)) return undefined;
+    if (
+      names.some(
+        (name) =>
+          name
+            ?.match(/[\p{L}\p{N}]+/gu)
+            ?.map((word) => word[0])
+            .join("")
+            .toUpperCase() === token,
+      )
+    )
+      matches.push(i);
+  }
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 export function resolveFollowUp(
   request: DiscoveryRequest,
   conversation?: DiscoveryConversationContext,
@@ -181,7 +335,9 @@ export function resolveFollowUp(
   const previous = previousTurn(request, conversation);
   if (!previous?.titles.length) return null;
   const { titles, query } = previous;
-  const position = selectedPosition(text, titles.length);
+  const position =
+    visibleInitials(request.message, titles) ??
+    selectedPosition(text, titles.length);
   if (position === null) return null;
   const implicit = titles.length === 1 && (sequel || sameTitle);
   const item = titles[position ?? (implicit ? 0 : -1)];
