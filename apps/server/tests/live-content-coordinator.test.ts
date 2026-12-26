@@ -285,6 +285,7 @@ describe("LiveContentCoordinator", () => {
 
   it.each([
     ["top", 4],
+    ["balanced", 8],
     ["deep", 12],
   ] as const)(
     "uses the %s retrieval budget and applies the chosen format",
@@ -364,6 +365,7 @@ describe("LiveContentCoordinator", () => {
         createSession: true,
       });
       for (const [message, kind] of [
+        ["co nejhlouběji", "series"],
         ["anime", "series"],
         ["film", "movie"],
       ] as const) {
@@ -373,12 +375,14 @@ describe("LiveContentCoordinator", () => {
           message,
           idempotencyKey: "another-turn-" + message,
         });
-        expect(
-          deps.generateStructured.mock.calls[0]![0].messages,
-        ).toContainEqual({
+        const messages = deps.generateStructured.mock.calls[0]![0].messages;
+        expect(messages).toContainEqual({
           role: "user",
           content: expect.stringContaining('"kind":"' + kind + '"'),
         });
+        const { previousSearch } = JSON.parse(messages.at(-1).content);
+        expect(previousSearch).toContain("něco na večer");
+        expect(previousSearch).not.toContain("co nejhlouběji");
       }
     } finally {
       db.close();
@@ -2182,7 +2186,7 @@ describe("LiveContentCoordinator", () => {
     expect(dependencies.generateStructured).not.toHaveBeenCalled();
   });
 
-  it("keeps a truncated media search unverified instead of claiming the title is unavailable", async () => {
+  async function restrictedSources() {
     const dependencies = coordinatorDependencies();
     vi.mocked(dependencies.media.search).mockImplementation(async (request) =>
       request.year === null
@@ -2218,6 +2222,30 @@ describe("LiveContentCoordinator", () => {
       localeForProfile: () => "en",
       now: () => new Date(NOW),
     });
+    return { coordinator, dependencies };
+  }
+
+  it.each([
+    ["top", 4],
+    ["balanced", 12],
+    ["deep", 20],
+  ] as const)(
+    "inspects up to the %s limit for a title with only restricted files",
+    async (searchDepth, limit) => {
+      const { coordinator, dependencies } = await restrictedSources();
+      const result = await coordinator.discover(
+        { ...search, message: "Doporuč mi film na večer", searchDepth },
+        NOW,
+      );
+      expect(dependencies.media.inspect).toHaveBeenCalledTimes(limit);
+      expect(result.unverified.map((item) => item.title.title)).toContain(
+        "Canonical One",
+      );
+    },
+  );
+
+  it("keeps a truncated media search unverified instead of claiming the title is unavailable", async () => {
+    const { coordinator, dependencies } = await restrictedSources();
     const result = await coordinator.discoverFast(
       {
         profileId: "default",

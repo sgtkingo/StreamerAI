@@ -17,17 +17,67 @@ function words(message: string) {
     .trim();
 }
 
+// Only a standalone instruction can amend a previous query in chat.
+export function depthOnly(message: string): SearchDepth | undefined {
+  if (namesTitle(message)) return;
+  const normalized = words(message);
+  // A single word can be a literal title. Require a cue like “deep search”.
+  if (/^(?:fast|deep|quick|standard)$/.test(normalized)) return;
+  const text = normalized
+    .replace(
+      /^(?:(?:prosim|please|bitte|chci|zkus|hledej|hledat|hledani|najdi|to|search|look|suche|such|jeste|radsi|radeji) )+/,
+      "",
+    )
+    .replace(/ (?:prosim|please|bitte|hledani|search|suche)$/, "");
+  if (
+    /^(?:rychl[ey]|co nejrychleji|jen top favority|quick|quickly|fast|top picks|schnell|nejlepsi tipy)$/.test(
+      text,
+    )
+  )
+    return "top";
+  if (
+    /^(?:vyvazene|vyvazeny|normalne|balanced|standard|ausgewogen)$/.test(text)
+  )
+    return "balanced";
+  if (
+    /^(?:(?:co )?nejhloubeji|hloubeji|do hloubky|dukladne|co nejdukladneji|deep|deeper|as deep as possible|thoroughly|grundlich|so grundlich wie moglich)$/.test(
+      text,
+    )
+  )
+    return "deep";
+}
+
 export function explicitDepth(message: string): SearchDepth | undefined {
   if (namesTitle(message)) return undefined;
-  const text = words(message);
+  const standalone = depthOnly(message);
+  if (standalone) return standalone;
+  // Ignore a negated instruction without dropping a positive alternative.
+  const text = words(message)
+    .replace(
+      /\b(?:ne|nechci|nehledej|not|nicht) (?:(?:hledat|a|eine) )?(?:do hloubky|co nejhloubeji|dukladne|rychle|vyvazene|(?:quick|deep|balanced) search|grundlich|schnell)\b/g,
+      " ",
+    )
+    .trim();
   if (
-    /\b(?:do hloubky|do detailu|dukladne|podrobne hledani|deep search|search in depth|search thoroughly|grundlich suchen|grundliche suche)\b/.test(
+    /\b(?:doporuc\w*|najdi|hledej|neco|film|serial)\b.*\brychle(?: prosim)?$/.test(
+      text,
+    )
+  )
+    return "top";
+  if (
+    /\b(?:vyvazene hledani|hledej vyvazene|balanced search|ausgewogene suche)\b/.test(
+      text,
+    )
+  )
+    return "balanced";
+  if (
+    /\b(?:co nejhloubeji|co nejdukladneji|hledej hloubeji|do hloubky|do detailu|dukladne|podrobne hledani|deep search|as deep as possible|search in depth|search thoroughly|so grundlich wie moglich|grundlich suchen|grundliche suche)\b/.test(
       text,
     )
   )
     return "deep";
   if (
-    /\b(?:top (?:[1-3]|favorit\w*|tipy|picks|matches|filmy|movies|serien|treffer)|jen (?:par (?:tipu|filmu)|favorit\w*|nejlepsi\w*)|nejlepsi tipy|rychle hledani|just (?:the )?best|quick (?:picks|search)|nur (?:die )?besten)\b/.test(
+    /\b(?:top (?:[1-3]|favorit\w*|tipy|picks|matches|filmy|movies|serien|treffer)|jen (?:par (?:tipu|filmu)|favorit\w*|nejlepsi\w*)|nejlepsi tipy|co nejrychleji|rychle (?:mi )?(?:hledani|najdi|vyber|doporuc|hledej|neco|film|serial)|(?:najdi|doporuc|hledej|vyber) (?:mi )?rychle(?! a )|just (?:the )?best|(?:quick|fast) (?:picks|search)|quickly (?:find|recommend)|schnell suchen|nur (?:die )?besten)\b/.test(
       text,
     )
   )
@@ -47,6 +97,19 @@ export function thematicBudget(
   return depth === "deep"
     ? { retrieve: 12, validate: 12, playable: 4 }
     : { retrieve: 8, validate: 8, playable: 2 };
+}
+
+// Limits apply per provider and query variant. Do not bypass cache or
+// weaken release matching when changing the number of files inspected.
+export function sourceBudget(
+  depth: SearchDepth | undefined,
+  route: "proposal" | "thematic" | "complete",
+) {
+  if (route === "complete") return { inspect: 30, playable: 30 };
+  if (depth === "top") return { inspect: 4, playable: 2 };
+  if (depth === "deep")
+    return { inspect: 20, playable: route === "thematic" ? 6 : 12 };
+  return { inspect: 12, playable: route === "thematic" ? 3 : 12 };
 }
 
 // A lightweight harness decision, before starting either search or waking a
@@ -84,14 +147,23 @@ export function planDiscovery(message: string): DiscoveryPlan {
       text,
     );
   if (!recommend && !genreOnly && !category && !openRequest) return skip;
+  const detailed = plot || text.split(" ").length >= 12;
+  const constrained =
+    thematic ||
+    genreOnly?.genre ||
+    /\b(?:jako|like|similar|wie|bez|without|ohne|starring|with|mit|s|se)\b/.test(
+      text,
+    );
+  const recommended = detailed ? "deep" : constrained ? "balanced" : "top";
   if (
     kind === "any" &&
     !/\b(?:film\w*|movie\w*|serial\w*|series|serie\w*)\b/.test(text) &&
     !/\b(?:like|similar|jako|wie)\b/.test(text)
   )
-    return { question: "format", recommended: "any" };
-  return {
-    question: "depth",
-    recommended: plot || text.split(" ").length >= 12 ? "deep" : "top",
-  };
+    return {
+      question: "format",
+      recommended: "any",
+      recommendedDepth: recommended,
+    };
+  return { question: "depth", recommended };
 }

@@ -1,4 +1,5 @@
 import type { DiscoveryRequest } from "@streamer-ai/contracts";
+import { depthOnly } from "./discovery-plan.js";
 import type { SearchFilters } from "./discovery-filters.js";
 import type { DiscoveryConversationContext } from "./content-provider.js";
 import {
@@ -49,6 +50,10 @@ function userText(content: unknown) {
   return typeof value === "string" ? value : undefined;
 }
 
+function isRefinement(text: string) {
+  return !!shortSearchModifier(text) || !!depthOnly(text);
+}
+
 // A failed chat submission leaves just the user row. A watched list is the
 // answer to StreamerCore's needs-input prompt, already supplied as exclusions.
 // Neither should replace the search. Keep the durable transcript untouched.
@@ -66,7 +71,7 @@ function isSearchClue(
     return false;
   return (
     messages[index + 1]?.role !== "user" ||
-    !shortSearchModifier(userText(row.content) ?? "")
+    !isRefinement(userText(row.content) ?? "")
   );
 }
 
@@ -85,10 +90,7 @@ function previousTurn(
   // last answered turn, without crossing an unrelated unfinished search.
   while (end > 0) {
     const row = messages[end - 1]!;
-    if (
-      row.role !== "user" ||
-      !shortSearchModifier(userText(row.content) ?? "")
-    )
+    if (row.role !== "user" || !isRefinement(userText(row.content) ?? ""))
       break;
     end--;
   }
@@ -197,8 +199,9 @@ export function discoveryWording(
   conversation?: DiscoveryConversationContext,
 ) {
   const modifier = shortSearchModifier(request.message);
+  const changeDepth = conversation && depthOnly(request.message);
   const prior =
-    conversation && (modifier || conversation.unseen)
+    conversation && (modifier || changeDepth || conversation.unseen)
       ? previousTurn(request, conversation)
       : null;
   if (
@@ -221,7 +224,7 @@ export function discoveryWording(
       }),
     };
   }
-  if (modifier) {
+  if (modifier || changeDepth) {
     const clues: string[] = [];
     let priorKind: SearchFilters["kind"] = "any";
     if (prior?.reply && conversation) {
@@ -235,12 +238,13 @@ export function discoveryWording(
         const choice = object(turn.content)?.searchKind;
         if (priorKind === "any" && (choice === "movie" || choice === "series"))
           priorKind = choice;
+        if (depthOnly(text)) continue;
         clues.unshift(expandTitleAbbreviations(text.trim()));
         if (!shortSearchModifier(text)) break;
       }
     }
     const previousSearch = clues.join(" · ").slice(0, 800);
-    if (previousSearch || modifier.anime || modifier.negative) {
+    if (previousSearch || modifier?.anime || modifier?.negative) {
       // Only carry over a specific name when the viewer searched for it
       // and the preceding results confirmed it. A plot guess is not a title.
       const name = clues[0]?.replace(/\s*\(\d{4}\)$/, "").trim();
@@ -257,10 +261,12 @@ export function discoveryWording(
         query: refinedTitle ? name : request.message,
         refinedTitle,
         directAlias: false,
-        blockedTitle: modifier.label,
+        blockedTitle: modifier?.label ?? request.message,
         refinement: JSON.stringify({
           ...(previousSearch && { previousSearch }),
-          constraint: request.message,
+          constraint: changeDepth
+            ? "Search again using the previous clues."
+            : request.message,
           ...(filters.anime === "include" && {
             style: "anime (Japanese animation)",
           }),
@@ -374,7 +380,7 @@ function visibleInitials(
   if (
     !/^[A-Z]{3,8}$/.test(token) ||
     abbreviations.has(token) ||
-    shortSearchModifier(token)
+    isRefinement(token)
   )
     return undefined;
   const matches: number[] = [];

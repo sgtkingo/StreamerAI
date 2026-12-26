@@ -21,6 +21,33 @@
   color: #95e6c1;
   margin-right: 10px;
 }
+.discovery-question__depth {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin: 0 0 14px;
+  padding: 3px;
+  background: #0e1216;
+  border: 1px solid #35443f;
+  border-radius: 10px;
+}
+.discovery-question__depth button {
+  background: transparent;
+  cursor: pointer;
+  min-height: 38px;
+  font-size: 13px;
+  border: 0;
+  border-radius: 7px;
+  padding: 5px;
+  color: #c1cbd2;
+}
+.discovery-question__depth button:hover {
+  background: #233040;
+}
+.discovery-question__depth button[aria-pressed="true"] {
+  background: #284f40;
+  color: #aff2ce;
+  font-weight: 650;
+}
 .discovery-question__options {
   display: grid;
   grid-auto-flow: column;
@@ -151,9 +178,12 @@
     gap: 4px;
     padding-block: 6px;
   }
+  .discovery-question__auto {
+    display: block;
+  }
   .discovery-question__edit {
+    flex-shrink: 0;
     font-size: 12px;
-    white-space: normal;
   }
 }
 @media (prefers-reduced-motion: reduce) {

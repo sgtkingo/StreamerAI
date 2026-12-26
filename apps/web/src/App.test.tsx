@@ -99,6 +99,16 @@ describe("quick questions before discovery", () => {
       { searchDepth: "deep" },
     ],
     [
+      { question: "depth", recommended: "deep" },
+      /Balanced/i,
+      { searchDepth: "balanced" },
+    ],
+    [
+      { question: "depth", recommended: "balanced" },
+      /Quick search/i,
+      { searchDepth: "top" },
+    ],
+    [
       { question: "format", recommended: "any" },
       /Series/i,
       { searchKind: "series" },
@@ -190,6 +200,40 @@ describe("quick questions before discovery", () => {
     expect(input).toHaveFocus();
     await act(() => vi.advanceTimersByTimeAsync(8000));
     expect(api.discover).not.toHaveBeenCalled();
+  });
+  it("uses the chosen depth and format in the same request", async () => {
+    const { api } = await start({
+      question: "format",
+      recommended: "any",
+      recommendedDepth: "top",
+    });
+    expect(
+      screen.getByRole("button", { name: "Quick search", pressed: true }),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Deep search" }));
+    expect(api.discover).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Series/i }));
+    });
+    expect(api.discover).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.discover).mock.calls[0]![0]).toMatchObject({
+      searchDepth: "deep",
+      searchKind: "series",
+    });
+  });
+  it("uses the new depth on timeout without asking a second question", async () => {
+    const { api } = await start({
+      question: "format",
+      recommended: "any",
+      recommendedDepth: "balanced",
+    });
+    await act(() => vi.advanceTimersByTimeAsync(7000));
+    fireEvent.click(screen.getByRole("button", { name: "Quick search" }));
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(api.discover).not.toHaveBeenCalled();
+    await act(() => vi.advanceTimersByTimeAsync(6000));
+    expect(api.discover).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(api.discover).mock.calls[0]![0].searchDepth).toBe("top");
   });
   it("cancels the timer on navigation", async () => {
     const { api, view } = await start({

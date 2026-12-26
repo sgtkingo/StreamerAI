@@ -484,7 +484,7 @@ export const DISCOVERY_STAGES = [
 export const DiscoveryStageSchema = z.enum(DISCOVERY_STAGES);
 export type DiscoveryStage = z.infer<typeof DiscoveryStageSchema>;
 
-const SearchDepthSchema = z.enum(["top", "deep"]);
+export const SearchDepthSchema = z.enum(["top", "balanced", "deep"]);
 export type SearchDepth = z.infer<typeof SearchDepthSchema>;
 
 // The server supplies decisions only. Clients own the wording and controls.
@@ -500,6 +500,7 @@ export const DiscoveryPlanSchema = z.union([
   z.strictObject({
     question: z.literal("format"),
     recommended: z.literal("any"),
+    recommendedDepth: SearchDepthSchema.optional(),
   }),
 ]);
 export type DiscoveryPlan = z.infer<typeof DiscoveryPlanSchema>;

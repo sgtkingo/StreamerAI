@@ -64,6 +64,7 @@ import {
 import {
   explicitDepth,
   planDiscovery,
+  sourceBudget,
   thematicBudget,
 } from "./discovery-plan.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
@@ -1843,6 +1844,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const seen = new Set<string>();
     const attemptedHints = new Set<string>();
     let unresolvedHints = 0;
+    const sources = sourceBudget(request.searchDepth, "proposal");
     const validatePlan = async (proposal: AgentPlan) => {
       for (const candidate of followUp
         ? proposal.candidates.slice(0, 1)
@@ -1866,6 +1868,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             candidate,
             followUp ? null : (filters?.person ?? proposal.people[0] ?? null),
             context,
+            sources,
             { ids: excludedIds, names: rejectedNames },
             filters,
             followUp,
@@ -2012,6 +2015,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     filters?: SearchFilters,
   ): Promise<DiscoveryResponse | null> {
     const budget = thematicBudget(request.searchDepth, intent.completeOnly);
+    const sources = sourceBudget(
+      request.searchDepth,
+      intent.completeOnly ? "complete" : "thematic",
+    );
     let candidates: MetadataCandidate[] | null;
     try {
       candidates = await this.thematicMetadata(
@@ -2162,8 +2169,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 Math.max(60, 88 - (offset + index) * 4),
                 thematicReason(intent, context.locale),
                 context,
-                intent.completeOnly ? 30 : 12,
-                intent.completeOnly ? 30 : 3,
+                sources.inspect,
+                sources.playable,
                 false,
                 undefined,
                 alternatives.map((item) => item.ref),
@@ -4780,6 +4787,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     agent: AgentCandidate,
     person: string | null,
     context: ProviderContext,
+    sources: ReturnType<typeof sourceBudget>,
     exclusions?: { ids: ReadonlySet<string>; names: ReadonlySet<string> },
     filters?: SearchFilters,
     followUp?: DiscoveryFollowUp | null,
@@ -4836,8 +4844,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           agent.matchPercent,
           agent.reason,
           context,
-          12,
-          12,
+          sources.inspect,
+          sources.playable,
           false,
           undefined,
           ranked

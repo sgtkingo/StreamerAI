@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import type { DiscoveryPlan, DiscoveryRequest } from "@streamer-ai/contracts";
+import {
+  SearchDepthSchema,
+  type SearchDepth,
+  type DiscoveryPlan,
+  type DiscoveryRequest,
+} from "@streamer-ai/contracts";
 import "./DiscoveryQuestion.css";
 
 const seconds = 8;
@@ -14,11 +19,12 @@ const copy = {
   cs: {
     depth: "Jak důkladně mám hledat?",
     format: "Na co se chceš podívat?",
-    top: [
-      "Nejlepší tipy",
-      "Vyberu až tři favority a ověřím, kde se dají přehrát.",
+    top: ["Rychle", "Vyberu až tři favority a ověřím, kde si je můžeš pustit."],
+    balanced: ["Vyváženě", "Porovnám víc tipů a ověřím, jak dobře ti sedí."],
+    deep: [
+      "Co nejhlouběji",
+      "Prověřím i méně známé tituly a víc zdrojů. Potrvá to déle.",
     ],
-    deep: ["Hledat do hloubky", "Porovnám víc možností. Může to chvíli trvat."],
     any: ["Obojí", "Vyberu podle shody s dotazem."],
     movie: ["Film", "Jen celovečerní a krátké filmy."],
     series: ["Seriál", "Včetně minisérií."],
@@ -33,12 +39,16 @@ const copy = {
     depth: "How thoroughly should I search?",
     format: "What would you like to watch?",
     top: [
-      "Top picks",
-      "I’ll pick up to three favorites and check where you can watch them.",
+      "Quick search",
+      "I’ll pick up to three favorites and check where to watch them.",
+    ],
+    balanced: [
+      "Balanced",
+      "I’ll compare more suggestions against your preferences.",
     ],
     deep: [
       "Deep search",
-      "I’ll compare more options. This may take a little longer.",
+      "I’ll check lesser-known titles and more sources. This takes longer.",
     ],
     any: ["Either", "I’ll choose the closest matches."],
     movie: ["Movies", "Feature films and shorts."],
@@ -53,13 +63,14 @@ const copy = {
   de: {
     depth: "Wie gründlich soll ich suchen?",
     format: "Was möchtest du sehen?",
-    top: [
-      "Top-Tipps",
-      "Ich wähle bis zu drei Favoriten und prüfe, wo du sie ansehen kannst.",
+    top: ["Schnell", "Ich prüfe, wo du bis zu drei Favoriten ansehen kannst."],
+    balanced: [
+      "Ausgewogen",
+      "Ich vergleiche mehr Vorschläge mit deinen Wünschen.",
     ],
     deep: [
-      "Gründlich suchen",
-      "Ich vergleiche mehr Treffer. Das dauert etwas länger.",
+      "So gründlich wie möglich",
+      "Ich prüfe auch weniger bekannte Titel und mehr Quellen. Das dauert länger.",
     ],
     any: ["Beides", "Ich wähle die passendsten Treffer."],
     movie: ["Filme", "Spiel- und Kurzfilme."],
@@ -75,6 +86,7 @@ const copy = {
 
 const icons = {
   top: "M13 2 4 14h7l-1 8 10-13h-8z",
+  balanced: "M3 7h5m4 0h9M3 17h9m4 0h5M8 4h4v6H8zM12 14h4v6h-4z",
   deep: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0m-2 5 6 6M7 10h6m-3-3v6",
   movie: "M3 5h18v14H3z M3 9h18M8 5l-3 4m9-4-3 4m9-4-3 4",
   series: "M3 7h18v13H3z M8 3l4 4 4-4M10 11v5l5-2.5z",
@@ -100,12 +112,12 @@ function Icon({ name }: { name: keyof typeof icons }) {
   );
 }
 
-type Option = "top" | "deep" | "movie" | "series" | "any";
-function choice(option: Option): SearchChoice {
-  if (option === "any") return {};
-  return option === "top" || option === "deep"
-    ? { searchDepth: option }
-    : { searchKind: option };
+type Option = SearchDepth | "movie" | "series" | "any";
+function choice(option: Option, depth: SearchDepth): SearchChoice {
+  if (option === "any") return { searchDepth: depth };
+  if (option === "movie" || option === "series")
+    return { searchKind: option, searchDepth: depth };
+  return { searchDepth: option };
 }
 
 export function DiscoveryQuestion({
@@ -119,8 +131,14 @@ export function DiscoveryQuestion({
 }) {
   const { plan, answer } = pending;
   const text = copy[locale === "cs" || locale === "de" ? locale : "en"];
+  const depths = SearchDepthSchema.options;
   const options: Option[] =
-    plan.question === "depth" ? ["top", "deep"] : ["movie", "series", "any"];
+    plan.question === "depth" ? depths : ["movie", "series", "any"];
+  const [depth, setDepth] = useState<SearchDepth>(
+    plan.question === "format"
+      ? (plan.recommendedDepth ?? "balanced")
+      : plan.recommended,
+  );
   const [remaining, setRemaining] = useState(seconds);
   const [paused, setPaused] = useState(false);
   const [hidden, setHidden] = useState(document.hidden);
@@ -140,11 +158,12 @@ export function DiscoveryQuestion({
       if (!document.hidden) setRemaining((current) => Math.max(0, current - 1));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [hidden, paused]);
+  }, [depth, hidden, paused]);
 
   useEffect(() => {
-    if (!hidden && !paused && remaining === 0) answer(choice(plan.recommended));
-  }, [answer, hidden, paused, plan.recommended, remaining]);
+    if (!hidden && !paused && remaining === 0)
+      answer(choice(plan.recommended, depth));
+  }, [answer, depth, hidden, paused, plan.recommended, remaining]);
 
   return (
     <section
@@ -161,6 +180,28 @@ export function DiscoveryQuestion({
         <span aria-hidden="true">✦</span>
         {text[plan.question]}
       </h2>
+      {plan.question === "format" && (
+        <div
+          className="discovery-question__depth"
+          role="group"
+          aria-label={text.depth}
+        >
+          {depths.map((level) => (
+            <button
+              type="button"
+              key={level}
+              aria-pressed={depth === level}
+              title={text[level][1]}
+              onClick={() => {
+                setDepth(level);
+                setRemaining(seconds);
+              }}
+            >
+              {text[level][0]}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="discovery-question__options">
         {options.map((option) => (
           <button
@@ -168,7 +209,7 @@ export function DiscoveryQuestion({
             className="discovery-choice"
             key={option}
             data-recommended={option === plan.recommended}
-            onClick={() => answer(choice(option))}
+            onClick={() => answer(choice(option, depth))}
           >
             <Icon name={option} />
             <span className="discovery-choice__name">{text[option][0]}</span>
@@ -196,7 +237,11 @@ export function DiscoveryQuestion({
             text.paused
           ) : (
             <>
-              {text.auto} <strong>{text[plan.recommended][0]}</strong>
+              <span className="discovery-question__auto">{text.auto}</span>{" "}
+              <strong>
+                {text[plan.recommended][0]}
+                {plan.question === "format" && " · " + text[depth][0]}
+              </strong>
             </>
           )}{" "}
           · <time>{remaining} s</time>

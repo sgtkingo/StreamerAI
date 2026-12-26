@@ -106,17 +106,17 @@ describe("provider-neutral content API", () => {
       url: "/api/v1/discovery/sessions",
       payload: {
         ...input,
-        searchDepth: "deep",
+        searchDepth: "balanced",
         idempotencyKey: "live-question-key",
       },
     });
     expect(search.statusCode).toBe(200);
     const [request, , context] = discover.mock.calls[0]!;
-    expect(request).toMatchObject({ ...input, searchDepth: "deep" });
+    expect(request).toMatchObject({ ...input, searchDepth: "balanced" });
     expect(context?.messages).toMatchObject([
       {
         role: "user",
-        content: { message: input.message, searchDepth: "deep" },
+        content: { message: input.message, searchDepth: "balanced" },
       },
     ]);
   });

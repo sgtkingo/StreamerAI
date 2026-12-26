@@ -236,19 +236,22 @@ creating a session, calling a model or contacting a catalog. Direct title
 lookups, chat refinements and searches with the harness disabled proceed
 without a prompt. The response has one of three shapes.
 
-- `question: "depth"` recommends `top` for a shortlist or `deep` for a broader search.
-- `question: "format"` recommends `any` and lets the viewer choose movies or series.
+- `question: "depth"` recommends `top` for quick picks, `balanced` for specific preferences or `deep` for complex clues.
+- `question: "format"` recommends `any` and offers movies or series. Viewers can also change the suggested `recommendedDepth` on this card, which restarts the countdown.
 - `question: null` skips the question and can carry an explicit `searchDepth`.
 
 Home accepts the recommended option after eight seconds. Viewers can pause
 the countdown or return to editing. Hidden tabs pause the countdown too.
 After a choice or an explicit depth, Home sends the original message once to
 `POST /discovery/sessions` with optional `searchKind` (`movie` or `series`,
-omitted for either) and `searchDepth` (`top` or `deep`). Both fields count
+omitted for either) and `searchDepth` (`top`, `balanced` or `deep`). Both fields count
 toward request identity. A format choice carries over to short corrections
 until the viewer changes it. Top picks limit suggestions to three and skip
-Wikipedia and retries. Deep search considers more candidates within the
-existing model, time and Wikipedia settings.
+Wikipedia and retries. For ordinary genre searches the three modes consider
+up to 4, 8 or 12 catalog entries respectively. Each provider can inspect up
+to 4, 12 or 20 matching files per query variant. Complete series retain their
+dedicated episode checks. Model, time and Wikipedia settings still apply.
+Viewers can also change depth in chat while keeping earlier clues.
 
 Other live Home searches start `POST /discovery/fast` and `POST /discovery/sessions`
 in parallel with the same client-generated `sessionId`, message and request

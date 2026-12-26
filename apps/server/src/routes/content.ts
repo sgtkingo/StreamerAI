@@ -2,6 +2,7 @@ import {
   CompleteSetupRequestSchema,
   CreateViewerProfileSchema,
   DiscoveryRequestSchema,
+  SearchDepthSchema,
   EpisodeSelectionSchema,
   TitleLanguagesSchema,
   UpdateViewerProfileSchema,
@@ -246,7 +247,7 @@ export function registerContentRoutes(
   );
 
   const searchOptions = {
-    searchDepth: { type: "string", enum: ["top", "deep"] },
+    searchDepth: { type: "string", enum: SearchDepthSchema.options },
     searchKind: { type: "string", enum: ["movie", "series"] },
     visibleTitleIds: {
       type: "array",
