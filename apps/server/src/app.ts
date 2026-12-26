@@ -1463,24 +1463,20 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         ? MovieGlossaryPairSchema.safeParse(query)
         : undefined;
       if (pair && !pair.success)
-        return reply
-          .code(400)
-          .send({
-            error: {
-              code: "INVALID_GLOSSARY_PAIR",
-              message: "Choose two different supported languages.",
-            },
-          });
+        return reply.code(400).send({
+          error: {
+            code: "INVALID_GLOSSARY_PAIR",
+            message: "Choose two different supported languages.",
+          },
+        });
       const catalog = movieGlossaryCatalog(pair?.data);
       if (!catalog)
-        return reply
-          .code(404)
-          .send({
-            error: {
-              code: "GLOSSARY_NOT_FOUND",
-              message: "This glossary is not installed.",
-            },
-          });
+        return reply.code(404).send({
+          error: {
+            code: "GLOSSARY_NOT_FOUND",
+            message: "This glossary is not installed.",
+          },
+        });
       return catalog;
     },
   );
@@ -1506,14 +1502,12 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       const { dictionary, ...settings } = parsed.data;
       const active = dictionary === undefined ? readDictionary(id) : dictionary;
       if (settings.customDictionary && !active)
-        return reply
-          .code(400)
-          .send({
-            error: {
-              code: "MISSING_DICTIONARY",
-              message: "Upload a dictionary before enabling it.",
-            },
-          });
+        return reply.code(400).send({
+          error: {
+            code: "MISSING_DICTIONARY",
+            message: "Upload a dictionary before enabling it.",
+          },
+        });
       database.transaction(() => {
         database.settings.set(translationKey(id), settings);
         if (dictionary === null) database.settings.delete(dictionaryKey(id));
