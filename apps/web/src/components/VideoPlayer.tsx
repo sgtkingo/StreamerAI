@@ -52,6 +52,34 @@ interface LocalSubtitle {
   url: string;
 }
 
+const subtitleOrigins = {
+  embedded: { label: "Embedded", icon: "captions" },
+  external: { label: "Auto-found", icon: "search" },
+  local: { label: "Added manually", icon: "plus" },
+  generated: { label: "AI transcription", icon: "bolt" },
+  translated: { label: "AI translation", icon: "bolt" },
+} as const;
+
+function SubtitleOrigin({
+  source,
+  active = false,
+}: {
+  source: keyof typeof subtitleOrigins;
+  active?: boolean;
+}) {
+  const { label, icon } = subtitleOrigins[source];
+  return (
+    <span className="video-player__subtitle-origin" data-source={source}>
+      {icon === "bolt" ? (
+        <SubtitleBolt audio={source === "generated"} active={active} />
+      ) : (
+        <Icon name={icon} size={14} />
+      )}
+      {label}
+    </span>
+  );
+}
+
 interface VideoPlayerProps {
   api: StreamerApi;
   profileId: string;
@@ -777,6 +805,17 @@ export function VideoPlayer({
     generating && !closing,
   );
   const processing = generated?.state === "running";
+  const activeOrigin = translating
+    ? "translated"
+    : generating
+      ? "generated"
+      : selectedLocal
+        ? "local"
+        : selectedExternal
+          ? "external"
+          : selectedEmbedded
+            ? "embedded"
+            : null;
   const translatingNow = !!translating && translationPending;
   const transcriptionProgress =
     processing && duration > 0
@@ -1887,12 +1926,20 @@ export function VideoPlayer({
                   }}
                   aria-expanded={menu === "subtitles"}
                   aria-busy={subtitleLoading || processing || translatingNow}
+                  title={
+                    activeOrigin
+                      ? subtitleOrigins[activeOrigin].label
+                      : undefined
+                  }
                   aria-describedby={
                     captionError ? "video-player-subtitle-error" : undefined
                   }
                 >
                   {translating ? (
                     <SubtitleBolt active={translatingNow} />
+                  ) : activeOrigin === "external" ||
+                    activeOrigin === "local" ? (
+                    <Icon name={subtitleOrigins[activeOrigin].icon} size={16} />
                   ) : transcriptionOffer === "ready" ? (
                     <SubtitleBolt audio active={processing} />
                   ) : null}
@@ -1911,7 +1958,7 @@ export function VideoPlayer({
                 </button>
                 {menu === "subtitles" && (
                   <div
-                    className="video-player__menu"
+                    className="video-player__menu video-player__subtitle-menu"
                     role="group"
                     aria-label="Subtitle tracks"
                   >
@@ -1943,14 +1990,17 @@ export function VideoPlayer({
                           selectSubtitle(generatedTrack);
                         }}
                       >
-                        <span className="video-player__translation">
-                          <SubtitleBolt audio active={processing} />
+                        <span>
                           {processing
                             ? "Cancel transcription"
                             : generated?.state === "complete"
                               ? "Generated subtitles"
                               : "Generate subtitles"}
                         </span>
+                        <SubtitleOrigin
+                          source="generated"
+                          active={processing}
+                        />
                         <small>
                           {processing
                             ? `Transcribing audio ${transcriptionProgress ?? "…"}`
@@ -1974,11 +2024,13 @@ export function VideoPlayer({
                         aria-pressed={!!translating}
                         onClick={() => selectSubtitle(aiTrack)}
                       >
-                        <span className="video-player__translation">
-                          <SubtitleBolt active={translatingNow} />
-                          AI translation · {plan.from.toUpperCase()} →{" "}
-                          {plan.to.toUpperCase()}
+                        <span>
+                          {plan.from.toUpperCase()} → {plan.to.toUpperCase()}
                         </span>
+                        <SubtitleOrigin
+                          source="translated"
+                          active={translatingNow}
+                        />
                         {plan.agent && (
                           <small>
                             {plan.agent} · Sends text to the agent. Charges may
@@ -2002,7 +2054,8 @@ export function VideoPlayer({
                       >
                         {track.title ??
                           track.language?.toUpperCase() ??
-                          `Embedded ${index + 1}`}
+                          `Track ${index + 1}`}
+                        <SubtitleOrigin source="embedded" />
                       </button>
                     ))}
                     {externalSubtitleTracks.map((track) => (
@@ -2020,6 +2073,7 @@ export function VideoPlayer({
                       >
                         {track.filename}
                         {track.forced ? " · Forced" : ""}
+                        <SubtitleOrigin source="external" />
                       </button>
                     ))}
                     {localSubtitles.map((track) => (
@@ -2036,6 +2090,7 @@ export function VideoPlayer({
                         }}
                       >
                         {track.name}
+                        <SubtitleOrigin source="local" />
                       </button>
                     ))}
                     <button

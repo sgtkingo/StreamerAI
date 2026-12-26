@@ -224,7 +224,9 @@ describe("VideoPlayer output and episode flow", () => {
     expect(screen.queryByText("Ahoj světe!")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
     fireEvent.click(
-      screen.getByRole("button", { name: /Generated subtitles/ }),
+      screen.getByRole("button", {
+        name: /Generated subtitles AI transcription/,
+      }),
     );
     expect(await screen.findByText("Ahoj světe!")).toBeVisible();
     expect(post).toHaveBeenCalledOnce();
@@ -297,7 +299,9 @@ describe("VideoPlayer output and episode flow", () => {
       />,
     );
     fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
-    expect(await screen.findByRole("button", { name: "Czech" })).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: "Czech Embedded" }),
+    ).toBeVisible();
     expect(screen.queryByText(/Generate subtitles/)).toBeNull();
   });
 
@@ -416,7 +420,9 @@ describe("VideoPlayer output and episode flow", () => {
     expect(screen.getByRole("button", { name: /AI translation/ })).toHaveClass(
       "is-selected",
     );
-    fireEvent.click(screen.getByRole("button", { name: "English original" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "English original Embedded" }),
+    );
     await waitFor(() =>
       expect(fetchWindow).toHaveBeenLastCalledWith(
         expect.stringContaining(
@@ -1333,7 +1339,7 @@ describe("VideoPlayer output and episode flow", () => {
     );
     await waitFor(() => expect(fetchWindow).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
-    fireEvent.click(screen.getByRole("button", { name: "Czech" }));
+    fireEvent.click(screen.getByRole("button", { name: "Czech Embedded" }));
     await waitFor(() => expect(fetchWindow).toHaveBeenCalledTimes(2));
     expect(initialSignal?.aborted).toBe(true);
     expect(await screen.findByText("Retry line")).toBeInTheDocument();
@@ -1490,6 +1496,48 @@ describe("VideoPlayer output and episode flow", () => {
     },
   );
 
+  it("marks a file loaded by the viewer as added manually", async () => {
+    vi.stubGlobal(
+      "URL",
+      class extends URL {
+        static createObjectURL = vi.fn(() => "blob:local");
+        static revokeObjectURL = vi.fn();
+      },
+    );
+    const { unmount } = render(
+      <VideoPlayer
+        api={api()}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const toggle = await screen.findByRole("button", { name: "Subtitles" });
+    fireEvent.change(screen.getByLabelText("Choose subtitle file"), {
+      target: {
+        files: [
+          {
+            name: "Example.cs.srt",
+            size: 48,
+            text: async () => "1\n00:00:01,000 --> 00:00:03,000\nHello\n",
+          },
+        ],
+      },
+    });
+    await waitFor(() =>
+      expect(toggle).toHaveAttribute("title", "Added manually"),
+    );
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole("button", { name: "Example.cs.srt Added manually" }),
+    ).toHaveClass("is-selected");
+    unmount();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local");
+  });
+
   it("loads an external subtitle track from its manifest file ID", async () => {
     const fetchWindow = vi.fn().mockResolvedValue({
       ok: true,
@@ -1530,7 +1578,13 @@ describe("VideoPlayer output and episode flow", () => {
     );
     await screen.findByRole("button", { name: "Subtitles" });
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
-    fireEvent.click(screen.getByRole("button", { name: "Example.cs.srt" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Example.cs.srt Auto-found" }),
+    );
+    expect(screen.getByRole("button", { name: "Subtitles" })).toHaveAttribute(
+      "title",
+      "Auto-found",
+    );
     await waitFor(() =>
       expect(fetchWindow).toHaveBeenCalledWith(
         `${grant.url}/subtitles/external/subtitle-7/window?startMs=0&durationMs=120000`,

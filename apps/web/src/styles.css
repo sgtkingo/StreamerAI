@@ -8594,10 +8594,31 @@ svg.source-icon {
 .video-player__menu small {
   color: #aaa;
 }
-.video-player__translation {
+.video-player__subtitle-menu button {
+  overflow-wrap: anywhere;
+}
+.video-player__subtitle-origin {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #ceced4;
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.video-player__subtitle-origin[data-source="external"] {
+  color: #8bcaff;
+}
+.video-player__subtitle-origin[data-source="local"] {
+  color: #d4afff;
+}
+.video-player__subtitle-origin[data-source="generated"] {
+  color: #52e4ce;
+}
+.video-player__subtitle-origin[data-source="translated"] {
+  color: #ffce52;
 }
 .video-player__audio-bolt {
   color: #52e4ce;
