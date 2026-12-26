@@ -558,10 +558,18 @@ export class StreamerCore {
     };
   }
 
-  planDiscovery(profileId: string, message: string) {
+  async planDiscovery(
+    profileId: string,
+    message: string,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+  ) {
     this.requireProfile(profileId);
     return DiscoveryPlanSchema.parse(
-      this.contentProvider.planDiscovery?.(profileId, message) ?? {
+      (await this.contentProvider.planDiscovery?.(
+        profileId,
+        message,
+        options,
+      )) ?? {
         question: null,
       },
     );

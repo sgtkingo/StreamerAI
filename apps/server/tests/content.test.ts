@@ -96,10 +96,17 @@ describe("provider-neutral content API", () => {
     const plan = await instance.inject({
       method: "POST",
       url: "/api/v1/discovery/plan",
-      payload: input,
+      payload: { ...input, idempotencyKey: "live-question-key" },
     });
     expect(plan.json()).toEqual({ question: "depth", recommended: "top" });
-    expect(planDiscovery).toHaveBeenCalledWith(input.profileId, input.message);
+    expect(planDiscovery).toHaveBeenCalledWith(
+      input.profileId,
+      input.message,
+      expect.objectContaining({
+        idempotencyKey: "live-question-key",
+        signal: expect.any(AbortSignal),
+      }),
+    );
     expect(discover).not.toHaveBeenCalled();
     const search = await instance.inject({
       method: "POST",

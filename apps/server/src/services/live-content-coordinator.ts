@@ -26,6 +26,7 @@ import {
   type CatalogTitle,
   type CanonicalTitlePayload,
   type DiscoveryRequest,
+  type DiscoveryPlan,
   type SearchProvider,
   type DiscoveryResponse,
   type FieldProvenance,
@@ -49,7 +50,7 @@ import {
   type EpisodeSelection,
   type TitleSource,
 } from "@streamer-ai/contracts";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { IntegrationStateStore } from "../stores/integration-state-store.js";
 import type {
   DiscoveryConversationContext,
@@ -62,13 +63,15 @@ import {
   releaseEpisode,
 } from "./episode-release.js";
 import {
-  explicitDepth,
-  planDiscovery,
+  decideDiscovery,
+  resolveAnalysis,
+  playbackTitle,
   sourceBudget,
   thematicBudget,
 } from "./discovery-plan.js";
 import { discoveryInstructionPolicy } from "./discovery-instruction-policy.js";
 import {
+  conversationDepth,
   discoveryHistory,
   discoveryWording,
   refinementFilters,
@@ -80,6 +83,7 @@ import {
 } from "./discovery-follow-up.js";
 import { isDescription, wikipediaHints } from "./wikipedia-discovery.js";
 import {
+  analyzeDiscovery,
   parseDiscoveryFilters,
   asThematicIntent,
   needsFilterModel,
@@ -90,7 +94,7 @@ import {
 import { ProviderRequestError } from "../integrations/provider-http.js";
 import { formatFromReleaseName } from "../integrations/release-name.js";
 import { suggestSource } from "./source-ai-pick.js";
-import { ProviderResultCache } from "./provider-result-cache.js";
+import { awaitProvider, ProviderResultCache } from "./provider-result-cache.js";
 import {
   discoveryFailure,
   traceDiscovery,
@@ -1019,6 +1023,25 @@ function mediaSearchVariants(
   );
 }
 
+async function withinPlanningBudget<T>(
+  parent: AbortSignal | undefined,
+  ms: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  const signal = parent
+    ? AbortSignal.any([controller.signal, parent])
+    : controller.signal;
+  try {
+    return await awaitProvider(signal, () => run(signal));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+type PreparedSearch = { literal?: boolean; filters?: SearchFilters };
+
 function providerContext(
   request: DiscoveryRequest,
   locale: "cs" | "en" | "de",
@@ -1038,9 +1061,8 @@ function providerContext(
 }
 
 /**
- * Live provider-neutral coordinator. The agent may only propose names and
- * ranking rationale; every field shown as fact comes from deterministic
- * metadata and media adapters.
+ * The agent can help plan a search, propose names and explain their ranking.
+ * Metadata and media adapters supply all facts shown to the viewer.
  */
 export class LiveContentCoordinator implements StreamerContentProvider {
   readonly id = "live";
@@ -1075,6 +1097,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
   readonly #sourceFailureCache: LiveContentCoordinatorOptions["sourceFailureCache"];
   readonly #mediaResults: ProviderResultCache<MediaCandidate[]>;
   readonly #metadataResults: ProviderResultCache<MetadataCandidate[]>;
+  readonly #prepared: ProviderResultCache<PreparedSearch>;
   readonly #titleMetadata: ProviderResultCache<CanonicalTitlePayload>;
   readonly #titleRatings: ProviderResultCache<
     Awaited<ReturnType<MetadataProvider["getRatings"]>>
@@ -1131,6 +1154,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     this.#sourceFailureCache = options.sourceFailureCache;
     this.#mediaResults = new ProviderResultCache(this.#now, 512);
     this.#metadataResults = new ProviderResultCache(this.#now, 256);
+    this.#prepared = new ProviderResultCache(this.#now, 64);
     this.#titleMetadata = new ProviderResultCache(this.#now, 512);
     this.#titleRatings = new ProviderResultCache(this.#now, 512);
     this.#variantResults = new ProviderResultCache(this.#now, 2_000);
@@ -1165,15 +1189,124 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     this.#managedMetadata = managed;
     this.#metadataProviders = active;
     this.#metadataResults.clear();
+    this.#prepared.clear();
     this.#titleMetadata.clear();
     this.#titleRatings.clear();
     this.#seriesStructures.clear();
   }
 
-  planDiscovery(profileId: string, message: string) {
-    return this.#harnessForProfile(profileId).enabled === false
-      ? { question: null }
-      : planDiscovery(message);
+  private preparationKey(
+    request: Pick<DiscoveryRequest, "profileId" | "message" | "idempotencyKey">,
+  ) {
+    const { profileId, message, idempotencyKey } = request;
+    return createHash("sha256")
+      .update(
+        JSON.stringify([
+          profileId,
+          idempotencyKey,
+          this.#localeForProfile(profileId),
+          this.#inferenceForProfile(profileId).model,
+          this.#harnessForProfile(profileId).parseFilters,
+          message,
+        ]),
+      )
+      .digest("hex");
+  }
+
+  async planDiscovery(
+    profileId: string,
+    message: string,
+    options: { idempotencyKey?: string; signal?: AbortSignal } = {},
+  ): Promise<DiscoveryPlan> {
+    const { signal, idempotencyKey } = options;
+    signal?.throwIfAborted();
+    const harness = this.#harnessForProfile(profileId);
+    if (harness.enabled === false || directEpisodeRequest(message))
+      return { question: null };
+    const local = decideDiscovery(message);
+    if (!local.analyze && !local.checkTitle) return local.fallback;
+    const request = {
+      profileId,
+      message,
+      idempotencyKey: idempotencyKey ?? randomUUID(),
+    };
+    const key = this.preparationKey(request);
+    const locale = this.#localeForProfile(profileId);
+    const context = (step: AbortSignal, ms: number) =>
+      providerContext(request, locale, this.#now(), step, ms);
+    // Keep model filters on the server. They are valid only for this initial
+    // request and profile, including when a viewer pauses the countdown.
+    const save = (data: PreparedSearch) => {
+      signal?.throwIfAborted();
+      if (idempotencyKey) this.#prepared.set(key, data, 120_000);
+    };
+    if (local.checkTitle) {
+      try {
+        const matches = await withinPlanningBudget(signal, 900, (step) =>
+          this.searchMetadata(
+            {
+              query: message,
+              kind: null,
+              year: null,
+              person: null,
+              locale,
+              limit: 12,
+            },
+            context(step, 900),
+          ),
+        );
+        if (
+          matches.some((item) =>
+            [item.title, item.originalTitle].some((name) =>
+              matchesSearchName(name, message),
+            ),
+          )
+        ) {
+          save({ literal: true });
+          return { question: null };
+        }
+      } catch {
+        signal?.throwIfAborted();
+      }
+    }
+    if (!local.analyze) {
+      if (local.checkTitle) save({ literal: true });
+      return local.fallback;
+    }
+    if (!harness.parseFilters) return local.fallback;
+
+    const budget = 3500;
+    try {
+      const analysis = await withinPlanningBudget(
+        signal,
+        budget,
+        async (step) => {
+          const scope = context(step, budget);
+          if ((await this.missingRequiredIntegrations(true, profileId)).length)
+            return null;
+          step.throwIfAborted();
+          return analyzeDiscovery(
+            this.#agent,
+            this.#inferenceForProfile(profileId).model,
+            message,
+            scope,
+          );
+        },
+      );
+      if (!analysis) return local.fallback;
+      const plan = resolveAnalysis(local, analysis);
+      save({
+        literal: analysis.intent === "title" && !local.recommendation,
+        filters:
+          analysis.intent === "recommendation" ? analysis.filters : undefined,
+      });
+      return plan;
+    } catch {
+      signal?.throwIfAborted();
+      // A filter timeout must not be followed by the same slow step again.
+      save({});
+      return local.fallback;
+    }
   }
 
   bootstrapTitles(): readonly CatalogTitle[] {
@@ -1312,13 +1445,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?.signal?.throwIfAborted();
     const harness = this.#harnessForProfile(request.profileId);
     const enabled = harness.enabled !== false;
-    request = enabled
-      ? {
-          ...request,
-          searchDepth: request.searchDepth ?? explicitDepth(request.message),
-        }
-      : { ...request, searchDepth: undefined, searchKind: undefined };
-    const top = request.searchDepth === "top";
+    if (!enabled)
+      request = { ...request, searchDepth: undefined, searchKind: undefined };
+    const prepared = enabled
+      ? await this.#prepared.get(this.preparationKey(request))
+      : undefined;
+    const directTitle =
+      enabled && (prepared?.literal || !!playbackTitle(request.message));
+    const depth = enabled
+      ? conversationDepth(request, conversation)
+      : undefined;
+    const top = depth === "top";
     const wording = enabled ? discoveryWording(request, conversation) : null;
     const query = wording?.query ?? request.message;
     const directEpisode = enabled && directEpisodeRequest(query);
@@ -1328,7 +1465,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const titleSearch = fastTitleSearch(query);
     const proposalOnly = !!(followUp || wording?.refinement);
     const regex =
-      !enabled || proposalOnly ? null : parseThematicDiscoveryIntent(query);
+      !enabled || proposalOnly || directTitle
+        ? null
+        : parseThematicDiscoveryIntent(query);
     const missing = await this.missingRequiredIntegrations(
       true,
       request.profileId,
@@ -1358,7 +1497,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       !followUp &&
       (!wording.refinement || wording.refinedTitle) &&
       !regex &&
-      (wording.refinedTitle ||
+      (directTitle ||
+        wording.refinedTitle ||
         wording.directAlias ||
         titleSearch.kind === "series" ||
         titleSearch.year !== null ||
@@ -1392,9 +1532,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       }
     }
 
+    request = { ...request, searchDepth: depth };
     const locale = context.locale;
     const web =
       enabled &&
+      !directTitle &&
+      !prepared?.filters &&
       !top &&
       !proposalOnly &&
       query === request.message &&
@@ -1414,13 +1557,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       enabled &&
       harness.parseFilters &&
       titleSearch.year === null &&
-      needsFilterModel(query, regex) &&
+      (prepared?.filters || needsFilterModel(query, regex)) &&
       [...this.#metadataProviders.values()].some(
         (provider) => provider.discover,
       )
     ) {
-      const step = optionalStep(context, this.#now().getTime(), 10_000);
-      if (step) {
+      const step = prepared
+        ? null
+        : optionalStep(context, this.#now().getTime(), 10_000);
+      if (prepared?.filters) filters = prepared.filters;
+      else if (step) {
         try {
           filters = await parseDiscoveryFilters(
             this.#agent,
@@ -1428,14 +1574,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             query,
             step,
           );
-          thematicIntent = filters.similarTo
-            ? null
-            : (asThematicIntent(filters, query) ?? regex);
         } catch {
           context.signal?.throwIfAborted();
           this.trace("DISCOVERY_FILTER_FALLBACK", context);
         }
       }
+      if (filters)
+        thematicIntent = filters.similarTo
+          ? null
+          : (asThematicIntent(filters, query) ?? regex);
     }
     if (request.searchKind) {
       filters = {
@@ -2492,7 +2639,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       conversation?.signal,
     );
     const locale = context.locale;
-    const thematicIntent = parseThematicDiscoveryIntent(query);
+    const literal =
+      wording &&
+      (playbackTitle(request.message) ||
+        (await this.#prepared.get(this.preparationKey(request)))?.literal);
+    const thematicIntent = literal ? null : parseThematicDiscoveryIntent(query);
     const hasChoice =
       wording && !directEpisode && (request.searchKind || request.searchDepth);
     if (
@@ -4468,7 +4619,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             const scope = this.scopedContext(id, context);
             return this.#metadataResults.load(
               this.providerCacheKey(id, scope, query),
-              () => provider.search(query, scope),
+              () =>
+                awaitProvider(scope.signal, () =>
+                  provider.search(query, scope),
+                ),
               (results) =>
                 results.length
                   ? VERIFIED_SOURCE_TTL_MS

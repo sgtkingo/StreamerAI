@@ -230,28 +230,43 @@ response, while reusing the key for different input returns
 `DISCOVERY_SESSION_NOT_FOUND` unless an initial parallel request explicitly
 sets `createSession: true`.
 
-Before a new live Home search, the client can send `profileId` and `message`
-to `POST /discovery/plan`. Local harness rules check the wording without
-creating a session, calling a model or contacting a catalog. Direct title
-lookups, chat refinements and searches with the harness disabled proceed
-without a prompt. The response has one of three shapes.
+Before a new live Home search, the client can send `profileId`, `message` and
+an optional `idempotencyKey` to `POST /discovery/plan`. Use the same key for the
+subsequent search. Planning creates no session or chat message. Chat replies
+skip planning, as do searches with the harness turned off.
+
+Local rules handle clear titles, explicit depth and straightforward requests.
+If a short phrase could be a title, an exact catalog match takes precedence
+over a question. This check has a 900 ms limit. For ambiguous requests, the
+configured agent can identify the intent, choose a question and extract filters
+in one structured response when filter parsing is enabled and integrations
+are ready. Planning uses no tools or Wikipedia. If the agent fails or takes
+more than 3.5 seconds, the server uses the local decision. Home proceeds with
+the search if the endpoint is unavailable or takes more than six seconds.
+
+The server can reuse the result for up to two minutes in memory, scoped to
+the profile, language, model, message and request key. This avoids repeating
+the same filter step after a choice or a timeout. The response has one of
+three shapes.
 
 - `question: "depth"` recommends `top` for quick picks, `balanced` for specific preferences or `deep` for complex clues.
 - `question: "format"` recommends `any` and offers movies or series. Viewers can also change the suggested `recommendedDepth` on this card, which restarts the countdown.
 - `question: null` skips the question and can carry an explicit `searchDepth`.
 
 Home accepts the recommended option after eight seconds. Viewers can pause
-the countdown or return to editing. Hidden tabs pause the countdown too.
+the countdown or return to editing. Tabbing between options or hiding the
+page also pauses the countdown.
 After a choice or an explicit depth, Home sends the original message once to
 `POST /discovery/sessions` with optional `searchKind` (`movie` or `series`,
 omitted for either) and `searchDepth` (`top`, `balanced` or `deep`). Both fields count
 toward request identity. A format choice carries over to short corrections
-until the viewer changes it. Top picks limit suggestions to three and skip
+until the viewer changes it. Depth stays in effect for the session until the
+viewer asks to change it, for example with `rychle` or `Ne, hlouběji`.
+Top picks limit suggestions to three and skip
 Wikipedia and retries. For ordinary genre searches the three modes consider
 up to 4, 8 or 12 catalog entries respectively. Each provider can inspect up
 to 4, 12 or 20 matching files per query variant. Complete series retain their
 dedicated episode checks. Model, time and Wikipedia settings still apply.
-Viewers can also change depth in chat while keeping earlier clues.
 
 Other live Home searches start `POST /discovery/fast` and `POST /discovery/sessions`
 in parallel with the same client-generated `sessionId`, message and request

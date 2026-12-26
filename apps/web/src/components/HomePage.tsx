@@ -542,8 +542,8 @@ export function HomePage({
       const { signal } = controller;
       try {
         const plan = await api.planDiscovery(
-          { profileId, message },
-          AbortSignal.any([signal, AbortSignal.timeout(1500)]),
+          { profileId, message, idempotencyKey },
+          AbortSignal.any([signal, AbortSignal.timeout(6000)]),
         );
         if (signal.aborted || serial !== searchSerial.current) return;
         if (plan.question) {
@@ -993,7 +993,7 @@ export function HomePage({
         )}
       </section>
 
-      {isSearching && !planning && (
+      {isSearching && !pendingQuestion && (
         <>
           <section
             className="pipeline"
@@ -1006,11 +1006,17 @@ export function HomePage({
               <span />
             </span>
             <span className="pipeline__message">
-              {isStopping
-                ? "Stopping search…"
-                : isWakingAgent
-                  ? "Waking up StreamerAI…"
-                  : searchMessages[searchMessageIndex]}
+              {planning
+                ? locale === "cs"
+                  ? "Zjišťuji, co hledáš…"
+                  : locale === "de"
+                    ? "Ich prüfe deine Anfrage…"
+                    : "Checking what you’re looking for…"
+                : isStopping
+                  ? "Stopping search…"
+                  : isWakingAgent
+                    ? "Waking up StreamerAI…"
+                    : searchMessages[searchMessageIndex]}
             </span>
           </section>
           {isWakingAgent && (

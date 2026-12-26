@@ -1,5 +1,8 @@
-import type { DiscoveryRequest } from "@streamer-ai/contracts";
-import { depthOnly } from "./discovery-plan.js";
+import {
+  SearchDepthSchema,
+  type DiscoveryRequest,
+} from "@streamer-ai/contracts";
+import { depthOnly, explicitDepth, playbackTitle } from "./discovery-plan.js";
 import type { SearchFilters } from "./discovery-filters.js";
 import type { DiscoveryConversationContext } from "./content-provider.js";
 import {
@@ -48,6 +51,33 @@ function readTitles(body: Record<string, unknown>) {
 function userText(content: unknown) {
   const value = object(content)?.message ?? content;
   return typeof value === "string" ? value : undefined;
+}
+
+// Depth is a preference for the whole session, including non-genre replies.
+// Only answered turns count. The current user row can already be in SQLite.
+export function conversationDepth(
+  request: DiscoveryRequest,
+  conversation?: DiscoveryConversationContext,
+) {
+  const explicit = request.searchDepth ?? explicitDepth(request.message);
+  if (explicit || !conversation) return explicit;
+  const { messages } = conversation;
+  for (let i = messages.length - 2; i >= 0; i--) {
+    const row = messages[i]!;
+    if (
+      row.role !== "user" ||
+      messages[i + 1]?.role !== "assistant" ||
+      !isSearchClue(messages, i)
+    )
+      continue;
+    const stored = SearchDepthSchema.safeParse(
+      object(row.content)?.searchDepth,
+    );
+    if (stored.success) return stored.data;
+    const previous = explicitDepth(userText(row.content) ?? "");
+    if (previous) return previous;
+  }
+  return undefined;
 }
 
 function isRefinement(text: string) {
@@ -277,7 +307,9 @@ export function discoveryWording(
       };
     }
   }
-  const query = expandTitleAbbreviations(request.message);
+  const query = expandTitleAbbreviations(
+    playbackTitle(request.message) ?? request.message,
+  );
   return {
     query,
     filters: undefined,

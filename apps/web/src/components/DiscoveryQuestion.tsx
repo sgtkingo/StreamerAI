@@ -170,6 +170,7 @@ export function DiscoveryQuestion({
       className="discovery-question"
       aria-labelledby="question-title"
       onKeyDown={(event) => {
+        if (event.key === "Tab") setPaused(true);
         if (event.key === "Escape") {
           event.preventDefault();
           onEdit();
@@ -181,11 +182,8 @@ export function DiscoveryQuestion({
         {text[plan.question]}
       </h2>
       {plan.question === "format" && (
-        <div
-          className="discovery-question__depth"
-          role="group"
-          aria-label={text.depth}
-        >
+        <fieldset className="discovery-question__depth">
+          <legend>{text.depth}</legend>
           {depths.map((level) => (
             <button
               type="button"
@@ -200,7 +198,7 @@ export function DiscoveryQuestion({
               {text[level][0]}
             </button>
           ))}
-        </div>
+        </fieldset>
       )}
       <div className="discovery-question__options">
         {options.map((option) => (

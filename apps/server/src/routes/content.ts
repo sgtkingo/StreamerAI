@@ -266,19 +266,32 @@ export function registerContentRoutes(
           properties: {
             profileId: { type: "string", minLength: 1, maxLength: 120 },
             message: { type: "string", minLength: 2, maxLength: 2000 },
+            idempotencyKey: { type: "string", minLength: 8, maxLength: 120 },
           },
         },
       },
     },
     async (request, reply) => {
+      const controller = new AbortController();
+      const onClose = () => controller.abort();
+      reply.raw.once("close", onClose);
       try {
-        const { profileId, message } = DiscoveryRequestSchema.pick({
-          profileId: true,
-          message: true,
-        }).parse(request.body);
-        return dependencies.core.planDiscovery(profileId, message);
+        const { profileId, message, idempotencyKey } =
+          DiscoveryRequestSchema.pick({
+            profileId: true,
+            message: true,
+            idempotencyKey: true,
+          })
+            .partial({ idempotencyKey: true })
+            .parse(request.body);
+        return await dependencies.core.planDiscovery(profileId, message, {
+          idempotencyKey,
+          signal: controller.signal,
+        });
       } catch (error) {
         return sendDomainError(reply, error);
+      } finally {
+        reply.raw.off("close", onClose);
       }
     },
   );

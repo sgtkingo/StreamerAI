@@ -21,7 +21,16 @@
   color: #95e6c1;
   margin-right: 10px;
 }
+.discovery-question__depth legend {
+  float: left;
+  grid-column: 1 / -1;
+  padding: 6px 6px 9px;
+  color: #c1cbd2;
+  font-size: 13px;
+  font-weight: 600;
+}
 .discovery-question__depth {
+  min-width: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   margin: 0 0 14px;

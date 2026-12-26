@@ -17,18 +17,13 @@ function words(message: string) {
     .trim();
 }
 
-// Only a standalone instruction can amend a previous query in chat.
-export function depthOnly(message: string): SearchDepth | undefined {
-  if (namesTitle(message)) return;
-  const normalized = words(message);
-  // A single word can be a literal title. Require a cue like “deep search”.
-  if (/^(?:fast|deep|quick|standard)$/.test(normalized)) return;
-  const text = normalized
-    .replace(
-      /^(?:(?:prosim|please|bitte|chci|zkus|hledej|hledat|hledani|najdi|to|search|look|suche|such|jeste|radsi|radeji) )+/,
-      "",
-    )
-    .replace(/ (?:prosim|please|bitte|hledani|search|suche)$/, "");
+// Quoted names can contain words like "Deep Search". A request can still
+// specify the depth outside those quotes, e.g. 'quick picks like "Heat"'.
+function outsideTitles(message: string) {
+  return message.replace(/["„“«\x60][^"“”»\x60]*["“”»\x60]/gu, " ");
+}
+
+function preference(text: string): SearchDepth | undefined {
   if (
     /^(?:rychl[ey]|co nejrychleji|jen top favority|quick|quickly|fast|top picks|schnell|nejlepsi tipy)$/.test(
       text,
@@ -47,25 +42,48 @@ export function depthOnly(message: string): SearchDepth | undefined {
     return "deep";
 }
 
-export function explicitDepth(message: string): SearchDepth | undefined {
-  if (namesTitle(message)) return undefined;
-  const standalone = depthOnly(message);
-  if (standalone) return standalone;
-  // Ignore a negated instruction without dropping a positive alternative.
-  const text = words(message)
+// Match negation before searching for positive cues. "Ne, hlouběji"
+// corrects a prior choice, whereas "ne do hloubky" rules it out.
+const negativeDepth =
+  /\b(?:ne|nechci|nehledej|nemusis|neni treba|nemusime|not|no need to|don t|nicht) (?:(?:to|mi|tak|hledat|hledani|jit|chodit|search|a|eine) )*(do hloubky|(?:co )?nejhloubeji|hloubeji|dukladne|rychle|vyvazene|(?:quick|deep|balanced) search|grundlich|schnell)\b/g;
+function depthInstruction(message: string) {
+  return words(message.replace(/^\s*(?:ne|no|nein)\s*[,!.…-]+\s*/i, ""));
+}
+
+function excludedChoice(phrase: string): SearchDepth {
+  return /^(?:rychle|quick search|schnell)$/.test(phrase) ? "balanced" : "top";
+}
+
+export function depthOnly(message: string): SearchDepth | undefined {
+  if (namesTitle(message)) return;
+  const normalized = depthInstruction(message);
+  if (/^(?:fast|deep|quick|standard)$/.test(normalized)) return;
+  const text = normalized
     .replace(
-      /\b(?:ne|nechci|nehledej|not|nicht) (?:(?:hledat|a|eine) )?(?:do hloubky|co nejhloubeji|dukladne|rychle|vyvazene|(?:quick|deep|balanced) search|grundlich|schnell)\b/g,
-      " ",
+      /^(?:(?:prosim|please|bitte|chci|zkus|hledej|hledat|hledani|najdi|to|search|look|suche|such|jeste|radsi|radeji) )+/,
+      "",
     )
+    .replace(/ (?:prosim|please|bitte|hledani|search|suche)$/, "");
+  const negative = [...text.matchAll(negativeDepth)][0];
+  return negative?.[0] === text
+    ? excludedChoice(negative[1]!)
+    : preference(text);
+}
+
+export function explicitDepth(message: string): SearchDepth | undefined {
+  const unquoted = outsideTitles(message);
+  if (namesTitle(unquoted)) return;
+  const standalone = depthOnly(unquoted);
+  if (standalone) return standalone;
+  let alternative: SearchDepth | undefined;
+  const text = depthInstruction(unquoted)
+    .replace(negativeDepth, (_, phrase: string) => {
+      alternative = excludedChoice(phrase);
+      return " ";
+    })
     .trim();
   if (
-    /\b(?:doporuc\w*|najdi|hledej|neco|film|serial)\b.*\brychle(?: prosim)?$/.test(
-      text,
-    )
-  )
-    return "top";
-  if (
-    /\b(?:vyvazene hledani|hledej vyvazene|balanced search|ausgewogene suche)\b/.test(
+    /\b(?:vyvazene hledani|hledej vyvazene|balanced search|ausgewogene suche|vyvazene(?: prosim)?$)\b/.test(
       text,
     )
   )
@@ -77,12 +95,15 @@ export function explicitDepth(message: string): SearchDepth | undefined {
   )
     return "deep";
   if (
+    /\b(?:doporuc\w*|najdi|hledej|neco|film|serial)\b.*\brychle(?: prosim)?$/.test(
+      text,
+    ) ||
     /\b(?:top (?:[1-3]|favorit\w*|tipy|picks|matches|filmy|movies|serien|treffer)|jen (?:par (?:tipu|filmu)|favorit\w*|nejlepsi\w*)|nejlepsi tipy|co nejrychleji|rychle (?:mi )?(?:hledani|najdi|vyber|doporuc|hledej|neco|film|serial)|(?:najdi|doporuc|hledej|vyber) (?:mi )?rychle(?! a )|just (?:the )?best|(?:quick|fast) (?:picks|search)|quickly (?:find|recommend)|schnell suchen|nur (?:die )?besten)\b/.test(
       text,
     )
   )
     return "top";
-  return undefined;
+  return alternative;
 }
 
 export function thematicBudget(
@@ -112,58 +133,223 @@ export function sourceBudget(
   return { inspect: 12, playable: route === "thematic" ? 3 : 12 };
 }
 
-// A lightweight harness decision, before starting either search or waking a
-// model. Only ask when the answer changes the work we will do.
-export function planDiscovery(message: string): DiscoveryPlan {
-  const skip = { question: null };
+// A playback question names a title, unlike a plot clue such as "film, kde …".
+// Keep the original spelling, including accents, for both search paths.
+export function playbackTitle(message: string) {
+  const match =
+    /^(?:kde (?:se d[aá]|si m[uů][zž]u|mohu|m[uů][zž]u) (?:pustit|sledovat|p[rř]ehr[aá]t|vid[eě]t)|where can i (?:watch|stream)|wo kann ich)\s+(?:(?:film|seri[aá]l|movie|series|den film)\s+)?(.+?)(?:\s+(?:sehen|streamen))?\s*[?!.]*$/iu.exec(
+      message.trim(),
+    );
+  // A short, explicitly named request ("Najdi mi Matrix") needs no model.
+  const named =
+    /^(?:najdi(?: mi)?|hled[aá]m|find(?: me)?)\s+(?:(?:film|movie)\s+)?(.+?)\s*[?!.]*$/iu.exec(
+      message.trim(),
+    )?.[1];
+  const title =
+    match?.[1]?.trim() ??
+    (named &&
+    /^\p{Lu}[\p{L}\d'-]*(?:\s+[\p{L}\d'-]+){0,2}$/u.test(named) &&
+    !/\b(?:film|serial|movie|series|podobn\w*|jako|like|rychle|vyvazene|dukladne)\b/.test(
+      words(named),
+    ) &&
+    !parseThematicDiscoveryIntent(named)
+      ? named
+      : undefined);
+  if (
+    !title ||
+    /^(?:neco|nejak\w*|something|etwas|o|s|kde|jako|like|about|with)\b/.test(
+      words(title),
+    ) ||
+    shortSearchModifier(title)
+  )
+    return;
+  return title;
+}
+
+export interface PlanningDecision {
+  fallback: DiscoveryPlan;
+  analyze?: boolean;
+  checkTitle?: boolean;
+  // Do not let a guess discard explicit recommendation/format cues.
+  recommendation?: boolean;
+  fixedFormat?: boolean;
+}
+
+function ask(format: boolean, recommended: SearchDepth): DiscoveryPlan {
+  return format
+    ? { question: "format", recommended: "any", recommendedDepth: recommended }
+    : { question: "depth", recommended };
+}
+
+// The local decision is also the fallback if inference is off or too slow.
+export function decideDiscovery(message: string): PlanningDecision {
+  const skip: PlanningDecision = { fallback: { question: null } };
   if (
     requestsUnseenTitles(message) ||
-    namesTitle(message) ||
-    /\b(?:s\d{1,2}e\d{1,3}|\d{1,2}x\d{1,3})\b|\(\d{4}\)\s*$/i.test(message)
+    playbackTitle(message) ||
+    /\b(?:s\d{1,2}e\d{1,3}|\d{1,2}x\d{1,3})\b/i.test(message)
   )
     return skip;
   const searchDepth = explicitDepth(message);
-  if (searchDepth) return { question: null, searchDepth };
-  const text = words(message);
+  if (searchDepth) return { fallback: { question: null, searchDepth } };
+  const text = words(outsideTitles(message));
+  const compare = /\b(?:jako|podobn\w*|like|similar to|ahnlich wie|wie)\b/.test(
+    text,
+  );
   const recommend =
-    /\b(?:doporuc\w*|navrhni|neco|tip na|na vecer|co si pustit|mam chut na|podobn\w* jako|recommend\w*|suggest\w*|something|tonight|what (?:to|should i) watch|similar to|empfiehl\w*|etwas|heute abend|ahnlich wie)\b/.test(
+    /\b(?:doporuc\w*|navrhni|tip na|na vecer|co si pustit|mam chut na|recommend\w*|suggest\w*|tonight|what (?:to|should i) watch|empfiehl\w*|heute abend)\b/.test(
       text,
     );
+  if (
+    (namesTitle(message) || /\(\d{4}\)\s*$/.test(message)) &&
+    !compare &&
+    !recommend
+  )
+    return skip;
+  const kind = requestedKind(text);
+  const formatGiven =
+    kind !== "any" ||
+    /\b(?:film\w*|movie\w*|serial\w*|series|serie\w*)\b/.test(text);
+  const thematic = parseThematicDiscoveryIntent(message);
+  const modifier = shortSearchModifier(message);
+  const request =
+    /^(?:prosim |please |bitte )?(?:hledam|najdi|chci|vyber|pust|find|looking for|suche) (?:mi |si |me |mir )?/;
+  const category = request.test(text)
+    ? shortSearchModifier(
+        text.replace(request, "").replace(/^(?:a|an|ein|eine|einen) /, ""),
+      )
+    : modifier;
+  const generic = /\b(?:neco|something|etwas)\b/.test(text);
+  const actor =
+    /\b(?:starring|featuring|directed by|reziser\w*|hercem|hereckou)\b/.test(
+      text,
+    ) ||
+    /\b(?:s|se|with|mit)\s+\p{Lu}[\p{L}'-]+\s+\p{Lu}/u.test(message) ||
+    (/\b(?:s|with|mit) [a-z]+ [a-z]+/.test(text) &&
+      (formatGiven ||
+        generic ||
+        !!thematic ||
+        request.test(text) ||
+        recommend));
+  const similar =
+    compare &&
+    (recommend ||
+      generic ||
+      formatGiven ||
+      request.test(text) ||
+      /^(?:podobn\w*|similar to|ahnlich wie) /.test(text));
   const plot =
     /\b(?:kde|ktery|ktera|ve kterem|nepamatuji|nepamatuju|where|in which|trying to remember|in dem|in der)\b/.test(
       text,
     );
-  const thematic = parseThematicDiscoveryIntent(message);
-  const kind = requestedKind(message);
-  const genreOnly = shortSearchModifier(message);
-  if (!recommend && (plot || kind !== "any") && isDescription(message))
-    return { question: "depth", recommended: "deep" };
-  // Do not mistake a genre word inside a title for a request for recommendations.
-  const category =
-    thematic &&
-    (kind !== "any" || /^(?:a |an |some |nejak|eine? )|\b\d{2}s\b/.test(text));
-  const openRequest =
-    /^(?:hledam|najdi|chci|find|looking for|suche) (?:a |an |ein |eine )?(?:film|movie|serial|series|serie)$/.test(
-      text,
-    );
-  if (!recommend && !genreOnly && !category && !openRequest) return skip;
-  const detailed = plot || text.split(" ").length >= 12;
-  const constrained =
-    thematic ||
-    genreOnly?.genre ||
-    /\b(?:jako|like|similar|wie|bez|without|ohne|starring|with|mit|s|se)\b/.test(
-      text,
-    );
-  const recommended = detailed ? "deep" : constrained ? "balanced" : "top";
+  const about = /\b(?:film|serial|movie|series|serie) (?:o|about|uber) .+/.test(
+    text,
+  );
+  const wordCount = text.split(" ").length;
+  const detailed = wordCount >= 12;
   if (
-    kind === "any" &&
-    !/\b(?:film\w*|movie\w*|serial\w*|series|serie\w*)\b/.test(text) &&
-    !/\b(?:like|similar|jako|wie)\b/.test(text)
+    !similar &&
+    !recommend &&
+    !actor &&
+    (plot || formatGiven) &&
+    (about || isDescription(message))
   )
     return {
-      question: "format",
-      recommended: "any",
-      recommendedDepth: recommended,
+      fallback: ask(false, "deep"),
+      analyze: !plot && wordCount <= 6,
+      fixedFormat: true,
     };
-  return { question: "depth", recommended };
+
+  const knownCategory = !!(
+    category ||
+    (thematic &&
+      (formatGiven ||
+        generic ||
+        request.test(text) ||
+        /^(?:a |an |some |nejak|eine? )|\b\d{2}s\b/.test(text)))
+  );
+  const mood =
+    /^(?:chci se|chtel\w* bych|rad\w* bych|i want to|i d like|ich mochte) /.test(
+      text,
+    );
+  const recall = /^(?:pamatuj\w* si|i remember|ich erinnere mich) /.test(text);
+  const clear = recommend || actor || similar || knownCategory;
+  const ambiguous =
+    !clear &&
+    (generic ||
+      mood ||
+      recall ||
+      /^(?:hledam|najdi mi) /.test(text) ||
+      (wordCount >= 5 && isDescription(message)));
+  if (!clear && !ambiguous) return skip;
+  // A weak cue inside a name ("Něco na té Mary je") is insufficient.
+  // Check a possible literal against the catalog before consulting the agent.
+  const possibleTitle =
+    !clear &&
+    !thematic &&
+    !formatGiven &&
+    generic &&
+    !request.test(text) &&
+    message.length <= 100 &&
+    !/[@\r\n]|https?:|\d{7}/i.test(message) &&
+    !detailed;
+  const named = possibleTitle && /\s\p{Lu}\p{Ll}+/u.test(message);
+  const constrained =
+    thematic ||
+    category?.genre ||
+    similar ||
+    actor ||
+    /\b(?:bez|without|ohne)\b/.test(text);
+  const depth =
+    plot || detailed || recall
+      ? "deep"
+      : constrained || mood
+        ? "balanced"
+        : "top";
+  const fixedFormat = formatGiven || similar || recall;
+  return {
+    fallback:
+      named || (!clear && !generic && !mood && !recall)
+        ? { question: null }
+        : ask(!fixedFormat, depth),
+    analyze:
+      !named &&
+      (ambiguous ||
+        actor ||
+        similar ||
+        (recommend && !knownCategory && !formatGiven && !generic)),
+    checkTitle: possibleTitle,
+    recommendation: clear || !!thematic,
+    fixedFormat,
+  };
+}
+
+export function planDiscovery(message: string): DiscoveryPlan {
+  return decideDiscovery(message).fallback;
+}
+
+export function resolveAnalysis(
+  local: PlanningDecision,
+  analysis: {
+    intent: "title" | "recommendation" | "plot";
+    question: "none" | "depth" | "format";
+    depth: SearchDepth;
+  },
+): DiscoveryPlan {
+  if (local.recommendation && analysis.intent !== "recommendation")
+    return local.fallback;
+  if (analysis.intent === "title") return { question: null };
+  if (analysis.intent === "plot") return ask(false, "deep");
+  if (analysis.question === "none") return local.fallback;
+  const depth =
+    analysis.depth === "top" &&
+    local.fallback.question === "depth" &&
+    local.fallback.recommended === "balanced"
+      ? "balanced"
+      : analysis.depth;
+  return ask(
+    !local.fixedFormat &&
+      (analysis.question === "format" || local.fallback.question === "format"),
+    depth,
+  );
 }

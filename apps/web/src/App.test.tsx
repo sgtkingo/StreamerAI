@@ -54,7 +54,9 @@ it("fills the search field with the local transcript and searches without anothe
 describe("quick questions before discovery", () => {
   async function start(
     plan:
-      Awaited<ReturnType<NonNullable<StreamerApi["planDiscovery"]>>> | Error,
+      | Awaited<ReturnType<NonNullable<StreamerApi["planDiscovery"]>>>
+      | Error
+      | "pending",
   ) {
     const api = createApi();
     vi.mocked(api.getHome).mockResolvedValue({
@@ -67,7 +69,9 @@ describe("quick questions before discovery", () => {
     api.planDiscovery =
       plan instanceof Error
         ? vi.fn().mockRejectedValue(plan)
-        : vi.fn().mockResolvedValue(plan);
+        : plan === "pending"
+          ? vi.fn().mockImplementation(() => new Promise(() => {}))
+          : vi.fn().mockResolvedValue(plan);
     window.history.replaceState({}, "", "/");
     const view = render(
       <StrictMode>
@@ -123,7 +127,7 @@ describe("quick questions before discovery", () => {
     async (plan, label, option) => {
       const { api, message } = await start(plan);
       expect(api.planDiscovery).toHaveBeenCalledWith(
-        { profileId: "default", message },
+        { profileId: "default", message, idempotencyKey: expect.any(String) },
         expect.any(AbortSignal),
       );
       expect(api.discoverFast).not.toHaveBeenCalled();
@@ -138,7 +142,12 @@ describe("quick questions before discovery", () => {
       await act(() => vi.advanceTimersByTimeAsync(12000));
       expect(api.discover).toHaveBeenCalledTimes(1);
       expect(api.discover).toHaveBeenCalledWith(
-        expect.objectContaining({ ...option, message }),
+        expect.objectContaining({
+          ...option,
+          message,
+          idempotencyKey: vi.mocked(api.planDiscovery!).mock.calls[0]![0]
+            .idempotencyKey,
+        }),
         expect.any(AbortSignal),
       );
       expect(api.discoverFast).not.toHaveBeenCalled();
@@ -201,6 +210,18 @@ describe("quick questions before discovery", () => {
     await act(() => vi.advanceTimersByTimeAsync(8000));
     expect(api.discover).not.toHaveBeenCalled();
   });
+  it("pauses while navigating answers with the keyboard", async () => {
+    const { api } = await start({ question: "format", recommended: "any" });
+    expect(
+      screen.getByRole("group", { name: "How thoroughly should I search?" }),
+    ).toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement!, { key: "Tab" });
+    await act(() => vi.advanceTimersByTimeAsync(12000));
+    expect(
+      screen.getByRole("button", { name: "Resume countdown" }),
+    ).toBeInTheDocument();
+    expect(api.discover).not.toHaveBeenCalled();
+  });
   it("uses the chosen depth and format in the same request", async () => {
     const { api } = await start({
       question: "format",
@@ -249,14 +270,28 @@ describe("quick questions before discovery", () => {
     expect(vi.mocked(api.discover).mock.calls[0]![0].searchDepth).toBe("top");
     expect(api.discoverFast).not.toHaveBeenCalled();
   });
-  it.each([{ question: null }, new Error("older server")])(
-    "keeps ordinary parallel searches available (%s)",
-    async (plan) => {
-      const { api } = await start(plan);
-      expect(api.discoverFast).toHaveBeenCalledTimes(1);
-      expect(api.discover).toHaveBeenCalledTimes(1);
-    },
-  );
+  it("can stop analysis without starting a search", async () => {
+    const { api, input } = await start("pending");
+    const signal = vi.mocked(api.planDiscovery!).mock.calls[0]![1];
+    expect(
+      screen.getByText(/Checking what you’re looking for/),
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop search" }));
+    expect(signal.aborted).toBe(true);
+    expect(input).not.toHaveAttribute("readonly");
+    await act(() => vi.advanceTimersByTimeAsync(15000));
+    expect(api.discoverFast).not.toHaveBeenCalled();
+    expect(api.discover).not.toHaveBeenCalled();
+  });
+  it.each([
+    { question: null },
+    new Error("older server"),
+    new DOMException("timeout", "TimeoutError"),
+  ])("keeps ordinary parallel searches available (%s)", async (plan) => {
+    const { api } = await start(plan);
+    expect(api.discoverFast).toHaveBeenCalledTimes(1);
+    expect(api.discover).toHaveBeenCalledTimes(1);
+  });
 });
 
 function createApi(): StreamerApi {

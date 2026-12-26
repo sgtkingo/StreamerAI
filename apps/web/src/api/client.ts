@@ -905,7 +905,7 @@ export interface StreamerApi {
     episode: EpisodeSelection,
   ): Promise<{ detail: TitleDetail; sources: TitleSource[] }>;
   planDiscovery?(
-    input: Pick<DiscoveryRequest, "profileId" | "message">,
+    input: Pick<DiscoveryRequest, "profileId" | "message" | "idempotencyKey">,
     signal: AbortSignal,
   ): Promise<DiscoveryPlan>;
   discover(

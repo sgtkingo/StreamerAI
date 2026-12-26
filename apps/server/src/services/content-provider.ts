@@ -33,8 +33,12 @@ export interface StreamerContentProvider {
   readonly mode: ContentMode;
   bootstrapTitles(): readonly CatalogTitle[];
   buildHome(input: HomeFeedInput): HomeFeed;
-  /** Local intent check. Does not start a search or persist a turn. */
-  planDiscovery?(profileId: string, message: string): DiscoveryPlan;
+  /** Prepare an initial search without persisting a chat turn. */
+  planDiscovery?(
+    profileId: string,
+    message: string,
+    options?: { idempotencyKey?: string; signal?: AbortSignal },
+  ): DiscoveryPlan | Promise<DiscoveryPlan>;
   discover(
     request: DiscoveryRequest,
     completedAt: string,

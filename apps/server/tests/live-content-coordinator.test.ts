@@ -263,10 +263,214 @@ describe("LiveContentCoordinator", () => {
   };
   const clue = "Hledám film o dívce, jejíž rodiče se promění v prasata.";
 
+  it.each([
+    ["Kde se dá pustit film Pelíšky?", "Pelíšky"],
+    ["Najdi mi Matrix", "Matrix"],
+    ["Hledám film Duna", "Duna"],
+    ["Něco na té Mary je", "Něco na té Mary je"],
+    ["něco na té mary je", "něco na té mary je"],
+  ])(
+    "prefers an exact title over a question for %s",
+    async (message, title) => {
+      const deps = coordinatorDependencies();
+      vi.mocked(deps.metadata.getTitle).mockResolvedValue(
+        metadataPayload("2", title),
+      );
+      const coordinator = await seriesCoordinator(deps);
+      expect(
+        await coordinator.planDiscovery("default", message, search),
+      ).toEqual({ question: null });
+      const result = await coordinator.discover({ ...search, message }, NOW);
+      expect(result.unavailable[0]?.title.title).toBe(title);
+      expect(deps.metadata.search).toHaveBeenCalledTimes(1);
+      expect(deps.metadata.search).toHaveBeenCalledWith(
+        expect.objectContaining({ query: title }),
+        expect.anything(),
+      );
+      expect(deps.generateStructured).not.toHaveBeenCalled();
+    },
+  );
+
+  it("can retry a title lookup after the initial catalog check timed out", async () => {
+    const deps = coordinatorDependencies();
+    const message = "Něco na té Mary je";
+    vi.mocked(deps.metadata.search).mockImplementationOnce(
+      () => new Promise(() => {}),
+    );
+    vi.mocked(deps.metadata.getTitle).mockResolvedValue(
+      metadataPayload("2", message),
+    );
+    const coordinator = await seriesCoordinator(deps);
+    vi.useFakeTimers();
+    try {
+      const plan = coordinator.planDiscovery("default", message, search);
+      await vi.advanceTimersByTimeAsync(901);
+      expect(await plan).toEqual({ question: null });
+    } finally {
+      vi.useRealTimers();
+    }
+    const result = await coordinator.discover({ ...search, message }, NOW);
+    expect(result.unavailable[0]?.title.title).toBe(message);
+    expect(deps.metadata.search).toHaveBeenCalledTimes(2);
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  const actorQuery = "Hledám film s Tomem Hanksem";
+  const analysis = {
+    intent: "recommendation",
+    question: "depth",
+    depth: "balanced",
+    kind: "movie",
+    includeGenres: [],
+    excludeGenres: [],
+    yearFrom: null,
+    yearTo: null,
+    similarTo: null,
+    person: "Tom Hanks",
+  };
+
+  it("uses the same structured result for a question and its search, never another request", async () => {
+    const deps = coordinatorDependencies();
+    deps.generateStructured.mockResolvedValueOnce({
+      finishReason: "completed",
+      output: { ...analysis, similarTo: "Invented" },
+    });
+    deps.metadata.discover = vi.fn().mockResolvedValue([]);
+    const coordinator = await seriesCoordinator(deps);
+    const request = {
+      ...search,
+      message: actorQuery,
+      searchDepth: "top" as const,
+    };
+    expect(
+      await coordinator.planDiscovery("default", actorQuery, search),
+    ).toEqual({
+      question: "depth",
+      recommended: "balanced",
+    });
+    expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+    expect(deps.generateStructured.mock.calls[0]![0]).toMatchObject({
+      outputSchemaName: "discovery_analysis",
+      allowedToolNames: [],
+    });
+    await coordinator.discover(request, NOW);
+    expect(deps.metadata.discover).toHaveBeenCalledWith(
+      expect.objectContaining({ person: "Tom Hanks", limit: 4 }),
+      expect.anything(),
+    );
+    const schemas = () =>
+      deps.generateStructured.mock.calls.map(([r]) => r.outputSchemaName);
+    expect(schemas()).toEqual([
+      "discovery_analysis",
+      "streamer_ai_discovery_candidates",
+    ]);
+    await coordinator.discover(
+      { ...request, idempotencyKey: "another-search" },
+      NOW,
+    );
+    expect(schemas()).toContain("discovery_filters");
+  });
+
+  it.each([
+    [
+      "Chtěl bych se zasmát s dětmi",
+      "recommendation",
+      "format",
+      { question: "format", recommended: "any", recommendedDepth: "balanced" },
+    ],
+    [
+      "Dva chlapi se probudí v koupelně a jsou připoutaní řetězy",
+      "plot",
+      "depth",
+      { question: "depth", recommended: "deep" },
+    ],
+  ] as const)(
+    "uses the agent to clarify %s",
+    async (message, intent, question, expected) => {
+      const deps = coordinatorDependencies();
+      deps.generateStructured.mockResolvedValueOnce({
+        finishReason: "completed",
+        output: { ...analysis, intent, question, person: null },
+      });
+      const coordinator = await seriesCoordinator(deps);
+      expect(
+        await coordinator.planDiscovery("default", message, search),
+      ).toEqual(expected);
+      expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("stays local if filter analysis is disabled or an agent returns malformed data", async () => {
+    const deps = coordinatorDependencies();
+    let parseFilters = false;
+    const options = {
+      ...deps,
+      harnessForProfile: () => ({ ...DEFAULT_HARNESS_SETTINGS, parseFilters }),
+    };
+    const coordinator = await seriesCoordinator(options);
+    const fallback = { question: "depth", recommended: "balanced" };
+    expect(await coordinator.planDiscovery("default", actorQuery)).toEqual(
+      fallback,
+    );
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+    parseFilters = true;
+    deps.generateStructured.mockResolvedValueOnce({
+      finishReason: "completed",
+      output: { ...analysis, question: "arbitrary text", depth: "deep" },
+    });
+    expect(await coordinator.planDiscovery("default", actorQuery)).toEqual(
+      fallback,
+    );
+    expect(deps.generateStructured).toHaveBeenCalledTimes(1);
+  });
+
+  it("bounds slow analysis and skips a second filter pass", async () => {
+    const deps = coordinatorDependencies();
+    deps.metadata.discover = vi.fn().mockResolvedValue([]);
+    deps.generateStructured.mockImplementationOnce(() => new Promise(() => {}));
+    const coordinator = await seriesCoordinator(deps);
+    vi.useFakeTimers();
+    try {
+      const plan = coordinator.planDiscovery("default", actorQuery, search);
+      await vi.advanceTimersByTimeAsync(3501);
+      expect(await plan).toEqual({
+        question: "depth",
+        recommended: "balanced",
+      });
+      expect(deps.generateStructured.mock.calls[0]![1].signal.aborted).toBe(
+        true,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    await coordinator.discover(
+      { ...search, message: actorQuery, searchDepth: "top" },
+      NOW,
+    );
+    expect(
+      deps.generateStructured.mock.calls.map(([r]) => r.outputSchemaName),
+    ).not.toContain("discovery_filters");
+  });
+
+  it("cancels planning even when the provider ignores the signal", async () => {
+    const deps = coordinatorDependencies();
+    const coordinator = await seriesCoordinator(deps);
+    const controller = new AbortController();
+    deps.generateStructured.mockImplementationOnce(() => {
+      controller.abort();
+      return new Promise(() => {});
+    });
+    const pending = coordinator.planDiscovery("default", actorQuery, {
+      signal: controller.signal,
+    });
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(deps.generateStructured.mock.calls[0]![1].signal.aborted).toBe(true);
+  });
+
   it("plans without inference and skips questions for a custom harness", async () => {
     const deps = coordinatorDependencies();
     const coordinator = await seriesCoordinator(deps);
-    expect(coordinator.planDiscovery("default", clue)).toEqual({
+    expect(await coordinator.planDiscovery("default", clue)).toEqual({
       question: "depth",
       recommended: "deep",
     });
@@ -278,7 +482,9 @@ describe("LiveContentCoordinator", () => {
       }),
     };
     const custom = await seriesCoordinator(disabled);
-    expect(custom.planDiscovery("default", clue)).toEqual({ question: null });
+    expect(await custom.planDiscovery("default", clue)).toEqual({
+      question: null,
+    });
     expect(deps.generateStructured).not.toHaveBeenCalled();
     expect(deps.metadata.search).not.toHaveBeenCalled();
   });
@@ -349,7 +555,7 @@ describe("LiveContentCoordinator", () => {
     expect(wikipedia.search).not.toHaveBeenCalled();
   });
 
-  it("keeps a format choice across a new chat correction and lets the user override it", async () => {
+  it("keeps format and depth across corrections until the viewer changes each one", async () => {
     const deps = coordinatorDependencies();
     const db = openStreamerDatabase({ filename: ":memory:" });
     try {
@@ -362,12 +568,15 @@ describe("LiveContentCoordinator", () => {
         ...search,
         message: "něco na večer",
         searchKind: "series",
+        searchDepth: "deep",
         createSession: true,
       });
-      for (const [message, kind] of [
-        ["co nejhlouběji", "series"],
-        ["anime", "series"],
-        ["film", "movie"],
+      for (const [message, kind, count] of [
+        ["spíš komedie", "series", 4],
+        ["rychle", "series", 3],
+        ["anime", "series", 3],
+        ["Ne, hlouběji", "series", 4],
+        ["film", "movie", 4],
       ] as const) {
         deps.generateStructured.mockClear();
         await core.discover({
@@ -380,9 +589,10 @@ describe("LiveContentCoordinator", () => {
           role: "user",
           content: expect.stringContaining('"kind":"' + kind + '"'),
         });
+        expect(messages[0].content).toContain(`Suggest ${count} distinct`);
         const { previousSearch } = JSON.parse(messages.at(-1).content);
         expect(previousSearch).toContain("něco na večer");
-        expect(previousSearch).not.toContain("co nejhlouběji");
+        expect(previousSearch).not.toMatch(/rychle|hlouběji/);
       }
     } finally {
       db.close();

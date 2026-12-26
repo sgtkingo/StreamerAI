@@ -1,3 +1,23 @@
+// Reject a pending cache entry on cancellation even if the adapter ignores
+// its signal. A subsequent search must be able to retry the same query.
+export async function awaitProvider<T>(
+  signal: AbortSignal | undefined,
+  run: () => Promise<T>,
+): Promise<T> {
+  if (!signal) return run();
+  signal.throwIfAborted();
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    return await Promise.race([cancelled, run()]);
+  } finally {
+    signal.removeEventListener("abort", abort);
+  }
+}
+
 /** Bounded cache that also shares simultaneous requests for the same key. */
 export class ProviderResultCache<T> {
   private readonly entries = new Map<
@@ -12,6 +32,10 @@ export class ProviderResultCache<T> {
 
   has(key: string): boolean {
     return (this.entries.get(key)?.expiresAt ?? 0) > this.now().getTime();
+  }
+
+  get(key: string): Promise<T> | undefined {
+    return this.has(key) ? this.entries.get(key)?.promise : undefined;
   }
 
   set(key: string, value: T, ttl: number): void {
