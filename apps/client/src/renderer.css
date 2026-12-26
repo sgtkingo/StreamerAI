@@ -273,3 +273,254 @@ footer p {
     grid-template-columns: 1fr;
   }
 }
+.mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: 1px solid #47474f;
+  border-radius: 20px;
+  background: #232329;
+  padding: 5px 10px;
+  color: #e6e5ec;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  vertical-align: middle;
+  margin-left: 8px;
+}
+#warp {
+  padding: 0;
+  overflow: hidden;
+}
+.warp-header,
+.warp-footer {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  padding: 24px 30px;
+}
+.warp-header {
+  background: linear-gradient(110deg, #301a20, #19191d 70%);
+  border-bottom: 1px solid #343438;
+}
+.warp-header h1 {
+  font-size: clamp(23px, 4vw, 32px);
+  margin: 0;
+}
+.warp-header p {
+  font-size: 14px;
+  color: #c8bfc3;
+  margin: 6px 0 0;
+  overflow-wrap: anywhere;
+}
+.warp-header .mode {
+  margin-left: auto;
+}
+.warp-symbol {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  background: #481f27;
+  border: 1px solid #73313c;
+  border-radius: 15px;
+}
+.warp-symbol svg {
+  width: 32px;
+  fill: none;
+  stroke: #ff7984;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.warp-layout {
+  display: grid;
+  grid-template-columns: minmax(190px, 29%) minmax(0, 1fr);
+}
+.warp-rail {
+  padding: 30px 24px;
+  background: #141417;
+  border-right: 1px solid #303036;
+}
+#warp-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 24px;
+}
+#warp-steps li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  position: relative;
+  font-size: 14px;
+  font-weight: 600;
+  color: #aaa9b4;
+}
+#warp-steps li + li::before {
+  position: absolute;
+  content: "";
+  height: 24px;
+  width: 1px;
+  background: #393940;
+  bottom: 100%;
+  left: 14px;
+}
+#warp-steps span {
+  width: 29px;
+  height: 29px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  border: 1px solid #47474e;
+  border-radius: 50%;
+  font-size: 13px;
+  font-weight: 650;
+}
+#warp-steps [aria-current] {
+  color: white;
+}
+#warp-steps [aria-current] span {
+  color: #ffd7da;
+  background: #54242e;
+  border-color: #fa5666;
+}
+#warp-steps .done span {
+  background: #14362f;
+  border-color: #296154;
+  color: #77e3bf;
+}
+#warp-team-row {
+  border-top: 1px solid #313138;
+  margin-top: 26px;
+  padding-top: 20px;
+  font-size: 12px;
+  color: #acaab5;
+}
+#warp-team {
+  display: block;
+  margin-top: 6px;
+  font-size: 15px;
+  color: #f5f5f7;
+  overflow-wrap: anywhere;
+}
+.warp-body {
+  padding: 34px 32px;
+  overflow-wrap: anywhere;
+}
+.warp-body h2 {
+  font-size: clamp(21px, 3vw, 26px);
+  letter-spacing: -0.03em;
+  outline: none;
+}
+.warp-body p {
+  color: #c6c5cd;
+  font-size: 15px;
+  line-height: 1.55;
+  white-space: pre-line;
+}
+#warp-warning {
+  color: #ffd5a1;
+  font-size: 14px;
+}
+#warp-progress {
+  width: 100%;
+  accent-color: #ff5969;
+  height: 8px;
+}
+#warp-entry input {
+  margin-top: 8px;
+}
+.warp-footer {
+  padding: 14px 22px;
+  border-top: 1px solid #303036;
+}
+.warp-footer button {
+  border-color: transparent;
+  background: none;
+  color: #cccbd4;
+}
+.warp-footer button:hover {
+  color: white;
+  background: #2c2c32;
+}
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 14px;
+  color: #efeff2;
+  margin: 20px 0;
+  line-height: 1.45;
+  cursor: pointer;
+}
+.check-row input {
+  accent-color: #fa4356;
+  width: 17px;
+  height: 17px;
+  min-height: auto;
+  flex: none;
+  margin: 2px 0 0;
+}
+.check-row small {
+  display: block;
+  font-weight: 400;
+  font-size: 13px;
+  color: #b9b8c2;
+  margin-top: 4px;
+}
+#connection-settings {
+  padding: 0;
+  border: none;
+  margin: 12px 0 0;
+}
+#connection-settings summary {
+  color: #cfced6;
+  font-size: 14px;
+}
+@media (max-width: 740px) {
+  .warp-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .warp-rail {
+    padding: 18px;
+    border: 0;
+  }
+  #warp-steps {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  #warp-steps li {
+    flex-direction: column;
+    text-align: center;
+    gap: 6px;
+    font-size: 12px;
+  }
+  #warp-steps li + li::before {
+    display: none;
+  }
+  .warp-body,
+  .warp-header {
+    padding: 22px 18px;
+  }
+  #warp-team-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+    padding-top: 12px;
+    align-items: baseline;
+  }
+  #warp-team {
+    margin: 0;
+    font-size: 13px;
+  }
+  .warp-header .mode {
+    display: none;
+  }
+  #warp-actions button {
+    width: 100%;
+  }
+}

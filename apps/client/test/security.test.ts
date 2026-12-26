@@ -11,7 +11,11 @@ import {
   REMOTE_WEB_PREFERENCES,
   resolveCloudConnection,
 } from "../src/security.js";
-import { loadClientState, saveClientState } from "../src/settings.js";
+import {
+  loadClientState,
+  saveClientState,
+  savedWarpFor,
+} from "../src/settings.js";
 
 const directories: string[] = [];
 it("grants only audio capture to the selected server origin", () => {
@@ -173,6 +177,31 @@ it("persists a random client identity independently of the selected household", 
   };
   await saveClientState(filename, { ...initial, selected });
   expect(await loadClientState(filename)).toEqual({ ...initial, selected });
+  const warp = { team: "my-team", autoConnect: true };
+  await saveClientState(filename, { ...initial, selected, warp });
+  const state = await loadClientState(filename);
+  expect(
+    savedWarpFor(state, selected.url, selected.url, selected.serverId),
+  ).toEqual(warp);
+  expect(
+    savedWarpFor(state, selected.url, selected.url, "other"),
+  ).toBeUndefined();
+  expect(
+    savedWarpFor(state, "https://other.example", "https://other.example"),
+  ).toBeUndefined();
+  expect(
+    savedWarpFor(
+      state,
+      "streamerai://connect?url=" + selected.url,
+      selected.url,
+    ),
+  ).toBeUndefined();
+  await saveClientState(filename, {
+    ...initial,
+    selected,
+    warp: { ...warp, team: "--bad" },
+  });
+  expect((await loadClientState(filename)).warp).toBeUndefined();
   expect(await readFile(filename, "utf8")).not.toContain("token");
   await writeFile(
     filename,

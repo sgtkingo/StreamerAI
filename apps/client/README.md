@@ -50,10 +50,20 @@ The server's advertised URL must be reachable from the client. For Docker, confi
 
 For private remote access, follow the [Cloudflare One (WARP) setup guide](../../docs/CLOUDFLARE_TUNNEL.md).
 
-For a private server routed through Cloudflare One, connect WARP to the
-organization that manages the server before entering its HTTPS address,
-including any custom port. If the name fails to resolve, check that the WARP
-profile routes both DNS and the server IP. Choose **Retry now** after connecting.
+The owner's connection code or QR invitation selects **Direct** or **WARP**.
+The client remembers the mode and optional team with the verified server.
+For an older saved HTTPS server, open **Choose home server → Connection settings**
+to enter the organization name or switch back to direct access.
+
+On Windows the WARP guide can download and verify the installer, open the
+Cloudflare One app and start browser sign-in. Linux uses Cloudflare's package
+repository and the installed CLI. With **Reconnect WARP automatically** enabled,
+Windows and Linux reconnect on startup and after a disconnect only if the
+registered organization matches the saved team. This affects device traffic.
+Existing registrations are never replaced. On Android, open the Agent from
+the guide, approve the VPN and return to StreamerAI to verify the server.
+If the name fails to resolve, check that the WARP profile routes both DNS
+and the server IP.
 When moving to a new hostname, approve the device again in StreamerAI.
 The client saves the new server after checking its identity and loading the page.
 

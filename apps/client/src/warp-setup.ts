@@ -15,17 +15,26 @@ export const warpInstaller = {
   bytes: 68591616,
   sha256: "886a97433afffe0233ea61cff18d6893ebe1586df5a67db5d8075385db1e2c5e",
 };
-export async function downloadWarp(directory: string, fetcher: typeof fetch) {
+export async function downloadWarp(
+  directory: string,
+  fetcher: typeof fetch,
+  progress?: (percent: number) => void,
+  signal?: AbortSignal,
+) {
   const response = await fetcher(warpInstaller.url, {
     redirect: "error",
     credentials: "omit",
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.any([
+      AbortSignal.timeout(120000),
+      ...(signal ? [signal] : []),
+    ]),
   });
   if (!response.ok || !response.body) throw Error("Download unavailable");
   const folder = await mkdtemp(join(directory, "streamerai-warp-"));
   const file = join(folder, "Cloudflare_WARP.msi");
   const hash = createHash("sha256");
   let size = 0;
+  let lastPercent = -1;
   try {
     await pipeline(
       Readable.fromWeb(
@@ -37,6 +46,9 @@ export async function downloadWarp(directory: string, fetcher: typeof fetch) {
           if (size > warpInstaller.bytes)
             return next(Error("Unexpected installer size"));
           hash.update(chunk);
+          const percent = Math.floor((100 * size) / warpInstaller.bytes);
+          if (percent !== lastPercent) progress?.(percent);
+          lastPercent = percent;
           next(null, chunk);
         },
       }),
@@ -89,6 +101,31 @@ export async function readWarpStatus() {
       ? "missing"
       : "unknown";
   }
+}
+
+// Prompt once per outage. A cancelled reconnect stays cancelled until
+// the tunnel actually comes back, even if the CLI keeps reporting offline.
+export function watchWarp(
+  active: () => boolean,
+  reconnect: () => Promise<void>,
+  read = readWarpStatus,
+) {
+  let checking = false;
+  let armed = true;
+  return setInterval(async () => {
+    if (checking || !active()) return;
+    checking = true;
+    try {
+      const status = await read();
+      if (!active()) return;
+      if (status === "connected") armed = true;
+      if (status !== "disconnected" || !armed) return;
+      armed = false;
+      await reconnect();
+    } finally {
+      checking = false;
+    }
+  }, 10000);
 }
 
 type Registration = "none" | "match" | "other" | "unknown";

@@ -27,7 +27,8 @@ import {
   REMOTE_WEB_PREFERENCES,
   resolveCloudConnection,
 } from "./security.js";
-import { loadClientState, saveClientState } from "./settings.js";
+import { loadClientState, saveClientState, savedWarpFor } from "./settings.js";
+import { WarpPanel } from "./warp-panel.js";
 import type { ClientState, RecoveryStatus } from "./types.js";
 import { ClientUpdater } from "./updates.js";
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
@@ -38,6 +39,7 @@ import {
   inspectWarp,
   readWarpStatus,
   validTeam,
+  watchWarp,
 } from "./warp-setup.js";
 import { pairWithWarp } from "./warp-pairing.js";
 import { windowsLocation } from "./location.js";
@@ -67,6 +69,42 @@ let starting = true;
 let pendingServer: { id: number; url: string } | null = null;
 let locationPending = false;
 let settingUpWarp = false;
+let warpPanel: WarpPanel | undefined;
+let watchTimer: ReturnType<typeof setInterval> | undefined;
+
+function publishWarp() {
+  if (warpPanel?.screen && (!chooser || (!smokeUrl && !chooser.isVisible())))
+    showChooser();
+  chooser?.webContents.send("client:warp", warpPanel?.screen ?? null);
+}
+
+// A loaded web app can lose its tunnel without navigating. Keep that
+// window (including any playback position) while reconnecting the VPN.
+function watchTunnel(window: BrowserWindow) {
+  clearInterval(watchTimer);
+  watchTimer = undefined;
+  const { selected, warp } = state;
+  if (!selected || !warp || !["win32", "linux"].includes(process.platform))
+    return;
+  const timer = watchWarp(
+    () =>
+      watchTimer === timer &&
+      remote === window &&
+      !connecting &&
+      !settingUpWarp &&
+      !recovery &&
+      !chooser?.isVisible(),
+    async () => {
+      try {
+        await connect(selected.url, selected.serverId, undefined, window);
+      } catch (reason) {
+        if (remote === window) showError(reason);
+      }
+    },
+  );
+  watchTimer = timer;
+  window.once("closed", () => clearInterval(timer));
+}
 let recovery: {
   server: ServerAnnouncement;
   controller: AbortController;
@@ -149,10 +187,12 @@ function showChooser() {
     });
     chooser.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     chooser.webContents.on("did-finish-load", publishRecovery);
+    chooser.webContents.on("did-finish-load", publishWarp);
     const current = chooser;
     current.on("closed", () => {
       if (chooser !== current) return;
       chooser = null;
+      warpPanel?.cancel();
       stopRecovery();
       if (!remote && !starting && process.platform !== "darwin") app.quit();
     });
@@ -173,10 +213,11 @@ function connect(
   input: string,
   expected?: string,
   signal?: AbortSignal,
+  live?: BrowserWindow,
 ): Promise<void> {
   if (connecting)
     return Promise.reject(new Error("A server change is already in progress."));
-  connecting = openServer(input, expected, signal)
+  connecting = openServer(input, expected, signal, live)
     .catch((error: unknown) => {
       throw connectionError(error);
     })
@@ -198,6 +239,7 @@ function publishRecovery() {
 }
 function stopRecovery() {
   if (!recovery) return;
+  warpPanel?.cancel();
   clearTimeout(recovery.timer);
   recovery.controller.abort();
   recovery = null;
@@ -263,64 +305,112 @@ async function openServer(
   input: string,
   expected?: string,
   signal?: AbortSignal,
+  live?: BrowserWindow,
 ) {
-  const parsed = parseConnectionInput(
-    await resolveCloudConnection(input, net.fetch as typeof fetch, signal),
+  const resolved = await resolveCloudConnection(
+    input,
+    net.fetch as typeof fetch,
+    signal,
   );
+  const parsed = parseConnectionInput(resolved);
+  const savedWarp = savedWarpFor(state, resolved, parsed.url, expected);
+  if (savedWarp) {
+    parsed.requiresWarp = true;
+    parsed.warpTeam = savedWarp.team;
+  }
   const id =
     expected ??
     parsed.expectedServerId ??
     (parsed.url === state.selected?.url ? state.selected.serverId : undefined);
-  const verify = (url: string, expectedServerId?: string) =>
+  const verify = (url: string, expectedServerId?: string, abort = signal) =>
     verifyDiscoveredServer(url, {
       expectedServerId,
       fetch: net.fetch as typeof fetch,
-      signal,
+      signal: abort,
     });
   let announcement: ServerAnnouncement;
+  let warp: ClientState["warp"];
   if (parsed.requiresWarp) {
     if (settingUpWarp)
       throw Error("Cloudflare One setup is already in progress.");
     settingUpWarp = true;
+    const panel = new WarpPanel(
+      parsed.url,
+      parsed.warpTeam,
+      parsed.warpTeam && ["win32", "linux"].includes(process.platform)
+        ? (savedWarp?.autoConnect ?? true)
+        : undefined,
+      publishWarp,
+    );
+    warpPanel = panel;
+    const abort = panel.controller.signal;
     try {
-      const result = await pairWithWarp(parsed, {
-        inspect: inspectWarp,
-        ask: async (message, detail, buttons) => {
-          const options = {
-            type: "question" as const,
-            title: "StreamerAI · Cloudflare One",
-            message,
-            detail,
-            buttons,
-            defaultId: 0,
-            cancelId: 0,
-          };
-          const parent = chooser?.isVisible() ? chooser : remote;
-          const answer = parent
-            ? await dialog.showMessageBox(parent, options)
-            : await dialog.showMessageBox(options);
-          return answer.response;
+      if (
+        !parsed.warpTeam &&
+        !savedWarp &&
+        ["win32", "linux"].includes(process.platform)
+      ) {
+        const answer = await panel.ask(
+          "Which organization do you use?",
+          "This invitation has no team name. Enter the name provided by the server owner, or set up Cloudflare One manually.",
+          ["Cancel", "Set up manually", "Use this team"],
+          { phase: "signin", enterTeam: true },
+        );
+        if (answer === 0) return;
+        parsed.warpTeam = panel.team;
+      }
+      const result = await pairWithWarp(
+        parsed,
+        {
+          inspect: inspectWarp,
+          ask: panel.ask,
+          pending: panel.pending,
+          signal: abort,
+          openClient:
+            process.platform === "win32"
+              ? async () => {
+                  const executable = join(
+                    process.env.ProgramFiles ?? "C:\\Program Files",
+                    "Cloudflare",
+                    "Cloudflare WARP",
+                    "Cloudflare WARP.exe",
+                  );
+                  if (await shell.openPath(executable))
+                    throw Error("Client unavailable.");
+                }
+              : undefined,
+          install: async () => {
+            const file = await downloadWarp(
+              app.getPath("temp"),
+              net.fetch as typeof fetch,
+              panel.progress,
+              abort,
+            );
+            abort.throwIfAborted();
+            if (await shell.openPath(file))
+              throw Error("Installer unavailable.");
+          },
+          open: (url) => shell.openExternal(url),
+          copy: (command) => clipboard.writeText(command),
+          enroll: enrollWarp,
+          connect: connectWarp,
+          verify: () => verify(parsed.url, id, abort),
         },
-        install: async () => {
-          const file = await downloadWarp(
-            app.getPath("temp"),
-            net.fetch as typeof fetch,
-          );
-          if (await shell.openPath(file)) throw Error("Installer unavailable.");
-        },
-        open: (url) => shell.openExternal(url),
-        copy: (command) => clipboard.writeText(command),
-        enroll: enrollWarp,
-        connect: connectWarp,
-        verify: () => verify(parsed.url, id),
-      });
-      if (!result) {
-        showChooser();
+        savedWarp ? panel : undefined,
+      );
+      if (!result || abort.aborted) {
+        if (chooser && !signal?.aborted) showChooser();
         return;
       }
       announcement = result.server;
       parsed.invitation = result.invitation;
+      warp = { team: parsed.warpTeam, autoConnect: panel.autoConnect === true };
+    } catch (error) {
+      if (abort.aborted) return;
+      throw error;
     } finally {
+      warpPanel = undefined;
+      publishWarp();
       settingUpWarp = false;
     }
   } else {
@@ -344,11 +434,24 @@ async function openServer(
     // Cookies belong to the paired origin. Reuse it if it still verifies.
     try {
       announcement = await verify(saved.url, saved.serverId);
+      warp = state.warp;
     } catch {
       /* The entered address already verified. */
     }
   }
   signal?.throwIfAborted();
+  if (live) {
+    if (remote === live) {
+      if (warp && warp.autoConnect !== state.warp?.autoConnect) {
+        const next = { ...state, warp };
+        await saveClientState(settingsFile, next);
+        state = next;
+      }
+      chooser?.hide();
+      live.focus();
+    }
+    return;
+  }
   const current = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -441,13 +544,22 @@ async function openServer(
     ]);
     if (status >= 400) throw navigationStatus(status);
     signal?.throwIfAborted();
-    if (!signal || !state.selected) {
-      const nextState = { ...state, selected: announcement };
+    if (
+      !signal ||
+      !state.selected ||
+      warp?.autoConnect !== state.warp?.autoConnect
+    ) {
+      const nextState = {
+        clientId: state.clientId,
+        selected: announcement,
+        warp,
+      };
       await saveClientState(settingsFile, nextState);
       state = nextState;
     }
     const prior = remote;
     remote = current;
+    watchTunnel(current);
     if (!smokeUrl) current.show();
     chooser?.hide();
     prior?.destroy();
@@ -699,6 +811,40 @@ app
       trusted(event);
       return state;
     });
+    ipcMain.handle("client:warp-answer", (event, answer) => {
+      trusted(event);
+      warpPanel?.respond(answer);
+    });
+    ipcMain.handle(
+      "client:warp-configure",
+      async (event, team: unknown, autoConnect: unknown) => {
+        trusted(event);
+        if (
+          connecting ||
+          settingUpWarp ||
+          recovery ||
+          !state.selected?.url.startsWith("https://") ||
+          (team !== null && team !== "" && !validTeam(team)) ||
+          typeof autoConnect !== "boolean"
+        )
+          throw Error("Check the team name and saved HTTPS server.");
+        const next = {
+          ...state,
+          warp:
+            team === null
+              ? undefined
+              : { team: team || undefined, autoConnect: !!team && autoConnect },
+        };
+        connecting = saveClientState(settingsFile, next);
+        try {
+          await connecting;
+          state = next;
+          if (remote) watchTunnel(remote);
+        } finally {
+          connecting = null;
+        }
+      },
+    );
     ipcMain.handle("client:discover", async (event) => {
       trusted(event);
       scanning ??= findServers();
@@ -739,7 +885,7 @@ app
       connecting = (async () => {
         if (state.selected)
           await remoteSession.clearStorageData({ origin: state.selected.url });
-        const nextState = { ...state, selected: null };
+        const nextState = { clientId: state.clientId, selected: null };
         await saveClientState(settingsFile, nextState);
         state = nextState;
         const previous = remote;
@@ -787,6 +933,35 @@ app
       const local = await shellWindow.webContents.executeJavaScript(
         "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop})",
       );
+      const panel = new WarpPanel(
+        "https://cinema.example",
+        "cinema",
+        true,
+        publishWarp,
+      );
+      warpPanel = panel;
+      const answer = panel.ask(
+        "Connect your private network",
+        "WARP is off.",
+        ["Cancel", "Check server", "Connect WARP"],
+        { phase: "connect" },
+      );
+      const visible = await shellWindow.webContents
+        .executeJavaScript(`(async () => {
+        const view = document.getElementById("warp");
+        for (let i = 0; i < 50 && view.hidden; i++)
+          await new Promise(resolve => setTimeout(resolve, 40));
+        const button = view.querySelector(".primary");
+        if (view.hidden || !document.getElementById("server-chooser").hidden ||
+          button?.textContent !== "Connect WARP" || !view.querySelector("[aria-current]")?.textContent.includes("Connect WARP")) return false;
+        document.getElementById("warp-auto").click();
+        button.click();
+        return true;
+      })()`);
+      if (!visible || (await answer) !== 2 || panel.autoConnect)
+        throw Error("Local WARP panel failed");
+      warpPanel = undefined;
+      publishWarp();
       await connect(smokeUrl, "smoke-server");
       console.log("Native server loaded");
       const remoteWindow = remote as BrowserWindow | null;

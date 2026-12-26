@@ -14,6 +14,70 @@
   <body>
     <main>
       <p class="brand">STREAMER<span>AI</span></p>
+      <section id="warp" aria-labelledby="warp-heading" hidden>
+        <div class="warp-header">
+          <div class="warp-symbol">
+            <svg viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M16 3 27 7v8c0 6-4 11-11 14C9 26 5 21 5 15V7Z" />
+              <path d="m11 16 3 3 7-7" />
+            </svg>
+          </div>
+          <div>
+            <h1 id="warp-heading">Cloudflare One</h1>
+            <p id="warp-server"></p>
+          </div>
+          <span class="mode">WARP</span>
+        </div>
+        <div class="warp-layout">
+          <div class="warp-rail">
+            <ol aria-label="Connection steps" id="warp-steps">
+              <li><span>1</span>Install client</li>
+              <li><span>2</span>Sign in</li>
+              <li><span>3</span>Connect WARP</li>
+              <li><span>4</span>Verify server</li>
+            </ol>
+            <div id="warp-team-row">
+              Organization<strong id="warp-team"></strong>
+            </div>
+          </div>
+          <div class="warp-body">
+            <div role="status" aria-live="polite">
+              <h2 id="warp-title" tabindex="-1"></h2>
+              <p id="warp-detail"></p>
+              <p id="warp-warning" hidden></p>
+            </div>
+            <progress
+              id="warp-progress"
+              aria-label="Setup progress"
+              max="100"
+              hidden
+            ></progress>
+            <label id="warp-entry" hidden
+              >Organization name
+              <input
+                id="warp-input"
+                placeholder="my-team"
+                autocomplete="off"
+                spellcheck="false"
+                maxlength="63"
+              />
+            </label>
+            <label id="warp-auto-row" class="check-row" hidden>
+              <input id="warp-auto" type="checkbox" />
+              <span
+                >Reconnect WARP automatically<small
+                  >Only for this server and organization. WARP can route traffic
+                  for the entire device.</small
+                ></span
+              >
+            </label>
+            <div class="connection-actions" id="warp-actions"></div>
+          </div>
+        </div>
+        <div class="warp-footer">
+          <button id="warp-cancel" type="button">Back to servers</button>
+        </div>
+      </section>
       <section
         id="recovery"
         class="connection-card"
@@ -40,13 +104,43 @@
           Enter a code from the server owner or choose a nearby server.
         </p>
         <section id="selected" hidden>
-          <h2>Saved server</h2>
+          <h2>Saved server <span id="selected-mode" class="mode"></span></h2>
           <p id="selected-name"></p>
           <button id="reconnect" class="primary" type="button">
             Open server</button
           ><button id="forget" type="button">
             Forget this server and pairing
           </button>
+          <details id="connection-settings" hidden>
+            <summary>Connection settings</summary>
+            <form id="mode-form">
+              <label class="check-row"
+                ><input type="checkbox" id="use-warp" />Use Cloudflare One
+                (WARP)</label
+              >
+              <div id="team-settings">
+                <label for="team"
+                  >Organization name from the server owner</label
+                >
+                <input
+                  id="team"
+                  maxlength="63"
+                  placeholder="my-team"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <label class="check-row"
+                  ><input type="checkbox" id="auto-connect" /><span
+                    >Reconnect WARP automatically<small
+                      >Requires a matching organization. WARP may route traffic
+                      for the entire device.</small
+                    ></span
+                  ></label
+                >
+              </div>
+              <button type="submit">Save and connect</button>
+            </form>
+          </details>
         </section>
 
         <div class="methods">

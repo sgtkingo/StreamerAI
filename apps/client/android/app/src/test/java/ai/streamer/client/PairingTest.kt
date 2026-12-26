@@ -11,6 +11,18 @@ class PairingTest {
     private val payload = JSONObject().put("origin", "https://home.example").put("serverId", "home")
         .put("requiresWarp", true).put("warpTeam", "my-team").put("expiresAt", 300000L)
 
+    @Test fun savedWarpModeIsBoundToOneServerAndDoesNotSaveTheInvitation() {
+        val server = HomeServer("home", null, "Cinema", "https://home.example", true, "my-team")
+        val saved = HomeServer.saved(server.json())
+        val input = ConnectionInput(server.url)
+        assertEquals(input.withWarp(true, "my-team", null), saved.reopen(input, "home"))
+        assertFalse(saved.reopen(input, "other").requiresWarp)
+        assertFalse(saved.reopen(ConnectionInput("https://other.example"), null).requiresWarp)
+        val old = JSONObject(server.json()).apply { remove("requiresWarp") }
+        assertFalse(HomeServer.saved(old.toString()).requiresWarp)
+        assertFalse(server.json().contains("invitation"))
+    }
+
     @Test fun scannerAcceptsOnlyAnExactCloudPairingQr() {
         assertTrue(CloudConnection.isPairingQr(qr))
         assertEquals(key, CloudConnection.lookup(qr)!!.getString("key"))

@@ -138,6 +138,8 @@ export function parseConnectionInput(value: unknown): {
       throw new Error("Invalid server identity.");
     const url = normalizeServerUrl(link.searchParams.get("url") ?? "");
     const invitation = link.searchParams.get("invitation");
+    if (link.searchParams.getAll("warp").length > 1)
+      throw new Error("Ambiguous connection mode. Request a new invitation.");
     const warp = link.searchParams.get("warp") === "1";
     const team = link.searchParams.get("warpTeam");
     if (warp && !url.startsWith("https://"))

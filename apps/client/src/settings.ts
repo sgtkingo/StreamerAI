@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { readFile, rename, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { parseAnnouncement } from "@streamer-ai/discovery";
+import { parseAnnouncement, validWarpTeam } from "@streamer-ai/discovery";
 import type { ClientState } from "./types.js";
 export async function loadClientState(filename: string): Promise<ClientState> {
   try {
@@ -13,13 +13,41 @@ export async function loadClientState(filename: string): Promise<ClientState> {
       !/^[a-f0-9-]{36}$/.test(value.clientId)
     )
       throw new Error("Invalid client identity");
+    const selected = parseAnnouncement(value.selected);
+    const warp = value.warp;
     return {
       clientId: value.clientId,
-      selected: parseAnnouncement(value.selected),
+      selected,
+      ...(selected?.url.startsWith("https://") &&
+      warp &&
+      typeof warp === "object" &&
+      (warp.team === undefined || validWarpTeam(warp.team))
+        ? {
+            warp: {
+              team: warp.team,
+              autoConnect: !!warp.team && warp.autoConnect === true,
+            },
+          }
+        : {}),
     };
   } catch {
     return { clientId: randomUUID(), selected: null };
   }
+}
+
+// Only an ordinary reopening of the saved origin inherits its settings.
+// Fresh pairing links (including direct ones) always carry their own policy.
+export function savedWarpFor(
+  state: ClientState,
+  input: string,
+  url: string,
+  expected?: string,
+) {
+  return !input.startsWith("streamerai://") &&
+    state.selected?.url === url &&
+    (!expected || expected === state.selected.serverId)
+    ? state.warp
+    : undefined;
 }
 export async function saveClientState(
   filename: string,

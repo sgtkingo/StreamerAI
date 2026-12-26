@@ -12,8 +12,18 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.UUID
 
-data class HomeServer(val serverId: String, val householdId: String?, val name: String, val url: String) {
-    fun json(): String = JSONObject().put("serverId", serverId).put("householdId", householdId ?: JSONObject.NULL).put("name", name).put("url", url).toString()
+data class HomeServer(
+    val serverId: String, val householdId: String?, val name: String, val url: String,
+    val requiresWarp: Boolean = false, val warpTeam: String? = null,
+) {
+    fun json(): String = JSONObject().put("serverId", serverId).put("householdId", householdId ?: JSONObject.NULL)
+        .put("name", name).put("url", url).put("requiresWarp", requiresWarp)
+        .put("warpTeam", warpTeam.takeIf { requiresWarp }).toString()
+
+    fun reopen(input: ConnectionInput, expected: String?): ConnectionInput =
+        if (input.url == url && (expected == null || expected == serverId))
+            input.withWarp(requiresWarp, warpTeam, null)
+        else input
     companion object {
         fun parse(value: JSONObject, expectedNonce: String? = null): HomeServer {
             require(value.getString("protocol") == "streamerai-discovery" && value.getInt("version") == 1) { "This is not a StreamerAI server." }
@@ -22,7 +32,13 @@ data class HomeServer(val serverId: String, val householdId: String?, val name: 
             require(id.isNotBlank() && id.length <= 160 && name.isNotBlank() && name.length <= 120) { "Invalid server identity." }
             return HomeServer(id, if (value.isNull("householdId")) null else value.getString("householdId"), name, ServerPolicy.origin(value.getString("url")))
         }
-        fun saved(value: String): HomeServer { val json = JSONObject(value); return HomeServer(json.getString("serverId"), if (json.isNull("householdId")) null else json.getString("householdId"), json.getString("name"), ServerPolicy.origin(json.getString("url"))) }
+        fun saved(value: String): HomeServer {
+            val json = JSONObject(value)
+            val origin = ServerPolicy.origin(json.getString("url"))
+            val mode = ConnectionInput(origin).withWarp(json.opt("requiresWarp") == true, json.opt("warpTeam") as? String, null)
+            return HomeServer(json.getString("serverId"), if (json.isNull("householdId")) null else json.getString("householdId"),
+                json.getString("name"), origin, mode.requiresWarp, mode.warpTeam)
+        }
     }
 }
 
@@ -71,7 +87,7 @@ object Discovery {
                 if (e is javax.net.ssl.SSLException || index == urls.lastIndex) throw e
                 continue
             }
-            if (expected == null && saved != null && saved.serverId == server.serverId && saved.url != url &&
+            if (!input.requiresWarp && expected == null && saved != null && saved.serverId == server.serverId && saved.url != url &&
                 (saved.url.startsWith("https:") || url.startsWith("http:"))) {
                 return try { verify(ConnectionInput(saved.url, saved.serverId)) } catch (_: Exception) { server }
             }

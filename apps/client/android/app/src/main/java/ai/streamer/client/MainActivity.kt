@@ -268,19 +268,21 @@ class MainActivity : ComponentActivity() {
             retryAttempt++
         }
     }
-    private fun showWarpGuide(target: ConnectionInput, version: Int, hint: String? = null, verify: () -> Unit) {
+    private fun showWarpGuide(target: ConnectionInput, version: Int, hint: String? = null,
+                              reopening: Boolean = false, retry: Boolean = false, verify: () -> Unit) {
         if (isDestroyed || version != connectionVersion) return
         if (target.qrExpired()) {
             requestNewInvite("The QR invitation expired.")
             return
         }
         val installed = warpAgent.installed()
-        val team = target.warpTeam
+        val team = target.warpTeam.takeUnless { reopening }
         val step = if (installed) "Open Cloudflare One Agent" else "Get Cloudflare One Agent"
-        chooser.showWarp(target, installed, hint)
+        chooser.showWarp(target, installed, hint, reopening)
 
         fun check() {
             if (version != connectionVersion) return
+            clearRetry()
             if (target.qrExpired()) {
                 requestNewInvite("The QR invitation expired.")
                 return
@@ -291,13 +293,14 @@ class MainActivity : ComponentActivity() {
 
         fun launch() {
             if (version != connectionVersion) return
+            clearRetry()
             if (target.qrExpired()) {
                 requestNewInvite("The QR invitation expired.")
                 return
             }
-            if (installed && warpAgent.open(target)) onWarpReturn = ::check
+            if (installed && warpAgent.open(target.copy(warpTeam = team))) onWarpReturn = ::check
             else if (!installed && warpAgent.install()) onWarpReturn = { showWarpGuide(target, version, verify = verify) }
-            else showWarpGuide(target, version, "Could not open the app or store. Set up Cloudflare One manually, then check the connection.", verify)
+            else showWarpGuide(target, version, "Could not open the app or store. Set up Cloudflare One manually, then check the connection.", reopening, retry, verify)
         }
 
         val action = chooser.button(step, R.drawable.ic_shield, primary = true) {
@@ -314,6 +317,11 @@ class MainActivity : ComponentActivity() {
         val checkButton = chooser.button("Check server connection", action = ::check)
         chooser.actions.addView(checkButton)
         (if (installed) checkButton else action).requestFocus()
+        if (retry) {
+            retryAction = ::check
+            scheduleRetry(minOf(5_000L shl retryAttempt.coerceIn(0, 3), 30_000L))
+            retryAttempt++
+        }
     }
 
     private fun connect(value: String, expected: String? = null, automatic: Boolean = false, continuing: Boolean = false) {
@@ -327,6 +335,7 @@ class MainActivity : ComponentActivity() {
         val saved = selected
         val choices = if (expected != null && !automatic) alternatives[expected].orEmpty() else emptyList()
         val lookup = CloudConnection.lookup(value)
+        val reopening = lookup == null && !value.startsWith("streamerai://")
         val input = try { if (lookup == null) ServerPolicy.connection(value) else null }
             catch (error: Exception) {
                 connectionNotice("Check the server address", error.message ?: "Enter the server address or connection link.")
@@ -342,22 +351,29 @@ class MainActivity : ComponentActivity() {
                     target.copy(serverId = expected ?: target.serverId), saved,
                     if (target.invitation == null && !target.requiresWarp) choices else emptyList(),
                 )
-                runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(server, automatic, target.invitation, value) }
+                val selection = if (reopening && server.url == saved?.url && server.serverId == saved.serverId)
+                    server.copy(requiresWarp = saved.requiresWarp, warpTeam = saved.warpTeam)
+                else server.copy(requiresWarp = target.requiresWarp, warpTeam = target.warpTeam)
+                runOnUiThread { if (!isDestroyed && version == connectionVersion) openServer(selection, automatic, target.invitation, value) }
             } catch (error: Exception) {
                 if (target.requiresWarp && (error is RemoteAccessRequired ||
                         (error is java.io.IOException && error !is javax.net.ssl.SSLException))) {
                     runOnUiThread {
-                        showWarpGuide(target, version, "Server unavailable. Check the organization and WARP connection.") { verify(target) }
+                        showWarpGuide(target, version, "Server unavailable. Check the organization and WARP connection.",
+                            reopening, retry = automatic && reopening) { verify(target) }
                     }
                 } else failed(error)
             }
         }
         worker.execute {
-            val target = try { input ?: CloudConnection.resolve(checkNotNull(lookup)) }
+            val target = try {
+                if (reopening && input != null && saved != null) saved.reopen(input, expected)
+                else input ?: CloudConnection.resolve(checkNotNull(lookup))
+            }
                 catch (error: Exception) { failed(error); return@execute }
             when {
                 target.qrExpired() -> failed(CloudConnectionError("The QR invitation expired.", expired = true))
-                target.requiresWarp -> runOnUiThread { showWarpGuide(target, version) { verify(target) } }
+                target.requiresWarp && !reopening -> runOnUiThread { showWarpGuide(target, version) { verify(target) } }
                 CloudConnection.isPairingQr(value) -> runOnUiThread {
                     if (isDestroyed || version != connectionVersion) return@runOnUiThread
                     connectionNotice("Is this your server?", "Only continue if you recognize ${target.url}. The QR invitation gives this device access.")

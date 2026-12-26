@@ -5,6 +5,7 @@ import {
 import { connectionError } from "./connection-error.js";
 import type { parseConnectionInput } from "./security.js";
 import type { inspectWarp } from "./warp-setup.js";
+import type { WarpPhase } from "./types.js";
 
 const cloudflareDocs =
   "https://developers.cloudflare.com/cloudflare-one/team-and-resources/devices/cloudflare-one-client/";
@@ -13,9 +14,23 @@ const manualGuide = cloudflareDocs + "deployment/manual-deployment/";
 
 type Destination = ReturnType<typeof parseConnectionInput>;
 type Device = Awaited<ReturnType<typeof inspectWarp>>;
+export type StepInfo = {
+  phase: WarpPhase;
+  warning?: string;
+  refresh?: boolean;
+  enterTeam?: boolean;
+};
 type Setup = {
   inspect: typeof inspectWarp;
-  ask: (message: string, detail: string, buttons: string[]) => Promise<number>;
+  ask: (
+    message: string,
+    detail: string,
+    buttons: string[],
+    step: StepInfo,
+  ) => Promise<number>;
+  pending?: (phase: WarpPhase, title: string) => void;
+  openClient?: () => Promise<void>;
+  signal?: AbortSignal;
   install: () => Promise<void>;
   open: (url: string) => Promise<void>;
   copy: (command: string) => void;
@@ -25,6 +40,7 @@ type Setup = {
 };
 
 type Step = {
+  phase: WarpPhase;
   title: string;
   detail: string;
   actions?: { label: string; run: () => Promise<string> }[];
@@ -38,12 +54,13 @@ function nextStep(
   const { status, registration, manager, platform } = device;
   if (status === "missing" && platform === "win32") {
     return {
-      title: "Install Cloudflare One on this PC?",
+      phase: "install",
+      title: "Install Cloudflare One",
       detail:
         "StreamerAI will download 69 MB from Cloudflare and verify the installer. Review the Windows setup prompt to continue.",
       actions: [
         {
-          label: "Open installer",
+          label: "Download and install",
           run: async () => {
             await setup.install();
             return "Complete the Windows installer and open Cloudflare One to review its terms.";
@@ -84,6 +101,7 @@ function nextStep(
         },
       });
     return {
+      phase: "install",
       title: "Install Cloudflare One for Linux",
       detail: command
         ? `Use Cloudflare’s guide to set up its signed ${manager} repository. If it is already configured, run this command in a terminal:\n\n${command}`
@@ -93,7 +111,8 @@ function nextStep(
   }
   if (team && registration === "none" && status !== "connected") {
     return {
-      title: `Sign in to Cloudflare One for ${team}?`,
+      phase: "signin",
+      title: `Sign in to ${team}`,
       detail:
         "Continue only if you recognize this organization. It can manage network traffic on this device. Complete sign-in in your browser.",
       actions: [
@@ -109,9 +128,10 @@ function nextStep(
   }
   if (team && registration === "match" && status === "disconnected") {
     return {
-      title: `Connect WARP for ${team}?`,
+      phase: "connect",
+      title: "Connect your private network",
       detail:
-        "This organization can manage traffic on your device while connected.",
+        "WARP is off. Connect to reach your home server. This organization can manage network traffic on this device.",
       actions: [
         {
           label: "Connect WARP",
@@ -125,18 +145,21 @@ function nextStep(
   }
   if (status === "connected" && (!team || registration === "match")) {
     return {
+      phase: "verify",
       title: "WARP is connected",
       detail: "Check the server address and identity to continue pairing.",
     };
   }
   if (status === "connecting" || status === "disconnecting") {
     return {
+      phase: "connect",
       title: `WARP is ${status}`,
       detail:
         "Wait for Cloudflare One to show Connected, then check the server.",
     };
   }
   return {
+    phase: "signin",
     title: "Set up Cloudflare One (WARP)",
     detail:
       registration === "other"
@@ -157,35 +180,90 @@ function nextStep(
   };
 }
 
-// The native setup dialogs never display the QR grant or raw CLI output.
-// Keep setup separate from verification: neither enrollment nor WARP status
-// proves that the intended private server is actually reachable.
-export async function pairWithWarp(target: Destination, setup: Setup) {
+// Only a previously verified selection may reconnect without a user action.
+export async function pairWithWarp(
+  target: Destination,
+  setup: Setup,
+  saved?: { autoConnect?: boolean },
+) {
   const { url, warpTeam } = target;
-  const destination = warpTeam ? `${url}\nCloudflare team: ${warpTeam}` : url;
   let warning = "";
-  let resuming = false;
+  let resuming = !!saved;
+  let autoConnect = !target.invitation;
+  let waiting = false;
   for (;;) {
+    if (setup.signal?.aborted) return null;
     const device = await setup.inspect(warpTeam);
+    if (setup.signal?.aborted) return null;
     const step = nextStep(device, warpTeam, setup);
+    if (setup.openClient && device.status !== "missing") {
+      const open = setup.openClient;
+      step.actions ??= [];
+      step.actions.push({
+        label: "Open Cloudflare One",
+        run: async () => {
+          await open();
+          return "Finish setup in Cloudflare One, then return here.";
+        },
+      });
+    }
     const connected =
       device.status === "connected" &&
       (!warpTeam || device.registration === "match");
+    const transitioning =
+      device.status === "connecting" || device.status === "disconnecting";
+    if (autoConnect && !transitioning) {
+      autoConnect = false;
+      if (
+        saved?.autoConnect &&
+        warpTeam &&
+        device.registration === "match" &&
+        device.status === "disconnected"
+      ) {
+        setup.pending?.("connect", "Connecting WARP…");
+        try {
+          await setup.connect(warpTeam);
+          waiting = true;
+          continue;
+        } catch {
+          warning =
+            "WARP could not reconnect. Check Cloudflare One or try again.";
+        }
+      }
+    }
+    const retryServer = !!saved && !!warning && connected;
     const choice =
-      resuming && connected
+      resuming && connected && !warning
         ? 1
         : await setup.ask(
             step.title,
-            [destination, warning, step.detail].filter(Boolean).join("\n\n"),
+            step.detail,
             [
               "Cancel",
               "Check server",
               ...(step.actions ?? []).map((action) => action.label),
             ],
+            {
+              phase: step.phase,
+              warning,
+              refresh: retryServer || (!warning && (waiting || transitioning)),
+            },
           );
+    if (choice === -1) {
+      if (retryServer) {
+        resuming = true;
+        warning = "";
+      }
+      continue;
+    }
+    autoConnect = false;
+    warning = "";
     resuming = false;
+    waiting = false;
     if (choice === 0) return null;
     if (choice === 1) {
+      if (!saved || !connected)
+        setup.pending?.("verify", "Verifying your home server…");
       let server: ServerAnnouncement;
       try {
         server = await setup.verify();
@@ -206,6 +284,7 @@ export async function pairWithWarp(target: Destination, setup: Setup) {
           "Your QR invitation expired",
           `The server at ${url} is reachable. Request access and give the confirmation code to its owner, or cancel and scan a new invitation.`,
           ["Cancel", "Request access"],
+          { phase: "verify" },
         );
         if (request !== 1) return null;
         invitation = "manual";
@@ -214,19 +293,27 @@ export async function pairWithWarp(target: Destination, setup: Setup) {
     }
     const action = step.actions?.[choice - 2];
     if (!action) return null;
+    setup.pending?.(
+      step.phase,
+      action.label === "Connect WARP" ? "Connecting WARP…" : action.label + "…",
+    );
     let instruction: string;
     try {
       instruction = await action.run();
     } catch {
       instruction =
         "This step could not be completed. Use the official Cloudflare One app to check setup and sign in manually. Existing registrations are kept.";
+      warning = instruction;
     }
-    warning = "";
-    const proceed = await setup.ask("Cloudflare One setup", instruction, [
-      "Cancel",
-      "Check again",
-    ]);
-    if (proceed !== 1) return null;
+    if (setup.signal?.aborted) return null;
+    const proceed = await setup.ask(
+      "Cloudflare One setup",
+      instruction,
+      ["Cancel", "Check again"],
+      { phase: step.phase, refresh: true },
+    );
+    if (proceed === 0) return null;
     resuming = true;
+    waiting = true;
   }
 }

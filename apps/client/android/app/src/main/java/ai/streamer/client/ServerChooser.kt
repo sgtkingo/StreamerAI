@@ -217,7 +217,7 @@ internal class ServerChooser(
         codeRow.addView(submit)
 
         if (saved != null) {
-            nearby.addView(label("Saved server", 19, true))
+            nearby.addView(label(if (saved.requiresWarp) "Saved server · WARP" else "Saved server · Direct", 19, true))
             nearby.addView(serverRow(saved.name, saved.url) {
                 connect(saved.url, saved.serverId)
             })
@@ -318,7 +318,7 @@ internal class ServerChooser(
 
     fun hasNotice() = notice.isVisible
 
-    fun showWarp(target: ConnectionInput, installed: Boolean, hint: String?) {
+    fun showWarp(target: ConnectionInput, installed: Boolean, hint: String?, reopening: Boolean) {
         showNotice("Connect with Cloudflare One", "Continue only if you recognize this server and team.", false)
         actions.addView(column().apply {
             background = surface("#1D1D26", "#383843")
@@ -327,8 +327,10 @@ internal class ServerChooser(
             addView(label(target.warpTeam?.let { "Team · $it" } ?: "Ask the server owner for the team name.", 14), params(4))
         }, params(16))
         if (hint != null) actions.addView(label(hint).apply { setTextColor("#FFBC89".toColorInt()) }, params(12))
-        val step = if (installed) "2 of 3  ·  Sign in" else "1 of 3  ·  Install the app"
-        val guide = if (installed)
+        val step = if (!installed) "1 of 3  ·  Install the app" else if (reopening) "2 of 3  ·  Reconnect WARP" else "2 of 3  ·  Sign in"
+        val guide = if (installed && reopening)
+            "Open Cloudflare One Agent and turn on WARP for this organization. Return here to reconnect automatically."
+        else if (installed)
             "Sign in, approve the VPN profile and turn on WARP. Come back here to verify the server."
         else "Install Cloudflare One Agent from Google Play. Come back here to sign in and verify the server."
         actions.addView(label(step, 17, true), params(22))

@@ -4,7 +4,8 @@ import {
   parseConnectionInput,
   resolveCloudConnection,
 } from "../src/security.js";
-import { pairWithWarp } from "../src/warp-pairing.js";
+import { pairWithWarp, type StepInfo } from "../src/warp-pairing.js";
+import { WarpPanel } from "../src/warp-panel.js";
 import {
   connectWarp,
   enrollWarp,
@@ -12,6 +13,7 @@ import {
   linuxPackageManager,
   parseWarpStatus,
   readWarpRegistration,
+  watchWarp,
 } from "../src/warp-setup.js";
 
 const url = "https://private.example:8445";
@@ -58,6 +60,9 @@ it("carries a validated WARP team and QR lifetime across both cloud entry points
 });
 
 it("rejects insecure WARP links and malformed or ambiguous teams before setup", async () => {
+  expect(() =>
+    parseConnectionInput(`streamerai://connect?url=${url}&warp=0&warp=1`),
+  ).toThrow("Ambiguous");
   const link = `streamerai://connect?url=${url}&warp=1&warpTeam=`;
   for (const team of [
     "",
@@ -148,8 +153,12 @@ const missing: Device = {
 function wizard(...answers: number[]) {
   return {
     ask: vi.fn(
-      async (_title: string, _detail: string, _buttons: string[]) =>
-        answers.shift() ?? 0,
+      async (
+        _title: string,
+        _detail: string,
+        _buttons: string[],
+        _step: StepInfo,
+      ) => answers.shift() ?? 0,
     ),
     inspect: vi.fn<typeof inspectWarp>().mockResolvedValue(ready),
     install: vi.fn(async () => {}),
@@ -181,7 +190,7 @@ it("runs Windows setup only with consent at every step and verifies the server a
   expect(setup.verify).toHaveBeenCalledOnce();
   expect(
     setup.ask.mock.calls.map(([, , buttons]) => buttons[2]).filter(Boolean),
-  ).toEqual(["Open installer", "Start sign-in", "Connect WARP"]);
+  ).toEqual(["Download and install", "Start sign-in", "Connect WARP"]);
   expect(JSON.stringify(setup.ask.mock.calls)).not.toContain(target.invitation);
 });
 
@@ -255,7 +264,7 @@ it("retries transport failures but stops on identity failures without opening th
       new ServerConnectionError("Wrong server", "identity"),
     );
   await expect(pairWithWarp(target, setup)).rejects.toThrow("Wrong server");
-  expect(setup.ask.mock.calls[1]?.[1]).toContain("Blocked");
+  expect(setup.ask.mock.calls[1]?.[3].warning).toContain("Blocked");
   expect(setup.verify).toHaveBeenCalledTimes(2);
 });
 
@@ -266,6 +275,114 @@ it("offers owner approval after QR expiry without forwarding an expired grant", 
     server,
     invitation: "manual",
   });
+});
+
+it("detects separate outages during playback and stops when the user switches servers", async () => {
+  vi.useFakeTimers();
+  let active = true;
+  const reconnect = vi.fn(async () => {});
+  const read = vi.fn().mockResolvedValue("disconnected");
+  const timer = watchWarp(() => active, reconnect, read);
+  try {
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(reconnect).toHaveBeenCalledOnce();
+    read.mockResolvedValueOnce("connected");
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(reconnect).toHaveBeenCalledTimes(2);
+    read.mockResolvedValueOnce("connected").mockImplementationOnce(async () => {
+      active = false;
+      return "disconnected";
+    });
+    await vi.advanceTimersByTimeAsync(30000);
+    expect(reconnect).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(7);
+  } finally {
+    clearInterval(timer);
+    vi.useRealTimers();
+  }
+});
+
+it("reconnects a saved team once and verifies the server after WARP comes online", async () => {
+  const setup = wizard(-1, -1);
+  setup.inspect
+    .mockResolvedValueOnce({ ...ready, status: "disconnected" })
+    .mockResolvedValueOnce({ ...ready, status: "connecting" });
+  const saved = { ...target, invitation: undefined };
+  expect(await pairWithWarp(saved, setup, { autoConnect: true })).toMatchObject(
+    { server },
+  );
+  expect(setup.connect).toHaveBeenCalledExactlyOnceWith(team);
+  expect(setup.verify).toHaveBeenCalledOnce();
+  expect(setup.enroll).not.toHaveBeenCalled();
+});
+
+it("rechecks a saved server while DNS catches up without toggling WARP again", async () => {
+  const setup = wizard(-1);
+  setup.inspect.mockResolvedValueOnce({ ...ready, status: "disconnected" });
+  setup.verify.mockRejectedValueOnce(new Error("net::ERR_NAME_NOT_RESOLVED"));
+  const saved = { ...target, invitation: undefined };
+  expect(await pairWithWarp(saved, setup, { autoConnect: true })).toMatchObject(
+    { server },
+  );
+  expect(setup.ask.mock.calls[0]?.[3]).toMatchObject({
+    refresh: true,
+    phase: "verify",
+  });
+  expect(setup.connect).toHaveBeenCalledOnce();
+  expect(setup.verify).toHaveBeenCalledTimes(2);
+});
+
+it("leaves a failed automatic connection in the user's hands", async () => {
+  const setup = wizard(0);
+  setup.inspect.mockResolvedValue({ ...ready, status: "disconnected" });
+  setup.connect.mockRejectedValueOnce(new Error("failure"));
+  const saved = { ...target, invitation: undefined };
+  expect(await pairWithWarp(saved, setup, { autoConnect: true })).toBeNull();
+  expect(setup.ask.mock.calls[0]?.[3].warning).toContain("could not reconnect");
+  expect(setup.connect).toHaveBeenCalledOnce();
+  expect(setup.verify).not.toHaveBeenCalled();
+});
+
+it("never silently connects for an invitation, disabled preference, different team or missing registration", async () => {
+  for (const registration of ["match", "none", "unknown", "other"] as const) {
+    const setup = wizard(0, 0);
+    setup.inspect.mockResolvedValue({
+      ...ready,
+      status: "disconnected",
+      registration,
+    });
+    await pairWithWarp(target, setup, { autoConnect: true });
+    await pairWithWarp({ ...target, invitation: undefined }, setup, {
+      autoConnect: registration !== "match",
+    });
+    expect(setup.connect).not.toHaveBeenCalled();
+    expect(setup.enroll).not.toHaveBeenCalled();
+    expect(setup.verify).not.toHaveBeenCalled();
+  }
+});
+
+it("rejects stale setup answers and cancels outstanding checks", async () => {
+  const panel = new WarpPanel(url, team, true, vi.fn());
+  const prompt = panel.ask("Connect", "", ["Cancel", "Verify", "Connect"], {
+    phase: "connect",
+  });
+  const id = panel.screen!.id;
+  panel.respond({ id: id - 1, choice: 2, autoConnect: false });
+  panel.respond({ id, choice: 12, autoConnect: false });
+  expect(panel.autoConnect).toBe(true);
+  panel.respond({ id, autoConnect: false });
+  expect(panel.autoConnect).toBe(false);
+  panel.respond({ id, choice: 1, autoConnect: false });
+  expect(await prompt).toBe(1);
+  expect(panel.autoConnect).toBe(false);
+  const next = panel.ask("Wait", "", ["Cancel", "Refresh"], {
+    phase: "connect",
+    refresh: true,
+  });
+  panel.respond({ id, choice: 1, autoConnect: true });
+  panel.cancel();
+  expect(await next).toBe(0);
+  expect(panel.controller.signal.aborted).toBe(true);
 });
 
 it("keeps install failures private and offers official manual setup after a failed download", async () => {

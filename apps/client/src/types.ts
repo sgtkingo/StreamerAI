@@ -2,6 +2,28 @@ import type { ServerAnnouncement } from "@streamer-ai/discovery";
 export interface ClientState {
   clientId: string;
   selected: ServerAnnouncement | null;
+  warp?: { team?: string; autoConnect: boolean };
+}
+export type WarpPhase = "install" | "signin" | "connect" | "verify";
+export interface WarpScreen {
+  id: number;
+  server: string;
+  team?: string;
+  phase: WarpPhase;
+  title: string;
+  detail: string;
+  warning?: string;
+  buttons: string[];
+  autoConnect?: boolean;
+  busy?: boolean;
+  progress?: number;
+  enterTeam?: boolean;
+}
+export interface WarpAnswer {
+  id: number;
+  choice?: number;
+  autoConnect: boolean;
+  team?: string;
 }
 export interface RecoveryStatus {
   server: string;
@@ -14,6 +36,9 @@ export interface ClientBridge {
   discover(): Promise<ServerAnnouncement[]>;
   connect(input: { address: string; expectedServerId?: string }): Promise<void>;
   forget(): Promise<void>;
+  onWarp(listener: (screen: WarpScreen | null) => void): void;
+  answerWarp(answer: WarpAnswer): Promise<void>;
+  configureWarp(team: string | null, autoConnect: boolean): Promise<void>;
   onRecovery(listener: (status: RecoveryStatus | null) => void): void;
   recovery(action: "retry" | "choose"): Promise<void>;
 }

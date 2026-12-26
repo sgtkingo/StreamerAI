@@ -1,5 +1,5 @@
 import type { ServerAnnouncement } from "@streamer-ai/discovery";
-import type { ClientState } from "./types.js";
+import type { ClientState, WarpScreen } from "./types.js";
 const element = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 let selected: ServerAnnouncement | null = null;
@@ -24,8 +24,42 @@ const error = (reason: unknown) => {
   element("connection-notice").scrollIntoView({ block: "nearest" });
   if (lastChoice) element("retry-choice").focus();
 };
+const useWarp = element<HTMLInputElement>("use-warp");
+const team = element<HTMLInputElement>("team");
+const autoConnect = element<HTMLInputElement>("auto-connect");
+const settings = element<HTMLDetailsElement>("connection-settings");
+function updateSettings() {
+  element("team-settings").hidden = !useWarp.checked;
+  autoConnect.disabled = !team.value.trim();
+}
+useWarp.onchange = updateSettings;
+team.oninput = updateSettings;
+element("mode-form").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!selected || connecting) return;
+  try {
+    await window.streamerClient.configureWarp(
+      useWarp.checked ? team.value.trim().toLowerCase() : null,
+      autoConnect.checked && !autoConnect.disabled,
+    );
+    settings.open = false;
+    showState(await window.streamerClient.state());
+    await connect(selected.url, selected.serverId);
+  } catch (reason) {
+    error(reason);
+  }
+};
 function showState(state: ClientState) {
+  if (state.selected?.url !== selected?.url) settings.open = false;
   selected = state.selected;
+  element("selected-mode").textContent = state.warp ? "WARP" : "Direct";
+  settings.hidden = !selected?.url.startsWith("https://");
+  if (!settings.open) {
+    useWarp.checked = !!state.warp;
+    team.value = state.warp?.team ?? "";
+    autoConnect.checked = state.warp?.autoConnect ?? true;
+    updateSettings();
+  }
   element("client-id").textContent = `This client: ${state.clientId}`;
   element("selected").hidden = !selected;
   element("selected-name").textContent = selected
@@ -58,6 +92,117 @@ async function connect(address: string, expectedServerId?: string) {
   }
 }
 const recovery = element("recovery");
+const warp = element("warp");
+const automatic = element<HTMLInputElement>("warp-auto");
+const warpTeam = element<HTMLInputElement>("warp-input");
+const progress = element<HTMLProgressElement>("warp-progress");
+let screen: WarpScreen | null = null;
+let recovering = false;
+function switchView() {
+  warp.hidden = !screen;
+  recovery.hidden = !!screen || !recovering;
+  element("server-chooser").hidden = !!screen || recovering;
+}
+function answer(choice?: number) {
+  if (!screen) return;
+  const team = warpTeam.value.trim().toLowerCase();
+  if (
+    screen.enterTeam &&
+    choice === 2 &&
+    !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(team)
+  ) {
+    warpTeam.setCustomValidity(
+      "Enter the short organization name, for example my-team.",
+    );
+    warpTeam.reportValidity();
+    return;
+  }
+  void window.streamerClient
+    .answerWarp({
+      id: screen.id,
+      choice,
+      autoConnect: automatic.checked,
+      team: screen.enterTeam ? team : undefined,
+    })
+    .catch(error);
+}
+automatic.onchange = () => answer();
+warpTeam.oninput = () => warpTeam.setCustomValidity("");
+warpTeam.onkeydown = (event) => {
+  if (event.key === "Enter") answer(2);
+};
+element("warp-cancel").onclick = () => answer(0);
+window.streamerClient.onWarp((view) => {
+  const previous = screen;
+  screen = view;
+  switchView();
+  if (!view) {
+    if (previous) element("connection-notice").hidden = true;
+    return;
+  }
+  progress.hidden = !view.busy;
+  if (view.progress === undefined) progress.removeAttribute("value");
+  else progress.value = view.progress;
+  const title = element("warp-title");
+  title.textContent = view.title;
+  if (previous?.id === view.id) return;
+  element("warp-server").textContent = view.server;
+  element("warp-entry").hidden = !view.enterTeam;
+  if (view.enterTeam) {
+    warpTeam.value = "";
+    warpTeam.setCustomValidity("");
+  }
+  element("warp-team-row").hidden = !view.team;
+  element("warp-team").textContent = view.team ?? "";
+  element("warp-detail").textContent = view.detail;
+  element("warp-warning").hidden = !view.warning;
+  element("warp-warning").textContent = view.warning ?? "";
+  const current = ["install", "signin", "connect", "verify"].indexOf(
+    view.phase,
+  );
+  Array.from(element("warp-steps").children).forEach((item, index) => {
+    item.classList.toggle("done", index < current);
+    if (index === current) item.setAttribute("aria-current", "step");
+    else item.removeAttribute("aria-current");
+    item.firstElementChild!.textContent =
+      index < current ? "✓" : String(index + 1);
+  });
+  element("warp-auto-row").hidden =
+    view.autoConnect === undefined || !!view.busy;
+  if (
+    !previous ||
+    previous.phase !== view.phase ||
+    previous.busy ||
+    previous.enterTeam
+  )
+    automatic.checked = !!view.autoConnect;
+  const actions = element("warp-actions");
+  if (
+    previous?.title === view.title &&
+    JSON.stringify(previous.buttons) === JSON.stringify(view.buttons)
+  )
+    return;
+  actions.replaceChildren();
+  // Show the action for this step first. Server verification remains
+  // available for devices set up outside the client.
+  const primary = view.buttons.length > 2 && view.phase !== "verify" ? 2 : 1;
+  const order = [
+    primary,
+    ...view.buttons.map((_, i) => i).filter((i) => i > 0 && i !== primary),
+  ];
+  for (const index of order) {
+    const label = view.buttons[index];
+    if (!label) continue;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    if (index === primary) button.className = "primary";
+    button.onclick = () => answer(index);
+    actions.append(button);
+  }
+  if (view.enterTeam) warpTeam.focus();
+  else if (!previous || previous.phase !== view.phase) title.focus();
+});
 const retryNow = element<HTMLButtonElement>("retry-now");
 const chooseServer = element<HTMLButtonElement>("choose-server");
 let discoveryStarted = false;
@@ -66,8 +211,8 @@ window.streamerClient.onRecovery((status) => {
   if (!receivedRecovery && !status) void discover();
   receivedRecovery = true;
   const opening = recovery.hidden && !!status;
-  recovery.hidden = !status;
-  element("server-chooser").hidden = !!status;
+  recovering = !!status;
+  switchView();
   if (!status) return;
   element("recovery-title").textContent =
     status.state === "access"
@@ -78,7 +223,7 @@ window.streamerClient.onRecovery((status) => {
   element("recovery-server").textContent = status.server;
   element("recovery-detail").textContent =
     status.state === "access"
-      ? "Check that Cloudflare One Client is connected to your organization. Sign in again if required. StreamerAI will keep checking."
+      ? "Check your access to this server. StreamerAI will keep checking."
       : status.state === "blocked"
         ? (status.detail ?? "Verify the saved server address.")
         : status.state === "checking"
@@ -88,7 +233,7 @@ window.streamerClient.onRecovery((status) => {
             : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
   retryNow.disabled = status.state === "checking";
   retryNow.textContent = retryNow.disabled ? "Checking…" : "Retry now";
-  if (opening) (retryNow.disabled ? chooseServer : retryNow).focus();
+  if (opening && !screen) (retryNow.disabled ? chooseServer : retryNow).focus();
 });
 retryNow.addEventListener(
   "click",
