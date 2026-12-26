@@ -204,7 +204,7 @@ describe("VideoPlayer output and episode flow", () => {
     events.enqueue(chunk.slice(20));
     expect(await screen.findByText("Ahoj světe!")).toBeVisible();
     expect(
-      screen.getByRole("button", { name: /Subtitles.*25%/ }),
+      screen.getByRole("button", { name: /Transcribing\.\.\..*25%/ }),
     ).toHaveAttribute("aria-busy", "true");
     const audioBolt = document.querySelector(
       ".video-player__subtitle-toggle .video-player__audio-bolt",
@@ -333,7 +333,9 @@ describe("VideoPlayer output and episode flow", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: /Generate subtitles/ }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Subtitles/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Transcribing/ }),
+    );
     expect(
       screen
         .getByRole("button", { name: /Cancel transcription/ })
@@ -428,7 +430,7 @@ describe("VideoPlayer output and episode flow", () => {
         expect.anything(),
       ),
     );
-    const toggle = screen.getByRole("button", { name: "Subtitles" });
+    const toggle = screen.getByRole("button", { name: "Transcribing..." });
     const indicator = toggle.querySelector(".video-player__translation-bolt");
     expect(indicator).toHaveAttribute("data-active", "true");
     fireEvent.click(toggle);
@@ -441,6 +443,47 @@ describe("VideoPlayer output and episode flow", () => {
     );
     expect(indicator).not.toHaveAttribute("data-active");
     expect(menuBolt).not.toHaveAttribute("data-active");
+    expect(toggle).toHaveTextContent("Transcribing...");
+    fireEvent.click(screen.getByRole("button", { name: "Off" }));
+    expect(screen.getByRole("button", { name: "Subtitles" })).toBeVisible();
+  });
+  it("clears the transcription label after all translation windows finish", async () => {
+    let finish!: (response: Response) => void;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise<Response>((resolve) => (finish = resolve))),
+    );
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            durationSeconds: 30,
+            subtitleTranslation: {
+              trackId: "embedded:3",
+              from: "en",
+              to: "cs",
+              manualOnly: true,
+            },
+          }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    fireEvent.click(screen.getByRole("button", { name: /AI translation/ }));
+    expect(
+      await screen.findByRole("button", { name: "Transcribing..." }),
+    ).toBeVisible();
+    await act(async () =>
+      finish(Response.json({ ...subtitleWindow(0), endMs: 30000 })),
+    );
+    expect(screen.getByRole("button", { name: "Subtitles" })).toBeVisible();
   });
   it("uses the offered translation for a missing language and keeps the original selectable", async () => {
     const fetchWindow = vi
@@ -484,7 +527,7 @@ describe("VideoPlayer output and episode flow", () => {
         expect.anything(),
       ),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Transcribing..." }));
     expect(screen.getByRole("button", { name: /AI translation/ })).toHaveClass(
       "is-selected",
     );

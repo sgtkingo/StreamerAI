@@ -80,6 +80,19 @@ function SubtitleOrigin({
   );
 }
 
+function allTranslationWindowsReady(
+  starts: Set<number>,
+  duration: number,
+  windowMs: number,
+) {
+  const count = Math.ceil((duration * 1_000) / windowMs);
+  if (starts.size < count) return false;
+  for (let index = 0; index < count; index++) {
+    if (!starts.has(index * windowMs)) return false;
+  }
+  return true;
+}
+
 interface VideoPlayerProps {
   api: StreamerApi;
   profileId: string;
@@ -180,6 +193,10 @@ export function VideoPlayer({
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [subtitleLoading, setSubtitleLoading] = useState(false);
   const [translationPending, setTranslationPending] = useState(false);
+  const [translatedWindows, setTranslatedWindows] = useState<{
+    url: string;
+    starts: Set<number>;
+  }>();
   const [audioOutputError, setAudioOutputError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [retryingPlayback, setRetryingPlayback] = useState(false);
@@ -836,6 +853,17 @@ export function VideoPlayer({
       : generated?.state === "empty"
         ? "No speech was detected in the selected audio."
         : subtitleError;
+  const translationIncomplete =
+    !!translating &&
+    !!remoteSubtitleUrl &&
+    !captionError &&
+    (duration <= 0 ||
+      translatedWindows?.url !== remoteSubtitleUrl ||
+      !allTranslationWindowsReady(
+        translatedWindows.starts,
+        duration,
+        windowMs,
+      ));
 
   useEffect(() => {
     const video = videoRef.current;
@@ -916,6 +944,15 @@ export function VideoPlayer({
           )
             return;
           subtitleWindowsRef.current.set(startMs, result);
+          if (translating) {
+            setTranslatedWindows((previous) => {
+              const starts = new Set(
+                previous?.url === url ? previous.starts : [],
+              );
+              starts.add(startMs);
+              return { url, starts };
+            });
+          }
           setSubtitleCues(
             nearbySubtitleCues(
               subtitleWindowsRef.current,
@@ -1951,8 +1988,12 @@ export function VideoPlayer({
                     <SubtitleBolt audio active={processing} />
                   ) : null}
                   <span>
-                    Subtitles
-                    {processing ? " · " + (transcriptionProgress ?? "…") : ""}
+                    {processing || translationIncomplete
+                      ? "Transcribing..."
+                      : "Subtitles"}
+                    {processing && transcriptionProgress
+                      ? " · " + transcriptionProgress
+                      : ""}
                   </span>
                   {captionError && (
                     <span
