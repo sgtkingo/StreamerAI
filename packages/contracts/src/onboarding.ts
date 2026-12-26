@@ -140,7 +140,7 @@ export const PlaybackPreferencesSchema = z
   .object({
     primaryAudioLanguage: MediaLanguageSchema.default("cs"),
     secondaryAudioLanguage: MediaLanguageSchema.default("en"),
-    autoFindSubtitles: z.boolean().default(false),
+    autoFindSubtitles: z.boolean().default(true),
     primaryAudioSubtitleLanguage: z
       .union([z.literal("off"), MediaLanguageSchema])
       .default("off"),

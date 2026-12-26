@@ -251,7 +251,8 @@ export function AdminOnboarding({
               <p className="step-lead">
                 Choose the databases, video sources and subtitle services the
                 household uses. You can change them later in Administration →
-                Services.
+                Services. New profiles search for subtitles automatically.
+                Viewers can turn this off in Settings → Subtitles.
               </p>
               <IntegrationManager
                 api={api}

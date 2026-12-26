@@ -2,10 +2,12 @@ import type { ProfileDraft } from "../../api/client";
 import { useState } from "react";
 import { PinPad } from "../PinPad";
 import { Icon } from "../Icon";
+import { AutomaticSubtitles } from "../PlaybackLanguageFields";
 import { StatusBadge } from "./StatusBadge";
 
 interface FinishStepProps {
   profile: ProfileDraft;
+  onPlaybackChange: (playback: ProfileDraft["playback"]) => void;
   services: string[];
   localAiEnabled: boolean;
   error: string;
@@ -21,6 +23,7 @@ interface FinishStepProps {
 
 export function FinishStep({
   profile,
+  onPlaybackChange,
   services,
   localAiEnabled,
   error,
@@ -71,6 +74,12 @@ export function FinishStep({
           />
         </div>
       </dl>
+
+      <AutomaticSubtitles
+        value={profile.playback}
+        onChange={onPlaybackChange}
+        disabled={disabled}
+      />
 
       {pinAvailable && (
         <section className="pin-setup" aria-labelledby="setup-pin-title">

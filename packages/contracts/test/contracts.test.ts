@@ -108,6 +108,7 @@ describe("public contracts", () => {
   });
 
   it("upgrades stored playback preferences with output and subtitle styling defaults", () => {
+    expect(PlaybackPreferencesSchema.parse({}).autoFindSubtitles).toBe(true);
     expect(
       PlaybackPreferencesSchema.parse({
         primaryAudioLanguage: "cs",
@@ -116,7 +117,7 @@ describe("public contracts", () => {
         primaryAudioSubtitleLanguage: "off",
         secondaryAudioSubtitleLanguage: "cs",
       }),
-    ).toEqual(DEFAULT_PLAYBACK_PREFERENCES);
+    ).toEqual({ ...DEFAULT_PLAYBACK_PREFERENCES, autoFindSubtitles: false });
     expect(() =>
       PlaybackPreferencesSchema.parse({
         ...DEFAULT_PLAYBACK_PREFERENCES,

@@ -105,6 +105,30 @@ afterEach(() => {
 });
 
 describe("onboarding appearance", () => {
+  it("offers automatic subtitle search even when skipping ahead and saves an opt-out", async () => {
+    const api = createApi();
+    render(<Flow api={api} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
+    const automatic = screen.getByRole("checkbox", {
+      name: "Automatically find subtitles",
+    });
+    expect(automatic).toBeChecked();
+    expect(automatic).toHaveAccessibleDescription(
+      /connected subtitle services.*local files/,
+    );
+    fireEvent.click(automatic);
+    fireEvent.click(screen.getByRole("button", { name: /Enter StreamerAI/ }));
+    await waitFor(() =>
+      expect(api.completeSetup).toHaveBeenCalledWith(
+        expect.objectContaining({
+          profile: expect.objectContaining({
+            playback: expect.objectContaining({ autoFindSubtitles: false }),
+          }),
+        }),
+      ),
+    );
+  });
+
   it("accepts and confirms a PIN using the on-screen keypad", async () => {
     const api = createApi();
     api.setProfilePin = vi.fn().mockResolvedValue({ pinEnabled: true });

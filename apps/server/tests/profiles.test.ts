@@ -102,10 +102,11 @@ describe("viewer profiles", () => {
     });
     expect(created.statusCode).toBe(201);
     expect(created.json().onboardingComplete).toBe(false);
+    expect(created.json().playback.autoFindSubtitles).toBe(true);
     const id = created.json().id as string;
     const playback = {
       ...DEFAULT_PLAYBACK_PREFERENCES,
-      autoFindSubtitles: true,
+      autoFindSubtitles: false,
       primaryAudioLanguage: "en",
       secondaryAudioSubtitleLanguage: "en",
     };
@@ -140,7 +141,8 @@ describe("viewer profiles", () => {
       .json()
       .items.find((item: { id: string }) => item.id === id);
     expect(savedProfile).toMatchObject({ name: "Sam", avatar: "fox" });
-    expect(defaultProfile.playback.autoFindSubtitles).toBe(false);
+    expect(savedProfile.playback.autoFindSubtitles).toBe(false);
+    expect(defaultProfile.playback.autoFindSubtitles).toBe(true);
     const home = await app.inject({
       method: "GET",
       url: `/api/v1/home?profileId=${id}`,

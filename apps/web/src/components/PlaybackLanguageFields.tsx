@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { PlaybackPreferences } from "@streamer-ai/contracts";
 import { InfoTip } from "./InfoTip";
 
@@ -29,6 +30,35 @@ function languageOptions(includeOff = false) {
         </option>
       ))}
     </>
+  );
+}
+
+export function AutomaticSubtitles({
+  value,
+  onChange,
+  disabled,
+}: Omit<PlaybackLanguageFieldsProps, "section"> & { disabled?: boolean }) {
+  const description = useId();
+  return (
+    <div>
+      <label className="settings-checkbox">
+        <input
+          type="checkbox"
+          checked={value.autoFindSubtitles}
+          disabled={disabled}
+          aria-describedby={description}
+          onChange={(event) =>
+            onChange({ ...value, autoFindSubtitles: event.target.checked })
+          }
+        />
+        Automatically find subtitles
+      </label>
+      <p className="settings-note" id={description}>
+        If the video lacks full subtitles in your preferred language, your
+        server searches connected subtitle services. These services may receive
+        the title, year, episode and requested language, even for local files.
+      </p>
+    </div>
   );
 }
 
@@ -93,24 +123,7 @@ export function PlaybackLanguageFields({
       )}
       {(section === "all" || section === "subtitles") && (
         <>
-          <label className="settings-checkbox">
-            <input
-              type="checkbox"
-              checked={value.autoFindSubtitles}
-              onChange={(event) =>
-                onChange({ ...value, autoFindSubtitles: event.target.checked })
-              }
-            />
-            <span>
-              Automatically find subtitles{" "}
-              <InfoTip label="About automatically finding subtitles">
-                If the video lacks full subtitles in your chosen language, the
-                server can ask Webshare Subtitles and OpenSubtitles. Connected
-                services can receive the title, year or episode, even for local
-                files. OpenSubtitles also receives the requested language.
-              </InfoTip>
-            </span>
-          </label>
+          <AutomaticSubtitles value={value} onChange={onChange} />
           <p className="settings-note">
             Choose which subtitles to show for each audio language. For example,
             you can leave subtitles off for your first language and turn them on

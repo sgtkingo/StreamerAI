@@ -891,9 +891,11 @@ describe("profile navigation", () => {
       screen.getByRole("combobox", { name: /^Secondary audio language\b/ }),
       "de",
     );
-    await user.click(
-      screen.getByRole("checkbox", { name: /^Automatically find subtitles\b/ }),
-    );
+    const automatic = screen.getByRole("checkbox", {
+      name: /^Automatically find subtitles\b/,
+    });
+    expect(automatic).toBeChecked();
+    await user.click(automatic);
     await user.selectOptions(screen.getByLabelText("Subtitle size"), "150");
     await user.selectOptions(screen.getByLabelText("Subtitle font"), "mono");
     fireEvent.change(screen.getByLabelText("Subtitle color"), {
@@ -906,7 +908,7 @@ describe("profile navigation", () => {
         expect.objectContaining({
           playback: expect.objectContaining({
             secondaryAudioLanguage: "de",
-            autoFindSubtitles: true,
+            autoFindSubtitles: false,
             subtitleSizePercent: 150,
             subtitleFont: "mono",
             subtitleColor: "#ffcc00",

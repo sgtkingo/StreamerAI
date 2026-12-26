@@ -409,6 +409,9 @@ export function Onboarding({
           {step === 4 && (
             <FinishStep
               profile={profile}
+              onPlaybackChange={(playback) =>
+                setProfile({ ...profile, playback })
+              }
               services={services}
               localAiEnabled={localAiEnabled}
               error={finishError}
