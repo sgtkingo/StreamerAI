@@ -1,4 +1,5 @@
-// Offline EN → CS export. Only the reviewed JSON snapshot ships with the app.
+// Offline movie glossary export. Only the reviewed JSON snapshot ships with the app.
+import { MovieGlossaryPairSchema } from "../../packages/contracts/src/media-languages.ts";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,7 +13,23 @@ import {
 const positive = (n) => Number.isSafeInteger(n) && n > 0;
 const wikidata = (id) => typeof id === "string" && /^Q[1-9]\d*$/.test(id);
 
-export function buildPack(groups, directory) {
+export function buildPack(groups, directory, source, target) {
+  // Review files produced before language metadata was added were EN → CS.
+  const pair = MovieGlossaryPairSchema.parse({
+    from: source ?? groups[0]?.from ?? "en",
+    to: target ?? groups[0]?.to ?? "cs",
+  });
+  const { from, to } = pair;
+  for (const group of groups) {
+    const legacy = group.from === undefined && group.to === undefined;
+    if (
+      legacy
+        ? from !== "en" || to !== "cs"
+        : group.from !== from || group.to !== to
+    )
+      throw new Error("Review language pair does not match the export");
+  }
+  const name = from + "-" + to;
   // Build from a fresh database. Never import SQL or a candidate database.
   const db = new DatabaseSync(":memory:");
   try {
@@ -59,7 +76,7 @@ export function buildPack(groups, directory) {
         term.run(index, source, target, id, revision);
       }
       for (const work of group.works) {
-        const defaults = subtitleNames(work, "en", "cs");
+        const defaults = subtitleNames(work, from, to);
         const glossary = new SubtitleGlossary([], defaults, pairs);
         for (const { source, target } of pairs) {
           if (
@@ -114,25 +131,29 @@ export function buildPack(groups, directory) {
         ...pairs.map((p) => p.qid),
       ]);
     }
-    const bundled = { terms: [...distinct.values()], movies: moviesWithTerms };
+    const bundled = {
+      ...pair,
+      terms: [...distinct.values()],
+      movies: moviesWithTerms,
+    };
     mkdirSync(directory);
     writeFileSync(
-      join(directory, "en-cs.json"),
+      join(directory, name + ".json"),
       JSON.stringify(bundled) + "\n",
     );
-    const file = join(directory, "en-cs.sqlite");
+    const file = join(directory, name + ".sqlite");
     db.prepare("VACUUM INTO ?").run(file);
     const bytes = readFileSync(file);
     const zipped = gzipSync(bytes, { level: 9 });
     const manifest = {
       schema: 1,
       draft: true,
-      source: "en",
-      target: "cs",
+      source: from,
+      target: to,
       movies,
       covered,
       terms,
-      file: "en-cs.sqlite.gz",
+      file: name + ".sqlite.gz",
       bytes: zipped.length,
       unpackedBytes: bytes.length,
       sha256: createHash("sha256").update(zipped).digest("hex"),
@@ -149,8 +170,20 @@ export function buildPack(groups, directory) {
 }
 
 if (import.meta.main) {
-  const [, , review, directory] = process.argv;
-  if (!review || !directory)
-    throw new Error("Usage: node glossary-pack.mjs review.json NEW_DIRECTORY");
-  console.log(buildPack(JSON.parse(readFileSync(review, "utf8")), directory));
+  const [, , review, directory, ...languages] = process.argv;
+  if (
+    !review ||
+    !directory ||
+    (languages.length !== 0 && languages.length !== 2)
+  )
+    throw new Error(
+      "Usage: node glossary-pack.mjs review.json NEW_DIRECTORY [FROM TO]",
+    );
+  console.log(
+    buildPack(
+      JSON.parse(readFileSync(review, "utf8")),
+      directory,
+      ...languages,
+    ),
+  );
 }

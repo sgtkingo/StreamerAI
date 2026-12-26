@@ -9,6 +9,7 @@ import {
   SubtitleTranslationSettingsSchema,
   SubtitleDictionarySchema,
   SubtitleTranslationAdminSchema,
+  MovieGlossaryPairSchema,
   DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
   ModelKeepAliveSchema,
   HarnessSettingsSchema,
@@ -1457,7 +1458,30 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     async (request, reply) => {
       accountAuth.account(request);
       reply.header("cache-control", "no-store");
-      return movieGlossaryCatalog;
+      const query = request.query as Record<string, unknown>;
+      const pair = Object.keys(query).length
+        ? MovieGlossaryPairSchema.safeParse(query)
+        : undefined;
+      if (pair && !pair.success)
+        return reply
+          .code(400)
+          .send({
+            error: {
+              code: "INVALID_GLOSSARY_PAIR",
+              message: "Choose two different supported languages.",
+            },
+          });
+      const catalog = movieGlossaryCatalog(pair?.data);
+      if (!catalog)
+        return reply
+          .code(404)
+          .send({
+            error: {
+              code: "GLOSSARY_NOT_FOUND",
+              message: "This glossary is not installed.",
+            },
+          });
+      return catalog;
     },
   );
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {

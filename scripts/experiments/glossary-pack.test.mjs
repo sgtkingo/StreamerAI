@@ -31,6 +31,45 @@ function setup(t) {
   return { dir: join(root, "demo"), groups, candidate };
 }
 
+test("exports an explicit direction, validates language codes and uses only matching defaults", (t) => {
+  const { dir, groups, candidate } = setup(t);
+  groups[0].works[0].title = "Harry Potter";
+  candidate.source = "Hogwarts";
+  candidate.target = "Poudlard";
+  for (const group of groups) Object.assign(group, { from: "en", to: "fr" });
+  for (const pair of [
+    ["en", "en"],
+    ["en", "xx"],
+    ["../en", "cs"],
+  ])
+    assert.throws(() => buildPack(groups, dir, ...pair));
+  const manifest = buildPack(groups, dir, "en", "fr");
+  assert.equal(manifest.file, "en-fr.sqlite.gz");
+  assert.equal(manifest.source, "en");
+  assert.equal(manifest.target, "fr");
+  const data = JSON.parse(readFileSync(join(dir, "en-fr.json"), "utf8"));
+  assert.equal(data.from, "en");
+  assert.equal(data.to, "fr");
+  assert.equal(data.terms[0][3], "Poudlard");
+  assert.equal(existsSync(join(dir, "en-cs.json")), false);
+});
+
+test("inherits the review direction and rejects mixed or relabeled reviews", (t) => {
+  const { dir, groups, candidate } = setup(t);
+  candidate.source = "Schneewittchen";
+  candidate.target = "Blanche Neige";
+  for (const group of groups) Object.assign(group, { from: "de", to: "fr" });
+  assert.throws(() => buildPack(groups, dir, "en", "cs"), /language pair/);
+  const legacy = structuredClone(groups);
+  delete legacy[1].from;
+  delete legacy[1].to;
+  assert.throws(() => buildPack(legacy, dir), /language pair/);
+  groups[1].to = "cs";
+  assert.throws(() => buildPack(groups, dir), /language pair/);
+  groups[1].to = "fr";
+  assert.equal(buildPack(groups, dir).file, "de-fr.sqlite.gz");
+});
+
 test("package is reproducible and only explicit decisions reach the correct movies", (t) => {
   const { dir, groups, candidate } = setup(t);
   groups[1].candidates.push(

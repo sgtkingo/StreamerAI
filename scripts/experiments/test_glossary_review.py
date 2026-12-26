@@ -32,6 +32,30 @@ class ReviewTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 pilot.collect(fetch)
 
+    def test_other_language_directions_reach_collection_and_model_review(self):
+        film = {"Q1": {"claims": {
+            "P4947": [claim("42")],
+            "P1476": [claim({"language": "en", "text": "Test"})],
+            "P674": [claim({"id": "Q2"})],
+        }}}
+        labels = {"Q2": {"lastrevid": 23, "labels": {
+            "en": {"value": "Snow White"}, "cs": {"value": "Sněhurka"},
+            "de": {"value": "Schneewittchen"}, "fr": {"value": "Blanche Neige"},
+        }}}
+        with patch.object(pilot, "CATALOG", {"Series": [("Q1", 42, 2001)]}):
+            with patch.object(pilot, "entities", side_effect=[film, labels]) as fetch:
+                group, = pilot.collect(source_lang="de", target_lang="fr")
+                self.assertEqual(fetch.call_args.kwargs["languages"], "de|mul|fr")
+        self.assertEqual((group["from"], group["to"]), ("de", "fr"))
+        candidate, = group["candidates"]
+        self.assertEqual((candidate["source"], candidate["target"]), ("Schneewittchen", "Blanche Neige"))
+        response = {"message": {"content": json.dumps({"keep": [0], "extra": []})}}
+        with patch.object(pilot, "call", side_effect=[{}, response]) as call:
+            pilot.suggest([group])
+            system = call.call_args.args[1]["messages"][0]["content"]
+            self.assertIn("de for the source and fr for the translation", system)
+        self.assertFalse(candidate["approved"])
+
     def test_votes_never_approve_or_add_entries(self):
         candidate = dict(source="Doc", target="Prófa", approved=False)
         group = dict(name="Test", candidates=[candidate])

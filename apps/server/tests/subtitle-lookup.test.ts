@@ -665,6 +665,22 @@ describe("subtitle translation harness", () => {
     },
   );
 
+  it("lists available language directions without exposing IDs or substituting another catalog", async () => {
+    const { app } = await setup(false);
+    const path = url + "/glossary";
+    const preview = (await app.inject(path)).json();
+    expect(preview).toMatchObject({
+      from: "en",
+      to: "cs",
+      availablePairs: expect.arrayContaining([{ from: "en", to: "cs" }]),
+    });
+    expect((await app.inject(path + "?from=en&to=cs")).json()).toEqual(preview);
+    expect((await app.inject(path + "?from=cs&to=en")).statusCode).toBe(404);
+    for (const query of ["from=cs", "from=zz&to=cs", "from=en&to=en"])
+      expect((await app.inject(path + "?" + query)).statusCode).toBe(400);
+    expect(preview.movies[0]).not.toHaveProperty("tmdb");
+  });
+
   it.each([
     [undefined, true, 2001, true],
     [true, true, 2001, true],

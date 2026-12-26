@@ -14,6 +14,7 @@ import type {
   DiscoveryPlan,
   HarnessSettings,
   MovieGlossaryCatalog,
+  MovieGlossaryPair,
   SubtitleTranslationAdmin,
   ModelKeepAlive,
   BuiltinInferenceStatus,
@@ -463,7 +464,7 @@ export interface AccountConnections {
 export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
-  getMovieGlossary?(): Promise<MovieGlossaryCatalog>;
+  getMovieGlossary?(pair?: MovieGlossaryPair): Promise<MovieGlossaryCatalog>;
   getSubtitleTranslation?(): Promise<SubtitleTranslationAdmin>;
   saveSubtitleTranslation?(
     settings: SubtitleTranslationAdmin,
@@ -1454,8 +1455,18 @@ export const apiClient: StreamerApi = {
       method: "POST",
       body: JSON.stringify(action),
     }),
-  getMovieGlossary: () =>
-    request<MovieGlossaryCatalog>("/admin/subtitle-translation/glossary"),
+  getMovieGlossary: async (pair) => {
+    const query = pair
+      ? "?" + new URLSearchParams({ from: pair.from, to: pair.to })
+      : "";
+    const catalog = await request<MovieGlossaryCatalog>(
+      "/admin/subtitle-translation/glossary" + query,
+    );
+    // Older servers only shipped the English to Czech catalog.
+    if (catalog.availablePairs) return catalog;
+    const legacy = { from: "en", to: "cs" } as const;
+    return { ...catalog, ...legacy, availablePairs: [legacy] };
+  },
   getSubtitleTranslation: () =>
     request<SubtitleTranslationAdmin>("/admin/subtitle-translation"),
   saveSubtitleTranslation: (settings) =>

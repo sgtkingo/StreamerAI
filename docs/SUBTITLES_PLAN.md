@@ -200,8 +200,9 @@ s různými časy. Slovníček zanikne s přehráváním. Model může při pře
 jména skloňovat.
 
 **Offline movie glossary** v **Admin → Agent → AI subtitle translation**
-přidá po zapnutí kontextu ověřenému filmu české názvy postav, míst
-a předmětů k anglickým replikám. Ve výchozím stavu je vypnutý.
+je po zapnutí kontextu ve výchozím stavu aktivní. K ověřenému filmu
+vybere slovníček podle jazyka titulků a překladu. Zatím je dostupný směr
+angličtina → čeština. Pro ostatní směry pokračuje překlad bez balíčku.
 Slovníček se instaluje i aktualizuje s aplikací. V části **Features and
 dictionaries** lze přes **My dictionary** přidat vlastní CSV pro konkrétní
 filmy nebo všechny tituly. Vlastní hesla mají přednost a jsou uložená

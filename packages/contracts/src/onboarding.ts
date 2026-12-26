@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  MediaLanguageSchema,
+  type MovieGlossaryPair,
+} from "./media-languages.js";
+export * from "./media-languages.js";
 
 import {
   AppearancePatchSchema,
@@ -88,19 +93,6 @@ export type IntegrationConnectionResult = z.infer<
   typeof IntegrationConnectionResultSchema
 >;
 
-export const MediaLanguageSchema = z.enum([
-  "cs",
-  "en",
-  "sk",
-  "de",
-  "fr",
-  "es",
-  "it",
-  "pl",
-  "ja",
-]);
-export type MediaLanguage = z.infer<typeof MediaLanguageSchema>;
-
 export const SubtitleTranslationSettingsSchema = z
   .object({
     engine: z.enum(["ollama", "agent"]).optional(),
@@ -124,7 +116,8 @@ export const SubtitleTranslationSettingsSchema = z
 export type SubtitleTranslationSettings = z.infer<
   typeof SubtitleTranslationSettingsSchema
 >;
-export type MovieGlossaryCatalog = {
+export type MovieGlossaryCatalog = MovieGlossaryPair & {
+  availablePairs: MovieGlossaryPair[];
   termCount: number;
   movies: {
     title: string;

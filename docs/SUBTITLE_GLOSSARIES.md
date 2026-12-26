@@ -3,15 +3,20 @@
 ## Zapnutí v administraci
 
 V **Admin → Agent → AI subtitle translation** zapněte překlad. V části
-**Features and dictionaries** zaškrtněte **Use title context**. Volba **Offline movie glossary** přidává k anglickým replikám
-česká jména. Funkce je ve výchozím stavu vypnutá. Změnu uložte přes
-**Save subtitle settings**. Nastavení platí od dalšího přehrávání pro všechny
-profily v účtu. Při změně překladače se souhlas resetuje.
+**Features and dictionaries** zaškrtněte **Use title context**. Volba
+**Offline movie glossary** je při zapnutém kontextu ve výchozím stavu
+aktivní. Jazykový pár se vybere podle jazyka původních titulků a jazyka,
+do kterého je překládáte. V aplikaci je zatím jen **angličtina → čeština**.
+Pro opačný směr je potřeba samostatný balíček.
 
-V **Browse glossary** lze i před zapnutím hledat podle anglického názvu
-filmu, roku nebo hesla v obou jazycích. Hledání funguje i bez diakritiky.
-Katalog se po otevření načte z vlastního serveru. Vyhledávací dotaz zůstane
-v prohlížeči.
+Změny uložte přes **Save subtitle settings**. Nastavení platí od dalšího
+přehrávání pro všechny profily účtu. Při změně překladače se souhlas resetuje.
+
+V **Browse glossary** uvidíte dostupný směr překladu. Pokud je balíčků
+víc, můžete mezi nimi přepínat v **Preview language pair**. Výběr platí
+jen pro náhled. Z vlastního serveru se vždy načte jeden slovníček.
+Podle názvu filmu, roku a hesel v obou jazycích lze hledat i bez diakritiky.
+Vyhledávací dotaz zůstane v prohlížeči.
 
 - [Server](../apps/server/src/services/movie-glossary.ts) vybírá podle
   ověřeného TMDB ID filmu a přesného roku. Při chybějících údajích, jiné
@@ -170,6 +175,36 @@ datech. Z dalších 12 vět na skloňování vyšla dobře „s Lenkou Láskorá
 chybně „s princeznou Fiona“. Tři věty u nesouvisejícího filmu měly stejný
 výstup se slovníčkem i bez něj. Celkem šlo o 45 testovacích vět.
 Před vydáním je potřeba hodnotit také význam, rod a pády na nezávislé sadě.
+
+## Jak přidat další jazykový pár
+
+Pro každý směr připravte samostatnou sadu. Například pro němčinu
+a francouzštinu začněte příkazem
+
+```powershell
+python scripts/experiments/glossary_review.py review-de-fr.json --languages de fr
+```
+
+Pilot používá stejných 50 filmů a jejich anglické názvy. Z Wikidat získá
+německé a francouzské názvy postav. Volitelný přepínač `--ollama` přidá
+posouzení modelem v daném směru. Po ruční kontrole a schválení hesel
+podle postupu níže spusťte
+
+```powershell
+node scripts/experiments/glossary-pack.mjs review-de-fr.json demo-de-fr
+```
+
+Export čte `from` a `to` z dat. Nepřijme smíchané směry, shodné jazyky
+ani jazyky mimo [seznam přehrávače](../packages/contracts/src/media-languages.ts).
+Původní data bez označení se zpracují jako `en` → `cs`.
+Za název složky lze připojit dva kódy pro kontrolu směru, například `de fr`.
+
+Zkontrolovaný `de-fr.json` uložte do `apps/server/src/services` pod názvem
+`movie-glossary.de-fr.json`. V [movie-glossary.ts](../apps/server/src/services/movie-glossary.ts)
+jej importujte vedle `enCs` a přidejte do pole v `createMovieGlossaries`.
+Pro zachování původního náhledu ponechte první balíček `enCs`.
+Každý pár má vlastní překlady i vlastní seznam filmů. Změna se k uživatelům
+dostane s aktualizací aplikace.
 
 ## Příprava a export slovníčku
 

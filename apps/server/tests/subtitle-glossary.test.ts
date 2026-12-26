@@ -7,6 +7,7 @@ import {
   type Term,
 } from "../src/services/subtitle-glossary.js";
 import {
+  createMovieGlossaries,
   customDictionaryTerms,
   movieGlossaryCatalog,
   movieGlossaryTerms,
@@ -52,6 +53,53 @@ describe("offline movie glossary", () => {
   } as const;
   const gollum = { source: "Gollum", target: "Glum" };
 
+  it("isolates film and term IDs by language direction without reversing or falling back", () => {
+    const pack = (
+      from: string,
+      to: string,
+      source: string,
+      target: string,
+    ) => ({
+      from,
+      to,
+      terms: [["Q2", 10, source, target]],
+      movies: [[120, 2001, "Example", "Q1", "Q2"]],
+    });
+    const english = pack("en", "cs", "White Tree", "Bílý strom");
+    const german = pack("de", "cs", "Weißer Baum", "Bílý strom");
+    const french = pack("en", "fr", "White Tree", "Arbre blanc");
+    const registry = createMovieGlossaries([english, german, french]);
+    expect(registry.terms(film, "de", "cs")).toEqual([
+      { source: "Weißer Baum", target: "Bílý strom" },
+    ]);
+    expect(registry.terms(film, "en", "cs")).toEqual([
+      { source: "White Tree", target: "Bílý strom" },
+    ]);
+    expect(registry.terms(film, "en", "fr")).toEqual([
+      { source: "White Tree", target: "Arbre blanc" },
+    ]);
+    expect(registry.terms(film, "cs", "en")).toEqual([]);
+    expect(registry.terms(film, "de", "fr")).toEqual([]);
+    expect(registry.terms({ ...film, year: 2002 }, "de", "cs")).toEqual([]);
+    const pair = { from: "en", to: "fr" } as const;
+    const catalog = registry.catalog(pair)!;
+    expect(catalog.availablePairs).toEqual([
+      { from: "en", to: "cs" },
+      { from: "de", to: "cs" },
+      pair,
+    ]);
+    expect(catalog.movies[0]?.terms).toEqual(registry.terms(film, "en", "fr"));
+    expect(registry.catalog({ from: "cs", to: "en" })).toBeUndefined();
+    expect(() => createMovieGlossaries([english, english])).toThrow(
+      "Duplicate movie glossary",
+    );
+    expect(() => createMovieGlossaries([{ ...english, from: "xx" }])).toThrow();
+    expect(() =>
+      createMovieGlossaries([
+        { ...english, movies: [[120, 2001, "Example", "Q1", "Q3"]] },
+      ]),
+    ).toThrow("Unknown glossary term");
+  });
   it("gives the exact movie priority over global entries and built-in translations", () => {
     const row = {
       from: "en",
@@ -100,20 +148,26 @@ describe("offline movie glossary", () => {
     expect(movieGlossaryTerms(film, "sk", "cs")).toEqual([]);
   });
 
-  it("keeps every packed pair valid, unique within a film and free of inferred surname hints", () => {
-    const seen = new Set<string>();
-    for (const movie of movieGlossaryCatalog.movies) {
-      const glossary = new SubtitleGlossary([], [], movie.terms);
-      const sources = new Set<string>();
-      for (const pair of movie.terms) {
-        expect(glossary.relevant(pair.source)).toContainEqual(pair);
-        sources.add(pair.source.toLowerCase());
-        seen.add(pair.source + "\n" + pair.target);
+  it.each(movieGlossaryCatalog()!.availablePairs)(
+    "checks every bundled $from → $to term and rejects duplicate movie entries",
+    (direction) => {
+      const seen = new Set<string>();
+      const catalog = movieGlossaryCatalog(direction)!;
+      for (const movie of catalog.movies) {
+        const glossary = new SubtitleGlossary([], [], movie.terms);
+        const sources = new Set<string>();
+        for (const pair of movie.terms) {
+          expect(glossary.relevant(pair.source)).toContainEqual(pair);
+          sources.add(pair.source.toLowerCase());
+          seen.add(pair.source + "\n" + pair.target);
+        }
+        expect(sources.size).toBe(movie.terms.length);
+        expect(glossary.relevant("Happy birthday!")).toEqual([]);
       }
-      expect(sources.size).toBe(movie.terms.length);
-      expect(glossary.relevant("Happy birthday!")).toEqual([]);
-    }
-    expect(seen.size).toBe(movieGlossaryCatalog.termCount);
+      expect(seen.size).toBe(catalog.termCount);
+    },
+  );
+  it("does not infer surnames from full names in the pack", () => {
     const lily = { source: "Lily Potter", target: "Lily Potterová" };
     const glossary = new SubtitleGlossary(
       [lily, { source: "Gollum", target: "Chybně" }],

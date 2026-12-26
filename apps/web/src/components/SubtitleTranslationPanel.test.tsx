@@ -85,6 +85,9 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const load = vi.fn().mockResolvedValue({
+    from: "en",
+    to: "cs",
+    availablePairs: [{ from: "en", to: "cs" }],
     termCount: 3,
     movies: [
       {
@@ -120,6 +123,10 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
   expect(load).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Browse glossary" }));
   expect(await screen.findByText("2 movies · 3 terms")).toBeVisible();
+  expect(screen.getByText("English → Czech")).toBeVisible();
+  expect(
+    screen.queryByRole("combobox", { name: "Preview language pair" }),
+  ).not.toBeInTheDocument();
   const search = screen.getByRole("searchbox");
   await user.type(search, "laskoradova{Enter}");
   expect(
@@ -163,6 +170,55 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
   );
 });
 
+it("previews only the selected language direction and keeps playback settings unchanged", async () => {
+  const user = userEvent.setup();
+  const first = { from: "en", to: "cs" },
+    second = { from: "fr", to: "de" };
+  const catalog = { availablePairs: [first, second], termCount: 1 };
+  const load = vi
+    .fn()
+    .mockResolvedValueOnce({ ...catalog, ...first, movies: [] })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({
+      ...catalog,
+      ...second,
+      movies: [
+        {
+          title: "Film",
+          year: 2001,
+          terms: [{ source: "Arbre", target: "Baum" }],
+        },
+      ],
+    });
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      enabled: true,
+    }),
+    saveSubtitleTranslation: vi.fn(),
+    getMovieGlossary: load,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  await user.click(
+    await screen.findByRole("button", { name: "Browse glossary" }),
+  );
+  const select = await screen.findByRole("combobox", {
+    name: "Preview language pair",
+  });
+  await user.type(screen.getByRole("searchbox"), "old");
+  await user.selectOptions(select, "French → German");
+  expect(load).toHaveBeenLastCalledWith(second);
+  await user.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(load).toHaveBeenLastCalledWith(second);
+  await user.click(await screen.findByText("Film"));
+  expect(screen.getByText("Arbre")).toHaveAttribute("lang", "fr");
+  expect(screen.getByText("Baum")).toHaveAttribute("lang", "de");
+  expect(screen.getByRole("searchbox")).toHaveValue("");
+  expect(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  ).toBeDisabled();
+});
+
 it("recovers from a failed glossary preview while keeping the user's choices", async () => {
   const user = userEvent.setup();
   const api = {
@@ -174,7 +230,13 @@ it("recovers from a failed glossary preview while keeping the user's choices", a
     getMovieGlossary: vi
       .fn()
       .mockRejectedValueOnce(new Error("internal"))
-      .mockResolvedValue({ termCount: 0, movies: [] }),
+      .mockResolvedValue({
+        from: "en",
+        to: "cs",
+        availablePairs: [{ from: "en", to: "cs" }],
+        termCount: 0,
+        movies: [],
+      }),
   } as unknown as StreamerApi;
   render(<SubtitleTranslationPanel api={api} />);
   await user.click(

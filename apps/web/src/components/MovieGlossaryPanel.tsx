@@ -1,7 +1,20 @@
 import { useState } from "react";
-import type { MovieGlossaryCatalog } from "@streamer-ai/contracts";
+import type {
+  MovieGlossaryCatalog,
+  MovieGlossaryPair,
+} from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { AdminIcon } from "./AdminUI";
+
+const languageNames =
+  typeof Intl.DisplayNames === "function"
+    ? new Intl.DisplayNames(["en"], { type: "language" })
+    : undefined;
+function pairLabel({ from, to }: MovieGlossaryPair) {
+  return (
+    (languageNames?.of(from) ?? from) + " → " + (languageNames?.of(to) ?? to)
+  );
+}
 
 function fold(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -15,19 +28,23 @@ export function MovieGlossaryPanel({
   const [catalog, setCatalog] = useState<MovieGlossaryCatalog>();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<{
+    pair: MovieGlossaryPair | undefined;
+  }>();
   const [query, setQuery] = useState("");
   const [limit, setLimit] = useState(6);
 
-  async function browse() {
+  async function browse(pair?: MovieGlossaryPair) {
     setOpen(true);
-    if (catalog || loading) return;
+    if ((catalog && !pair) || loading) return;
     setLoading(true);
-    setFailed(false);
+    setFailed(undefined);
     try {
-      setCatalog(await load());
+      setCatalog(await load(pair));
+      setQuery("");
+      setLimit(6);
     } catch {
-      setFailed(true);
+      setFailed({ pair });
     } finally {
       setLoading(false);
     }
@@ -71,7 +88,7 @@ export function MovieGlossaryPanel({
               <button
                 type="button"
                 className="text-button"
-                onClick={() => void browse()}
+                onClick={() => void browse(failed.pair)}
               >
                 Retry
               </button>
@@ -79,6 +96,32 @@ export function MovieGlossaryPanel({
           )}
           {catalog && (
             <>
+              {catalog.availablePairs.length > 1 ? (
+                <label className="field">
+                  <span>Preview language pair</span>
+                  <select
+                    disabled={loading}
+                    value={catalog.from + "-" + catalog.to}
+                    onChange={(event) => {
+                      const pair = catalog.availablePairs.find(
+                        (p) => p.from + "-" + p.to === event.target.value,
+                      );
+                      if (pair) void browse(pair);
+                    }}
+                  >
+                    {catalog.availablePairs.map((pair) => (
+                      <option
+                        key={pair.from + "-" + pair.to}
+                        value={pair.from + "-" + pair.to}
+                      >
+                        {pairLabel(pair)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : (
+                <strong>{pairLabel(catalog)}</strong>
+              )}
               <label className="movie-glossary__search">
                 <AdminIcon name="search" />
                 <input
@@ -99,12 +142,15 @@ export function MovieGlossaryPanel({
               <span role="status">
                 {search
                   ? matches.length === 0
-                    ? "No matches. Try the English movie title or a name in either language."
+                    ? "No matches. Try the movie title or a name in either language."
                     : `${matches.length} matching ${matches.length === 1 ? "movie" : "movies"}`
                   : `${catalog.movies.length} movies · ${catalog.termCount} terms`}
               </span>
               {matches.length > 0 && (
-                <div className="movie-glossary__list" key={query}>
+                <div
+                  className="movie-glossary__list"
+                  key={catalog.from + "-" + catalog.to + ":" + query}
+                >
                   {matches
                     .slice(0, limit)
                     .map(({ title, year, terms }, index) => (
@@ -126,8 +172,8 @@ export function MovieGlossaryPanel({
                                   match ? "movie-glossary__match" : undefined
                                 }
                               >
-                                <dt lang="en">{source}</dt>
-                                <dd lang="cs">{target}</dd>
+                                <dt lang={catalog.from}>{source}</dt>
+                                <dd lang={catalog.to}>{target}</dd>
                               </div>
                             ))}
                         </dl>
