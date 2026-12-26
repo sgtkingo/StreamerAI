@@ -88,12 +88,19 @@ export function useTranscription(
   };
 }
 
-export function SubtitleBolt({ audio = false }: { audio?: boolean }) {
+export function SubtitleBolt({
+  audio = false,
+  active,
+}: {
+  audio?: boolean;
+  active: boolean;
+}) {
   return (
     <svg
       className={
         audio ? "video-player__audio-bolt" : "video-player__translation-bolt"
       }
+      data-active={active || undefined}
       width="16"
       height="16"
       viewBox="0 0 24 24"

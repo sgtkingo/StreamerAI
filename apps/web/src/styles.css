@@ -8607,6 +8607,36 @@ svg.source-icon {
   color: #ffce52;
   flex-shrink: 0;
 }
+.video-player
+  :is(.video-player__translation-bolt, .video-player__audio-bolt)[data-active] {
+  position: relative;
+  filter: drop-shadow(0 0 4px currentColor);
+}
+@keyframes subtitle-bolt-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(0.94);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .video-player
+    :is(
+      .video-player__translation-bolt,
+      .video-player__audio-bolt
+    )[data-active] {
+    animation: subtitle-bolt-pulse 1.2s ease-in-out infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .video-player__subtitle-toggle.is-loading::before {
+    animation: none;
+  }
+}
 .video-player__menu .video-player__add-subtitle {
   margin-top: 6px;
   color: #fff;

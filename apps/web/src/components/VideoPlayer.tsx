@@ -151,6 +151,7 @@ export function VideoPlayer({
   const [subtitleError, setSubtitleError] = useState("");
   const [subtitleCues, setSubtitleCues] = useState<SubtitleCue[]>([]);
   const [subtitleLoading, setSubtitleLoading] = useState(false);
+  const [translationPending, setTranslationPending] = useState(false);
   const [audioOutputError, setAudioOutputError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [retryingPlayback, setRetryingPlayback] = useState(false);
@@ -776,6 +777,7 @@ export function VideoPlayer({
     generating && !closing,
   );
   const processing = generated?.state === "running";
+  const translatingNow = !!translating && translationPending;
   const transcriptionProgress =
     processing && duration > 0
       ? Math.min(99, Math.floor((generated.through / duration) * 100)) + "%"
@@ -828,6 +830,14 @@ export function VideoPlayer({
         return;
       const controller = new AbortController();
       subtitleRequestsRef.current.set(startMs, controller);
+      // Include translation of the next window while the current one is cached.
+      if (translating) setTranslationPending(true);
+      const finish = () => {
+        if (subtitleRequestsRef.current.get(startMs) !== controller) return;
+        subtitleRequestsRef.current.delete(startMs);
+        if (translating && !subtitleRequestsRef.current.size)
+          setTranslationPending(false);
+      };
       let timedOut = false;
       const isCurrent = () =>
         subtitleGenerationRef.current === generation &&
@@ -837,6 +847,7 @@ export function VideoPlayer({
         () => {
           timedOut = true;
           controller.abort();
+          finish();
           if (isCurrent()) {
             setSubtitleLoading(false);
             setSubtitleError(
@@ -882,8 +893,7 @@ export function VideoPlayer({
           );
         } finally {
           window.clearTimeout(timeout);
-          if (subtitleRequestsRef.current.get(startMs) === controller)
-            subtitleRequestsRef.current.delete(startMs);
+          finish();
         }
       })();
     },
@@ -895,6 +905,7 @@ export function VideoPlayer({
     for (const controller of subtitleRequestsRef.current.values())
       controller.abort();
     subtitleRequestsRef.current.clear();
+    setTranslationPending(false);
   }, []);
 
   useEffect(() => {
@@ -1875,12 +1886,16 @@ export function VideoPlayer({
                     setMenu(menu === "subtitles" ? null : "subtitles");
                   }}
                   aria-expanded={menu === "subtitles"}
-                  aria-busy={subtitleLoading || processing}
+                  aria-busy={subtitleLoading || processing || translatingNow}
                   aria-describedby={
                     captionError ? "video-player-subtitle-error" : undefined
                   }
                 >
-                  {transcriptionOffer === "ready" && <SubtitleBolt audio />}
+                  {translating ? (
+                    <SubtitleBolt active={translatingNow} />
+                  ) : transcriptionOffer === "ready" ? (
+                    <SubtitleBolt audio active={processing} />
+                  ) : null}
                   <span>
                     Subtitles
                     {processing ? " · " + (transcriptionProgress ?? "…") : ""}
@@ -1929,7 +1944,7 @@ export function VideoPlayer({
                         }}
                       >
                         <span className="video-player__translation">
-                          <SubtitleBolt audio />
+                          <SubtitleBolt audio active={processing} />
                           {processing
                             ? "Cancel transcription"
                             : generated?.state === "complete"
@@ -1960,7 +1975,7 @@ export function VideoPlayer({
                         onClick={() => selectSubtitle(aiTrack)}
                       >
                         <span className="video-player__translation">
-                          <SubtitleBolt />
+                          <SubtitleBolt active={translatingNow} />
                           AI translation · {plan.from.toUpperCase()} →{" "}
                           {plan.to.toUpperCase()}
                         </span>

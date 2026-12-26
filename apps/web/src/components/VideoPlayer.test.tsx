@@ -206,6 +206,10 @@ describe("VideoPlayer output and episode flow", () => {
     expect(
       screen.getByRole("button", { name: /Subtitles.*25%/ }),
     ).toHaveAttribute("aria-busy", "true");
+    const audioBolt = document.querySelector(
+      ".video-player__subtitle-toggle .video-player__audio-bolt",
+    );
+    expect(audioBolt).toHaveAttribute("data-active", "true");
     events.enqueue(encoder.encode('{"type":"complete"}\n'));
     events.close();
     await waitFor(() =>
@@ -214,6 +218,7 @@ describe("VideoPlayer output and episode flow", () => {
         "false",
       ),
     );
+    expect(audioBolt).not.toHaveAttribute("data-active");
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
     fireEvent.click(screen.getByRole("button", { name: "Off" }));
     expect(screen.queryByText("Ahoj světe!")).toBeNull();
@@ -259,9 +264,17 @@ describe("VideoPlayer output and episode flow", () => {
       await screen.findByRole("button", { name: /Generate subtitles/ }),
     );
     fireEvent.click(await screen.findByRole("button", { name: /Subtitles/ }));
+    expect(
+      screen
+        .getByRole("button", { name: /Cancel transcription/ })
+        .querySelector("svg"),
+    ).toHaveAttribute("data-active", "true");
     fireEvent.click(
       await screen.findByRole("button", { name: /Cancel transcription/ }),
     );
+    expect(
+      document.querySelector(".video-player__audio-bolt[data-active]"),
+    ).toBeNull();
     expect(signal.aborted).toBe(true);
     await act(async () => resolve(new Response('{"type":"failed"}\n')));
     expect(screen.queryByText(/Audio transcription failed/)).toBeNull();
@@ -289,11 +302,13 @@ describe("VideoPlayer output and episode flow", () => {
   });
 
   it("starts agent translation only via the bolt in Subtitles", async () => {
-    const fetchWindow = vi
-      .fn()
-      .mockImplementation(async () =>
-        Response.json({ ...subtitleWindow(0), endMs: 30000 }),
-      );
+    let finish!: (response: Response) => void;
+    const fetchWindow = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
     vi.stubGlobal("fetch", fetchWindow);
     render(
       <VideoPlayer
@@ -330,6 +345,7 @@ describe("VideoPlayer output and episode flow", () => {
     });
     expect(bolt.querySelector("svg")).not.toBeNull();
     expect(bolt).toHaveAttribute("aria-pressed", "false");
+    expect(bolt.querySelector("svg")).not.toHaveAttribute("data-active");
     expect(fetchWindow).not.toHaveBeenCalled();
     fireEvent.click(bolt);
     await waitFor(() =>
@@ -340,6 +356,19 @@ describe("VideoPlayer output and episode flow", () => {
         expect.anything(),
       ),
     );
+    const toggle = screen.getByRole("button", { name: "Subtitles" });
+    const indicator = toggle.querySelector(".video-player__translation-bolt");
+    expect(indicator).toHaveAttribute("data-active", "true");
+    fireEvent.click(toggle);
+    const menuBolt = screen
+      .getByRole("button", { name: /AI translation/ })
+      .querySelector("svg");
+    expect(menuBolt).toHaveAttribute("data-active", "true");
+    await act(async () =>
+      finish(Response.json({ ...subtitleWindow(0), endMs: 30000 })),
+    );
+    expect(indicator).not.toHaveAttribute("data-active");
+    expect(menuBolt).not.toHaveAttribute("data-active");
   });
   it("uses the offered translation for a missing language and keeps the original selectable", async () => {
     const fetchWindow = vi
