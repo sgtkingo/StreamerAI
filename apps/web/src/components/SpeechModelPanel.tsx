@@ -89,7 +89,10 @@ function ModelDownload({
       )}
       <div className="speech-model__download">
         <div>
-          <strong>{model.model}</strong>
+          <strong className="speech-model__name">
+            {model.readyIcon === "bolt" && <AdminIcon name="bolt" />}
+            {model.model}
+          </strong>
           <p>One-time download · {downloadSize(bytes)} · All paired devices</p>
         </div>
         <button
@@ -130,7 +133,10 @@ function ModelProgress({
   return (
     <div className="speech-model__progress">
       <div>
-        <strong role="status">{state.heading}</strong>
+        <strong role="status" className="speech-model__name">
+          {model.readyIcon === "bolt" && <AdminIcon name="bolt" />}
+          {state.heading}
+        </strong>
         {percent !== undefined && <strong>{Math.floor(percent)}%</strong>}
       </div>
       <progress aria-label={model.progress} max={100} value={percent} />

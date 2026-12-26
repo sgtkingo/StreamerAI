@@ -30,10 +30,21 @@ it("downloads transcription once after confirmation even with translation disabl
   await user.click(
     await screen.findByRole("button", { name: /Enable audio transcription/ }),
   );
+  expect(
+    screen
+      .getByText("Faster-whisper Small")
+      .querySelector('[data-icon="bolt"]'),
+  ).toBeVisible();
   expect(prepare).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: /Allow download/ }));
   expect(
     await screen.findByText("Faster-whisper Small is ready"),
+  ).toBeVisible();
+  expect(
+    screen
+      .getByText("Faster-whisper Small is ready")
+      .closest(".speech-model__ready")
+      ?.querySelector('[data-icon="bolt"]'),
   ).toBeVisible();
   expect(prepare).toHaveBeenCalledOnce();
   expect(screen.getByRole("checkbox")).not.toBeChecked();

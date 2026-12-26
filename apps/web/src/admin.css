@@ -1691,7 +1691,14 @@ header .connection-icon {
 .speech-model__ready .admin-icon {
   color: var(--bolt);
 }
-.speech-model__ready [data-icon="bolt"] {
+.speech-model__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.speech-model--transcription .speech-model__body [data-icon="bolt"] {
+  flex: none;
+  color: #78baff;
   fill: currentColor;
 }
 @container subtitles (min-width: 520px) {
