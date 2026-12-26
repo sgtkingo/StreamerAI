@@ -99,6 +99,11 @@ export const CanonicalTitlePayloadSchema = z
     kind: MediaKindSchema,
     title: z.string().trim().min(1).max(240),
     originalTitle: z.string().trim().min(1).max(240).nullable(),
+    /** Original production language, independent of the requested display locale. */
+    originalLanguage: z
+      .string()
+      .regex(/^[a-z]{2}$/)
+      .optional(),
     localizedTitles: z
       .array(
         z

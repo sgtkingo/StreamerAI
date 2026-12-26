@@ -26,7 +26,6 @@ import {
   type CatalogTitle,
   type CanonicalTitlePayload,
   type DiscoveryRequest,
-  type DiscoveryFilters,
   type SearchProvider,
   type DiscoveryResponse,
   type FieldProvenance,
@@ -79,6 +78,7 @@ import {
   needsFilterModel,
   optionalStep,
   matchesDiscoveryFilters,
+  type SearchFilters,
 } from "./discovery-filters.js";
 import { ProviderRequestError } from "../integrations/provider-http.js";
 import { formatFromReleaseName } from "../integrations/release-name.js";
@@ -1383,7 +1383,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         0) <= 1
         ? this.#wikipedia
         : undefined;
-    let filters: DiscoveryFilters | undefined = wording?.filters;
+    let filters: SearchFilters | undefined = wording?.filters;
     let thematicIntent = web ? null : regex;
     if (
       !proposalOnly &&
@@ -1516,7 +1516,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     rejectedThematicTitles: string[],
     rejectedThematicIds: Set<string>,
     alreadyChecked: RankedTitle[],
-    filters: DiscoveryFilters | undefined,
+    filters: SearchFilters | undefined,
     web: SearchProvider | undefined,
     retrySuggestions: boolean,
     followUp: DiscoveryFollowUp | null,
@@ -1526,7 +1526,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const enabled = !!wording;
     const latest = wording?.refinement ?? wording?.query ?? request.message;
     const history = (
-      followUp ? [] : discoveryHistory(request, conversation)
+      followUp
+        ? []
+        : discoveryHistory(request, conversation, !!wording?.refinement)
     ).flatMap((message) => {
       const data = record(message.content);
       const previousTitles = Array.isArray(data?.titles)
@@ -1967,7 +1969,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     conversation?: DiscoveryConversationContext,
     rejectedTitles: string[] = [],
     rejectedIds: Set<string> = new Set(),
-    filters?: DiscoveryFilters,
+    filters?: SearchFilters,
   ): Promise<DiscoveryResponse | null> {
     let candidates: MetadataCandidate[] | null;
     try {
@@ -2484,7 +2486,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       matches = await this.searchMetadata(
         {
           query: titleSearch.query.slice(0, 500),
-          kind: titleSearch.kind,
+          kind:
+            wording?.filters && wording.filters.kind !== "any"
+              ? wording.filters.kind
+              : titleSearch.kind,
           year: titleSearch.year,
           person: null,
           locale,
@@ -2556,8 +2561,20 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               other.candidate.kind === item.candidate.kind,
           ) === index,
       );
+    // Filter versions before spending either of the two playback probes.
+    // Preserve catalog order even if metadata requests finish out of order.
+    const versions =
+      wording?.refinedTitle && wording.filters
+        ? await this.matchingVersions(
+            ranked.map((item) => item.candidate),
+            titleSearch.query,
+            wording.filters,
+            context,
+          )
+        : null;
     const grouped = new Map<string, typeof ranked>();
     for (const item of ranked) {
+      if (versions && !versions.has(item.candidate)) continue;
       const key = metadataIdentity(item.candidate);
       grouped.set(key, [...(grouped.get(key) ?? []), item]);
     }
@@ -2581,8 +2598,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                 false,
                 directEpisode?.episode,
                 alternatives.map((item) => item.candidate.ref),
-                undefined,
-                wording?.filters,
+                versions?.get(candidate),
               );
               if (
                 validated.ranked.title.availability === "available" ||
@@ -4715,7 +4731,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     person: string | null,
     context: ProviderContext,
     exclusions?: { ids: ReadonlySet<string>; names: ReadonlySet<string> },
-    filters?: DiscoveryFilters,
+    filters?: SearchFilters,
     followUp?: DiscoveryFollowUp | null,
   ): Promise<ValidatedCandidate | null> {
     const selection = followUp?.selection;
@@ -4804,6 +4820,56 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     return nonPlayable;
   }
 
+  private cachedTitle(ref: MetadataCandidate["ref"], context: ProviderContext) {
+    const scope = this.scopedContext(ref.providerId, context);
+    return this.#titleMetadata.load(
+      this.providerCacheKey(ref.providerId, scope, ref),
+      () => this.metadataProvider(ref.providerId).getTitle(ref, scope),
+      () => VERIFIED_SOURCE_TTL_MS,
+    );
+  }
+
+  private async matchingVersions(
+    candidates: MetadataCandidate[],
+    title: string,
+    filters: SearchFilters,
+    context: ProviderContext,
+  ) {
+    const versions = new Map<MetadataCandidate, CanonicalTitlePayload>();
+    const groups = new Set<string>();
+    const pool = candidates.slice(0, 12);
+    for (
+      let i = 0;
+      i < pool.length && groups.size < 2;
+      i += DIRECT_DETAIL_CONCURRENCY
+    ) {
+      context.signal?.throwIfAborted();
+      const batch = pool.slice(i, i + DIRECT_DETAIL_CONCURRENCY);
+      const results = await Promise.allSettled(
+        batch.map(({ ref }) => this.cachedTitle(ref, context)),
+      );
+      context.signal?.throwIfAborted();
+      for (const [index, result] of results.entries()) {
+        if (result.status !== "fulfilled") continue;
+        const candidate = batch[index]!;
+        const metadata = result.value;
+        if (
+          metadata.ref.providerId !== candidate.ref.providerId ||
+          metadata.ref.externalId !== candidate.ref.externalId ||
+          metadata.kind !== candidate.kind ||
+          ![metadata.title, metadata.originalTitle].some((name) =>
+            matchesSearchName(name, title),
+          ) ||
+          !matchesDiscoveryFilters(metadata, filters)
+        )
+          continue;
+        groups.add(metadataIdentity(candidate));
+        versions.set(candidate, metadata);
+      }
+    }
+    return versions;
+  }
+
   private async validateResolvedCandidate(
     selected: MetadataCandidate,
     matchPercent: number,
@@ -4815,26 +4881,16 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     requestedEpisode?: EpisodeSelection,
     metadataRefs: MetadataCandidate["ref"][] = [selected.ref],
     resolvedMetadata?: CanonicalTitlePayload,
-    filters?: DiscoveryFilters,
+    filters?: SearchFilters,
     selection?: DiscoveryFollowUp["selection"],
   ): Promise<ValidatedCandidate> {
     const metadataProvider = this.metadataProvider(selected.ref.providerId);
     const metadataScope = this.scopedContext(selected.ref.providerId, context);
-    const fetchMetadata = () =>
-      metadataProvider.getTitle(selected.ref, metadataScope);
     const metadata =
       resolvedMetadata ??
       (await (searchAllVariants
-        ? fetchMetadata()
-        : this.#titleMetadata.load(
-            this.providerCacheKey(
-              selected.ref.providerId,
-              metadataScope,
-              selected.ref,
-            ),
-            fetchMetadata,
-            () => VERIFIED_SOURCE_TTL_MS,
-          )));
+        ? metadataProvider.getTitle(selected.ref, metadataScope)
+        : this.cachedTitle(selected.ref, context)));
     if (
       metadata.ref.providerId !== selected.ref.providerId ||
       metadata.ref.externalId !== selected.ref.externalId
@@ -4844,7 +4900,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       );
     if (selection && !matchesFollowUp(selection, metadata))
       throw new Error("DISCOVERY_REFERENCE_MISMATCH");
-    if (filters && !matchesDiscoveryFilters(metadata, filters))
+    if (filters && !matchesDiscoveryFilters(metadata, filters, "agent"))
       throw new Error("DISCOVERY_FILTER_MISMATCH");
     const ratingResults = await Promise.allSettled(
       metadataRefs.slice(0, 20).map((ref) => {

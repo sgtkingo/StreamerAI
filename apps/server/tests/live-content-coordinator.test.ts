@@ -1,3 +1,5 @@
+import { openStreamerDatabase } from "@streamer-ai/database";
+import { StreamerCore } from "../src/services/streamer-core.js";
 import { DEFAULT_HARNESS_SETTINGS } from "@streamer-ai/contracts";
 import type {
   AgentProvider,
@@ -305,17 +307,33 @@ describe("LiveContentCoordinator", () => {
     },
   );
 
-  it("looks for the animated version of a confirmed title without carrying over the live-action year", async () => {
+  type Version = readonly [
+    year: number,
+    genre: string,
+    language?: string,
+    kind?: "movie" | "series",
+  ];
+  function versions(
+    name: string,
+    variants: readonly Version[],
+    message = "anime",
+  ) {
     const deps = coordinatorDependencies();
-    const name = "Ghost in the Shell";
-    const movie = {
-      ...metadataPayload("1", name),
-      year: 1995,
-      genres: ["Animation"],
-    };
-    const remake = { ...metadataPayload("2", name), year: 2017 };
+    const movies = variants.map(
+      ([year, genre, originalLanguage, kind = "movie"], i) => {
+        const metadata = metadataPayload(String(i + 1), name);
+        return {
+          ...metadata,
+          kind,
+          ref: { ...metadata.ref, entityType: kind },
+          year,
+          genres: [genre],
+          originalLanguage,
+        };
+      },
+    );
     vi.mocked(deps.metadata.search).mockResolvedValue(
-      [remake, movie].map(({ ref, kind, title, originalTitle, year }) => ({
+      movies.map(({ ref, kind, title, originalTitle, year }) => ({
         ref,
         kind,
         title,
@@ -325,26 +343,279 @@ describe("LiveContentCoordinator", () => {
         provenance,
       })),
     );
-    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
-      ref.externalId === "1" ? movie : remake,
+    vi.mocked(deps.metadata.getTitle).mockImplementation(
+      async (ref) => movies[Number(ref.externalId) - 1]!,
     );
-    const conversation = feedback("anime");
-    conversation.messages[0]!.content = { message: name + " (2017)" };
+    const conversation = feedback(message);
+    conversation.messages[0]!.content = {
+      message: name + " (" + movies[0]!.year + ")",
+    };
     conversation.messages[1]!.content = {
       reply: "Je to to, co jsi hledal?",
       titles: [name],
       titleIds: ["remake"],
     };
+    return { deps, conversation, request: { ...search, message } };
+  }
+
+  it.each([
+    [
+      "Ghost in the Shell",
+      "anime",
+      [
+        [2017, "Drama", "en"],
+        [1995, "Animation", "ja"],
+      ],
+      1995,
+    ],
+    [
+      "Ghost in the Shell",
+      "anime",
+      [
+        [2017, "Drama"],
+        [1995, "Anime"],
+      ],
+      1995,
+    ],
+    [
+      "Pinocchio",
+      "animovaný",
+      [
+        [2019, "Drama"],
+        [2002, "Drama"],
+        [1940, "Animation", "en"],
+      ],
+      1940,
+    ],
+    [
+      "Adaptation",
+      "ne seriál",
+      [
+        [2001, "Drama", "en", "series"],
+        [2005, "Drama", "en", "movie"],
+      ],
+      2005,
+    ],
+    [
+      "Two animations",
+      "ne anime",
+      [
+        [1998, "Animation", "en"],
+        [2020, "Animation", "ja"],
+      ],
+      1998,
+    ],
+  ] as const)(
+    "checks the right version of %s before limiting playback lookups (%s)",
+    async (name, message, variants, year) => {
+      const { deps, conversation, request } = versions(name, variants, message);
+      const coordinator = await seriesCoordinator(deps);
+      for (const result of [
+        await coordinator.discoverFast(request, NOW, conversation),
+        await coordinator.discover(request, NOW, conversation),
+      ]) {
+        expect(result.unavailable.map((item) => item.title.year)).toEqual([
+          year,
+        ]);
+      }
+      expect(deps.generateStructured).not.toHaveBeenCalled();
+      expect(deps.metadata.getTitle).toHaveBeenCalledTimes(variants.length);
+      for (const [input] of vi.mocked(deps.metadata.search).mock.calls)
+        expect(input).toMatchObject({
+          query: name,
+          year: null,
+          kind: message === "ne seriál" ? "movie" : null,
+        });
+      expect(deps.metadata.getRatings).toHaveBeenCalledTimes(1);
+      for (const [ref] of vi.mocked(deps.metadata.getRatings).mock.calls)
+        expect(variants[Number(ref.externalId) - 1]![0]).toBe(year);
+    },
+  );
+
+  it.each(["en", undefined])(
+    "never confirms generic animation (%s) as anime without checking the style",
+    async (language) => {
+      const { deps, conversation, request } = versions("Mulan", [
+        [2020, "Drama", "en"],
+        [1998, "Animation", language],
+      ]);
+      deps.generateStructured.mockResolvedValue({
+        output: {
+          people: [],
+          candidates: [
+            {
+              title: "Mulan",
+              kind: "movie",
+              year: 1998,
+              reason: "Animation",
+              matchPercent: 100,
+            },
+          ],
+        },
+      });
+      const coordinator = await seriesCoordinator(deps);
+      const quick = await coordinator.discoverFast(request, NOW, conversation);
+      expect(quick.unavailable).toHaveLength(0);
+      expect(deps.metadata.getRatings).not.toHaveBeenCalled();
+      const deep = await coordinator.discover(request, NOW, conversation);
+      expect(deps.generateStructured).toHaveBeenCalled();
+      expect(
+        deps.generateStructured.mock.calls[0]![0].messages.at(-1).content,
+      ).toContain("Japanese animation");
+      if (language === "en") {
+        expect(deep.unavailable).toHaveLength(0);
+        expect(deps.metadata.getRatings).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("checks a negated genre against metadata even when the agent proposes it", async () => {
+    const { deps, conversation, request } = versions(
+      "The Haunting",
+      [
+        [1999, "Horror"],
+        [1963, "Horor"],
+      ],
+      "ne horor",
+    );
+    deps.generateStructured.mockResolvedValue({
+      output: {
+        people: [],
+        candidates: [
+          {
+            title: "The Haunting",
+            kind: "movie",
+            year: 1999,
+            reason: "Haunted house",
+            matchPercent: 100,
+          },
+        ],
+      },
+    });
     const coordinator = await seriesCoordinator(deps);
-    for (const result of [
-      await coordinator.discoverFast(search, NOW, conversation),
-      await coordinator.discover(search, NOW, conversation),
-    ]) {
-      expect(result.unavailable.map((item) => item.title.year)).toEqual([1995]);
+    const deep = await coordinator.discover(request, NOW, conversation);
+    expect(deep.unavailable).toHaveLength(0);
+    expect(deps.metadata.getRatings).not.toHaveBeenCalled();
+    expect(deps.generateStructured).toHaveBeenCalled();
+  });
+
+  it.each([
+    ["seriál", "seriál", "timeout"],
+    ["anime", "anime", "timeout"],
+    ["anime", "seriál", "timeout"],
+    ["anime", "seriál", "cancelled"],
+  ])(
+    "keeps the previous search and visible cards across %s → %s after %s through StreamerCore",
+    async (failed, message, failure) => {
+      const deps = coordinatorDependencies();
+      const db = openStreamerDatabase({ filename: ":memory:" });
+      try {
+        const core = new StreamerCore(
+          db,
+          () => new Date(NOW),
+          await seriesCoordinator(deps),
+        );
+        const first = await core.discover({
+          ...search,
+          createSession: true,
+          message: clue,
+        });
+        const visible = first.bestMatch!.title;
+        const correction = {
+          ...search,
+          message: failed,
+          visibleTitleIds: [visible.id],
+          idempotencyKey: "failed-reply",
+        };
+        deps.generateStructured.mockImplementationOnce(async () => {
+          if (failure === "cancelled")
+            core.cancelDiscovery(
+              correction.profileId,
+              correction.idempotencyKey,
+            );
+          throw new Error("timeout");
+        });
+        await expect(core.discover(correction)).rejects.toThrow(failure);
+        deps.generateStructured.mockClear();
+        vi.mocked(deps.metadata.search).mockClear();
+        await core.discover({
+          ...correction,
+          message,
+          idempotencyKey: "retried-reply",
+        });
+        const messages = deps.generateStructured.mock.calls[0]![0].messages;
+        expect(JSON.parse(messages.at(-1).content)).toMatchObject({
+          previousSearch: clue,
+          constraint: message,
+        });
+        expect(JSON.stringify(messages)).toContain("1. " + visible.title);
+        expect(
+          db.discoverySessions
+            .listMessages(search.sessionId)
+            .filter((m) => m.role === "user")
+            .map((m) => m.content),
+        ).toEqual([{ message: clue }, { message: failed }, { message }]);
+        expect(messages).not.toContainEqual({ role: "user", content: failed });
+        if (failed !== message)
+          expect(JSON.stringify(messages)).not.toContain(failed);
+        expect(
+          vi.mocked(deps.metadata.search).mock.calls.map(([q]) => q.query),
+        ).not.toContain(message);
+      } finally {
+        db.close();
+      }
+    },
+  );
+
+  it("keeps the original plot when the user has supplied watched titles through StreamerCore", async () => {
+    const deps = coordinatorDependencies();
+    const db = openStreamerDatabase({ filename: ":memory:" });
+    try {
+      const core = new StreamerCore(
+        db,
+        () => new Date(NOW),
+        await seriesCoordinator(deps),
+      );
+      const plot = "Chci film o robotech, který jsem neviděl";
+      const first = { ...search, createSession: true, message: plot };
+      expect((await core.discoverFast(first)).stage).toBe("needs-input");
+      expect((await core.discover(first)).stage).toBe("needs-input");
+      const reply = await core.discover({
+        ...search,
+        message: "Matrix, WALL-E",
+        idempotencyKey: "watched-list",
+      });
+      const afterList = deps.generateStructured.mock.calls[0]![0].messages;
+      expect(afterList.at(-1).content).toContain(plot);
+      expect(
+        vi.mocked(deps.metadata.search).mock.calls.map(([q]) => q.query),
+      ).not.toContain("Matrix, WALL-E");
+      deps.generateStructured.mockClear();
+      await core.discover({
+        ...search,
+        visibleTitleIds: [reply.bestMatch!.title.id],
+        idempotencyKey: "watched-anime",
+      });
+      const messages = deps.generateStructured.mock.calls[0]![0].messages;
+      expect(JSON.parse(messages.at(-1).content)).toMatchObject({
+        previousSearch: plot,
+        constraint: "anime",
+      });
+      expect(messages).toContainEqual({
+        role: "user",
+        content: expect.stringContaining('"kind":"movie"'),
+      });
+      expect(messages).toContainEqual({
+        role: "system",
+        content: expect.stringContaining("WALL-E"),
+      });
+      expect(messages).not.toContainEqual({
+        role: "user",
+        content: expect.stringContaining("WALL-E"),
+      });
+    } finally {
+      db.close();
     }
-    expect(deps.generateStructured).not.toHaveBeenCalled();
-    for (const [input] of vi.mocked(deps.metadata.search).mock.calls)
-      expect(input).toMatchObject({ query: name, year: null });
   });
 
   it("keeps a catalog-confirmed animation over a higher-ranked live-action suggestion", async () => {

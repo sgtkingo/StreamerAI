@@ -269,11 +269,18 @@ afterward.
 With the harness enabled, short genre and format replies such as `anime`,
 `sci-fi` or `seriál` refine the preceding search in the same session. Deep
 keeps the earlier clues and checks the requested format and genre against the
-catalog. For anime it checks Animation and asks the agent to identify Japanese
-animation. If the viewer previously searched for an exact title that appeared
-in the results, both paths first check for a matching version of that title.
-They never search for the correction itself as a title.
+catalog. Unanswered corrections and replies listing watched titles do not
+replace the search. The watched titles remain exclusions. For example,
+`ne horor` excludes horror and `ne seriál` asks for a movie.
+
+If a searched title appeared in the results, both paths check up to 12 catalog
+matches for the right version before probing playback for up to two versions.
+An explicit Anime genre or Animation with Japanese as the original language
+can confirm an anime match. For animation with no language data, Deep relies
+on the agent's assessment. Excluding anime still allows other animation.
+
 Both paths expand known title abbreviations such as `LOTR` and `BTTF`.
+Lowercase `lotr` expands only as a standalone query, optionally with a year.
 Use quotes for a literal title, for example `"LOTR"` or `"Anime"`.
 In chat, other uppercase initials can select a unique visible title or
 original title when no literal title competes. Stored messages stay unchanged.

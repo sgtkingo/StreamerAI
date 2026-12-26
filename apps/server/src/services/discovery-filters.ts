@@ -179,15 +179,23 @@ const aliases: Record<string, string[]> = {
   kriegsfilm: ["War"],
   valka: ["War"],
 };
+// Anime is narrower than the catalog's Animation category. Keep this
+// refinement local to the harness, outside the agent's filter schema.
+export type SearchFilters = DiscoveryFilters & {
+  anime?: "include" | "exclude";
+};
+
 export function matchesDiscoveryFilters(
   title: {
     kind: string;
     year: number | null;
     genres: string[];
+    originalLanguage?: string;
     title: string;
     originalTitle: string | null;
   },
-  filters: DiscoveryFilters,
+  filters: SearchFilters,
+  source: "catalog" | "agent" = "catalog",
 ) {
   if (filters.kind !== "any" && title.kind !== filters.kind) return false;
   if (filters.yearFrom && (!title.year || title.year < filters.yearFrom))
@@ -213,7 +221,22 @@ export function matchesDiscoveryFilters(
       Object.hasOwn(aliases, normal(g)) ? aliases[normal(g)]! : [g],
     )
     .map(normal);
-  if (filters.excludeGenres.length && !genres.length) return false;
+  if (filters.anime && genres.includes("animation")) {
+    const labeled = title.genres.some((genre) => normal(genre) === "anime");
+    if (labeled || title.originalLanguage) {
+      const anime = labeled || title.originalLanguage === "ja";
+      if (anime !== (filters.anime === "include")) return false;
+    } else if (source === "catalog") {
+      // Only a proposal made with the viewer's style instruction can
+      // resolve a provider's unqualified Animation entry.
+      return false;
+    }
+  }
+  if (
+    (filters.excludeGenres.length || filters.anime === "exclude") &&
+    !genres.length
+  )
+    return false;
   return (
     filters.includeGenres.every(
       (g) =>

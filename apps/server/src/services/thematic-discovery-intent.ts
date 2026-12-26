@@ -38,7 +38,10 @@ const GENRES = [
   ["Fantasy", /\b(?:fantasy|fantasie|fantazia|fantastick\w*)\b/],
   ["Horror", /\b(?:horror\w*|horor\w*)\b/],
   ["Romance", /\b(?:romance|romantic\w*|romantik\w*|romantick\w*)\b/],
-  ["Animation", /\b(?:animation|animated|animovan\w*|zeichentrick\w*)\b/],
+  [
+    "Animation",
+    /\b(?:animation|animated|animace|animovan\w*|zeichentrick\w*)\b/,
+  ],
   ["Adventure", /\b(?:adventure|dobrodruz\w*|abenteuer\w*)\b/],
   ["Action", /\b(?:action|akcni|aktionsfilm\w*)\b/],
   ["Documentary", /\b(?:documentar\w*|dokument\w*)\b/],
@@ -64,20 +67,39 @@ export function namesTitle(message: string) {
 // "Horror Express" or "The Comedy of Errors" isn't a correction.
 export function shortSearchModifier(message: string) {
   if (message.length > 100 || namesTitle(message)) return null;
-  const text = normalize(message)
+  // "Ne, anime" corrects the previous answer. "Ne anime" excludes it.
+  const reply = normalize(
+    message.replace(/^\s*(?:ne|no|nein)\s*[,!.…-]+\s*/i, ""),
+  )
     .replace(
-      /^(?:(?:ne|nein|spis|spise|radeji|radsi|myslim|rather|actually|eher|lieber|jen|only|nur|zanr|genre) )+/,
+      /^(?:ne|nein|no) (?=spis |spise |radeji |radsi |rather |eher |lieber )/,
+      "",
+    )
+    .replace(
+      /^(?:(?:spis|spise|radeji|radsi|myslim|rather|actually|eher|lieber|jen|only|nur|zanr|genre) )+/,
       "",
     )
     .replace(/ (?:prosim|please|bitte)$/, "");
-  const genre = text.replace(MOVIE_WORDS, "").replace(SERIES_WORDS, "").trim();
-  if (!genre && text) return { label: text, anime: false, genre: null };
-  if (genre === "anime")
-    return { label: genre, anime: true, genre: "Animation" as const };
-  const entry = GENRES.find(
-    ([, pattern]) => pattern.exec(genre)?.[0] === genre,
+  const text = reply.replace(
+    /^(?:ne|nikoli|nechci|zadn[ayeiou]*|bez|not|no|without|kein(?:e|en|er|es)?|nicht|ohne) (?:(?:a|an|ein|eine) )?/,
+    "",
   );
-  return entry ? { label: genre, anime: false, genre: entry[0] } : null;
+  const negative = reply !== text;
+  const genre = text.replace(MOVIE_WORDS, "").replace(SERIES_WORDS, "").trim();
+  const kind = requestedKind(text);
+  const anime = genre === "anime";
+  const category = anime
+    ? "Animation"
+    : GENRES.find(([, pattern]) => pattern.exec(genre)?.[0] === genre)?.[0];
+  if (!category && (genre || kind === "any")) return null;
+  // Only invert a bare format. "Not a horror movie" still asks for a movie.
+  return {
+    label: genre || text,
+    anime,
+    genre: category ?? null,
+    negative,
+    kind: negative && !genre ? (kind === "movie" ? "series" : "movie") : kind,
+  } as const;
 }
 
 export function requestedKind(message: string) {
@@ -112,7 +134,7 @@ export function parseThematicDiscoveryIntent(
   // Coordinated exclusions ("no horror or romance") are not positive genre
   // filters. Leave their full interpretation to the proposal harness.
   const exclusion =
-    /\b(?:no|not|without|except|excluding|avoid|bez|zadn\w*|nechci|nikoli|krome|ohne|kein\w*|nicht)\b/.exec(
+    /\b(?:no|not|without|except|excluding|avoid|bez|zadn\w*|ne|nechci|nikoli|krome|ohne|kein\w*|nicht)\b/.exec(
       text,
     );
   if (

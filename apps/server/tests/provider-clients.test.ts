@@ -89,6 +89,42 @@ describe("provider HTTP clients", () => {
     ).toBe(true);
   });
 
+  it.each([
+    ["ja", "ja"],
+    ["EN", "en"],
+    [undefined, undefined],
+    ["unknown", undefined],
+  ])(
+    "reads optional original language %s independently of the display locale",
+    async (language, expected) => {
+      const provider = new TmdbMetadataProvider({
+        client: {
+          forProfile() {
+            return this;
+          },
+          getMovie: async () => ({
+            title: "Film",
+            original_language: language,
+          }),
+        } as unknown as TmdbApiClient,
+      });
+      const metadata = await provider.getTitle(
+        { providerId: "tmdb", externalId: "42", entityType: "movie" },
+        {
+          requestId: "original-language",
+          profileId: "default",
+          locale: "cs",
+          deadlineAt: "2099-01-01T00:00:00Z",
+          secretRef: null,
+        },
+      );
+      expect(metadata.originalLanguage).toBe(expected);
+      expect(metadata.fieldProvenance.originalLanguage?.providerId).toBe(
+        expected ? "tmdb" : undefined,
+      );
+    },
+  );
+
   it("keeps the TMDB episode overview in the series guide", async () => {
     const provider = new TmdbMetadataProvider({
       client: {

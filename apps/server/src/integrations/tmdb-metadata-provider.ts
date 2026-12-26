@@ -550,6 +550,11 @@ export class TmdbMetadataProvider implements MetadataProvider {
     const originalTitle = optionalString(
       body.original_title ?? body.original_name,
     );
+    const language = optionalString(body.original_language)?.toLowerCase();
+    const originalLanguage =
+      language && /^[a-z]{2}$/.test(language) && language !== "xx"
+        ? language
+        : undefined;
     const localizedTitles = [
       { locale: context.locale, value: title, provenance: source },
       ...(originalTitle !== null && originalTitle !== title
@@ -568,6 +573,7 @@ export class TmdbMetadataProvider implements MetadataProvider {
       kind: ref.entityType,
       title,
       originalTitle,
+      ...(originalLanguage && { originalLanguage }),
       localizedTitles,
       year: year(body.release_date ?? body.first_air_date),
       synopsis: optionalString(body.overview) ?? "",
@@ -577,6 +583,7 @@ export class TmdbMetadataProvider implements MetadataProvider {
       fieldProvenance: {
         title: source,
         originalTitle: source,
+        ...(originalLanguage && { originalLanguage: source }),
         year: source,
         synopsis: source,
         genres: source,

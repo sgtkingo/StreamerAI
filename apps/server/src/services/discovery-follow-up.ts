@@ -1,7 +1,5 @@
-import type {
-  DiscoveryFilters,
-  DiscoveryRequest,
-} from "@streamer-ai/contracts";
+import type { DiscoveryRequest } from "@streamer-ai/contracts";
+import type { SearchFilters } from "./discovery-filters.js";
 import type { DiscoveryConversationContext } from "./content-provider.js";
 import {
   namesTitle,
@@ -46,6 +44,32 @@ function readTitles(body: Record<string, unknown>) {
   });
 }
 
+function userText(content: unknown) {
+  const value = object(content)?.message ?? content;
+  return typeof value === "string" ? value : undefined;
+}
+
+// A failed chat submission leaves just the user row. A watched list is the
+// answer to StreamerCore's needs-input prompt, already supplied as exclusions.
+// Neither should replace the search. Keep the durable transcript untouched.
+function isSearchClue(
+  messages: DiscoveryConversationContext["messages"],
+  index: number,
+) {
+  const row = messages[index]!;
+  if (row.role !== "user") return false;
+  const previous = messages[index - 1];
+  if (
+    previous?.role === "assistant" &&
+    object(previous.content)?.stage === "needs-input"
+  )
+    return false;
+  return (
+    messages[index + 1]?.role !== "user" ||
+    !shortSearchModifier(userText(row.content) ?? "")
+  );
+}
+
 // The UI merges parallel searches and reorders cards after playback probes.
 // Only use IDs found in this session's preceding turn. Never load arbitrary IDs.
 function previousTurn(
@@ -56,13 +80,20 @@ function previousTurn(
   const last = messages.findLastIndex((m) => m.role === "user");
   const content = messages[last]?.content;
   // StreamerCore persists the current question before invoking the coordinator.
-  const end =
-    (object(content)?.message ?? content) === request.message
-      ? last
-      : messages.length;
+  let end = userText(content) === request.message ? last : messages.length;
+  // A retry gets a new request ID. Validate the visible cards against the
+  // last answered turn, without crossing an unrelated unfinished search.
+  while (end > 0) {
+    const row = messages[end - 1]!;
+    if (
+      row.role !== "user" ||
+      !shortSearchModifier(userText(row.content) ?? "")
+    )
+      break;
+    end--;
+  }
   const start = messages.slice(0, end).findLastIndex((m) => m.role === "user");
-  const prior = messages[start]?.content;
-  const query = object(prior)?.message ?? prior;
+  const query = userText(messages[start]?.content);
   const replies = messages.slice(start + 1, end).flatMap((m) => {
     const body = object(m.content);
     return m.role === "assistant" && body ? [body] : [];
@@ -101,6 +132,9 @@ function expandTitleAbbreviations(message: string) {
   return message.replace(
     /(?<![\p{L}\p{N}])(?:[A-Z]{3,5}|(?:[A-Z]\.){2,4}[A-Z]\.?|lotr)(?![\p{L}\p{N}])/gu,
     (token) => {
+      // In a Czech sentence "lotr" can simply mean a villain.
+      if (token === "lotr" && !/^lotr(?:\s*\(\d{4}\))?$/.test(message.trim()))
+        return token;
       // Avoid reading the English verb in an all-caps sentence as a TV show.
       if (
         token === "GOT" &&
@@ -114,6 +148,45 @@ function expandTitleAbbreviations(message: string) {
   );
 }
 
+// Apply corrections in order. A format change keeps earlier exclusions,
+// and the last explicit choice wins if the viewer changes their mind.
+function refinementFilters(messages: string[]): SearchFilters {
+  const filters: SearchFilters = {
+    kind: "any",
+    includeGenres: [],
+    excludeGenres: [],
+    person: null,
+    similarTo: null,
+    yearFrom: null,
+    yearTo: null,
+  };
+  for (const message of messages) {
+    const modifier = shortSearchModifier(message);
+    const kind = modifier?.kind ?? requestedKind(message);
+    if (kind !== "any") filters.kind = kind;
+    if (!modifier?.genre) continue;
+    const { genre, negative, anime } = modifier;
+    if (negative) {
+      if (anime) {
+        // Excluding anime must not exclude all other animated works.
+        if (filters.anime === "include") filters.includeGenres = [];
+        filters.anime = "exclude";
+      } else {
+        if (filters.includeGenres.includes(genre)) filters.includeGenres = [];
+        if (!filters.excludeGenres.includes(genre))
+          filters.excludeGenres.push(genre);
+        if (genre === "Animation") delete filters.anime;
+      }
+    } else {
+      filters.includeGenres = [genre];
+      filters.excludeGenres = filters.excludeGenres.filter((g) => g !== genre);
+      if (anime) filters.anime = "include";
+      else if (filters.anime === "include") delete filters.anime;
+    }
+  }
+  return filters;
+}
+
 // Fast and Deep must agree before either can accept an exact catalog hit.
 // Keep the original turn intact for session identity and visible-card checks.
 export function discoveryWording(
@@ -121,23 +194,46 @@ export function discoveryWording(
   conversation?: DiscoveryConversationContext,
 ) {
   const modifier = shortSearchModifier(request.message);
+  const prior =
+    conversation && (modifier || conversation.unseen)
+      ? previousTurn(request, conversation)
+      : null;
+  if (
+    conversation?.unseen &&
+    prior?.reply?.stage === "needs-input" &&
+    prior.query
+  ) {
+    // The list itself is already in conversation.unseen. The agent should
+    // answer the initial request, even if the list looks like a title.
+    const query = expandTitleAbbreviations(prior.query);
+    return {
+      query,
+      filters: refinementFilters([query]),
+      refinedTitle: false,
+      directAlias: false,
+      blockedTitle: null,
+      refinement: JSON.stringify({
+        previousSearch: query.slice(0, 800),
+        constraint: "Exclude watched titles.",
+      }),
+    };
+  }
   if (modifier) {
-    const prior = conversation && previousTurn(request, conversation);
     const clues: string[] = [];
     if (prior?.reply && conversation) {
       // A chain like "plot → film → anime" still needs its initial plot.
       // Stop at the latest independent search, never resurrect an old topic.
       for (let i = prior.start; i >= 0 && clues.length < 5; i--) {
         const turn = conversation.messages[i]!;
-        if (turn.role !== "user") continue;
-        const text = object(turn.content)?.message ?? turn.content;
-        if (typeof text !== "string" || !text.trim()) break;
+        if (!isSearchClue(conversation.messages, i)) continue;
+        const text = userText(turn.content);
+        if (!text?.trim()) break;
         clues.unshift(expandTitleAbbreviations(text.trim()));
         if (!shortSearchModifier(text)) break;
       }
     }
     const previousSearch = clues.join(" · ").slice(0, 800);
-    if (previousSearch || modifier.anime) {
+    if (previousSearch || modifier.anime || modifier.negative) {
       // Only carry over a specific name when the viewer searched for it
       // and the preceding results confirmed it. A plot guess is not a title.
       const name = clues[0]?.replace(/\s*\(\d{4}\)$/, "").trim();
@@ -148,26 +244,7 @@ export function discoveryWording(
             (title) => title?.toLowerCase() === name.toLowerCase(),
           ),
         );
-      const latestFirst = [request.message, ...clues.reverse()];
-      const genre = modifier.genre
-        ? modifier
-        : latestFirst
-            .slice(1)
-            .map(shortSearchModifier)
-            .find((item) => item?.genre);
-      const kind =
-        latestFirst.map(requestedKind).find((k) => k !== "any") ?? "any";
-      // Catalogs commonly expose Animation but no separate Anime genre.
-      // Let the agent distinguish the style, then validate genre and format.
-      const filters: DiscoveryFilters = {
-        kind,
-        includeGenres: genre?.genre ? [genre.genre] : [],
-        excludeGenres: [],
-        person: null,
-        similarTo: null,
-        yearFrom: null,
-        yearTo: null,
-      };
+      const filters = refinementFilters([...clues, request.message]);
       return {
         filters,
         query: refinedTitle ? name : request.message,
@@ -177,7 +254,12 @@ export function discoveryWording(
         refinement: JSON.stringify({
           ...(previousSearch && { previousSearch }),
           constraint: request.message,
-          ...(genre?.anime && { style: "anime (Japanese animation)" }),
+          ...(filters.anime === "include" && {
+            style: "anime (Japanese animation)",
+          }),
+          ...(filters.anime === "exclude" && {
+            excludeStyle: "anime (Japanese animation)",
+          }),
         }),
       };
     }
@@ -202,12 +284,26 @@ export function discoveryWording(
 export function discoveryHistory(
   request: DiscoveryRequest,
   conversation?: DiscoveryConversationContext,
+  refining = false,
 ) {
-  if (!conversation || !request.visibleTitleIds)
-    return conversation?.messages ?? [];
-  const previous = previousTurn(request, conversation);
+  if (!conversation) return [];
+  const previous =
+    request.visibleTitleIds && previousTurn(request, conversation);
   return conversation.messages.flatMap((message, index) => {
-    if (message.role !== "assistant") return [message];
+    if (refining) {
+      if (
+        message.role === "user" &&
+        !isSearchClue(conversation.messages, index)
+      )
+        return [];
+      if (
+        message.role === "assistant" &&
+        object(message.content)?.stage === "needs-input"
+      )
+        return [];
+    }
+    if (!request.visibleTitleIds || message.role !== "assistant")
+      return [message];
     if (previous?.reply && index > previous.start && index < previous.end) {
       if (message.content !== previous.reply) return [];
       const titles = previous.titles.map(({ title, year, kind }, i) =>
