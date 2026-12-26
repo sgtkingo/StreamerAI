@@ -1412,7 +1412,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       database.settings.get(translationKey(id)),
     );
     return saved.success
-      ? { ...saved.data, movieGlossary: saved.data.movieGlossary ?? true }
+      ? {
+          ...saved.data,
+          confirmPaidTranslation: saved.data.confirmPaidTranslation ?? true,
+          movieGlossary: saved.data.movieGlossary ?? true,
+        }
       : DEFAULT_SUBTITLE_TRANSLATION;
   };
   const translator = new SubtitleTranslationHarness(

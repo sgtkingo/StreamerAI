@@ -99,6 +99,7 @@ export const SubtitleTranslationSettingsSchema = z
     manualOnly: z.boolean().optional(),
     // Legacy agent settings may carry manualOnly from the local Ollama model.
     agentAuto: z.boolean().optional(),
+    confirmPaidTranslation: z.boolean().optional(),
     titleContext: z.boolean().optional(),
     movieGlossary: z.boolean().optional(),
     customDictionary: z.boolean().optional(),
@@ -131,6 +132,7 @@ export type MovieGlossaryCatalog = MovieGlossaryPair & {
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
   engine: "agent",
   enabled: false,
+  confirmPaidTranslation: true,
   movieGlossary: true,
   model: "",
   batchSize: 8,

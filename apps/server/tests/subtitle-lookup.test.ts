@@ -568,6 +568,28 @@ describe("subtitle translation harness", () => {
         expect((await app.inject(selected)).statusCode).not.toBe(200);
         expect(generate).toHaveBeenCalledOnce();
         expect(inference).not.toHaveBeenCalled();
+        for (const confirmPaidTranslation of [false, true]) {
+          const updated = await app.inject({
+            method: "PUT",
+            url,
+            payload: {
+              ...config,
+              engine: "agent",
+              agentAuto: auto,
+              confirmPaidTranslation,
+            },
+          });
+          expect(updated.statusCode).toBe(200);
+          expect((await app.inject(url)).json().confirmPaidTranslation).toBe(
+            confirmPaidTranslation,
+          );
+          const next = (await app.inject(grant() + "/manifest")).json()
+            .subtitleTranslation;
+          expect(next.storage).toBe(
+            confirmPaidTranslation ? "confirm" : "background",
+          );
+          expect(next.manualOnly).toBe(auto ? undefined : true);
+        }
       } finally {
         generate.mockRestore();
       }
@@ -1047,6 +1069,7 @@ describe("subtitle translation harness", () => {
     expect((await save(config)).json()).toEqual(config);
     expect((await app.inject(url)).json()).toEqual({
       ...config,
+      confirmPaidTranslation: true,
       movieGlossary: true,
     });
     set({ autoFindSubtitles: true }, "off");

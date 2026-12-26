@@ -125,6 +125,9 @@ export function SubtitleTranslationPanel({
     (saved.enabled !== draft.enabled ||
       (saved.engine ?? "ollama") !== (draft.engine ?? "ollama") ||
       (agent && !!saved.agentAuto !== !!draft.agentAuto) ||
+      (agent &&
+        (saved.confirmPaidTranslation ?? true) !==
+          (draft.confirmPaidTranslation ?? true)) ||
       saved.batchSize !== draft.batchSize ||
       saved.titleContext !== draft.titleContext ||
       saved.wikipedia !== draft.wikipedia ||
@@ -161,6 +164,7 @@ export function SubtitleTranslationPanel({
           ...saved,
           enabled: draft.enabled,
           agentAuto: draft.agentAuto,
+          confirmPaidTranslation: draft.confirmPaidTranslation ?? true,
           engine: draft.engine,
           batchSize: draft.batchSize,
           titleContext: draft.titleContext,
@@ -169,7 +173,11 @@ export function SubtitleTranslationPanel({
           customDictionary: draft.customDictionary,
           dictionary: draft.dictionary,
         }
-      : { ...draft, agentAuto: saved.agentAuto };
+      : {
+          ...draft,
+          agentAuto: saved.agentAuto,
+          confirmPaidTranslation: saved.confirmPaidTranslation,
+        };
     // Do not resend the dictionary for an unrelated settings change.
     const parsed = SubtitleTranslationAdminSchema.safeParse({
       ...value,

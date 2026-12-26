@@ -211,6 +211,21 @@ export function SubtitleFeatures({
     <fieldset disabled={busy}>
       <legend>{t("Features and dictionaries")}</legend>
       <div className="subtitle-features">
+        {draft.engine === "agent" && (
+          <Feature
+            title={t("Ask before paid translations")}
+            description={t(
+              "Ask for confirmation before sending subtitles to an agent that may charge for translation.",
+            )}
+            help={t(
+              "This also applies in Auto mode and when the cost is unknown. If you turn it off, the agent can translate all subtitles without asking.",
+            )}
+            checked={draft.confirmPaidTranslation ?? true}
+            onChange={(confirmPaidTranslation) =>
+              change({ confirmPaidTranslation })
+            }
+          />
+        )}
         <Feature
           title={t("Use title context")}
           description={t(

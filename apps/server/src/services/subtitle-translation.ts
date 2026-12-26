@@ -158,7 +158,9 @@ export class SubtitleTranslationHarness {
       return {
         ...settings,
         selection: JSON.stringify(selection),
-        confirm: selection.provider !== "builtin",
+        confirm:
+          settings.confirmPaidTranslation !== false &&
+          selection.provider !== "builtin",
         provider: selection.provider,
         model: selection.model ?? selection.provider,
       };
