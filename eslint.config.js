@@ -11,6 +11,7 @@ export default tseslint.config(
       "**/node_modules/**",
       "**/.flight/**",
       "**/.wrangler/**",
+      ".github/modernize/.runtime/**",
       "tmp/**",
       ".tools/**",
       "apps/client/release/**",
