@@ -177,7 +177,7 @@ export function ProfileChooser({
                     className="profile-medallion__portrait"
                     aria-hidden="true"
                   >
-                    +
+                    <AdminIcon name="plus" />
                   </span>
                   <span>Add profile</span>
                 </button>
@@ -298,7 +298,7 @@ export function ProfileChooser({
             aria-label="Close report"
             onClick={() => reportDialog.current?.close()}
           >
-            ×
+            <AdminIcon name="close" />
           </button>
           <SupportPanel scope="chooser" />
         </dialog>

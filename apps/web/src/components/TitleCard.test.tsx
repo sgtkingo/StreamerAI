@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { DEFAULT_PLAYBACK_PREFERENCES } from "@streamer-ai/contracts";
 import type { CatalogTitle } from "@streamer-ai/contracts";
@@ -359,5 +359,12 @@ describe("TitleCard sources", () => {
       "src",
       "/source-icons/tmdb.svg",
     );
+    fireEvent.error(origin.querySelector("img")!);
+    expect(origin.querySelector("img")).toBeNull();
+    expect(origin.querySelector("svg.source-icon")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(origin).toHaveAccessibleName("Sources: TMDB");
   });
 });

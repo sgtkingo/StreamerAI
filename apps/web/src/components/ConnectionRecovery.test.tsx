@@ -42,6 +42,11 @@ describe("server connection recovery", () => {
       await expect(apiClient.lockProfile!("viewer")).rejects.toThrow();
     });
     expect(screen.getByText("Reconnecting to your home server")).toBeVisible();
+    expect(
+      screen
+        .getByLabelText("Server connection")
+        .querySelector('[data-icon="offline"]'),
+    ).toHaveAttribute("aria-hidden", "true");
     act(interrupted);
     expect(fetch).toHaveBeenCalledTimes(2);
 
@@ -50,6 +55,11 @@ describe("server connection recovery", () => {
     });
     expect(onRecovered).toHaveBeenCalledOnce();
     expect(screen.getByText("Connection restored")).toBeVisible();
+    expect(
+      screen
+        .getByLabelText("Server connection")
+        .querySelector('[data-icon="success"]'),
+    ).toHaveAttribute("aria-hidden", "true");
     expect(fetch.mock.calls[0]?.[1]).toMatchObject({ method: "POST" });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       "/api/v1/profiles/viewer/lock",
@@ -57,8 +67,13 @@ describe("server connection recovery", () => {
       "/api/v1/installation/discovery",
     ]);
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(1_000);
+      fetch.mockResolvedValueOnce(identity());
+      interrupted();
+      await vi.advanceTimersByTimeAsync(3_000);
     });
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(onRecovered).toHaveBeenCalledOnce();
     expect(screen.queryByLabelText("Server connection")).toBeNull();
   });
 
@@ -79,6 +94,11 @@ describe("server connection recovery", () => {
     expect(
       screen.getByText(/Cloudflare One Client is connected/),
     ).toBeVisible();
+    expect(
+      screen
+        .getByLabelText("Server connection")
+        .querySelector('[data-icon="lock"]'),
+    ).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Retry now" }));
     });

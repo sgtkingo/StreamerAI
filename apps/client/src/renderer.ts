@@ -2,12 +2,36 @@ import type { ServerAnnouncement } from "@streamer-ai/discovery";
 import type { ClientState, WarpScreen } from "./types.js";
 const element = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
+
+const icons = {
+  checking: "M21.5 12a9.5 9.5 0 1 1-9.5-9.5",
+  waiting:
+    "m2 2 20 20M2 8q1.6-1.4 3.6-2.2M10 4.5Q16 3.6 22 8M5 12a11 11 0 0 1 4.6-2.5m5-.2q2.6.7 4.4 2.7M8.5 16a5 5 0 0 1 6.6-.4M12 20h.01",
+  access: "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3",
+  blocked: "M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 7v6m0 4h.01",
+  retry:
+    "M20 11a8 8 0 0 0-14.3-4.9M4 13a8 8 0 0 0 14.3 4.9M5 3v4h4m10 14v-4h-4",
+  check: "m5 12 4 4L19 6",
+};
+
+function icon(name: keyof typeof icons) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  svg.dataset.icon = name;
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", icons[name]);
+  svg.append(path);
+  return svg;
+}
+
 let selected: ServerAnnouncement | null = null;
 let lastChoice: { address: string; expectedServerId?: string } | undefined;
 let connecting = false;
 const error = (reason: unknown) => {
   element("connection-notice").hidden = false;
-  element("notice-title").textContent = "Could not connect";
+  element("notice-title").replaceChildren(icon("blocked"), "Could not connect");
   element("retry-choice").hidden = !lastChoice;
   const edit = element("edit-choice");
   edit.hidden = !lastChoice;
@@ -81,7 +105,10 @@ async function connect(address: string, expectedServerId?: string) {
   element("connection-notice").hidden = false;
   element("retry-choice").hidden = true;
   element("edit-choice").hidden = true;
-  element("notice-title").textContent = "Connecting to your home server…";
+  element("notice-title").replaceChildren(
+    icon("checking"),
+    "Connecting to your home server…",
+  );
   element("notice-detail").textContent =
     "Checking the server address and identity.";
   element<HTMLButtonElement>("connect").disabled = true;
@@ -181,8 +208,9 @@ window.streamerClient.onWarp((view) => {
     item.classList.toggle("done", index < current);
     if (index === current) item.setAttribute("aria-current", "step");
     else item.removeAttribute("aria-current");
-    item.firstElementChild!.textContent =
-      index < current ? "✓" : String(index + 1);
+    item.firstElementChild!.replaceChildren(
+      index < current ? icon("check") : String(index + 1),
+    );
   });
   element("warp-auto-row").hidden =
     view.autoConnect === undefined || !!view.busy;
@@ -231,12 +259,14 @@ window.streamerClient.onRecovery((status) => {
   recovering = !!status;
   switchView();
   if (!status) return;
-  element("recovery-title").textContent =
+  element("recovery-title").replaceChildren(
+    icon(status.state),
     status.state === "access"
       ? "Remote access needs attention"
       : status.state === "blocked"
         ? "Could not verify the server"
-        : "Reconnecting to your home server";
+        : "Reconnecting to your home server",
+  );
   element("recovery-server").textContent = status.server;
   element("recovery-detail").textContent =
     status.state === "access"
@@ -249,7 +279,10 @@ window.streamerClient.onRecovery((status) => {
             ? `${status.detail} StreamerAI will try again automatically.`
             : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues.";
   retryNow.disabled = status.state === "checking";
-  retryNow.textContent = retryNow.disabled ? "Checking…" : "Retry now";
+  retryNow.replaceChildren(
+    icon("retry"),
+    retryNow.disabled ? "Checking…" : "Retry now",
+  );
   if (opening && !screen) (retryNow.disabled ? chooseServer : retryNow).focus();
 });
 retryNow.addEventListener(

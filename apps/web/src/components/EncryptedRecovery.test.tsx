@@ -151,7 +151,7 @@ it("shows automatic cloud backup status without recovery-key actions", async () 
   );
   render(<EncryptedRecovery />);
   expect(
-    await screen.findByText(/✓ Your encrypted backup is up to date/),
+    await screen.findByText(/Your encrypted backup is up to date/),
   ).toBeVisible();
   expect(screen.queryByText(/recovery key/i)).not.toBeInTheDocument();
   expect(

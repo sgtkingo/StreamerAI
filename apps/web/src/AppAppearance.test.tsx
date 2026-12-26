@@ -87,6 +87,29 @@ afterEach(() => {
 });
 
 describe("application appearance synchronization", () => {
+  it("keeps labels on navigation icons and returns keyboard focus when the profile menu closes", async () => {
+    render(<App api={createApi()} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+    const nav = within(
+      await screen.findByRole("navigation", { name: "Primary navigation" }),
+    );
+    for (const name of ["Home", "Library", "Downloads", "Fast search"]) {
+      expect(
+        nav.getByRole("button", { name }).querySelector("svg"),
+      ).toHaveAttribute("aria-hidden", "true");
+    }
+    const avatar = screen.getByRole("button", {
+      name: "Profile menu for Alex",
+    });
+    fireEvent.click(avatar);
+    expect(screen.getByRole("menuitem", { name: "Profile" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowDown" });
+    expect(screen.getByRole("menuitem", { name: "Settings" })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(avatar).toHaveFocus();
+  });
+
   it("saves the performance toggle for the viewer and keeps the selected seasonal look", async () => {
     window.history.replaceState({}, "", "/settings");
     const api = createApi();

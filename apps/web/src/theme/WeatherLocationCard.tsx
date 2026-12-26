@@ -5,6 +5,7 @@ import type {
   WeatherOverride,
   WeatherSnapshot,
 } from "@streamer-ai/contracts";
+import { Icon } from "../components/Icon";
 
 const conditions: Record<WeatherCondition, string> = {
   clear: "Clear",
@@ -148,6 +149,7 @@ export function WeatherLocationCard({
           disabled={!active || status === "loading"}
           onClick={onRefresh}
         >
+          <Icon name={status === "loading" ? "loading" : "updates"} size={16} />{" "}
           Refresh weather
         </button>
       </div>
@@ -189,7 +191,9 @@ export function WeatherLocationCard({
         </p>
       )}
       {active && error && (
-        <p className="weather-location-card__error">{error}</p>
+        <p className="weather-location-card__error" role="alert">
+          <Icon name="warning" size={16} /> {error}
+        </p>
       )}
     </article>
   );

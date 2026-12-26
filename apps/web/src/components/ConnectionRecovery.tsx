@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { checkConnection, connectionInterrupted } from "../connection-recovery";
+import { Icon } from "./Icon";
 
 export function ConnectionRecovery({
   onRecovered,
@@ -18,6 +19,7 @@ export function ConnectionRecovery({
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let hideRestored: ReturnType<typeof setTimeout> | undefined;
     let checking = false;
     let failures = 0;
     async function check() {
@@ -31,12 +33,13 @@ export function ConnectionRecovery({
       if (result === "connected") {
         if (failures > 0) {
           setStatus("restored");
-          timer = setTimeout(() => setStatus(null), 4_000);
+          hideRestored = setTimeout(() => setStatus(null), 4_000);
           recovered.current();
         }
         failures = 0;
         return;
       }
+      clearTimeout(hideRestored);
       setStatus(result === "access" ? "access" : "waiting");
       const delay = Math.min(2_000 * 2 ** failures, 30_000);
       failures++;
@@ -55,6 +58,7 @@ export function ConnectionRecovery({
     return () => {
       controller.abort();
       clearTimeout(timer);
+      clearTimeout(hideRestored);
       window.removeEventListener(connectionInterrupted, interrupted);
       window.removeEventListener("offline", interrupted);
       window.removeEventListener("online", online);
@@ -62,9 +66,19 @@ export function ConnectionRecovery({
   }, []);
 
   if (!status) return null;
+  const icon = {
+    restored: "success",
+    access: "lock",
+    checking: "loading",
+    waiting: "offline",
+  } as const;
   return (
-    <aside className="connection-recovery" aria-label="Server connection">
-      <div role="status">
+    <aside
+      className={`connection-recovery notice--${status === "restored" ? "success" : "warning"}`}
+      aria-label="Server connection"
+    >
+      <Icon name={icon[status]} size={21} />
+      <div role="status" aria-atomic="true">
         <strong>
           {status === "restored"
             ? "Connection restored"
@@ -76,7 +90,7 @@ export function ConnectionRecovery({
           <p>
             {status === "access"
               ? "Check that Cloudflare One Client is connected to your organization. Sign in again if required. StreamerAI will keep checking."
-              : "StreamerAI will try again automatically. Check your network or VPN connection if the interruption continues."}
+              : "Retrying automatically. If this continues, check your network or VPN."}
           </p>
         )}
       </div>
@@ -87,6 +101,7 @@ export function ConnectionRecovery({
           disabled={status === "checking"}
           onClick={() => retry.current()}
         >
+          {status !== "checking" && <Icon name="updates" size={16} />}
           {status === "checking" ? "Checking…" : "Retry now"}
         </button>
       )}

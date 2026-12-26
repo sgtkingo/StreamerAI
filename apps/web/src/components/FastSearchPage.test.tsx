@@ -148,6 +148,28 @@ function api(overrides: Partial<StreamerApi> = {}) {
   } as unknown as StreamerApi;
 }
 
+it("waits for sources before showing the empty state and can retry a failed request", async () => {
+  const getDirectSearchProviders = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Offline"))
+    .mockResolvedValueOnce({ providers: [] });
+  render(
+    <FastSearchPage
+      api={api({ getDirectSearchProviders })}
+      profileId="p1"
+      onPlaybackReady={vi.fn()}
+    />,
+  );
+  expect(screen.getByText("Loading sources…")).toBeVisible();
+  expect(screen.queryByText(/Connect a stream source/)).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+  expect(await screen.findByText(/Connect a stream source/)).toHaveTextContent(
+    "Administration → Services",
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(getDirectSearchProviders).toHaveBeenCalledTimes(2);
+});
+
 it("sends a matching provider with the selected downloadable Fast Search result", async () => {
   const client = api({
     getDirectSearchProviders: vi.fn().mockResolvedValue({

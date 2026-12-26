@@ -8,6 +8,7 @@ import type {
 } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
 import { Brand } from "./Brand";
+import { Icon } from "./Icon";
 import { HomePage } from "./HomePage";
 import { LibraryPage } from "./LibraryPage";
 import { ProfilePages, type ProfilePage } from "./ProfilePages";
@@ -84,6 +85,7 @@ export function AppShell({
   const downloads = useDownloadManager();
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const profileButtonRef = useRef<HTMLButtonElement>(null);
   const profileId = profile.id;
   const closeDetail = useCallback(() => {
     setDetailTitle(null);
@@ -145,18 +147,44 @@ export function AppShell({
 
   useEffect(() => {
     if (!profileMenuOpen) return;
-    const closeOutside = (event: PointerEvent) => {
+    const closeOutside = (event: PointerEvent | FocusEvent) => {
       if (!profileMenuRef.current?.contains(event.target as Node))
         setProfileMenuOpen(false);
     };
-    const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setProfileMenuOpen(false);
+    const items = Array.from(
+      profileMenuRef.current!.querySelectorAll<HTMLButtonElement>(
+        '[role="menuitem"]',
+      ),
+    );
+    items[0]?.focus();
+    const handleMenuKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setProfileMenuOpen(false);
+        profileButtonRef.current?.focus();
+        return;
+      }
+      const current = items.findIndex(
+        (item) => item === document.activeElement,
+      );
+      if (current < 0) return;
+      const destination = {
+        ArrowDown: (current + 1) % items.length,
+        ArrowUp: (current + items.length - 1) % items.length,
+        Home: 0,
+        End: items.length - 1,
+      }[event.key];
+      if (destination !== undefined) {
+        event.preventDefault();
+        items[destination]?.focus();
+      }
     };
     window.addEventListener("pointerdown", closeOutside);
-    window.addEventListener("keydown", closeEscape);
+    window.addEventListener("focusin", closeOutside);
+    window.addEventListener("keydown", handleMenuKey);
     return () => {
       window.removeEventListener("pointerdown", closeOutside);
-      window.removeEventListener("keydown", closeEscape);
+      window.removeEventListener("focusin", closeOutside);
+      window.removeEventListener("keydown", handleMenuKey);
     };
   }, [profileMenuOpen]);
 
@@ -186,6 +214,7 @@ export function AppShell({
             aria-current={route === "home" ? "page" : undefined}
             onClick={() => navigate("home")}
           >
+            <Icon name="household" />
             Home
           </button>
           <button
@@ -194,6 +223,7 @@ export function AppShell({
             aria-current={route === "library" ? "page" : undefined}
             onClick={() => navigate("library")}
           >
+            <Icon name="library" />
             Library
           </button>
           <button
@@ -202,7 +232,8 @@ export function AppShell({
             aria-current={route === "downloads" ? "page" : undefined}
             onClick={() => navigate("downloads")}
           >
-            Download
+            <Icon name="download" />
+            Downloads
           </button>
           <button
             type="button"
@@ -210,32 +241,22 @@ export function AppShell({
             aria-current={route === "search" ? "page" : undefined}
             onClick={() => navigate("search")}
           >
+            <Icon name="search" />
             Fast search
           </button>
         </nav>
         <div className="topbar__profile-actions">
           <div className="topbar__report-group">
-            <span>Find some issues?</span>
+            <span>Found an issue?</span>
             <button
               className="topbar__report"
               type="button"
+              aria-label="Report a bug"
+              title="Report a bug"
               onClick={() => navigate("support")}
             >
-              <svg
-                aria-hidden="true"
-                width="17"
-                height="17"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              >
-                <path d="M8 8V6a4 4 0 0 1 8 0v2M12 8v13M5 11H3m18 0h-2M5 16H3m18 0h-2M6 7 4 5m14 2 2-2" />
-                <rect x="5" y="8" width="14" height="13" rx="6" />
-              </svg>
-              Report a bug
+              <Icon name="reports" size={17} />
+              <span>Report a bug</span>
             </button>
           </div>
           <ThemeSelect
@@ -250,6 +271,7 @@ export function AppShell({
           <div className="profile-menu-anchor" ref={profileMenuRef}>
             <button
               className="avatar avatar--button"
+              ref={profileButtonRef}
               type="button"
               aria-label={`Profile menu for ${profile.name}`}
               aria-expanded={profileMenuOpen}
@@ -270,6 +292,7 @@ export function AppShell({
                   type="button"
                   onClick={() => navigate("profile")}
                 >
+                  <Icon name="user" />
                   Profile
                 </button>
                 <button
@@ -277,6 +300,7 @@ export function AppShell({
                   type="button"
                   onClick={() => navigate("settings")}
                 >
+                  <Icon name="settings" />
                   Settings
                 </button>
                 <button
@@ -284,6 +308,7 @@ export function AppShell({
                   type="button"
                   onClick={() => navigate("preferences")}
                 >
+                  <Icon name="sliders" />
                   Preferences
                 </button>
                 <button
@@ -291,6 +316,7 @@ export function AppShell({
                   type="button"
                   onClick={() => navigate("statistics")}
                 >
+                  <Icon name="chart" />
                   Statistics
                 </button>
                 <span className="profile-menu__divider" aria-hidden="true" />
@@ -303,6 +329,7 @@ export function AppShell({
                     onSwitchAccount();
                   }}
                 >
+                  <Icon name="profiles" />
                   Switch profile
                 </button>
                 {"streamerDesktop" in window &&
@@ -323,6 +350,7 @@ export function AppShell({
                           void desktop.quit();
                         }}
                       >
+                        <Icon name="power" />
                         Exit application
                       </button>
                     );
@@ -335,8 +363,14 @@ export function AppShell({
 
       {theme.appearanceError && (
         <div className="theme-save-status" role="alert">
-          {theme.appearanceError}{" "}
-          <button type="button" onClick={theme.retryAppearance}>
+          <Icon name="warning" />
+          <span>{theme.appearanceError}</span>
+          <button
+            type="button"
+            className="button button--secondary"
+            onClick={theme.retryAppearance}
+          >
+            <Icon name="updates" size={16} />
             Try again
           </button>
         </div>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { StreamerApi } from "../../api/client";
 import { safeErrorMessage } from "../../api/client";
 import { Brand } from "../Brand";
+import { Icon } from "../Icon";
 import { IntegrationManager } from "../IntegrationManager";
 import { LocalAiStep } from "./LocalAiStep";
 import { StatusBadge } from "./StatusBadge";
@@ -179,7 +180,11 @@ export function AdminOnboarding({
                 aria-current={index === step ? "step" : undefined}
               >
                 <span aria-hidden="true">
-                  {index < step ? "✓" : String(index + 1).padStart(2, "0")}
+                  {index < step ? (
+                    <Icon name="check" size={16} />
+                  ) : (
+                    String(index + 1).padStart(2, "0")
+                  )}
                 </span>
                 {label}
               </li>
@@ -208,7 +213,7 @@ export function AdminOnboarding({
               </p>
               <div className="trust-note">
                 <span className="trust-icon" aria-hidden="true">
-                  ⌂
+                  <Icon name="household" size={22} />
                 </span>
                 <div>
                   <strong>Set it up once for everyone.</strong>
@@ -254,7 +259,7 @@ export function AdminOnboarding({
                 profileId={profileId}
               />
               <p className="privacy-line">
-                <span aria-hidden="true">◆</span> Credentials are verified by
+                <Icon name="security" size={16} /> Credentials are verified by
                 your home server and are never saved in browser storage.
               </p>
             </div>
@@ -390,7 +395,7 @@ export function AdminOnboarding({
                   className="inline-message inline-message--error"
                   role="alert"
                 >
-                  {error}
+                  <Icon name="error" /> {error}
                 </p>
               )}
             </div>
@@ -432,7 +437,7 @@ export function AdminOnboarding({
                 : step === 0
                   ? "Start setup"
                   : "Continue"}
-              {!completing && <span aria-hidden="true">→</span>}
+              {!completing && <Icon name="forward" />}
             </button>
           </div>
         </main>

@@ -319,7 +319,7 @@ internal class ServerChooser(
     fun hasNotice() = notice.isVisible
 
     fun showWarp(target: ConnectionInput, installed: Boolean, hint: String?, reopening: Boolean) {
-        showNotice("Connect with Cloudflare One", "Continue only if you recognize this server and team.", false)
+        showNotice("Connect with Cloudflare One", "Continue only if you recognize this server and team.", false, R.drawable.ic_shield)
         actions.addView(column().apply {
             background = surface("#1D1D26", "#383843")
             setPadding(dp(16), dp(14), dp(16), dp(14))
@@ -337,12 +337,16 @@ internal class ServerChooser(
         actions.addView(label(guide), params(6))
     }
 
-    fun showNotice(title: String, detail: String, checking: Boolean) {
+    fun showNotice(title: String, detail: String, checking: Boolean, icon: Int) {
         context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
         choices.visibility = GONE
         notice.visibility = VISIBLE
         actions.removeAllViews()
-        actions.addView(label(title, 25, true).apply { accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE })
+        actions.addView(label(title, 25, true).apply {
+            accessibilityLiveRegion = ACCESSIBILITY_LIVE_REGION_POLITE
+            setCompoundDrawablesRelativeWithIntrinsicBounds(icon, 0, 0, 0)
+            compoundDrawablePadding = dp(12)
+        })
         actions.addView(label(detail), params(12))
         if (checking) actions.addView(ProgressBar(context), RowParams(dp(36), dp(36)).apply {
             gravity = Gravity.CENTER

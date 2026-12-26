@@ -6,6 +6,7 @@ import {
   titleLanguageLabel,
 } from "../title-language-label";
 import { SourceOriginStack, titleSourceProviderIds } from "./SourceIcon";
+import { Icon } from "./Icon";
 import { DownloadButton, DownloadGlyph } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
 import { hasDownloadableSource } from "./download-capability";
@@ -246,7 +247,7 @@ export function TitleCard({
   const playAction = (
     <>
       <span className="play-action__icon" aria-hidden="true">
-        ▶
+        <Icon name="play" size={15} />
       </span>
       <span className="play-action__label">
         {resumeEpisode
@@ -486,6 +487,7 @@ export function TitleCard({
           item.kind !== "series" &&
           checkStatus === "failed" && (
             <p className="title-card__playback-error" role="status">
+              <Icon name="warning" size={14} />{" "}
               {playbackCheck?.status === "failed"
                 ? playbackCheck.message
                 : "Sorry, this title is currently unavailable."}
@@ -543,7 +545,7 @@ export function TitleCard({
                   .finally(() => setPriorityBusy(false));
               }}
             >
-              <span aria-hidden="true">{priority === "high" ? "★" : "☆"}</span>
+              <Icon name="star" size={22} />
             </button>
           )}
           {priorityError && (
@@ -640,10 +642,16 @@ export function TitleCard({
                 onClick={() => onRemove(item)}
                 disabled={pendingAction !== undefined}
               >
+                <Icon
+                  name={pendingAction === "remove" ? "loading" : "trash"}
+                  size={15}
+                />
                 {pendingAction === "remove" ? "Removing…" : "Remove"}
               </button>
             ) : (
-              <span className="in-library">✓ In Library</span>
+              <span className="in-library">
+                <Icon name="check" size={14} /> In Library
+              </span>
             )
           ) : (
             <button
@@ -652,7 +660,11 @@ export function TitleCard({
               onClick={() => onAdd(item)}
               disabled={pendingAction !== undefined}
             >
-              {pendingAction === "add" ? "Adding…" : "+ Add to Library"}
+              <Icon
+                name={pendingAction === "add" ? "loading" : "plus"}
+                size={15}
+              />
+              {pendingAction === "add" ? "Adding…" : "Add to Library"}
             </button>
           )}
         </div>

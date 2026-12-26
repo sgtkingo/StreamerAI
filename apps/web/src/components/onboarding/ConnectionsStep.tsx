@@ -1,5 +1,6 @@
 import type { ConnectionState, StreamerApi } from "../../api/client";
 import { IntegrationManager } from "../IntegrationManager";
+import { Icon } from "../Icon";
 
 interface ConnectionsStepProps {
   api: StreamerApi;
@@ -33,7 +34,7 @@ export function ConnectionsStep({
       <p className="step-lead">
         Services already connected to your account are ready to use. Choose
         additional databases, video sources and subtitle services below. You can
-        manage shared connections later in Settings.
+        manage shared connections later in Administration → Services.
       </p>
       <IntegrationManager
         api={api}
@@ -53,7 +54,7 @@ export function ConnectionsStep({
         }}
       />
       <p className="privacy-line">
-        <span aria-hidden="true">◆</span> Credentials are verified by your home
+        <Icon name="security" size={16} /> Credentials are verified by your home
         server and are never saved in browser storage.
       </p>
     </div>

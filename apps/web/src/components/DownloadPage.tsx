@@ -11,6 +11,7 @@ import { useDownloadManager } from "./DownloadManager";
 import { formatDownloadSize } from "./download-size";
 import { useToasts } from "./ToastProvider";
 import { isDownloadableSource } from "./download-capability";
+import { Icon } from "./Icon";
 
 function episodeCode(source: TitleSource) {
   return source.seasonNumber != null && source.episodeNumber != null
@@ -280,7 +281,10 @@ export function DownloadPage({
           <span>{activeBatches.length + individualJobs.length} active</span>
         </div>
         {activeBatches.length === 0 && individualJobs.length === 0 && (
-          <p className="downloads-empty">Nothing is downloading right now.</p>
+          <p className="downloads-empty">
+            <Icon name="download" />
+            Nothing is downloading right now.
+          </p>
         )}
         {activeBatches.map((batch) => {
           const title = manager?.details[batch.titleId]?.title;
@@ -394,6 +398,7 @@ export function DownloadPage({
         <h2>Saved files</h2>
         {savedGroups.length === 0 && savedDirect.length === 0 && (
           <p className="downloads-empty">
+            <Icon name="storage" />
             No local files yet. Download a movie or an episode to see it here.
           </p>
         )}
@@ -536,6 +541,7 @@ export function DownloadPage({
                           </div>
                           {alternatives.length === 0 ? (
                             <p className="downloads-empty">
+                              <Icon name="search" />
                               No additional source is available yet.
                             </p>
                           ) : (
@@ -572,6 +578,7 @@ export function DownloadPage({
                           )}
                           {alternatives.length > 10 && (
                             <p className="downloads-empty">
+                              <Icon name="info" />
                               Showing 10 of {alternatives.length} sources.
                             </p>
                           )}

@@ -1,4 +1,5 @@
 import { EncryptedRecovery } from "../EncryptedRecovery";
+import { Icon } from "../Icon";
 
 export function WelcomeStep({
   allowRestore = false,
@@ -21,7 +22,7 @@ export function WelcomeStep({
       </p>
       <div className="trust-note">
         <span className="trust-icon" aria-hidden="true">
-          ⌂
+          <Icon name="household" size={22} />
         </span>
         <div>
           <strong>Your viewing data stays at home.</strong>

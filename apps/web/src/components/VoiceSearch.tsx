@@ -8,6 +8,7 @@ import {
 import type { StreamerApi } from "../api/client";
 import { safeErrorMessage } from "../api/client";
 import { captureSpeech, type SpeechCapture } from "../speech-capture";
+import { Icon } from "./Icon";
 import { useToasts } from "./ToastProvider";
 
 export function VoiceSearch({
@@ -196,18 +197,7 @@ export function VoiceSearch({
             ))}
           </span>
         ) : (
-          <svg
-            viewBox="0 0 24 24"
-            width="24"
-            height="24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.7"
-            aria-hidden="true"
-          >
-            <rect x="9" y="2" width="6" height="12" rx="3" />
-            <path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8" />
-          </svg>
+          <Icon name="microphone" size={24} />
         )}
       </button>
     </div>

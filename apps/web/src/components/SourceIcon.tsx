@@ -1,4 +1,6 @@
+import { useState } from "react";
 import type { CatalogTitle } from "@streamer-ai/contracts";
+import { Icon } from "./Icon";
 
 const sourceMarks: Record<string, { label: string; asset: string }> = {
   tmdb: { label: "TMDB", asset: "tmdb" },
@@ -27,10 +29,15 @@ export function sourceName(providerId: string): string {
 
 export function SourceIcon({ providerId }: { providerId: string }) {
   const asset = sourceMarks[providerId]?.asset ?? "generic";
+  const [unavailable, setUnavailable] = useState<string>();
+  if (unavailable === asset) {
+    return <Icon name="services" className="source-icon" size={20} />;
+  }
   return (
     <img
       className="source-icon"
       src={`/source-icons/${asset}.svg`}
+      onError={() => setUnavailable(asset)}
       alt=""
       width="20"
       height="20"

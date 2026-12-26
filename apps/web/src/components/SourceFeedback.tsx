@@ -183,7 +183,7 @@ export function SourceFeedbackSettings({
       .catch(() => {
         if (revision.current === current)
           setError(
-            "Could not load source feedback settings. Reopen Settings to try again.",
+            "Could not load source feedback settings. Reopen Administration → Services to try again.",
           );
       });
     return () => {

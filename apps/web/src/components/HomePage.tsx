@@ -13,6 +13,7 @@ import {
   mergeDiscoveryResults,
 } from "../discovery-merge";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 import { TitleCard } from "./TitleCard";
 import { usePlaybackChecks } from "./usePlaybackChecks";
 import { WinterSearchIce } from "../theme/WinterSearchIce";
@@ -958,7 +959,7 @@ export function HomePage({
                 aria-hidden={isSearching}
               >
                 <span className="composer-submit__enter" aria-hidden="true">
-                  ↵
+                  <Icon name="enter" size={22} />
                 </span>
               </span>
               <span className="composer-submit__stop" aria-hidden="true" />
@@ -1063,6 +1064,7 @@ export function HomePage({
           </div>
           {result?.warnings.map((warning) => (
             <p className="preview-notice" key={warning}>
+              <Icon name="warning" />
               {warning}
             </p>
           ))}
@@ -1159,12 +1161,14 @@ export function HomePage({
 
       {feed?.mode === "preview" && (
         <p className="preview-notice">
+          <Icon name="info" />
           Preview data is active. Live metadata, ratings and availability
           replace it after provider setup.
         </p>
       )}
       {isLoadingFeed && (
         <p className="empty-inline" role="status">
+          <Icon name="loading" />
           Loading your Home sections…
         </p>
       )}
@@ -1205,6 +1209,7 @@ export function HomePage({
               </div>
             ) : (
               <p className="empty-inline">
+                <Icon name="clock" />
                 Nothing here yet. Start a title and it will appear
                 automatically.
               </p>
@@ -1232,7 +1237,7 @@ export function HomePage({
                   aria-label="Close chat"
                   onClick={() => setChatOpen(false)}
                 >
-                  ×
+                  <Icon name="close" size={22} />
                 </button>
               </div>
               <ol
@@ -1392,7 +1397,7 @@ export function HomePage({
                   className="discovery-chat__bubble-arrow"
                   aria-hidden={showSearchOrb || chatSearching}
                 >
-                  ↗
+                  <Icon name="arrow" size={22} />
                 </span>
               </button>
               <form

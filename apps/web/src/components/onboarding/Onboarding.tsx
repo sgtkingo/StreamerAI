@@ -12,6 +12,7 @@ import type {
 import { safeErrorMessage } from "../../api/client";
 import { DEFAULT_PLAYBACK_PREFERENCES } from "../../playback-preferences";
 import { Brand } from "../Brand";
+import { Icon } from "../Icon";
 import { ConnectionsStep } from "./ConnectionsStep";
 import { FinishStep } from "./FinishStep";
 import { LocalAiStep } from "./LocalAiStep";
@@ -317,7 +318,7 @@ export function Onboarding({
 
       {signInError && (
         <p className="onboarding-sign-in-error" role="alert">
-          Could not return to sign in. {signInError}
+          <Icon name="error" /> Could not return to sign in. {signInError}
         </p>
       )}
 
@@ -339,7 +340,11 @@ export function Onboarding({
                   aria-current={index === step ? "step" : undefined}
                 >
                   <span aria-hidden="true">
-                    {index < step ? "✓" : String(index + 1).padStart(2, "0")}
+                    {index < step ? (
+                      <Icon name="check" size={16} />
+                    ) : (
+                      String(index + 1).padStart(2, "0")
+                    )}
                   </span>
                   {label}
                 </li>
@@ -449,7 +454,7 @@ export function Onboarding({
                   : step === 0
                     ? "Start setup"
                     : "Continue"}
-                {!isCompleting && <span aria-hidden="true">→</span>}
+                {!isCompleting && <Icon name="forward" />}
               </button>
             )}
           </div>

@@ -9,6 +9,7 @@ import { safeErrorMessage } from "../api/client";
 import { PlaybackLanguageFields } from "./PlaybackLanguageFields";
 import { AudioOutputPicker } from "./AudioOutputPicker";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 import { AppearanceSettings } from "../theme/AppearanceSettings";
 import { ProfilePinSettings } from "./ProfilePin";
 import { SupportPanel } from "./SupportPanel";
@@ -132,7 +133,7 @@ export function ProfilePages({
   return (
     <main className="profile-page">
       <button className="profile-page__back" type="button" onClick={onBackHome}>
-        ← Home
+        <Icon name="back" /> Back to Home
       </button>
       <p className="eyebrow">{profile.name}'s space</p>
       <h1>
@@ -424,7 +425,7 @@ export function ProfilePages({
                   void save({ name: name.trim(), avatar: avatar ?? null })
                 }
               >
-                {saving ? "Saving?" : "Save profile"}
+                {saving ? "Saving…" : "Save profile"}
               </button>
             </div>
           </section>

@@ -141,8 +141,51 @@ input {
   overflow-wrap: anywhere;
 }
 .connection-card {
-  border-color: #685054;
+  border-color: #76602f;
   overflow-wrap: anywhere;
+}
+svg[data-icon] {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.connection-card :is(h1, h2),
+#retry-now {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.connection-card :is(h1, h2) svg {
+  width: 1.1em;
+  height: 1.1em;
+  color: #f0cf79;
+}
+.connection-card svg[data-icon="blocked"] {
+  color: #ff7a80;
+}
+.connection-card:has([data-icon="blocked"]) {
+  border-color: #703b3e;
+}
+.connection-card svg[data-icon="checking"] {
+  color: #a7bcdf;
+}
+.connection-card:has([data-icon="checking"]) {
+  border-color: #48484f;
+}
+@keyframes connection-check {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  svg[data-icon="checking"] {
+    animation: connection-check 1s linear infinite;
+  }
 }
 .connection-card p {
   color: #c5c5ce;

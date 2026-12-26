@@ -32,6 +32,7 @@ import {
   sameEpisode,
 } from "./episode-sequence";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 import { subtitleFileToVtt } from "./subtitle-file";
 import {
   canonicalSubtitleWindowStart,
@@ -1390,7 +1391,7 @@ export function VideoPlayer({
             onClick={closePlayer}
             aria-label="Close player"
           >
-            ×
+            <Icon name="close" size={24} />
           </button>
         </div>
 
@@ -1411,13 +1412,16 @@ export function VideoPlayer({
             className="video-player__center-message video-player__center-message--error"
             role="alert"
           >
-            <strong>Playback unavailable</strong>
+            <strong>
+              <Icon name="warning" /> Playback unavailable
+            </strong>
             <span>{loadingError || playbackError}</span>
             <button
               type="button"
               className="button button--secondary"
               onClick={closePlayer}
             >
+              <Icon name="back" />
               Back to StreamerAI
             </button>
             <button
@@ -1425,7 +1429,8 @@ export function VideoPlayer({
               className="button button--primary"
               onClick={retryPlayback}
             >
-              Reload and try continue
+              <Icon name="updates" />
+              Retry playback
             </button>
           </div>
         )}
@@ -1560,21 +1565,25 @@ export function VideoPlayer({
           <div className="video-player__controls">
             {needsClick && !playing && !resumePrompt && (
               <p className="video-player__audio-notice" role="status">
+                <Icon name="play" size={16} />
                 Press Play to start playback with sound.
               </p>
             )}
             {info.audioTracks.length === 0 && (
               <p className="video-player__audio-notice" role="status">
+                <Icon name="warning" size={16} />
                 No audio track was found in this file. Try another source.
               </p>
             )}
             {audioOutputError && (
               <p className="video-player__audio-notice" role="status">
+                <Icon name="warning" size={16} />
                 {audioOutputError}
               </p>
             )}
             {episodeError && (
               <p className="video-player__subtitle-error" role="alert">
+                <Icon name="error" size={16} />
                 Could not start that episode: {episodeError}
               </p>
             )}
@@ -1584,6 +1593,7 @@ export function VideoPlayer({
                 className="video-player__subtitle-error"
                 role="alert"
               >
+                <Icon name="error" size={16} />
                 {captionError}
               </p>
             )}
@@ -1710,7 +1720,11 @@ export function VideoPlayer({
                     className="video-player__play-symbol"
                     aria-hidden="true"
                   >
-                    {playing ? <PauseIcon size="control" /> : "▶"}
+                    {playing ? (
+                      <PauseIcon size="control" />
+                    ) : (
+                      <Icon name="play" size={20} />
+                    )}
                   </span>
                   <span
                     className="video-player__loading-dots"
@@ -1933,8 +1947,9 @@ export function VideoPlayer({
                     )}
                     {transcriptionOffer === "setup" && (
                       <span>
-                        To generate subtitles from audio, enable Whisper in
-                        Agents → AI subtitle translation.
+                        <Icon name="info" size={16} /> To generate subtitles
+                        from audio, enable Whisper audio transcription in
+                        Administration → Agent.
                       </span>
                     )}
                     {plan && aiTrack && (
@@ -2013,7 +2028,7 @@ export function VideoPlayer({
                       className="video-player__add-subtitle"
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      + Load subtitle file
+                      <Icon name="plus" size={16} /> Load subtitle file
                     </button>
                   </div>
                 )}
@@ -2039,7 +2054,7 @@ export function VideoPlayer({
                 }}
                 aria-label="Toggle full screen"
               >
-                ⛶
+                <Icon name="fullscreen" size={22} />
               </button>
             </div>
             <p className="video-player__hint">

@@ -24,6 +24,7 @@ import {
   sourceDisplayFormat,
 } from "./source-menu";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 import { playCardHoverTick } from "./TitleCard";
 import { formatEpisodeCode, sameEpisode } from "./episode-sequence";
 import { ComposingDots } from "./ComposingLabel";
@@ -114,7 +115,7 @@ function PlayActionContent({ label }: { label: string }) {
   return (
     <>
       <span className="play-action__icon" aria-hidden="true">
-        ▶
+        <Icon name="play" size={15} />
       </span>
       <span className="play-action__label">{label}</span>
     </>
@@ -151,7 +152,8 @@ function SourceOptionContent({
                 aria-label={`AI pick explanation: ${aiReason}`}
               >
                 {" "}
-                ⓘ<span role="tooltip">{aiReason}</span>
+                <Icon name="info" size={15} />
+                <span role="tooltip">{aiReason}</span>
               </span>
             )}
           </span>
@@ -1616,7 +1618,7 @@ export function TitleDetail({
       disabled={priorityBusy}
       onClick={() => void togglePriority()}
     >
-      <span aria-hidden="true">{titlePriority === "high" ? "★" : "☆"}</span>
+      <Icon name="star" size={22} />
     </button>
   );
 
@@ -1653,7 +1655,7 @@ export function TitleDetail({
               onClick={onClose}
               aria-label="Close details"
             >
-              ×
+              <Icon name="close" size={21} />
             </button>
             {detail && playbackEnabled && (
               <TitleLanguageSettings
@@ -1687,7 +1689,7 @@ export function TitleDetail({
               onClick={() => showSeries(selectedEpisode.seasonNumber)}
               aria-label={`Back to season ${selectedEpisode.seasonNumber}`}
             >
-              <span aria-hidden="true">←</span> Season{" "}
+              <Icon name="back" size={16} /> Season{" "}
               {selectedEpisode.seasonNumber}
             </button>
           )}
@@ -1867,7 +1869,7 @@ export function TitleDetail({
                   aria-label="Close search results"
                   onClick={() => setOpenSourceFor(null)}
                 >
-                  ×
+                  <Icon name="close" size={21} />
                 </button>
                 <strong>Search for playable sources</strong>
                 {sourceMenu()}
@@ -1880,11 +1882,14 @@ export function TitleDetail({
                 disabled={adding}
                 onClick={() => void add()}
               >
-                {adding ? "Adding…" : "+ Add to Library"}
+                <Icon name={adding ? "loading" : "plus"} size={16} />
+                {adding ? "Adding…" : "Add to Library"}
               </button>
             )}
             {current.inLibrary && (
-              <span className="in-library">✓ In Library</span>
+              <span className="in-library">
+                <Icon name="check" size={14} /> In Library
+              </span>
             )}
           </div>
           {current.kind === "series" && !selectedEpisode ? (
@@ -1946,7 +1951,7 @@ export function TitleDetail({
                   aria-label="Close search results"
                   onClick={() => setOpenSourceFor(null)}
                 >
-                  ×
+                  <Icon name="close" size={21} />
                 </button>
                 <strong>{episodeCode} sources</strong>
                 {sourceMenu(selectedEpisode, episodeDetail?.title)}
@@ -2158,7 +2163,7 @@ export function TitleDetail({
                               aria-label="Close search results"
                               onClick={() => setOpenSourceFor(null)}
                             >
-                              ×
+                              <Icon name="close" size={21} />
                             </button>
                             <strong>
                               Episode {episode.episodeNumber} sources

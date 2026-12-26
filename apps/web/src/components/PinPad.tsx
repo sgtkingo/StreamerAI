@@ -1,4 +1,5 @@
 import { useId } from "react";
+import { Icon } from "./Icon";
 import "./pin-pad.css";
 
 export function PinPad({
@@ -102,7 +103,7 @@ export function PinPad({
           disabled={disabled || !value}
           onClick={() => update(value.slice(0, -1))}
         >
-          ⌫
+          <Icon name="backspace" size={24} />
         </button>
       </div>
     </div>

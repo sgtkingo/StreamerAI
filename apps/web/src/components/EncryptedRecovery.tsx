@@ -246,15 +246,21 @@ export function EncryptedRecovery({
                   : undefined
               }
             >
-              {!status.cloudConfigured
-                ? "Connect an online account to enable automatic cloud backups."
-                : status.cloudBackup?.status === "current"
-                  ? `✓ Your encrypted backup is up to date. Last saved ${new Date(status.cloudBackup.lastSavedAt!).toLocaleString()}.`
-                  : status.cloudBackup?.status === "saving"
-                    ? "Saving your encrypted backup to the cloud…"
-                    : status.cloudBackup?.status === "error"
-                      ? `Cloud backup needs attention: ${status.cloudBackup.error}`
-                      : "Your next automatic backup will be saved to the cloud."}
+              {!status.cloudConfigured ? (
+                "Connect an online account to enable automatic cloud backups."
+              ) : status.cloudBackup?.status === "current" ? (
+                <>
+                  <AdminIcon name="success" /> Your encrypted backup is up to
+                  date. Last saved{" "}
+                  {new Date(status.cloudBackup.lastSavedAt!).toLocaleString()}.
+                </>
+              ) : status.cloudBackup?.status === "saving" ? (
+                "Saving your encrypted backup to the cloud…"
+              ) : status.cloudBackup?.status === "error" ? (
+                `Cloud backup needs attention: ${status.cloudBackup.error}`
+              ) : (
+                "Your next automatic backup will be saved to the cloud."
+              )}
             </p>
           </div>
           <div className="household-backup-actions">

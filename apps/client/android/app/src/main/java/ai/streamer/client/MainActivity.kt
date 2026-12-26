@@ -198,10 +198,14 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    private fun connectionNotice(title: String, detail: String, checking: Boolean = false, retry: (() -> Unit)? = null) {
-        chooser.showNotice(title, detail, checking)
+    private fun connectionNotice(
+        title: String, detail: String, checking: Boolean = false,
+        icon: Int = if (checking) R.drawable.ic_server else R.drawable.ic_info,
+        retry: (() -> Unit)? = null,
+    ) {
+        chooser.showNotice(title, detail, checking, icon)
         retry?.let {
-            val retryButton = chooser.button("Retry now", primary = true, action = it)
+            val retryButton = chooser.button("Retry now", R.drawable.ic_refresh, primary = true, action = it)
             chooser.actions.addView(retryButton)
             retryButton.requestFocus()
         }
@@ -247,6 +251,7 @@ class MainActivity : ComponentActivity() {
                 else -> "Could not connect"
             },
             if (willRetry) "$detail StreamerAI will try again automatically." else detail,
+            icon = if (access || trustError) R.drawable.ic_lock else R.drawable.ic_offline,
             retry = retry,
         )
         if (!automatic && (CloudConnection.isPairingQr(value) || value.startsWith("streamerai://"))) {
@@ -314,7 +319,7 @@ class MainActivity : ComponentActivity() {
             } else launch()
         }
         chooser.actions.addView(action)
-        val checkButton = chooser.button("Check server connection", action = ::check)
+        val checkButton = chooser.button("Check server connection", R.drawable.ic_refresh, action = ::check)
         chooser.actions.addView(checkButton)
         (if (installed) checkButton else action).requestFocus()
         if (retry) {

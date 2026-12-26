@@ -12,6 +12,7 @@ import { safeErrorMessage } from "../api/client";
 import { lockBodyScroll } from "../body-scroll-lock";
 import { useToasts } from "./ToastProvider";
 import { TitleCard } from "./TitleCard";
+import { Icon } from "./Icon";
 import { usePlaybackChecks } from "./usePlaybackChecks";
 import { useTheme } from "../theme/ThemeProvider";
 
@@ -394,24 +395,37 @@ export function LibraryPage({
           onClick={openHistory}
           aria-haspopup="dialog"
         >
+          <Icon name="backups" />
           Watch History
         </button>
       </header>
 
-      <section className="library-filters" aria-labelledby="filters-heading">
+      <section
+        className="library-filters"
+        aria-labelledby="filters-heading"
+        hidden={!library?.items.length}
+      >
         <div className="filter-heading">
-          <h2 id="filters-heading">Filter Library</h2>
+          <h2 id="filters-heading">
+            <Icon name="sliders" />
+            Filter Library
+          </h2>
           {hasActiveFilters && (
             <button
               className="text-button"
               type="button"
               onClick={resetFilters}
             >
+              <Icon name="updates" size={16} />
               Reset filters
             </button>
           )}
         </div>
-        <div className="filter-bar" aria-label="Filter by title type">
+        <div
+          className="filter-bar"
+          role="group"
+          aria-label="Filter by title type"
+        >
           {(["all", "movie", "series"] as const).map((value) => (
             <button
               className={kindFilter === value ? "is-active" : ""}
@@ -491,16 +505,23 @@ export function LibraryPage({
 
       {libraryLoading && !library ? (
         <section className="library-empty" aria-live="polite" aria-busy="true">
+          <span>
+            <Icon name="loading" size={25} />
+          </span>
           <h2>Loading your Library…</h2>
         </section>
       ) : libraryError && !library ? (
         <section className="library-empty">
+          <span>
+            <Icon name="warning" size={25} />
+          </span>
           <h2>Your Library could not be loaded.</h2>
           <button
             className="button button--secondary"
             type="button"
             onClick={() => void loadLibrary()}
           >
+            <Icon name="updates" />
             Try again
           </button>
         </section>
@@ -529,6 +550,9 @@ export function LibraryPage({
         </div>
       ) : library?.items.length && hasActiveFilters ? (
         <section className="library-empty">
+          <span>
+            <Icon name="sliders" size={25} />
+          </span>
           <h2>No titles match these filters.</h2>
           <p>Reset the filters to see your complete Library.</p>
           <button
@@ -536,12 +560,15 @@ export function LibraryPage({
             type="button"
             onClick={resetFilters}
           >
+            <Icon name="updates" />
             Reset filters
           </button>
         </section>
       ) : (
         <section className="library-empty">
-          <span aria-hidden="true">＋</span>
+          <span>
+            <Icon name="library" size={25} />
+          </span>
           <h2>Your Library is ready for its first title.</h2>
           <p>
             Ask for a recommendation on Home, then save it or start watching.
@@ -551,6 +578,7 @@ export function LibraryPage({
             type="button"
             onClick={onBackHome}
           >
+            <Icon name="search" />
             Discover something
           </button>
         </section>
@@ -590,7 +618,7 @@ export function LibraryPage({
                 aria-label="Close history"
                 onClick={() => setHistoryOpen(false)}
               >
-                ×
+                <Icon name="close" size={23} />
               </button>
             </div>
 
@@ -598,7 +626,9 @@ export function LibraryPage({
               <div className="history-toolbar">
                 {confirmClear ? (
                   <div role="alert" className="history-confirm">
-                    <span>Clear all playback activity?</span>
+                    <span>
+                      <Icon name="warning" /> Clear all playback activity?
+                    </span>
                     <button
                       className="button button--secondary button--compact"
                       type="button"
@@ -613,6 +643,10 @@ export function LibraryPage({
                       onClick={() => void clearHistory()}
                       disabled={historyAction !== null}
                     >
+                      <Icon
+                        name={historyAction === "clear" ? "loading" : "trash"}
+                        size={16}
+                      />
                       {historyAction === "clear"
                         ? "Clearing…"
                         : "Confirm clear"}
@@ -624,6 +658,7 @@ export function LibraryPage({
                     type="button"
                     onClick={() => setConfirmClear(true)}
                   >
+                    <Icon name="trash" size={16} />
                     Clear history
                   </button>
                 )}
@@ -632,6 +667,7 @@ export function LibraryPage({
 
             {historyLoading && !history ? (
               <p className="empty-inline" role="status">
+                <Icon name="loading" />
                 Loading Watch History…
               </p>
             ) : historyError && !history ? (
@@ -640,6 +676,7 @@ export function LibraryPage({
                 type="button"
                 onClick={() => void loadHistory()}
               >
+                <Icon name="updates" />
                 Try again
               </button>
             ) : history?.items.length ? (
@@ -672,13 +709,20 @@ export function LibraryPage({
                       onClick={() => void removeHistoryEvent(event.id)}
                       disabled={historyAction !== null}
                     >
+                      <Icon
+                        name={historyAction === event.id ? "loading" : "trash"}
+                        size={17}
+                      />
                       {historyAction === event.id ? "Removing…" : "Remove"}
                     </button>
                   </li>
                 ))}
               </ol>
             ) : (
-              <p className="empty-inline">Playback events will appear here.</p>
+              <p className="empty-inline">
+                <Icon name="clock" />
+                Playback events will appear here.
+              </p>
             )}
           </aside>
         </div>

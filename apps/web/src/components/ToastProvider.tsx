@@ -8,6 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { Icon } from "./Icon";
 
 export type ToastKind = "info" | "success" | "warning" | "error";
 
@@ -122,10 +123,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               style={{ transform: `translateY(${itemOffset}px)` }}
             >
               <div
-                className={`toast-message toast-message--${item.kind}`}
+                className={`toast-message notice--${item.kind}`}
                 role={item.kind === "error" ? "alert" : "status"}
                 onAnimationEnd={() => dismissToast(item.id)}
               >
+                <Icon name={item.kind} size={19} />
                 <span>{item.message}</span>
                 {item.action && (
                   <button

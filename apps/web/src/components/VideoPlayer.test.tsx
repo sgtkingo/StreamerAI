@@ -917,9 +917,7 @@ describe("VideoPlayer output and episode flow", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Playback stopped early at 0:45",
     );
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload and try continue" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
     expect(document.querySelector("video")).not.toBe(video);
   });
 
@@ -974,9 +972,7 @@ describe("VideoPlayer output and episode flow", () => {
     fireEvent.error(previousVideo);
     previousVideo.currentTime = 0;
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload and try continue" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
     const reloadedVideo = document.querySelector("video")!;
     expect(reloadedVideo).not.toBe(previousVideo);
     expect(reloadedVideo.getAttribute("src")).toContain(
@@ -995,7 +991,7 @@ describe("VideoPlayer output and episode flow", () => {
 
     fireEvent.error(reloadedVideo);
     expect(
-      screen.getByRole("button", { name: "Reload and try continue" }),
+      screen.getByRole("button", { name: "Retry playback" }),
     ).toBeInTheDocument();
   });
 
@@ -1109,15 +1105,13 @@ describe("VideoPlayer output and episode flow", () => {
     await screen.findByRole("button", { name: "Subtitles" });
     fireEvent.error(document.querySelector("video")!);
     vi.useFakeTimers();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload and try continue" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
     await act(async () => vi.advanceTimersByTimeAsync(30_000));
     expect(
       screen.getByText(/This video could not be reloaded/),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Reload and try continue" }),
+      screen.getByRole("button", { name: "Retry playback" }),
     ).toBeInTheDocument();
   });
 
@@ -1138,10 +1132,8 @@ describe("VideoPlayer output and episode flow", () => {
         onClose={vi.fn()}
       />,
     );
-    await screen.findByRole("button", { name: "Reload and try continue" });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload and try continue" }),
-    );
+    await screen.findByRole("button", { name: "Retry playback" });
+    fireEvent.click(screen.getByRole("button", { name: "Retry playback" }));
     await screen.findByRole("button", { name: "Subtitles" });
     expect(getPlaybackManifest).toHaveBeenCalledTimes(2);
     expect(closePlayback).not.toHaveBeenCalled();

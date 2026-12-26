@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StreamerApi } from "../api/client";
 import { SpeechSetup } from "./SpeechSetup";
+import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
 
 afterEach(() => vi.useRealTimers());
 const idle = {
@@ -22,6 +23,45 @@ const downloading = {
     remainingSeconds: 28,
   },
 };
+
+it("shows the model, total size and separate download controls for both speech features", async () => {
+  const api = {
+    getSpeechSetup: vi.fn().mockResolvedValue(idle),
+    getTranscriptionSetup: vi.fn().mockResolvedValue({
+      state: "idle",
+      ready: false,
+      supported: true,
+      totalBytes: 635000000,
+      modelBytes: 486000000,
+      receivedBytes: 0,
+    }),
+    prepareSpeech: vi.fn(),
+    prepareTranscription: vi.fn(),
+  } as unknown as StreamerApi;
+  render(
+    <>
+      <SpeechSetup api={api} />
+      <TranscriptionSetupPanel api={api} />
+    </>,
+  );
+  for (const [feature, model, size] of [
+    ["Voice search", "Whisper Small", "190.1 MB"],
+    ["Whisper audio transcription", "Faster-whisper Small", "635.0 MB"],
+  ] as const) {
+    const region = screen.getByRole("region", { name: feature });
+    expect(await screen.findByText(model)).toBeVisible();
+    const block = region.querySelector(".speech-model__download");
+    expect(block).toHaveTextContent(model);
+    expect(block).toHaveTextContent(
+      `One-time download · ${size} · All paired devices`,
+    );
+    expect(
+      block?.querySelector('button [data-icon="download"]'),
+    ).toBeInTheDocument();
+  }
+  expect(api.prepareSpeech).not.toHaveBeenCalled();
+  expect(api.prepareTranscription).not.toHaveBeenCalled();
+});
 
 it("shows real byte progress and speed, then verification and readiness without another click", async () => {
   vi.useFakeTimers();
@@ -60,7 +100,7 @@ it("shows real byte progress and speed, then verification and readiness without 
   expect(screen.queryByText(/sec left/)).not.toBeInTheDocument();
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Ready for voice search",
+    "Whisper Small is ready",
   );
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
@@ -122,7 +162,7 @@ it("downloads only on click, polls during preparation, and stops polling when re
   ).not.toHaveAttribute("value");
   await act(async () => vi.advanceTimersByTimeAsync(1000));
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Ready for voice search",
+    "Whisper Small is ready",
   );
   await act(async () => vi.advanceTimersByTimeAsync(60000));
   expect(getSpeechSetup).toHaveBeenCalledTimes(3);
@@ -147,10 +187,10 @@ it("ignores an older status response that arrives after a newer refresh", async 
   );
   await act(async () => fireEvent.focus(window));
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Ready for voice search",
+    "Whisper Small is ready",
   );
   await act(async () => old(idle));
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Ready for voice search",
+    "Whisper Small is ready",
   );
 });

@@ -20,6 +20,7 @@ import {
   useMcpHosts,
 } from "./McpHostSetup";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 import { BuiltinSetup } from "./BuiltinSetup";
 import {
   ModelKeepAliveSettings,
@@ -1887,7 +1888,7 @@ export function AgentBackendSettings({
           <div className="integration-block__top">
             <div className="integration-block__identity">
               <span className="agent-backend__icon" aria-hidden="true">
-                ⌘
+                <Icon name="agent" size={22} />
               </span>
               <div>
                 <h4>Local Agent</h4>
@@ -2120,7 +2121,7 @@ export function AgentBackendSettings({
           <div className="integration-block__top">
             <div className="integration-block__identity">
               <span className="agent-backend__icon" aria-hidden="true">
-                ↗
+                <Icon name="arrow" size={22} />
               </span>
               <div>
                 <h4>External Agent</h4>
@@ -2567,7 +2568,7 @@ export function AgentBackendSettings({
                   className="agent-backend__guide-header-icon"
                   aria-hidden="true"
                 >
-                  ✦
+                  <Icon name="sparkle" size={23} />
                 </span>
                 <div>
                   <p className="eyebrow">YOUR AGENT, YOUR WAY</p>
@@ -2584,7 +2585,7 @@ export function AgentBackendSettings({
                   aria-label="Close guide"
                   onClick={() => setGuideOpen(false)}
                 >
-                  ×
+                  <Icon name="close" size={22} />
                 </button>
               </header>
               {!setup.pending && (
@@ -2651,7 +2652,7 @@ export function AgentBackendSettings({
                               className="agent-backend__guide-option-icon"
                               aria-hidden="true"
                             >
-                              ⌂
+                              <Icon name="devices" size={20} />
                             </span>
                             <strong>On this device</strong>
                             <small>Ollama or your own local API</small>
@@ -2668,7 +2669,7 @@ export function AgentBackendSettings({
                               className="agent-backend__guide-option-icon"
                               aria-hidden="true"
                             >
-                              ↗
+                              <Icon name="arrow" size={22} />
                             </span>
                             <strong>Outside StreamerAI</strong>
                             <small>Hosted API or your own MCP host</small>
@@ -2736,7 +2737,7 @@ export function AgentBackendSettings({
                           target="_blank"
                           rel="noopener noreferrer"
                         >
-                          ↗ Download Ollama
+                          <Icon name="arrow" size={16} /> Download Ollama
                         </a>
                       </div>
                     )}
@@ -2847,7 +2848,13 @@ export function AgentBackendSettings({
                           aria-expanded={guideCustomOpen}
                           onClick={() => setGuideCustomOpen((open) => !open)}
                         >
-                          {guideCustomOpen ? "▾" : "▸"} Use a Custom local API
+                          <Icon
+                            name={
+                              guideCustomOpen ? "chevronDown" : "chevronRight"
+                            }
+                            size={16}
+                          />{" "}
+                          Use a Custom local API
                         </button>
                         {guideCustomOpen && (
                           <div className="agent-backend__guide-custom-fields">
@@ -2914,7 +2921,7 @@ export function AgentBackendSettings({
                           className="agent-backend__guide-option-icon"
                           aria-hidden="true"
                         >
-                          ⚡
+                          <Icon name="bolt" />
                         </span>
                         <strong>API</strong>
                         <small>Connect a hosted model provider</small>
@@ -2934,7 +2941,7 @@ export function AgentBackendSettings({
                           className="agent-backend__guide-option-icon"
                           aria-hidden="true"
                         >
-                          ◇
+                          <Icon name="services" />
                         </span>
                         <strong>MCP</strong>
                         <small>Your external host calls StreamerAI tools</small>
@@ -3052,11 +3059,15 @@ export function AgentBackendSettings({
                                   className="agent-backend__guide-option-icon"
                                   aria-hidden="true"
                                 >
-                                  {value === "speed"
-                                    ? "⚡"
-                                    : value === "balanced"
-                                      ? "◐"
-                                      : "✦"}
+                                  <Icon
+                                    name={
+                                      value === "speed"
+                                        ? "bolt"
+                                        : value === "balanced"
+                                          ? "sliders"
+                                          : "sparkle"
+                                    }
+                                  />
                                 </span>
                                 <strong>
                                   {value === "speed"
@@ -3157,7 +3168,7 @@ export function AgentBackendSettings({
                       type="button"
                       onClick={() => setGuideStep((step) => step - 1)}
                     >
-                      ← Back
+                      <Icon name="back" size={16} /> Back
                     </button>
                   )}
                   {guideStep < 2 ? (
@@ -3175,7 +3186,7 @@ export function AgentBackendSettings({
                       }
                       onClick={nextGuide}
                     >
-                      Next →
+                      Next <Icon name="forward" size={16} />
                     </button>
                   ) : (
                     <button

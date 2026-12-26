@@ -9,6 +9,7 @@ import type {
   StreamerApi,
 } from "../api/client";
 import { safeErrorMessage } from "../api/client";
+import { Icon } from "./Icon";
 
 export type McpHostsController = ReturnType<typeof useMcpHosts>;
 
@@ -290,7 +291,8 @@ function ConnectorProgress({ controller }: { controller: McpHostsController }) {
           <ul className="mcp-hosts__results">
             {status.results.map((result) => (
               <li key={result.id} className={result.ok ? "is-ok" : "is-failed"}>
-                {result.ok ? "✓" : "✗"} {name(result.id)}
+                <Icon name={result.ok ? "success" : "error"} size={16} />{" "}
+                {name(result.id)}
                 {result.ok ? " connected" : `: ${result.message ?? "failed"}`}
               </li>
             ))}

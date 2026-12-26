@@ -1149,7 +1149,7 @@ describe("AgentBackendSettings", () => {
     ).toBeInTheDocument();
 
     expect(
-      await screen.findByText(/✓ Claude Code connected/, undefined, {
+      await screen.findByText(/Claude Code connected/, undefined, {
         timeout: 5000,
       }),
     ).toBeInTheDocument();

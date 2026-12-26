@@ -1,6 +1,7 @@
 import type { ProfileDraft } from "../../api/client";
 import { useState } from "react";
 import { PinPad } from "../PinPad";
+import { Icon } from "../Icon";
 import { StatusBadge } from "./StatusBadge";
 
 interface FinishStepProps {
@@ -54,7 +55,7 @@ export function FinishStep({
           <dd>
             {services.length
               ? services.join(", ")
-              : "Connect later in Settings"}
+              : "Connect later in Administration → Services"}
           </dd>
           <StatusBadge
             status={services.length ? "success" : "idle"}
@@ -136,13 +137,13 @@ export function FinishStep({
             </>
           )}
           <p className="pin-setup__feedback">
-            You can change or remove it later in Settings.
+            You can change or remove it later in Profile → Profile privacy.
           </p>
         </section>
       )}
       {error && (
         <p className="inline-message inline-message--error" role="alert">
-          {error}
+          <Icon name="error" /> {error}
         </p>
       )}
     </div>

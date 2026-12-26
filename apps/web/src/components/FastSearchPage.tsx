@@ -12,6 +12,7 @@ import { DownloadButton } from "./DownloadButton";
 import { useDownloadManager } from "./DownloadManager";
 import { formatDownloadSize } from "./download-size";
 import { SourceIcon, sourceName } from "./SourceIcon";
+import { Icon } from "./Icon";
 import { useToasts } from "./ToastProvider";
 import {
   EMPTY_FILTERS,
@@ -47,29 +48,13 @@ const COLUMNS: { key: FastSearchSortKey; label: string }[] = [
   { key: "size", label: "Size" },
 ];
 
-function PlayGlyph() {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">
-      <path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5Z" />
-    </svg>
-  );
-}
-
 function MeasuredMark() {
   return (
     <span
       className="fast-search__measured"
       title="Measured on the file by the source"
     >
-      <svg aria-hidden="true" viewBox="0 0 16 16" fill="none">
-        <path
-          d="m3.5 8.5 3 3 6-7"
-          stroke="currentColor"
-          strokeWidth="1.8"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <Icon name="check" size={16} />
       <span className="sr-only">(measured)</span>
     </span>
   );
@@ -91,6 +76,10 @@ export function FastSearchPage({
   const manager = useDownloadManager();
   const { showToast } = useToasts();
   const [providers, setProviders] = useState<DirectSearchProvider[]>([]);
+  const [loadingProviders, setLoadingProviders] = useState(
+    !!api.getDirectSearchProviders,
+  );
+  const [attempt, setAttempt] = useState(0);
   const [providersError, setProvidersError] = useState("");
   const [query, setQuery] = useState("");
   const [submitted, setSubmitted] = useState("");
@@ -108,6 +97,9 @@ export function FastSearchPage({
   const searchId = useRef(0);
 
   useEffect(() => {
+    setProvidersError("");
+    setProviders([]);
+    setLoadingProviders(!!api.getDirectSearchProviders);
     if (!api.getDirectSearchProviders) return;
     let active = true;
     void api
@@ -117,11 +109,14 @@ export function FastSearchPage({
       })
       .catch((error) => {
         if (active) setProvidersError(safeErrorMessage(error));
+      })
+      .finally(() => {
+        if (active) setLoadingProviders(false);
       });
     return () => {
       active = false;
     };
-  }, [api, profileId]);
+  }, [api, profileId, attempt]);
 
   /** Replaces name guesses with the streams the source measured. */
   const loadDetails = async (
@@ -363,17 +358,7 @@ export function FastSearchPage({
       >
         <label className="fast-search__input">
           <span className="sr-only">Search file names</span>
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinecap="round"
-          >
-            <circle cx="11" cy="11" r="6.5" />
-            <path d="m16 16 4.5 4.5" />
-          </svg>
+          <Icon name="search" />
           <input
             type="search"
             value={query}
@@ -392,16 +377,34 @@ export function FastSearchPage({
         </button>
       </form>
 
-      {providersError && (
-        <p className="fast-search__notice" role="alert">
-          {providersError}
+      {loadingProviders ? (
+        <p className="fast-search__notice" role="status">
+          <Icon name="loading" />
+          Loading sources…
         </p>
-      )}
-      {!providersError && providers.length === 0 && (
-        <p className="fast-search__notice">
-          Connect a stream source or local folder in Settings to search files
-          directly.
-        </p>
+      ) : providersError ? (
+        <div className="fast-search__notice" role="alert">
+          <Icon name="warning" />
+          <div>
+            {providersError}
+            <button
+              type="button"
+              className="button button--secondary"
+              onClick={() => setAttempt((n) => n + 1)}
+            >
+              <Icon name="updates" size={16} />
+              Retry
+            </button>
+          </div>
+        </div>
+      ) : (
+        providers.length === 0 && (
+          <p className="fast-search__notice">
+            <Icon name="services" />
+            Connect a stream source or local folder in Administration → Services
+            to search files directly.
+          </p>
+        )
       )}
 
       {providers.length > 0 && (
@@ -731,7 +734,7 @@ export function FastSearchPage({
                             aria-hidden="true"
                           />
                         ) : (
-                          <PlayGlyph />
+                          <Icon name="play" />
                         )}
                       </button>
                       <span
@@ -829,11 +832,15 @@ export function FastSearchPage({
           </div>
           {!loading && all.length === 0 && (
             <p className="fast-search__notice">
+              <Icon name="search" />
               No files found for “{submitted}”. Try fewer or different words.
             </p>
           )}
           {all.length > 0 && shown.length === 0 && (
-            <p className="fast-search__notice">No file matches the filters.</p>
+            <p className="fast-search__notice">
+              <Icon name="sliders" />
+              No file matches the filters.
+            </p>
           )}
           {canLoadMore && (
             <button

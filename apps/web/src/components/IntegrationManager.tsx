@@ -32,6 +32,7 @@ import { NetworkStorageForm } from "./NetworkStorageForm";
 import { SourceFeedbackSettings } from "./SourceFeedback";
 import { AgentBackendSettings } from "./AgentBackendSettings";
 import { useToasts } from "./ToastProvider";
+import { Icon } from "./Icon";
 
 type SourceCategory = IntegrationCatalogItem["category"];
 
@@ -487,7 +488,7 @@ export function IntegrationManager({
       .catch(() => {
         if (active) {
           setOrderMessage(
-            "We couldn’t load your service order. Reopen Settings to try again.",
+            "We couldn’t load your service order. Reopen Administration → Services to try again.",
           );
           setOrderError(true);
         }
@@ -1219,7 +1220,9 @@ export function IntegrationManager({
                     type="button"
                     onClick={() => setPicker(group.id)}
                   >
-                    <span aria-hidden="true">+</span>
+                    <span aria-hidden="true">
+                      <Icon name="plus" size={23} />
+                    </span>
                     <strong>{group.emptyLabel}</strong>
                     <small>View available services</small>
                   </button>
@@ -1590,7 +1593,7 @@ export function IntegrationManager({
                               target="_blank"
                               rel="noopener noreferrer"
                             >
-                              Manage account <span aria-hidden="true">↗</span>
+                              Manage account <Icon name="arrow" size={15} />
                             </a>
                           )}
                           {profileSync?.paused && (
@@ -1623,7 +1626,7 @@ export function IntegrationManager({
                           target="_blank"
                           rel="noreferrer"
                         >
-                          Provider information <span aria-hidden="true">↗</span>
+                          Provider information <Icon name="arrow" size={15} />
                         </a>
                       )}
                       {confirmId === item.id && (
@@ -1893,7 +1896,7 @@ export function IntegrationManager({
                       )
                     }
                   >
-                    + Add more
+                    <Icon name="plus" size={16} /> Add more
                   </button>
                 )}
               {picker === group.id && showPicker && (
@@ -1943,7 +1946,9 @@ export function IntegrationManager({
                               {item.description}
                             </small>
                           </span>
-                          <span aria-hidden="true">+</span>
+                          <span aria-hidden="true">
+                            <Icon name="plus" />
+                          </span>
                         </button>
                       ))}
                     </div>

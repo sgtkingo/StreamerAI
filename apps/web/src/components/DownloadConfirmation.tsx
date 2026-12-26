@@ -1,8 +1,9 @@
 import { useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import type { AgentDownload } from "@streamer-ai/contracts";
+import { Icon } from "./Icon";
 
-function size(bytes: number) {
+export function downloadSize(bytes: number) {
   return bytes >= 1e9
     ? (bytes / 1e9).toFixed(2) + " GB"
     : (bytes / 1e6).toFixed(1) + " MB";
@@ -53,7 +54,10 @@ export function DownloadConfirmation({
         if (!busy) onDecision(false);
       }}
     >
-      <h2 id={title}>Allow this download?</h2>
+      <h2 id={title}>
+        <Icon name="download" size={22} />
+        Allow this download?
+      </h2>
       <div id={description}>
         <p>Here’s what your server needs to do to finish setup.</p>
         <ul>
@@ -63,7 +67,7 @@ export function DownloadConfirmation({
               {downloads.length > 1 && d.bytes !== null && (
                 <strong>
                   {d.estimated ? "≈ " : ""}
-                  {size(d.bytes)}
+                  {downloadSize(d.bytes)}
                 </strong>
               )}
             </li>
@@ -71,7 +75,7 @@ export function DownloadConfirmation({
         </ul>
         <div className="agent-download-dialog__total">
           <span>{estimated ? "Estimated download" : "Total download"}</span>
-          <strong>{unknown ? "Size unavailable" : size(total)}</strong>
+          <strong>{unknown ? "Size unavailable" : downloadSize(total)}</strong>
         </div>
         <p>{note}</p>
       </div>
@@ -91,6 +95,7 @@ export function DownloadConfirmation({
           disabled={busy}
           onClick={() => onDecision(true)}
         >
+          <Icon name="download" size={17} />
           Allow download
         </button>
       </div>

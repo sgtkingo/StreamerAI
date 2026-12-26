@@ -43,15 +43,15 @@
 }
 .deployment-update {
   position: fixed;
-  bottom: 20px;
+  bottom: max(16px, env(safe-area-inset-bottom));
   left: 50%;
   transform: translateX(-50%);
   z-index: 2000;
   max-width: min(620px, calc(100vw - 30px));
   width: max-content;
-  background: #1c1c25;
-  color: #f8f4ed;
-  border: 1px solid #f68d6777;
+  background: #161618f5;
+  color: var(--white);
+  border: 1px solid #48484f;
   border-radius: 12px;
   padding: 16px 20px;
   box-shadow: 0 12px 40px #0008;
@@ -61,14 +61,25 @@
   gap: 12px;
   font-size: 13px;
 }
+.deployment-update [role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.deployment-update [role="alert"] {
+  color: var(--error);
+  line-height: 1.5;
+}
 .deployment-update button {
+  min-height: 38px;
   padding: 8px 12px;
   border-radius: 7px;
   border: 0;
-  background: #f68d67;
-  color: #1c1618;
+  background: var(--accent);
+  color: var(--black);
   cursor: pointer;
   font: inherit;
+  font-weight: 600;
 }
 .deployment-update button:focus-visible {
   outline: 2px solid white;

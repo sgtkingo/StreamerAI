@@ -7,6 +7,7 @@ import {
 } from "./updateSave";
 import { UpdateCoordinator, type UpdatePhase } from "./updateCoordinator";
 import { activateUpdate } from "./activateUpdate";
+import { Icon } from "./Icon";
 
 const status = {
   saving: "Saving changes…",
@@ -113,6 +114,10 @@ export function UpdateNotice() {
       aria-busy={applying}
     >
       <span role="status">
+        <Icon
+          name={phase ? "loading" : error ? "warning" : "updates"}
+          size={20}
+        />
         {phase
           ? status[phase]
           : error

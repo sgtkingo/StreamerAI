@@ -3,11 +3,6 @@
   margin: 0 auto;
   padding: 48px 0 90px;
 }
-.fast-search__header h1 {
-  margin: 8px 0 10px;
-  font-size: clamp(30px, 4vw, 44px);
-  letter-spacing: -0.035em;
-}
 .fast-search__header p:not(.eyebrow) {
   max-width: 640px;
   color: var(--slate);
@@ -52,6 +47,11 @@
 .fast-search__notice {
   margin: 22px 0 0;
   color: var(--slate);
+}
+.fast-search__notice[role="alert"] > div {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
 }
 .fast-search__toolbar {
   display: flex;

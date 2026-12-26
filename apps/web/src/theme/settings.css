@@ -287,6 +287,12 @@ label.theme-checkbox input {
   margin-top: 2px;
   font-size: 12px;
 }
+.weather-location-card .weather-location-card__refresh:disabled {
+  opacity: 0.6;
+}
+.weather-location-card .weather-location-card__error {
+  color: var(--error);
+}
 
 .weather-location-card__observation {
   display: flex;
@@ -324,17 +330,28 @@ label.theme-checkbox input {
 }
 
 .theme-save-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
   padding: 0.75rem 1.5rem;
   color: var(--error);
   background: var(--surface);
+}
+.theme-save-status > span {
+  flex: 1 1 200px;
 }
 
 .topbar__profile-actions {
   grid-column: -2 / -1;
 }
 
-@media (max-width: 600px) {
-  html[data-theme] .topbar {
+@media (max-width: 1020px) {
+  html:has(.app-shell .topbar) {
+    scroll-padding-top: 120px;
+  }
+
+  .app-shell .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     padding-block: 8px;
     row-gap: 2px;
@@ -349,5 +366,48 @@ label.theme-checkbox input {
     grid-row: 2;
     grid-column: 1 / -1;
     justify-self: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .topbar__report-group > span,
+  .topbar__report > span {
+    display: none;
+  }
+
+  .topbar__report {
+    justify-content: center;
+    width: 38px;
+    min-height: 38px;
+    padding: 0;
+  }
+
+  .topbar > .primary-nav {
+    width: 100%;
+    justify-content: space-around;
+    gap: 4px;
+  }
+
+  .topbar .primary-nav button {
+    flex-direction: column;
+    gap: 3px;
+    justify-content: center;
+    padding: 4px 2px;
+    font-size: 11px;
+    min-width: 44px;
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar .theme-select--compact {
+    width: 100px;
+  }
+
+  .topbar .theme-select--compact select {
+    padding-inline: 8px;
+  }
+
+  .topbar .topbar__profile-actions {
+    gap: 6px;
   }
 }
