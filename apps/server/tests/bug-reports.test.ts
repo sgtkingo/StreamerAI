@@ -91,7 +91,8 @@ it("keeps reports locally, gates moderation and publishes or closes the linked i
       headers,
       payload: { mode: "automatic" },
     });
-    github.mockRejectedValueOnce(Error("offline"));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    github.mockResolvedValueOnce(new Response(null, { status: 503 }));
     expect((await send()).statusCode).toBe(201);
     const list = (
       await app.inject({ url: "/api/v1/admin/reports", headers })
@@ -103,7 +104,18 @@ it("keeps reports locally, gates moderation and publishes or closes the linked i
       screenshot: true,
     });
     expect(JSON.stringify(list)).not.toContain("test-token");
+    expect(list.reports[0].publishError).toContain("503");
+    github.mockResolvedValueOnce(Response.json([]));
+    await vi.advanceTimersByTimeAsync(90_000);
+    await vi.waitFor(async () => {
+      const updated = (
+        await app.inject({ url: "/api/v1/admin/reports", headers })
+      ).json();
+      expect(updated.reports[0].issue).toBe(7);
+      expect(updated.reports[0].publishError).toBeUndefined();
+    });
   } finally {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     await app.close();

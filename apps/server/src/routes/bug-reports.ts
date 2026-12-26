@@ -24,6 +24,16 @@ interface Report {
   repo: string;
   issue: number | null;
   attempted: boolean;
+  publishError?: string;
+}
+
+class PublishingError extends Error {
+  constructor(
+    service: string,
+    readonly status: number,
+  ) {
+    super(service + " returned HTTP " + status);
+  }
 }
 
 export function registerBugReports(
@@ -69,6 +79,7 @@ export function registerBugReports(
       const token = await cloudToken();
       if (!token || (r.repo && r.repo !== "sgtkingo/StreamerAI"))
         throw Error("Cloud authorization required.");
+      r.repo = "sgtkingo/StreamerAI";
       const res = await fetch(
         new URL("/v1/bug-reports", DEFAULT_ACCOUNT_SERVICE_URL),
         {
@@ -92,7 +103,7 @@ export function registerBugReports(
           signal: AbortSignal.timeout(18000),
         },
       );
-      if (!res.ok) throw Error("GitHub publishing is unavailable.");
+      if (!res.ok) throw new PublishingError("Cloud", res.status);
       const result = (await res.json()) as { number: number };
       if (
         !Number.isSafeInteger(result.number) ||
@@ -100,6 +111,7 @@ export function registerBugReports(
         (close && result.number !== r.issue)
       )
         throw Error("Invalid issue response.");
+      delete r.publishError;
       r.issue = result.number;
       r.repo = "sgtkingo/StreamerAI";
       r.attempted = true;
@@ -136,7 +148,7 @@ export function registerBugReports(
             page,
           { headers, redirect: "error", signal: AbortSignal.timeout(12000) },
         );
-        if (!response.ok) throw Error("Issue lookup failed.");
+        if (!response.ok) throw new PublishingError("GitHub", response.status);
         const issues = (await response.json()) as {
           body?: string;
           number: number;
@@ -146,6 +158,7 @@ export function registerBugReports(
           (i) => !i.pull_request && i.body?.endsWith(marker),
         );
         if (found) {
+          delete r.publishError;
           r.issue = found.number;
           save(r);
           return;
@@ -181,12 +194,70 @@ export function registerBugReports(
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw Error("GitHub request failed.");
+    if (!res.ok) throw new PublishingError("GitHub", res.status);
     const result = (await res.json()) as { number: number };
     if (!Number.isSafeInteger(result.number) || result.number <= 0)
       throw Error("Invalid issue response.");
+    delete r.publishError;
     r.issue = result.number;
     save(r);
+  }
+
+  const retries = new Set<NodeJS.Timeout>();
+  let closing = false;
+  app.addHook("onClose", async () => {
+    closing = true;
+    for (const timer of retries) clearTimeout(timer);
+  });
+
+  async function publishAutomatically(report: Report, attempt = 0) {
+    const { id } = report;
+    active.add(id);
+    try {
+      await github(report, false);
+    } catch (error) {
+      const status =
+        error instanceof PublishingError ? error.status : undefined;
+      const transient = status
+        ? status >= 500 || [408, 409, 429].includes(status)
+        : error instanceof TypeError ||
+          (error instanceof Error && error.name === "TimeoutError");
+      const retry = !closing && transient && attempt < 3;
+      report.publishError =
+        error instanceof PublishingError
+          ? error.message
+          : transient
+            ? "Connection failed"
+            : "Check GitHub configuration or cloud sign-in";
+      save(report);
+      app.log.warn(
+        { code: "REPORT_ISSUE_PENDING", status, attempt, retry },
+        "GitHub publication failed",
+      );
+      if (retry) {
+        const timer = setTimeout(
+          () => {
+            retries.delete(timer);
+            if (closing || active.has(id) || mode() !== "automatic") return;
+            const current = db.settings.get<Report>(prefix + id);
+            if (
+              !current ||
+              current.issue ||
+              current.solved ||
+              current.created !== report.created
+            )
+              return;
+            void publishAutomatically(current, attempt + 1).catch(() =>
+              app.log.warn("Could not save report publication status"),
+            );
+          },
+          90_000 * 4 ** attempt,
+        );
+        retries.add(timer.unref());
+      }
+    } finally {
+      active.delete(id);
+    }
   }
 
   async function submit(req: FastifyRequest, reply: FastifyReply) {
@@ -237,19 +308,7 @@ export function registerBugReports(
       save(report);
       if (screenshot) db.settings.set("support.image." + id, screenshot);
     });
-    if (mode() === "automatic") {
-      active.add(id);
-      try {
-        await github(report, false);
-      } catch {
-        req.log.warn(
-          { code: "REPORT_ISSUE_PENDING" },
-          "Report saved for administrator review",
-        );
-      } finally {
-        active.delete(id);
-      }
-    }
+    if (mode() === "automatic") await publishAutomatically(report);
     return reply.code(201).send({ id, published: !!report.issue });
   }
   app.get("/api/v1/bug-reports", async (req, reply) => {

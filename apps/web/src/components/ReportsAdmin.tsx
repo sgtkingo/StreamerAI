@@ -8,6 +8,7 @@ type Report = {
   screenshot: boolean;
   repo: string;
   issue: number | null;
+  publishError?: string;
   diagnostics: object;
   logs: unknown[];
 };
@@ -242,6 +243,9 @@ export function ReportsAdmin() {
                   </time>
                 </div>
                 <p className="reports__description">{report.description}</p>
+                {!report.issue && !report.solved && report.publishError && (
+                  <p>Last automatic publication failed. {report.publishError}.</p>
+                )}
                 {report.issue && (
                   <a
                     className="reports__link"
