@@ -198,6 +198,10 @@ Nová dvojice se použije v dalších úsecích až po potvrzení ve dvou replik
 s různými časy. Slovníček zanikne s přehráváním. Model může při překladu
 jména skloňovat.
 
+[Pilot předem připravených filmových slovníčků](SUBTITLE_GLOSSARIES.md)
+popisuje měření pro 50 filmů a postup sestavení zkušebního balíčku.
+Přehrávač ho zatím nepoužívá.
+
 **Look up names on Wikipedia** je ve výchozím stavu vypnuté. Vyžaduje
 i povolenou Wikipedii v nastavení Harness. Po zahájení překladu vyhledáme
 podle názvu a roku článek odpovídající typu díla. Z prvních nejvýše 500

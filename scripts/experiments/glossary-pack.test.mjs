@@ -1,0 +1,107 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { test } from "node:test";
+import { gunzipSync } from "node:zlib";
+import { buildPack } from "./glossary-pack.mjs";
+
+function setup(t) {
+  const root = mkdtempSync(join(tmpdir(), "streamer-glossary-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const movie = (tmdb) => ({
+    tmdb,
+    title: "Example",
+    id: "Q" + tmdb,
+    year: 2001,
+  });
+  const candidate = {
+    id: "Q10",
+    revision: 123,
+    source: "Snow White",
+    target: "Sněhurka",
+    approved: true,
+  };
+  const groups = [
+    { name: "A", works: [movie(1), movie(2)], candidates: [candidate] },
+    { name: "B", works: [movie(3)], candidates: [] },
+  ];
+  return { dir: join(root, "demo"), groups, candidate };
+}
+
+test("package is reproducible and only explicit decisions reach the correct movies", (t) => {
+  const { dir, groups, candidate } = setup(t);
+  groups[1].candidates.push(
+    { ...candidate, approved: false, suggested: true },
+    { ...candidate, approved: "true" },
+    { ...candidate, ambiguous: true },
+  );
+  groups[1].modelReview = { extra: [candidate] };
+  const first = buildPack(groups, dir);
+  const second = buildPack(groups, dir + "-other");
+  assert.deepEqual(first, second);
+  assert.throws(() => buildPack(groups, dir), { code: "EEXIST" });
+  const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
+  assert.deepEqual(manifest, first);
+  assert.equal(manifest.draft, true);
+  assert.equal(manifest.movies, 3);
+  assert.equal(manifest.covered, 2);
+  assert.equal(manifest.terms, 1);
+  const packed = readFileSync(join(dir, manifest.file));
+  assert.equal(
+    createHash("sha256").update(packed).digest("hex"),
+    manifest.sha256,
+  );
+  const filename = join(dir, "en-cs.sqlite");
+  assert.deepEqual(gunzipSync(packed), readFileSync(filename));
+  const db = new DatabaseSync(filename, { readOnly: true });
+  try {
+    assert.equal(
+      db.prepare("PRAGMA integrity_check").get().integrity_check,
+      "ok",
+    );
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    const rows = db
+      .prepare(
+        "SELECT tmdb,source,target,revision FROM movies JOIN terms USING(series) ORDER BY tmdb",
+      )
+      .all();
+    assert.deepEqual(
+      rows.map((r) => Object.values(r)),
+      [
+        [1, "Snow White", "Sněhurka", 123],
+        [2, "Snow White", "Sněhurka", 123],
+      ],
+    );
+  } finally {
+    db.close();
+  }
+});
+
+test("reject missing provenance, invalid names, conflicting entries and duplicate identities before writing", (t) => {
+  const { dir, groups, candidate } = setup(t);
+  const rejects = (adjust) => {
+    const data = structuredClone(groups);
+    adjust(data[0]);
+    assert.throws(() => buildPack(data, dir));
+    assert.equal(existsSync(dir), false);
+  };
+  rejects((g) => (g.candidates[0].revision = null));
+  rejects((g) => (g.candidates[0].approved = false));
+  rejects((g) => (g.candidates[0].source = "a\nb"));
+  rejects((g) =>
+    g.candidates.push({
+      ...candidate,
+      id: "Q11",
+      source: "snow white",
+      target: "Jiná",
+    }),
+  );
+  rejects((g) => (g.works[0].tmdb = 3));
+  rejects((g) => {
+    g.works[0].title = "Harry Potter";
+    g.candidates[0].source = "Hogwarts";
+  });
+});

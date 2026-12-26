@@ -1,0 +1,124 @@
+// Offline EN → CS experiment. The application never opens these unsigned files.
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { gzipSync } from "node:zlib";
+import {
+  SubtitleGlossary,
+  subtitleNames,
+} from "../../apps/server/src/services/subtitle-glossary.ts";
+
+const positive = (n) => Number.isSafeInteger(n) && n > 0;
+const wikidata = (id) => typeof id === "string" && /^Q[1-9]\d*$/.test(id);
+
+export function buildPack(groups, directory) {
+  // Build from a fresh database. Never import SQL or a candidate database.
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec(`
+      PRAGMA user_version=1;
+      PRAGMA foreign_keys=ON;
+      CREATE TABLE series (id INTEGER PRIMARY KEY, name TEXT UNIQUE NOT NULL) STRICT;
+      CREATE TABLE movies (tmdb INTEGER PRIMARY KEY, qid TEXT NOT NULL UNIQUE,
+        year INTEGER NOT NULL, title TEXT NOT NULL, series INTEGER NOT NULL REFERENCES series) STRICT;
+      CREATE TABLE terms (series INTEGER NOT NULL REFERENCES series, source TEXT NOT NULL,
+        target TEXT NOT NULL, qid TEXT NOT NULL, revision INTEGER NOT NULL,
+        PRIMARY KEY (series, source), UNIQUE (series, qid)) STRICT;
+    `);
+    const series = db.prepare("INSERT INTO series VALUES (?, ?)");
+    const movie = db.prepare("INSERT INTO movies VALUES (?, ?, ?, ?, ?)");
+    const term = db.prepare("INSERT INTO terms VALUES (?, ?, ?, ?, ?)");
+    for (const [index, group] of groups.entries()) {
+      if (!group.works.length || !group.name.trim())
+        throw new Error("Missing series");
+      series.run(index, group.name);
+      for (const { tmdb, id, year, title } of group.works) {
+        if (
+          !positive(tmdb) ||
+          !wikidata(id) ||
+          !positive(year) ||
+          year < 1888 ||
+          year > 9999 ||
+          !title.trim()
+        )
+          throw new Error("Invalid movie");
+        movie.run(tmdb, id, year, title, index);
+      }
+      // Only a separate, explicit review admits a pair. A model vote is advisory.
+      const pairs = group.candidates.filter(
+        (c) => c.approved === true && !c.ambiguous,
+      );
+      const sources = new Set();
+      for (const { source, target, id, revision } of pairs) {
+        if (!wikidata(id) || !positive(revision))
+          throw new Error("Missing provenance");
+        const key = source.normalize("NFC").toLowerCase();
+        if (sources.has(key)) throw new Error("Duplicate source in series");
+        sources.add(key);
+        term.run(index, source, target, id, revision);
+      }
+      for (const work of group.works) {
+        const defaults = subtitleNames(work, "en", "cs");
+        const glossary = new SubtitleGlossary(pairs, defaults);
+        for (const { source, target } of pairs) {
+          if (
+            !glossary
+              .relevant(source)
+              .some((p) => p.source === source && p.target === target)
+          )
+            throw new Error(
+              `Invalid or conflicting term for ${work.id}: ${source}`,
+            );
+        }
+      }
+    }
+    const { movies, covered, terms } = db
+      .prepare(
+        `
+      SELECT count(*) movies, count(*) FILTER (WHERE EXISTS (
+        SELECT 1 FROM terms WHERE terms.series=movies.series
+      )) covered, (SELECT count(*) FROM terms) terms FROM movies
+    `,
+      )
+      .get();
+    if (
+      !terms ||
+      db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok"
+    )
+      throw new Error("Empty or invalid pack");
+    mkdirSync(directory);
+    const file = join(directory, "en-cs.sqlite");
+    db.prepare("VACUUM INTO ?").run(file);
+    const bytes = readFileSync(file);
+    const zipped = gzipSync(bytes, { level: 9 });
+    const manifest = {
+      schema: 1,
+      draft: true,
+      source: "en",
+      target: "cs",
+      movies,
+      covered,
+      terms,
+      file: "en-cs.sqlite.gz",
+      bytes: zipped.length,
+      unpackedBytes: bytes.length,
+      sha256: createHash("sha256").update(zipped).digest("hex"),
+    };
+    writeFileSync(join(directory, manifest.file), zipped);
+    writeFileSync(
+      join(directory, "manifest.json"),
+      JSON.stringify(manifest, null, 2) + "\n",
+    );
+    return manifest;
+  } finally {
+    db.close();
+  }
+}
+
+if (import.meta.main) {
+  const [, , review, directory] = process.argv;
+  if (!review || !directory)
+    throw new Error("Usage: node glossary-pack.mjs review.json NEW_DIRECTORY");
+  console.log(buildPack(JSON.parse(readFileSync(review, "utf8")), directory));
+}
