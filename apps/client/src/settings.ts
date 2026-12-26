@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFile, rename, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseAnnouncement, validWarpTeam } from "@streamer-ai/discovery";
-import type { ClientState } from "./types.js";
+import type { ClientState, WarpConfiguration } from "./types.js";
 export async function loadClientState(filename: string): Promise<ClientState> {
   try {
     const value = JSON.parse(
@@ -48,6 +48,33 @@ export function savedWarpFor(
     (!expected || expected === state.selected.serverId)
     ? state.warp
     : undefined;
+}
+export function configureWarp(
+  state: ClientState,
+  config: WarpConfiguration,
+): ClientState {
+  if (
+    !config ||
+    !state.selected?.url.startsWith("https://") ||
+    state.selected.url !== config.url ||
+    state.selected.serverId !== config.serverId
+  )
+    throw Error(
+      "The selected server changed. Check its connection settings again.",
+    );
+  const { team, autoConnect } = config;
+  if (
+    (team !== null && team !== "" && !validWarpTeam(team)) ||
+    typeof autoConnect !== "boolean"
+  )
+    throw Error("Check the team name and saved HTTPS server.");
+  return {
+    ...state,
+    warp:
+      team === null
+        ? undefined
+        : { team: team || undefined, autoConnect: !!team && autoConnect },
+  };
 }
 export async function saveClientState(
   filename: string,

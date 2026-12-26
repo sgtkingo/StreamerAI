@@ -93,9 +93,9 @@ export function parseWarpStatus(stdout: string) {
   }
 }
 
-export async function readWarpStatus() {
+export async function readWarpStatus(run = runCli) {
   try {
-    return parseWarpStatus(await runCli(["--json", "status"]));
+    return parseWarpStatus(await run(["--json", "status"]));
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === "ENOENT"
       ? "missing"
@@ -107,6 +107,7 @@ export async function readWarpStatus() {
 // the tunnel actually comes back, even if the CLI keeps reporting offline.
 export function watchWarp(
   active: () => boolean,
+  reachable: () => Promise<boolean>,
   reconnect: () => Promise<void>,
   read = readWarpStatus,
 ) {
@@ -120,6 +121,8 @@ export function watchWarp(
       if (!active()) return;
       if (status === "connected") armed = true;
       if (status !== "disconnected" || !armed) return;
+      // The saved HTTPS origin may still be reachable over the LAN.
+      if ((await reachable()) || !active()) return;
       armed = false;
       await reconnect();
     } finally {
@@ -162,10 +165,10 @@ export async function readWarpRegistration(
   return "unknown";
 }
 
-export async function inspectWarp(team?: string) {
+export async function inspectWarp(team?: string, run = runCli) {
   const platform = process.platform;
   const supported = platform === "win32" || platform === "linux";
-  const status = supported ? await readWarpStatus() : "unknown";
+  const status = supported ? await readWarpStatus(run) : "unknown";
   const manager =
     platform === "linux" && status === "missing"
       ? linuxPackageManager(
@@ -174,7 +177,7 @@ export async function inspectWarp(team?: string) {
       : undefined;
   const registration =
     team && supported && status !== "missing"
-      ? await readWarpRegistration(team)
+      ? await readWarpRegistration(team, run)
       : "unknown";
   return { platform, status, registration, manager } as const;
 }
@@ -189,4 +192,18 @@ export async function connectWarp(team: string, run = runCli) {
   if ((await readWarpRegistration(team, run)) !== "match")
     throw Error("Check the Cloudflare organization.");
   await run(["connect"]);
+}
+
+// Scope the CLI to one panel, including the registration checks before
+// enrollment and connection. A cancelled panel must not start another process.
+export function warpCommands(signal: AbortSignal, execute = runCli) {
+  const run = (args: string[], timeout?: number) => {
+    signal.throwIfAborted();
+    return execute(args, timeout, signal);
+  };
+  return {
+    inspect: (team?: string) => inspectWarp(team, run),
+    connect: (team: string) => connectWarp(team, run),
+    enroll: (team: string) => enrollWarp(team, run),
+  };
 }

@@ -4,6 +4,12 @@ export interface ClientState {
   selected: ServerAnnouncement | null;
   warp?: { team?: string; autoConnect: boolean };
 }
+export interface WarpConfiguration {
+  serverId: string;
+  url: string;
+  team: string | null;
+  autoConnect: boolean;
+}
 export type WarpPhase = "install" | "signin" | "connect" | "verify";
 export interface WarpScreen {
   id: number;
@@ -16,6 +22,8 @@ export interface WarpScreen {
   buttons: string[];
   autoConnect?: boolean;
   busy?: boolean;
+  refreshing?: boolean;
+  live?: boolean;
   progress?: number;
   enterTeam?: boolean;
 }
@@ -33,12 +41,13 @@ export interface RecoveryStatus {
 }
 export interface ClientBridge {
   state(): Promise<ClientState>;
+  onState(listener: (state: ClientState) => void): void;
   discover(): Promise<ServerAnnouncement[]>;
   connect(input: { address: string; expectedServerId?: string }): Promise<void>;
   forget(): Promise<void>;
   onWarp(listener: (screen: WarpScreen | null) => void): void;
   answerWarp(answer: WarpAnswer): Promise<void>;
-  configureWarp(team: string | null, autoConnect: boolean): Promise<void>;
+  configureWarp(config: WarpConfiguration): Promise<void>;
   onRecovery(listener: (status: RecoveryStatus | null) => void): void;
   recovery(action: "retry" | "choose"): Promise<void>;
 }

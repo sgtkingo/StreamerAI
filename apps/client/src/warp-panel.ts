@@ -16,6 +16,8 @@ export class WarpPanel {
     public team: string | undefined,
     public autoConnect: boolean | undefined,
     private readonly publish: () => void,
+    private readonly live = false,
+    private readonly preferenceChanged?: (enabled: boolean) => void,
   ) {}
 
   private show(
@@ -33,6 +35,7 @@ export class WarpPanel {
     this.screen = {
       id: ++nextId,
       server: this.server,
+      live: this.live,
       team: this.team,
       autoConnect: this.autoConnect,
       ...view,
@@ -48,12 +51,16 @@ export class WarpPanel {
   ): Promise<number> => {
     if (this.controller.signal.aborted) return Promise.resolve(0);
     return new Promise((resolve) => {
-      const timer = step.refresh
-        ? setTimeout(() => this.answer?.(-1), 2500)
+      const timer = step.refreshMs
+        ? setTimeout(() => this.answer?.(-1), step.refreshMs)
         : undefined;
       this.answer = (choice) => {
         clearTimeout(timer);
         this.answer = undefined;
+        if (choice !== 0 && this.screen) {
+          this.screen = { ...this.screen, refreshing: true };
+          this.publish();
+        }
         resolve(choice);
       };
       this.show({
@@ -101,9 +108,13 @@ export class WarpPanel {
     }
     if (
       this.autoConnect !== undefined &&
-      typeof value.autoConnect === "boolean"
-    )
+      typeof value.autoConnect === "boolean" &&
+      this.autoConnect !== value.autoConnect
+    ) {
       this.autoConnect = value.autoConnect;
+      this.screen.autoConnect = value.autoConnect;
+      this.preferenceChanged?.(value.autoConnect);
+    }
     // A preference change must survive a status refresh even without a click.
     if (value.choice !== undefined) this.answer?.(value.choice);
   }

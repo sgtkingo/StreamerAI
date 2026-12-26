@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer } from "electron";
 import type { ClientBridge } from "./types.js";
 const bridge: ClientBridge = Object.freeze({
   state: () => ipcRenderer.invoke("client:state"),
+  onState: (listener: Parameters<ClientBridge["onState"]>[0]) => {
+    ipcRenderer.on("client:state", (_event, state) => listener(state));
+  },
   discover: () => ipcRenderer.invoke("client:discover"),
   connect: (input: Parameters<ClientBridge["connect"]>[0]) =>
     ipcRenderer.invoke("client:connect", input),
@@ -11,8 +14,8 @@ const bridge: ClientBridge = Object.freeze({
   },
   answerWarp: (answer: Parameters<ClientBridge["answerWarp"]>[0]) =>
     ipcRenderer.invoke("client:warp-answer", answer),
-  configureWarp: (team: string | null, autoConnect: boolean) =>
-    ipcRenderer.invoke("client:warp-configure", team, autoConnect),
+  configureWarp: (config: Parameters<ClientBridge["configureWarp"]>[0]) =>
+    ipcRenderer.invoke("client:warp-configure", config),
   recovery: (action: Parameters<ClientBridge["recovery"]>[0]) =>
     ipcRenderer.invoke("client:recovery", action),
   onRecovery: (listener: Parameters<ClientBridge["onRecovery"]>[0]) => {

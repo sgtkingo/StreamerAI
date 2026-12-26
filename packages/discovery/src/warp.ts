@@ -19,11 +19,17 @@ const cli =
         "warp-cli.exe",
       );
 
-export async function runWarpCli(args: string[], timeout = 5000) {
+export async function runWarpCli(
+  args: string[],
+  timeout = 5000,
+  signal?: AbortSignal,
+) {
+  signal?.throwIfAborted();
   if (process.platform !== "win32" && process.platform !== "linux")
     throw Error("Unsupported platform");
   const command = promisify(execFile)(cli, args, {
     windowsHide: true,
+    signal,
     timeout,
     maxBuffer: 64 * 1024,
   });

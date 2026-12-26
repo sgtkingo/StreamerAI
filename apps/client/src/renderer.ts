@@ -37,20 +37,28 @@ team.oninput = updateSettings;
 element("mode-form").onsubmit = async (event) => {
   event.preventDefault();
   if (!selected || connecting) return;
+  const { url, serverId } = selected;
   try {
-    await window.streamerClient.configureWarp(
-      useWarp.checked ? team.value.trim().toLowerCase() : null,
-      autoConnect.checked && !autoConnect.disabled,
-    );
+    await window.streamerClient.configureWarp({
+      url,
+      serverId,
+      team: useWarp.checked ? team.value.trim().toLowerCase() : null,
+      autoConnect: autoConnect.checked && !autoConnect.disabled,
+    });
     settings.open = false;
     showState(await window.streamerClient.state());
-    await connect(selected.url, selected.serverId);
+    if (selected?.url === url && selected.serverId === serverId)
+      await connect(url, serverId);
   } catch (reason) {
     error(reason);
   }
 };
 function showState(state: ClientState) {
-  if (state.selected?.url !== selected?.url) settings.open = false;
+  if (
+    state.selected?.url !== selected?.url ||
+    state.selected?.serverId !== selected?.serverId
+  )
+    settings.open = false;
   selected = state.selected;
   element("selected-mode").textContent = state.warp ? "WARP" : "Direct";
   settings.hidden = !selected?.url.startsWith("https://");
@@ -105,6 +113,7 @@ function switchView() {
 }
 function answer(choice?: number) {
   if (!screen) return;
+  if (screen.refreshing && choice) return;
   const team = warpTeam.value.trim().toLowerCase();
   if (
     screen.enterTeam &&
@@ -145,7 +154,15 @@ window.streamerClient.onWarp((view) => {
   else progress.value = view.progress;
   const title = element("warp-title");
   title.textContent = view.title;
+  const actions = element("warp-actions");
+  actions.setAttribute("aria-busy", String(!!view.refreshing));
+  actions.querySelectorAll("button").forEach((button) => {
+    button.disabled = !!view.refreshing;
+  });
   if (previous?.id === view.id) return;
+  element("warp-cancel").textContent = view.live
+    ? "Back to player"
+    : "Back to servers";
   element("warp-server").textContent = view.server;
   element("warp-entry").hidden = !view.enterTeam;
   if (view.enterTeam) {
@@ -176,7 +193,6 @@ window.streamerClient.onWarp((view) => {
     previous.enterTeam
   )
     automatic.checked = !!view.autoConnect;
-  const actions = element("warp-actions");
   if (
     previous?.title === view.title &&
     JSON.stringify(previous.buttons) === JSON.stringify(view.buttons)
@@ -195,6 +211,7 @@ window.streamerClient.onWarp((view) => {
     if (!label) continue;
     const button = document.createElement("button");
     button.type = "button";
+    button.disabled = !!view.refreshing;
     button.textContent = label;
     if (index === primary) button.className = "primary";
     button.onclick = () => answer(index);
@@ -322,6 +339,10 @@ element("forget").addEventListener("click", () => {
     .then(() => window.streamerClient.state())
     .then(showState)
     .catch(error);
+});
+window.streamerClient.onState((state) => {
+  settings.open = false;
+  showState(state);
 });
 void window.streamerClient.state().then(showState).catch(error);
 window.addEventListener("focus", () => {

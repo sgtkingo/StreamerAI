@@ -12,10 +12,12 @@ import {
   resolveCloudConnection,
 } from "../src/security.js";
 import {
+  configureWarp,
   loadClientState,
   saveClientState,
   savedWarpFor,
 } from "../src/settings.js";
+import { WarpPanel } from "../src/warp-panel.js";
 
 const directories: string[] = [];
 it("grants only audio capture to the selected server origin", () => {
@@ -160,6 +162,56 @@ it("resolves server codes and scanned invitations through the fixed cloud origin
     ),
   ).toThrow("Invalid server invitation.");
 });
+it("binds saved settings to both identity and origin and retains an opt-out after cancellation", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "streamerai-client-warp-"));
+  directories.push(directory);
+  const filename = join(directory, "settings.json");
+  const selected = {
+    protocol: "streamerai-discovery" as const,
+    version: 1 as const,
+    serverId: "home",
+    householdId: null,
+    name: "Cinema",
+    url: "https://home.example",
+  };
+  const warp = { team: "cinema", autoConnect: true };
+  const state = { ...(await loadClientState(filename)), selected, warp };
+  const config = { ...warp, serverId: selected.serverId, url: selected.url };
+  expect(() => configureWarp(state, { ...config, serverId: "old" })).toThrow(
+    "changed",
+  );
+  expect(() =>
+    configureWarp(state, { ...config, url: "https://other.example" }),
+  ).toThrow("changed");
+  await saveClientState(filename, state);
+  let write: Promise<void> | undefined;
+  const panel = new WarpPanel(
+    selected.url,
+    warp.team,
+    true,
+    vi.fn(),
+    false,
+    (autoConnect) => {
+      write = saveClientState(
+        filename,
+        configureWarp(state, { ...config, autoConnect }),
+      );
+    },
+  );
+  const prompt = panel.ask("Connect", "", ["Cancel", "Verify"], {
+    phase: "connect",
+  });
+  const id = panel.screen!.id;
+  panel.respond({ id, autoConnect: false });
+  panel.respond({ id, choice: 0, autoConnect: false });
+  expect(await prompt).toBe(0);
+  await write;
+  expect((await loadClientState(filename)).warp).toEqual({
+    team: "cinema",
+    autoConnect: false,
+  });
+});
+
 it("persists a random client identity independently of the selected household", async () => {
   const directory = await mkdtemp(join(tmpdir(), "streamerai-client-"));
   directories.push(directory);

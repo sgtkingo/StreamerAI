@@ -17,7 +17,7 @@ type Device = Awaited<ReturnType<typeof inspectWarp>>;
 export type StepInfo = {
   phase: WarpPhase;
   warning?: string;
-  refresh?: boolean;
+  refreshMs?: number;
   enterTeam?: boolean;
 };
 type Setup = {
@@ -180,6 +180,10 @@ function nextStep(
   };
 }
 
+export function retryDelay(attempt: number) {
+  return Math.min(2000 * 2 ** Math.max(attempt - 1, 0), 30000);
+}
+
 // Only a previously verified selection may reconnect without a user action.
 export async function pairWithWarp(
   target: Destination,
@@ -188,8 +192,10 @@ export async function pairWithWarp(
 ) {
   const { url, warpTeam } = target;
   let warning = "";
-  let resuming = !!saved;
-  let autoConnect = !target.invitation;
+  const reopening = !!saved && !target.invitation;
+  let resuming = reopening;
+  let autoConnect = reopening && saved.autoConnect === true;
+  let failures = 0;
   let waiting = false;
   for (;;) {
     if (setup.signal?.aborted) return null;
@@ -207,33 +213,46 @@ export async function pairWithWarp(
         },
       });
     }
-    const connected =
-      device.status === "connected" &&
-      (!warpTeam || device.registration === "match");
+    // macOS has no supported CLI here. Verify the saved server directly,
+    // including its identity, even when the tunnel state is unavailable.
+    const canVerify =
+      (reopening &&
+        device.platform !== "win32" &&
+        device.platform !== "linux") ||
+      (device.status === "connected" &&
+        (!warpTeam || device.registration === "match"));
     const transitioning =
       device.status === "connecting" || device.status === "disconnecting";
-    if (autoConnect && !transitioning) {
+    if (
+      autoConnect &&
+      saved?.autoConnect &&
+      warpTeam &&
+      device.status === "disconnected" &&
+      device.registration === "match"
+    ) {
       autoConnect = false;
-      if (
-        saved?.autoConnect &&
-        warpTeam &&
-        device.registration === "match" &&
-        device.status === "disconnected"
-      ) {
-        setup.pending?.("connect", "Connecting WARP…");
-        try {
-          await setup.connect(warpTeam);
-          waiting = true;
-          continue;
-        } catch {
-          warning =
-            "WARP could not reconnect. Check Cloudflare One or try again.";
-        }
+      setup.pending?.("connect", "Connecting WARP…");
+      try {
+        await setup.connect(warpTeam);
+        waiting = true;
+        warning = "";
+        continue;
+      } catch {
+        if (setup.signal?.aborted) return null;
+        warning =
+          "WARP could not reconnect. Check Cloudflare One or try again.";
       }
     }
-    const retryServer = !!saved && !!warning && connected;
+    const pollDevice =
+      transitioning ||
+      (waiting && !warning) ||
+      (reopening &&
+        (device.status === "unknown" ||
+          device.status === "disconnected" ||
+          (device.status === "connected" &&
+            device.registration === "unknown")));
     const choice =
-      resuming && connected && !warning
+      resuming && canVerify && (reopening || !warning)
         ? 1
         : await setup.ask(
             step.title,
@@ -246,34 +265,40 @@ export async function pairWithWarp(
             {
               phase: step.phase,
               warning,
-              refresh: retryServer || (!warning && (waiting || transitioning)),
+              refreshMs:
+                reopening && failures > 0
+                  ? retryDelay(failures)
+                  : pollDevice
+                    ? 2500
+                    : undefined,
             },
           );
     if (choice === -1) {
-      if (retryServer) {
+      if (reopening) {
         resuming = true;
-        warning = "";
+        if (canVerify || failures) warning = "";
       }
       continue;
     }
-    autoConnect = false;
     warning = "";
     resuming = false;
     waiting = false;
     if (choice === 0) return null;
     if (choice === 1) {
-      if (!saved || !connected)
+      if (!reopening || !canVerify)
         setup.pending?.("verify", "Verifying your home server…");
       let server: ServerAnnouncement;
       try {
         server = await setup.verify();
       } catch (reason) {
+        if (setup.signal?.aborted) return null;
         const error = connectionError(reason);
         if (
           !(error instanceof ServerConnectionError) ||
           error.kind === "identity"
         )
           throw error;
+        failures++;
         warning =
           error.message + " Check the team, private DNS and WARP routes.";
         continue;
@@ -291,6 +316,8 @@ export async function pairWithWarp(
       }
       return { server, invitation };
     }
+    autoConnect = false;
+    failures = 0;
     const action = step.actions?.[choice - 2];
     if (!action) return null;
     setup.pending?.(
@@ -310,7 +337,7 @@ export async function pairWithWarp(
       "Cloudflare One setup",
       instruction,
       ["Cancel", "Check again"],
-      { phase: step.phase, refresh: true },
+      { phase: step.phase, refreshMs: 2500 },
     );
     if (proceed === 0) return null;
     resuming = true;
