@@ -374,7 +374,8 @@ Přepis funguje nezávisle na překladu i hlasovém vyhledávání.
 - Pokud chybějí veškeré titulky a existuje zvuková stopa, v nabídce
   **Subtitles** zvolte tyrkysový blesk **Generate subtitles**. Žlutý blesk
   zůstává vyhrazený překladu. Vložené stopy včetně obrazových a vynucených,
-  dohledané externí titulky i soubor otevřený v prohlížeči nabídku přepisu skryjí.
+  dohledané externí titulky i soubor otevřený v prohlížeči skryjí nabídku
+  prvního přepisu. Už uložený přepis zůstává dostupný.
 - [Přepis](../apps/server/src/services/subtitle-transcription.ts) čte vybranou
   zvukovou stopu znovu od začátku přes FFmpeg, takže síťový zdroj může
   přenést další kopii videa. Převádí ji na mono PCM 16 kHz a posílá přes rouru
@@ -386,8 +387,11 @@ Přepis funguje nezávisle na překladu i hlasovém vyhledávání.
   dvě sekundy zvuku navíc a slova přiřazujeme podle jejich středu. Prohlížeč
   zobrazuje hotové úseky průběžně. Po přetočení dopředu mohou titulky chvíli chybět.
   Volba **Off**, změna zvuku nebo ukončení přehrávání zruší nedokončenou práci.
-  Hotový přepis lze znovu vybrat pro stejnou zvukovou stopu během přehrávání.
-  Server zvuk ani přepis neukládá na disk.
+  Server ukládá hotový neprázdný přepis s časováním do adresáře
+  `generated-subtitles` v datovém úložišti. Zvuk na disk neukládá.
+  Při dalším přehrání stejného zdroje a zvukové stopy zvolte **Generated subtitles**.
+  Volba **Regenerate subtitles** s tyrkysovým bleskem spustí nový přepis.
+  Předchozí soubor se nahradí až po úspěšném dokončení a zápisu nového přepisu.
 
 Při zkoušce přes HTTP na místním Windows x64 se stejnou kopií Tears of Steel
 dorazila první půlminuta po 5,66 s. Celých 734,09 s zvuku bylo hotovo za

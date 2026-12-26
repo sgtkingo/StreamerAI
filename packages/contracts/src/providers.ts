@@ -396,7 +396,9 @@ export const TranscriptionEventSchema = z.discriminatedUnion("type", [
         .max(1000),
     })
     .strict(),
-  z.object({ type: z.literal("complete") }).strict(),
+  z
+    .object({ type: z.literal("complete"), saved: z.boolean().optional() })
+    .strict(),
   z.object({ type: z.literal("failed") }).strict(),
 ]);
 export type TranscriptionEvent = z.infer<typeof TranscriptionEventSchema>;
@@ -425,6 +427,10 @@ export const PlaybackMediaInfoSchema = z
       .optional(),
     hasNonTextSubtitles: z.boolean().optional(),
     transcription: z.enum(["ready", "setup"]).optional(),
+    savedTranscriptions: z
+      .array(z.number().int().nonnegative())
+      .max(20)
+      .optional(),
     subtitleTranslation: z
       .object({
         trackId: z.string().min(1).max(260),

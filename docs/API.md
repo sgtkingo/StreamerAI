@@ -540,11 +540,18 @@ Installation owners can read `GET /admin/transcription` and explicitly start
 `receivedBytes` and `totalBytes`. Repeated requests share the same installation.
 
 A manifest without subtitles may include `transcription` set to `setup` or
-`ready`. Only a ready offer permits `POST /playback/grants/:grantId/subtitles/transcribe`
-with `{"audioStreamIndex":1}` for a listed audio track. The response is
+`ready`. The optional `savedTranscriptions` lists audio stream indices with a
+saved transcript for this source, even if other subtitles have since appeared.
+`POST /playback/grants/:grantId/subtitles/transcribe` with `{"audioStreamIndex":1}`
+reuses the saved copy when present. Optional `"mode":"saved"` reads only,
+even without a ready model. `"mode":"regenerate"` bypasses the saved copy.
+New work requires a ready offer for that track. A successful nonempty transcript
+replaces the previous file. The response is
 `application/x-ndjson`. Each `progress` event contains `through` in seconds
 and a batch of `cues` with absolute `start`, `end` in seconds and `text`.
 The last event is `complete` or `failed`. Closing the request cancels work.
+If persistence fails, `complete` includes `"saved":false` and the streamed
+subtitles remain usable in the player.
 Invalid grants return 404, unavailable tracks 409 and concurrent jobs 429.
 
 ## AI subtitle translation

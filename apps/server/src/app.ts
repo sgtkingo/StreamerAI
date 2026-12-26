@@ -16,6 +16,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { subtitleWork } from "./services/subtitle-glossary.js";
 import { SubtitleTranslationHarness } from "./services/subtitle-translation.js";
+import { SavedTranscriptions } from "./services/saved-transcriptions.js";
 import { titleLanguages } from "./services/title-languages.js";
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -1529,6 +1530,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     }),
     translator,
     transcriber,
+    new SavedTranscriptions(
+      resolve(runtimeConfig.server.dataDir, "generated-subtitles"),
+    ),
   );
   const managedOllama = new ManagedOllama(
     resolve(runtimeConfig.server.dataDir, "inference"),

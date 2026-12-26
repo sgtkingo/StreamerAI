@@ -6,6 +6,7 @@ type State = {
   key: string;
   cues: SubtitleCue[];
   through: number;
+  unsaved?: boolean;
   state: "running" | "complete" | "error" | "empty";
 };
 
@@ -16,7 +17,8 @@ export function useTranscription(
 ) {
   const key = url + ":" + audio;
   const [result, setResult] = useState<State>();
-  const [attempt, setAttempt] = useState(0);
+  const [attempt, setAttempt] = useState<{ mode?: "saved" | "regenerate" }>({});
+  const [saved, setSaved] = useState<string[]>([]);
   const cached = result?.key === key && result.state === "complete";
   useEffect(() => {
     if (cached) return;
@@ -34,7 +36,7 @@ export function useTranscription(
         headers: { "Content-Type": "application/json" },
         credentials: "same-origin",
         signal,
-        body: JSON.stringify({ audioStreamIndex: audio }),
+        body: JSON.stringify({ audioStreamIndex: audio, mode: attempt.mode }),
       });
       if (!response.ok || !response.body) throw Error();
       const reader = response.body.getReader();
@@ -53,8 +55,13 @@ export function useTranscription(
             const event = TranscriptionEventSchema.parse(JSON.parse(line));
             if (event.type === "failed") throw Error();
             if (event.type === "complete") {
+              if (current.cues.length && event.saved !== false)
+                setSaved((keys) =>
+                  keys.includes(key) ? keys : [...keys, key],
+                );
               current = {
                 ...current,
+                unsaved: event.saved === false,
                 state: current.cues.length ? "complete" : "empty",
               };
               setResult(current);
@@ -84,7 +91,11 @@ export function useTranscription(
   }, [url, audio, key, selected, attempt, cached]);
   return {
     result: (selected || cached) && result?.key === key ? result : undefined,
-    retry: () => setAttempt((a) => a + 1),
+    saved: saved.includes(key),
+    start: (mode?: "saved" | "regenerate") => {
+      if (mode === "regenerate") setResult(undefined);
+      setAttempt({ mode });
+    },
   };
 }
 

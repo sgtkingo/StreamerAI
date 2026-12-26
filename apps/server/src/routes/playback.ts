@@ -1,4 +1,5 @@
 import { Readable } from "node:stream";
+import type { SavedTranscriptions } from "../services/saved-transcriptions.js";
 import type { SubtitleTranscriber } from "../services/subtitle-transcription.js";
 import type { SubtitleTranslationHarness } from "../services/subtitle-translation.js";
 import type { FastifyInstance, FastifyReply } from "fastify";
@@ -7,6 +8,7 @@ import type {
   ExternalSubtitleTrack,
   MediaLanguage,
   SubtitleWindow,
+  TranscriptionEvent,
 } from "@streamer-ai/contracts";
 import { PlaybackMediaError } from "../services/playback-media-engine.js";
 import {
@@ -47,6 +49,7 @@ export function registerPlaybackRoutes(
   multiSourceSubtitles?: MultiSourceExternalSubtitleService,
   translator?: SubtitleTranslationHarness,
   transcriber?: SubtitleTranscriber,
+  transcripts?: SavedTranscriptions,
 ): void {
   const playbackFor =
     typeof playback === "function" ? playback : legacyMediaPlayback(playback);
@@ -58,7 +61,12 @@ export function registerPlaybackRoutes(
   const externalAbort = new Map<string, AbortController>();
   let activeMedia: { grantId: string; stop: () => void } | null = null;
   let transcriptionOffer:
-    { grantId: string; audio: PlaybackMediaInfo["audioTracks"] } | undefined;
+    | {
+        grantId: string;
+        audio: PlaybackMediaInfo["audioTracks"];
+        saved: Set<number>;
+      }
+    | undefined;
   let activeTranscription: AbortController | undefined;
   app.addHook("preClose", async () => {
     activeTranscription?.abort();
@@ -274,6 +282,11 @@ export function registerPlaybackRoutes(
         );
         const result = { ...manifest, ...discovery };
         const setup = transcriber?.status();
+        const saved = new Set(
+          await transcripts?.available(ticket, info.audioTracks),
+        );
+        if (!ticketStore.get(grantId))
+          return reply.code(404).send(expiredResponse);
         if (transcriptionOffer?.grantId !== grantId)
           activeTranscription?.abort();
         const missing =
@@ -282,10 +295,13 @@ export function registerPlaybackRoutes(
           !info.hasNonTextSubtitles &&
           info.subtitleTracks.length === 0 &&
           discovery.externalSubtitleTracks.length === 0;
-        transcriptionOffer =
+        const offeredAudio =
           missing && setup?.ready
-            ? { grantId, audio: info.audioTracks }
-            : undefined;
+            ? info.audioTracks
+            : info.audioTracks.filter((track) => saved.has(track.streamIndex));
+        transcriptionOffer = offeredAudio.length
+          ? { grantId, audio: offeredAudio, saved }
+          : undefined;
         const translation = translator?.offer(
           ticket,
           result,
@@ -296,8 +312,9 @@ export function registerPlaybackRoutes(
         return reply.header("cache-control", "no-store, private").send({
           ...result,
           ...translation,
-          ...(missing
-            ? { transcription: setup.ready ? "ready" : "setup" }
+          ...(saved.size ? { savedTranscriptions: [...saved] } : {}),
+          ...(missing || (saved.size && setup?.ready)
+            ? { transcription: setup?.ready ? "ready" : "setup" }
             : {}),
         });
       } catch (error) {
@@ -320,14 +337,18 @@ export function registerPlaybackRoutes(
             type: "object",
             additionalProperties: false,
             required: ["audioStreamIndex"],
-            properties: { audioStreamIndex: { type: "integer", minimum: 0 } },
+            properties: {
+              audioStreamIndex: { type: "integer", minimum: 0 },
+              mode: { type: "string", enum: ["saved", "regenerate"] },
+            },
           },
         },
       },
       async (request, reply) => {
         const { grantId } = request.params as { grantId: string };
-        const { audioStreamIndex } = request.body as {
+        const { audioStreamIndex, mode } = request.body as {
           audioStreamIndex: number;
+          mode?: "saved" | "regenerate";
         };
         const ticket = ticketStore.get(grantId);
         if (!ticket) return reply.code(404).send(expiredResponse);
@@ -337,7 +358,10 @@ export function registerPlaybackRoutes(
                 (track) => track.streamIndex === audioStreamIndex,
               )
             : undefined;
-        if (!audio || !transcriber.status().ready)
+        const reuse =
+          mode !== "regenerate" &&
+          (mode === "saved" || transcriptionOffer?.saved.has(audioStreamIndex));
+        if (!audio || (reuse ? !transcripts : !transcriber.status().ready))
           return reply.code(409).send(errorResponse);
         if (activeTranscription && !activeTranscription.signal.aborted)
           return reply.code(429).send(errorResponse);
@@ -348,6 +372,21 @@ export function registerPlaybackRoutes(
         const chunks = async function* () {
           let timer = setTimeout(abort, 180000);
           try {
+            if (reuse && transcripts) {
+              const stored = await transcripts.read(ticket, audio);
+              for (const event of stored) {
+                if (controller.signal.aborted || !ticketStore.get(grantId))
+                  return;
+                yield JSON.stringify(event) + "\n";
+              }
+              yield '{"type":"complete"}\n';
+              return;
+            }
+            const progress: Extract<
+              TranscriptionEvent,
+              { type: "progress" }
+            >[] = [];
+            let count = 0;
             const source = await sourceFor(ticket);
             if (controller.signal.aborted || !ticketStore.get(grantId))
               throw new Error("Playback ended");
@@ -360,6 +399,30 @@ export function registerPlaybackRoutes(
                 throw new Error("Playback ended");
               clearTimeout(timer);
               timer = setTimeout(abort, 180000);
+              if (event.type === "progress") {
+                count += event.cues.length;
+                if (count > 100_000) throw Error("Oversized transcription");
+                progress.push(event);
+              } else if (event.type === "complete" && count && transcripts) {
+                try {
+                  await transcripts.save(
+                    ticket,
+                    audio,
+                    progress,
+                    controller.signal,
+                  );
+                  if (transcriptionOffer?.grantId === grantId)
+                    transcriptionOffer.saved.add(audioStreamIndex);
+                } catch {
+                  if (controller.signal.aborted) return;
+                  request.log.warn(
+                    { code: "TRANSCRIPTION_SAVE_FAILED" },
+                    "Could not save generated subtitles",
+                  );
+                  yield '{"type":"complete","saved":false}\n';
+                  return;
+                }
+              }
               yield JSON.stringify(event) + "\n";
             }
           } catch {

@@ -787,23 +787,28 @@ export function VideoPlayer({
       currentSubtitleWindowStartMs + windowMs < duration * 1_000)
       ? currentSubtitleWindowStartMs + windowMs
       : null;
+  const generatedTrack = "transcribed:" + grant.grantId + ":" + selectedAudio;
+  const generating = selectedSubtitle === generatedTrack;
+  const {
+    result: generated,
+    saved,
+    start: startGeneration,
+  } = useTranscription(grant.url, selectedAudio, generating && !closing);
+  const hasSaved =
+    saved ||
+    (selectedAudio !== null &&
+      info?.savedTranscriptions?.includes(selectedAudio));
+  const hasGenerated = hasSaved || generated?.state === "complete";
   const transcriptionOffer =
     info &&
-    !info.hasNonTextSubtitles &&
-    !info.subtitleTracks.length &&
-    !externalSubtitleTracks.length &&
-    !localSubtitles.length &&
+    (hasGenerated ||
+      (!info.hasNonTextSubtitles &&
+        !info.subtitleTracks.length &&
+        !externalSubtitleTracks.length &&
+        !localSubtitles.length)) &&
     selectedAudio !== null
       ? info.transcription
       : undefined;
-  const generatedTrack = "transcribed:" + grant.grantId + ":" + selectedAudio;
-  const generating =
-    selectedSubtitle === generatedTrack && transcriptionOffer === "ready";
-  const { result: generated, retry: retryGeneration } = useTranscription(
-    grant.url,
-    selectedAudio,
-    generating && !closing,
-  );
   const processing = generated?.state === "running";
   const activeOrigin = translating
     ? "translated"
@@ -827,7 +832,7 @@ export function VideoPlayer({
   );
   const captionError =
     generated?.state === "error"
-      ? "Audio transcription failed. Select Generate subtitles to retry."
+      ? "Could not load or generate subtitles. Try again from the Subtitles menu."
       : generated?.state === "empty"
         ? "No speech was detected in the selected audio."
         : subtitleError;
@@ -1940,7 +1945,9 @@ export function VideoPlayer({
                   ) : activeOrigin === "external" ||
                     activeOrigin === "local" ? (
                     <Icon name={subtitleOrigins[activeOrigin].icon} size={16} />
-                  ) : transcriptionOffer === "ready" ? (
+                  ) : generating ||
+                    hasGenerated ||
+                    transcriptionOffer === "ready" ? (
                     <SubtitleBolt audio active={processing} />
                   ) : null}
                   <span>
@@ -1974,7 +1981,9 @@ export function VideoPlayer({
                     >
                       Off
                     </button>
-                    {transcriptionOffer === "ready" && (
+                    {(hasGenerated ||
+                      generating ||
+                      transcriptionOffer === "ready") && (
                       <button
                         type="button"
                         className={generating ? "is-selected" : ""}
@@ -1985,15 +1994,14 @@ export function VideoPlayer({
                             return;
                           }
                           setSubtitleError("");
-                          if (generating && generated?.state !== "complete")
-                            retryGeneration();
+                          startGeneration(hasSaved ? "saved" : undefined);
                           selectSubtitle(generatedTrack);
                         }}
                       >
                         <span>
                           {processing
                             ? "Cancel transcription"
-                            : generated?.state === "complete"
+                            : hasGenerated
                               ? "Generated subtitles"
                               : "Generate subtitles"}
                         </span>
@@ -2004,12 +2012,38 @@ export function VideoPlayer({
                         <small>
                           {processing
                             ? `Transcribing audio ${transcriptionProgress ?? "…"}`
-                            : generated?.state === "complete"
-                              ? "Faster-whisper · Ready"
-                              : "From selected audio · Runs locally and may take a few minutes"}
+                            : generated?.unsaved
+                              ? "Could not save · Available for this session only"
+                              : hasSaved
+                                ? "Saved on server · Selected audio"
+                                : "Runs locally and saves subtitles on the server for this audio track"}
                         </small>
                       </button>
                     )}
+                    {hasGenerated &&
+                      !processing &&
+                      transcriptionOffer === "ready" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSubtitleError("");
+                            startGeneration("regenerate");
+                            selectSubtitle(generatedTrack);
+                          }}
+                        >
+                          <span
+                            className="video-player__subtitle-origin"
+                            data-source="generated"
+                          >
+                            <SubtitleBolt audio active={false} /> Regenerate
+                            subtitles
+                          </span>
+                          <small>
+                            Replaces the saved copy only after a successful
+                            transcription.
+                          </small>
+                        </button>
+                      )}
                     {transcriptionOffer === "setup" && (
                       <span>
                         <Icon name="info" size={16} /> To generate subtitles

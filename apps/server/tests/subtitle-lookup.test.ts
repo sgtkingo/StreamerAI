@@ -1,4 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readRuntimeConfig } from "../src/runtime-config.js";
 import { openStreamerDatabase } from "@streamer-ai/database";
 import {
   PlaybackMediaInfoSchema,
@@ -51,7 +55,13 @@ afterEach(async () => {
 async function setup(
   installWebshare = true,
   subtitleTranscriber?: SubtitleTranscriber,
+  dataDir?: string,
 ) {
+  const dir =
+    dataDir ??
+    (subtitleTranscriber
+      ? await mkdtemp(join(tmpdir(), "streamer-subtitles-"))
+      : undefined);
   const database = openStreamerDatabase({ filename: ":memory:" });
   const tickets = new InMemoryPlaybackTicketStore();
   const state = new NonPersistentMemoryIntegrationStateStore();
@@ -111,6 +121,14 @@ async function setup(
     .fn<typeof globalThis.fetch>()
     .mockResolvedValue(new Response("", { status: 503 }));
   const app = createApp({
+    ...(dir
+      ? {
+          runtimeConfig: readRuntimeConfig({
+            NODE_ENV: "test",
+            STREAMERAI_DATA_DIR: dir,
+          }),
+        }
+      : {}),
     wikipediaFetch,
     inferenceFetch: inference,
     subtitleTranscriber,
@@ -131,6 +149,7 @@ async function setup(
   close.push(async () => {
     await app.close();
     database.close();
+    if (dir && !dataDir) await rm(dir, { recursive: true, force: true });
   });
   await app.ready();
   const catalog = (await app.inject("/api/v1/plugins")).json();
@@ -198,6 +217,7 @@ async function setup(
     });
   return {
     app,
+    dir,
     set,
     grant,
     info,
@@ -287,7 +307,7 @@ describe("audio transcription during playback", () => {
     expect(worker.transcribe.mock.calls[0]![1]).toEqual(audio);
     expect(worker.prepare).not.toHaveBeenCalled();
     info.subtitleTracks.push(embedded);
-    const second = grant();
+    const second = grant("webshare", "Different.mkv");
     expect((await start()).statusCode).toBe(404);
     expect(
       (await app.inject(second + "/manifest")).json().transcription,
@@ -302,6 +322,61 @@ describe("audio transcription during playback", () => {
       ).statusCode,
     ).toBe(409);
     expect(worker.transcribe).toHaveBeenCalledOnce();
+  });
+  it("reuses completed subtitles after restart and only replaces them on successful regeneration", async () => {
+    const worker = stub();
+    const first = await setup(false, worker);
+    const start = async (
+      server: typeof first,
+      mode?: string,
+      audioStreamIndex = 1,
+    ) => {
+      const base = server.grant();
+      const manifest = PlaybackMediaInfoSchema.parse(
+        (await server.app.inject(base + "/manifest")).json(),
+      );
+      const response = await server.app.inject({
+        method: "POST",
+        url: base + "/subtitles/transcribe",
+        payload: { audioStreamIndex, mode },
+      });
+      return { manifest, text: response.body };
+    };
+    expect((await start(first)).text).toContain("Local transcript");
+    const second = await setup(false, worker, first.dir);
+    second.info.audioTracks.push({ ...audio, streamIndex: 2 });
+    const replay = await start(second, "saved");
+    expect(replay.manifest.savedTranscriptions).toEqual([1]);
+    expect(replay.text).toContain("Local transcript");
+    expect((await start(second, "saved", 2)).text).toContain("failed");
+    expect(worker.transcribe).toHaveBeenCalledOnce();
+    worker.transcribe.mockImplementationOnce(async function* () {
+      yield {
+        type: "progress" as const,
+        through: 2,
+        cues: [{ start: 0, end: 1, text: "Partial" }],
+      };
+      throw Error("failed");
+    });
+    expect((await start(second, "regenerate")).text).toContain("failed");
+    worker.transcribe.mockImplementationOnce(async function* () {
+      yield { type: "progress" as const, through: 20, cues: [] };
+      yield { type: "complete" as const };
+    });
+    expect((await start(second, "regenerate")).text).toContain("complete");
+    expect((await start(second)).text).toContain("Local transcript");
+    worker.transcribe.mockImplementationOnce(async function* () {
+      yield {
+        type: "progress" as const,
+        through: 20,
+        cues: [{ start: 0, end: 1, text: "Updated" }],
+      };
+      yield { type: "complete" as const };
+    });
+    expect((await start(second, "regenerate")).text).toContain("Updated");
+    second.info.subtitleTracks.push(embedded);
+    expect((await start(second, "saved")).text).toContain("Updated");
+    expect(worker.transcribe).toHaveBeenCalledTimes(4);
   });
   it("does not offer transcription for image subtitles, silent videos or unprepared models", async () => {
     const worker = stub();

@@ -230,6 +230,74 @@ describe("VideoPlayer output and episode flow", () => {
     );
     expect(await screen.findByText("Ahoj světe!")).toBeVisible();
     expect(post).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    post.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          type: "progress",
+          through: 20,
+          cues: [{ start: 0, end: 10, text: "Updated transcript" }],
+        }) + '\n{"type":"complete"}\n',
+      ),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: /Regenerate subtitles/ }),
+    );
+    expect(await screen.findByText("Updated transcript")).toBeVisible();
+    expect(post).toHaveBeenLastCalledWith(
+      grant.url + "/subtitles/transcribe",
+      expect.objectContaining({
+        body: JSON.stringify({ audioStreamIndex: 2, mode: "regenerate" }),
+      }),
+    );
+  });
+
+  it("offers a saved transcription without starting the model or overriding Off", async () => {
+    const post = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          type: "progress",
+          through: 20,
+          cues: [{ start: 0, end: 10, text: "Saved caption" }],
+        }) + '\n{"type":"complete"}\n',
+      ),
+    );
+    vi.stubGlobal("fetch", post);
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi
+            .fn()
+            .mockResolvedValue({ ...manifest, savedTranscriptions: [2] }),
+        })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={{
+          ...DEFAULT_PLAYBACK_PREFERENCES,
+          autoFindSubtitles: false,
+        }}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    expect(post).not.toHaveBeenCalled();
+    expect(
+      screen.queryByRole("button", { name: /Regenerate subtitles/ }),
+    ).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /Generated subtitles.*Saved on server/,
+      }),
+    );
+    expect(await screen.findByText("Saved caption")).toBeVisible();
+    expect(post).toHaveBeenCalledWith(
+      grant.url + "/subtitles/transcribe",
+      expect.objectContaining({
+        body: JSON.stringify({ audioStreamIndex: 2, mode: "saved" }),
+      }),
+    );
   });
 
   it("cancels the audio request and ignores late captions", async () => {
