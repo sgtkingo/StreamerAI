@@ -103,6 +103,10 @@ export function SubtitleTranslationPanel({
   }, [api, retry]);
   if (!api.getSubtitleTranslation || !api.saveSubtitleTranslation) return null;
   const agent = draft?.engine === "agent";
+  const manual = agent ? !draft?.agentAuto : !!draft?.manualOnly;
+  function setManual(value: boolean) {
+    change(agent ? { agentAuto: !value } : { manualOnly: value });
+  }
   const useContext = draft?.titleContext ?? !agent;
   const unavailable =
     globalAgent &&
@@ -118,6 +122,7 @@ export function SubtitleTranslationPanel({
     draft &&
     (saved.enabled !== draft.enabled ||
       (saved.engine ?? "ollama") !== (draft.engine ?? "ollama") ||
+      (agent && !!saved.agentAuto !== !!draft.agentAuto) ||
       saved.batchSize !== draft.batchSize ||
       saved.titleContext !== draft.titleContext ||
       saved.wikipedia !== draft.wikipedia ||
@@ -153,6 +158,7 @@ export function SubtitleTranslationPanel({
       ? {
           ...saved,
           enabled: draft.enabled,
+          agentAuto: draft.agentAuto,
           engine: draft.engine,
           batchSize: draft.batchSize,
           titleContext: draft.titleContext,
@@ -161,7 +167,7 @@ export function SubtitleTranslationPanel({
           customDictionary: draft.customDictionary,
           dictionary: draft.dictionary,
         }
-      : draft;
+      : { ...draft, agentAuto: saved.agentAuto };
     // Do not resend the dictionary for an unrelated settings change.
     const parsed = SubtitleTranslationAdminSchema.safeParse({
       ...value,
@@ -267,62 +273,56 @@ export function SubtitleTranslationPanel({
               </div>
             </fieldset>
             <div className="subtitle-fields">
-              {agent ? (
-                <div className="subtitle-manual">
-                  <span>Start translation</span>
-                  <span>Manual only</span>
-                </div>
-              ) : (
-                <>
-                  <label className="field">
-                    <span>Ollama model</span>
-                    <input
-                      type="text"
-                      autoComplete="off"
-                      disabled={busy}
-                      maxLength={160}
-                      list="subtitle-local-models"
-                      placeholder="Use configured Ollama model"
-                      value={draft.model}
-                      aria-invalid={!!invalidModel}
-                      aria-describedby={
-                        invalidModel ? "subtitle-model-error" : undefined
-                      }
-                      onChange={(event) =>
-                        change({ model: event.target.value })
-                      }
-                    />
-                    <datalist id="subtitle-local-models">
-                      {models.map((model) => (
-                        <option key={model} value={model} />
-                      ))}
-                    </datalist>
-                  </label>
-                  <fieldset disabled={busy}>
-                    <legend>Start translation</legend>
-                    <div className="subtitle-start">
-                      <label>
-                        <input
-                          type="radio"
-                          name="subtitle-start"
-                          checked={!draft.manualOnly}
-                          onChange={() => change({ manualOnly: false })}
-                        />
-                        Automatic
-                      </label>
-                      <label>
-                        <input
-                          type="radio"
-                          name="subtitle-start"
-                          checked={!!draft.manualOnly}
-                          onChange={() => change({ manualOnly: true })}
-                        />
-                        Manual
-                      </label>
-                    </div>
-                  </fieldset>
-                </>
+              {!agent && (
+                <label className="field">
+                  <span>Ollama model</span>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    disabled={busy}
+                    maxLength={160}
+                    list="subtitle-local-models"
+                    placeholder="Use configured Ollama model"
+                    value={draft.model}
+                    aria-invalid={!!invalidModel}
+                    aria-describedby={
+                      invalidModel ? "subtitle-model-error" : undefined
+                    }
+                    onChange={(event) => change({ model: event.target.value })}
+                  />
+                  <datalist id="subtitle-local-models">
+                    {models.map((model) => (
+                      <option key={model} value={model} />
+                    ))}
+                  </datalist>
+                </label>
               )}
+              <fieldset
+                disabled={busy}
+                className={agent ? "subtitle-agent-start" : undefined}
+              >
+                <legend>Start translation</legend>
+                <div className="subtitle-start">
+                  <label>
+                    <input
+                      type="radio"
+                      name="subtitle-start"
+                      checked={!manual}
+                      onChange={() => setManual(false)}
+                    />
+                    Auto
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="subtitle-start"
+                      checked={!!manual}
+                      onChange={() => setManual(true)}
+                    />
+                    Manual
+                  </label>
+                </div>
+              </fieldset>
               <label className="field">
                 <span>Lines per batch</span>
                 <select
@@ -365,7 +365,7 @@ export function SubtitleTranslationPanel({
                     engine.
                   </strong>
                 )}
-                {agent || draft.manualOnly
+                {manual
                   ? "Use the yellow bolt in the player’s Subtitles menu."
                   : "Starts automatically if your preferred subtitles are missing."}{" "}
                 {agent

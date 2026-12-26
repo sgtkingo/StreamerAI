@@ -151,9 +151,10 @@ domácnost. Výchozí stav je vypnuto. Je možné zadat vlastní nainstalovaný
 model, případně ponechat model nastavený pro Ollamu. Velikost dávky je
 1 až 16 replik, výchozí hodnota 8. Nastavení vyhledávacího agenta se nemění.
 
-V režimu **Dedicated local Ollama** je k dispozici automatický i ruční start.
-Režim **Same as global agent** vždy čeká na výběr blesku v nabídce
-**Subtitles**. Použije stávající připojení a výběr modelu agenta včetně
+V **Start translation** lze pro každý překladač zvolit **Auto** při chybějících
+preferovaných titulcích nebo **Manual** pro spuštění bleskem v nabídce
+**Subtitles**. Výchozí volba je Auto pro **Dedicated local Ollama** a Manual
+pro **Same as global agent**. Globální agent použije stávající připojení včetně
 podporovaných API, Codex CLI a Claude CLI. Vypnutý agent ani MCP překlad
 nenabízejí. Poskytovatel může získat text a účtovat použití. Přehrávač proto
 u blesku uvádí poskytovatele. Po změně agenta je nutné načíst novou nabídku.

@@ -105,6 +105,8 @@ export const SubtitleTranslationSettingsSchema = z
   .object({
     engine: z.enum(["ollama", "agent"]).optional(),
     manualOnly: z.boolean().optional(),
+    // Legacy agent settings may carry manualOnly from the local Ollama model.
+    agentAuto: z.boolean().optional(),
     titleContext: z.boolean().optional(),
     movieGlossary: z.boolean().optional(),
     customDictionary: z.boolean().optional(),

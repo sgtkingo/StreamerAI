@@ -1275,8 +1275,7 @@ header .connection-icon {
 .subtitle-switch,
 .subtitle-actions,
 .subtitle-actions > span,
-.speech-model__download,
-.subtitle-manual > span:last-child {
+.speech-model__download {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1300,8 +1299,7 @@ header .connection-icon {
   padding: 0;
   border: 0;
 }
-.subtitle-translation legend,
-.subtitle-manual > span:first-child {
+.subtitle-translation legend {
   display: block;
   padding: 0;
   margin-bottom: 9px;
@@ -1566,12 +1564,8 @@ header .connection-icon {
 .subtitle-fields .field input::placeholder {
   color: #999fa9;
 }
-.subtitle-manual {
+.subtitle-agent-start {
   grid-column: span 2;
-}
-.subtitle-manual > span:last-child {
-  min-height: 48px;
-  font-weight: 600;
 }
 .subtitle-start {
   border: 1px solid #39393e;
@@ -1746,7 +1740,7 @@ header .connection-icon {
   .subtitle-fields .field:first-child {
     grid-column: 1/-1;
   }
-  .subtitle-manual {
+  .subtitle-agent-start {
     grid-column: auto;
   }
 }
@@ -1790,9 +1784,6 @@ header .connection-icon {
 @container subtitles (max-width: 295px) {
   .subtitle-fields {
     grid-template-columns: 1fr;
-  }
-  .subtitle-manual > span:last-child {
-    min-height: 24px;
   }
 }
 .harness-settings {

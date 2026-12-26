@@ -52,10 +52,8 @@ it("defaults to the global agent for manual translation", async () => {
   expect(
     screen.getByRole("radio", { name: "Same as global agent" }),
   ).toBeChecked();
-  expect(
-    screen.queryByRole("radio", { name: "Automatic" }),
-  ).not.toBeInTheDocument();
-  expect(screen.getByText("Manual only")).toBeVisible();
+  expect(screen.getByRole("radio", { name: "Manual" })).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Auto" }));
   expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
   expect(screen.getByText(/may incur charges/)).toBeVisible();
   await user.click(
@@ -63,7 +61,11 @@ it("defaults to the global agent for manual translation", async () => {
   );
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith(
-      expect.objectContaining({ engine: "agent", enabled: true }),
+      expect.objectContaining({
+        engine: "agent",
+        enabled: true,
+        agentAuto: true,
+      }),
     ),
   );
 });
@@ -307,7 +309,7 @@ it("discards changes and never saves hidden local edits when switching engines",
   expect(screen.getByText("Unsaved changes")).toBeVisible();
   await user.click(screen.getByRole("button", { name: "Discard" }));
   expect(toggle).not.toBeChecked();
-  expect(screen.getByRole("radio", { name: "Automatic" })).toBeChecked();
+  expect(screen.getByRole("radio", { name: "Auto" })).toBeChecked();
   await user.type(screen.getByLabelText("Ollama model"), "-cloud");
   expect(screen.getByRole("alert")).toBeVisible();
   const submit = screen.getByRole("button", { name: "Save subtitle settings" });

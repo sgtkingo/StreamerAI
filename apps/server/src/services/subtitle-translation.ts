@@ -194,7 +194,7 @@ export class SubtitleTranslationHarness {
     const target = desired ?? manualTarget;
     const plan = target && translationSource(info, target, audioLanguage);
     if (plan) {
-      if (!desired || config.manualOnly || config.provider)
+      if (!desired || (config.provider ? !config.agentAuto : config.manualOnly))
         plan.manualOnly = true;
       if (config.provider) plan.agent = config.provider;
       this.plans.set(plan.to + ":" + plan.trackId, {

@@ -456,12 +456,14 @@ describe("subtitle translation harness", () => {
   const answer = (lines: unknown) =>
     Response.json({ message: { content: JSON.stringify(lines) } });
   it.each([
-    ["api", "openai"],
-    ["local", "codex"],
-    ["local", "claude"],
-  ])(
-    "uses a manual %s agent offer for %s without sending times or tools",
-    async (mode, provider) => {
+    ["api", "openai", false],
+    ["local", "codex", false],
+    ["local", "claude", false],
+    ["api", "openai", true],
+    ["local", "codex", true],
+  ] as const)(
+    "uses %s agent %s with auto %s without sending times or tools",
+    async (mode, provider, auto) => {
       const { app, info, grant, database, inference } = await setup(false);
       info.subtitleTracks.push({ ...embedded, language: "eng" });
       const select = (model: string) =>
@@ -520,6 +522,9 @@ describe("subtitle translation harness", () => {
           payload: {
             ...config,
             engine: "agent",
+            ...(auto
+              ? { agentAuto: true, manualOnly: true }
+              : { manualOnly: false }),
             ...(mode === "api" && { titleContext: true }),
           },
         });
@@ -529,8 +534,8 @@ describe("subtitle translation harness", () => {
         });
         const offered = (await app.inject(base + "/manifest")).json()
           .subtitleTranslation;
+        expect(offered.manualOnly).toBe(auto ? undefined : true);
         expect(offered).toMatchObject({
-          manualOnly: true,
           agent: provider,
           to: "cs",
         });
