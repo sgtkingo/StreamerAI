@@ -468,11 +468,25 @@ export function VideoPlayer({
     const element = rootRef.current;
     if (!element) return;
     const wheel = (event: WheelEvent) => {
-      if (!event.altKey) return;
+      if (
+        !event.deltaY ||
+        event.ctrlKey ||
+        event.metaKey ||
+        (event.target instanceof Element &&
+          event.target.closest(".video-player__menu"))
+      )
+        return;
       event.preventDefault();
       setMuted(false);
-      setVolume((current) =>
-        Math.min(1, Math.max(0, current + (event.deltaY < 0 ? 0.05 : -0.05))),
+      setVolume(
+        (current) =>
+          Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round(current * 100) + (event.deltaY < 0 ? 5 : -5),
+            ),
+          ) / 100,
       );
     };
     element.addEventListener("wheel", wheel, { passive: false });
@@ -2029,7 +2043,7 @@ export function VideoPlayer({
               </button>
             </div>
             <p className="video-player__hint">
-              Space / Alt+Space: play or pause · Alt+wheel: volume
+              Space / Alt+Space: play or pause · Mouse wheel: volume
             </p>
           </div>
         )}

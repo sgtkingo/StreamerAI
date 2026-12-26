@@ -123,6 +123,33 @@ afterEach(() => {
 });
 
 describe("VideoPlayer output and episode flow", () => {
+  it("adjusts volume with the wheel without stealing zoom or menu scrolling", async () => {
+    const { container } = render(
+      <VideoPlayer
+        api={api()}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={{ ...DEFAULT_PLAYBACK_PREFERENCES, defaultVolume: 35 }}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const subtitles = await screen.findByRole("button", { name: "Subtitles" });
+    const video = container.querySelector("video")!;
+    expect(fireEvent.wheel(video, { deltaY: -100 })).toBe(false);
+    expect(video.volume).toBe(0.4);
+    fireEvent.wheel(video, { deltaY: 100 });
+    expect(video.volume).toBe(0.35);
+    fireEvent.wheel(video, { deltaY: -100, ctrlKey: true });
+    fireEvent.wheel(video, { deltaX: 100, deltaY: 0 });
+    fireEvent.click(subtitles);
+    fireEvent.wheel(container.querySelector(".video-player__menu")!, {
+      deltaY: 100,
+    });
+    expect(video.volume).toBe(0.35);
+  });
+
   it("only starts transcription on the teal bolt and displays partial captions before completion", async () => {
     const encoder = new TextEncoder();
     let events!: ReadableStreamDefaultController<Uint8Array>;
