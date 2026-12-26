@@ -68,6 +68,42 @@ it("defaults to the global agent for manual translation", async () => {
   );
 });
 
+it("saves glossary preferences and requires fresh consent when switching to an agent", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async (value) => value);
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      enabled: true,
+      engine: "ollama",
+      titleContext: true,
+      wikipedia: true,
+    }),
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const context = await screen.findByLabelText("Use title context");
+  const wiki = screen.getByLabelText("Look up names on Wikipedia");
+  expect(context).toBeChecked();
+  expect(wiki).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
+  expect(context).not.toBeChecked();
+  expect(wiki).not.toBeChecked();
+  expect(wiki).toBeDisabled();
+  await user.click(context);
+  await user.click(wiki);
+  await user.click(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  );
+  expect(save).toHaveBeenCalledWith(
+    expect.objectContaining({
+      engine: "agent",
+      titleContext: true,
+      wikipedia: true,
+    }),
+  );
+});
+
 it("saves the independent subtitle harness with an installed model and batch size", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);

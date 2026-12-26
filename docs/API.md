@@ -550,12 +550,28 @@ Invalid grants return 404, unavailable tracks 409 and concurrent jobs 429.
 ## AI subtitle translation
 
 Household owners can read or replace settings at `GET` and `PUT /admin/subtitle-translation`.
-The default is `{"enabled":false,"model":"","batchSize":8}`. An empty model
-uses the configured Ollama model. Valid batch sizes range from 1 to 16.
-Optional `engine` is `ollama` (default) or `agent` (follow the selected API or CLI).
+New installations start with `{"engine":"agent","enabled":false,"model":"","batchSize":8}`.
+An omitted `engine` preserves the legacy dedicated `ollama` connection.
+An empty local model uses the configured Ollama model. Valid batch sizes range from 1 to 16.
 Optional `manualOnly: true` disables automatic translation with dedicated Ollama.
 The selected agent always requires manual activation. Its provider may receive
 subtitle text and charge for usage. Disabled and MCP modes cannot translate.
+
+Optional `titleContext` defaults to true for dedicated Ollama and false for
+the shared agent. When enabled, the server can send verified catalog titles,
+year, kind, a shortened synopsis and season/episode numbers to the translator.
+The playback grant determines the work. Direct file names are excluded.
+The model can propose name pairs alongside translated lines. Repeated pairs
+must occur in corresponding source and target cues at different timestamps.
+
+Optional `wikipedia` defaults to false. It also requires title context,
+an enabled harness and its Wikipedia permission. The server queries English
+Wikipedia for the title and year and requests linked article titles in the
+relevant languages. It sends no subtitle text or synopsis to Wikipedia.
+The first lookup has a 6.5 second budget within the translation timeout.
+Missing or ambiguous matches fall back to local terminology. Transient errors
+allow another attempt after one minute. Glossaries live in memory for the
+playback grant and are separate for each work, language pair and model.
 
 When a preferred language is missing, the grant manifest may include
 `subtitleTranslation` with `trackId`, `from` and `to`. Append `&translate=cs`

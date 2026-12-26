@@ -1,0 +1,311 @@
+import { describe, it, vi, expect } from "vitest";
+import {
+  SubtitleGlossary,
+  subtitleWork,
+  subtitleNames,
+  type SubtitleContextSource,
+  type Term,
+} from "../src/services/subtitle-glossary.js";
+import { SubtitleTranslationHarness } from "../src/services/subtitle-translation.js";
+import { WikipediaSearchProvider } from "../src/integrations/wikipedia-search-provider.js";
+import type { PlaybackTicketRecord } from "../src/services/playback-ticket-store.js";
+import type { PlaybackMediaInfo, SubtitleWindow } from "@streamer-ai/contracts";
+
+const ticket = {
+  profileId: "p",
+  grantId: "g",
+  titleId: "t",
+  episodeNumber: 3,
+  seasonNumber: 2,
+} as PlaybackTicketRecord;
+const work = {
+  title: "The Journey",
+  originalTitle: undefined,
+  year: 2021,
+  kind: "movie" as const,
+  synopsis: "Private synopsis",
+  season: undefined,
+  episode: undefined,
+};
+const hogwarts = { source: "Hogwarts", target: "Bradavice" };
+const sample = [{ source: "Emerald", target: "Smaragd" }];
+
+describe("subtitle terminology", () => {
+  it("skips titles inferred from file names and unverified metadata", () => {
+    const title = {
+      ...work,
+      originalTitle: null,
+      metadataProvider: "local-files",
+    };
+    expect(subtitleWork(title, ticket)).toBeUndefined();
+    expect(
+      subtitleWork({ ...title, metadataProvider: "tmdb" }, ticket),
+    ).toBeUndefined();
+    expect(subtitleWork(null, ticket)).toBeUndefined();
+  });
+  it("limits short forms to the relevant work and the English to Czech direction", () => {
+    const hp = { ...work, title: "Harry Potter and the Goblet of Fire" };
+    const glossary = new SubtitleGlossary(
+      [{ source: "Hogwarts", target: "Škola čar a kouzel v Bradavicích" }],
+      subtitleNames(hp, "en", "cs"),
+    );
+    expect(glossary.relevant("Hogwarts!")).toEqual([hogwarts]);
+    expect(glossary.relevant("Hogwarts Express")).toEqual([
+      { source: "Hogwarts Express", target: "Bradavický expres" },
+    ]);
+    expect(glossary.relevant("Hogwartsish")).toEqual([]);
+    expect(glossary.relevant("Hogwarts is our new home.")).toEqual([
+      { source: "Hogwarts is", target: "Bradavice jsou" },
+    ]);
+    const sw = new SubtitleGlossary(
+      [{ source: "The Force", target: "wrong" }],
+      subtitleNames({ ...work, title: "Star Wars" }, "en", "cs"),
+    );
+    expect(sw.relevant("The Force")).toEqual([
+      { source: "the Force", target: "Síla" },
+    ]);
+    expect(subtitleNames(work, "en", "cs")).toEqual([]);
+    expect(subtitleNames(hp, "en", "de")).toEqual([]);
+  });
+  it("rejects ambiguous or unsafe labels and uses only matching names or surnames", () => {
+    const glossary = new SubtitleGlossary([
+      { source: "Albus Dumbledore", target: "Albus Brumbál" },
+      { source: "Home", target: "Domov" },
+      { source: "Home", target: "Dům" },
+      { source: "King", target: "<bad>" },
+      { source: "Look", target: "Answer me!" },
+      { source: "Seven", target: "Sedm" },
+      { source: "ハリー・ポッター", target: "Harry Potter" },
+    ]);
+    expect(glossary.relevant("Professor Dumbledore!")).toEqual([
+      { source: "Dumbledore", target: "Brumbál" },
+    ]);
+    expect(glossary.relevant("Home King Look seven")).toEqual([]);
+    expect(glossary.relevant("ハリー・ポッターです")).toHaveLength(1);
+  });
+  it("learns only repeated terms in matching cues without replacing verified forms", () => {
+    const glossary = new SubtitleGlossary([hogwarts]);
+    const pairs = [
+      ...sample,
+      { source: "Hogwarts", target: "Omyl" },
+      { source: "Hello", target: "Smaragd" },
+      undefined,
+    ];
+    const lines = [
+      { source: "Hello Hogwarts", target: "Ahoj Omyl", start: 0 },
+      { ...sample[0]!, start: 100 },
+    ];
+    glossary.learn(pairs, lines);
+    glossary.learn(pairs, lines);
+    expect(glossary.relevant("Emerald")).toEqual([]);
+    glossary.learn(
+      pairs,
+      lines.map((line) => ({ ...line, start: line.start + 1000 })),
+    );
+    expect(glossary.relevant("Hello Hogwarts Emerald")).toEqual([
+      hogwarts,
+      ...sample,
+    ]);
+  });
+});
+
+describe("Wikipedia links", () => {
+  const hit = { title: "The Journey (2021 film)", snippet: "Some text" };
+  const results = (items: unknown[]) =>
+    Response.json({ query: { search: items } });
+  const pages = (lang: string, title: string) =>
+    Response.json({
+      query: {
+        pages: [
+          { ns: 0, pageid: 77, title: "Emerald", langlinks: [{ lang, title }] },
+        ],
+      },
+    });
+  it.each([
+    [{ ...hit, title: "The Journey (2010 film)" }],
+    [{ ...hit, title: "The Journey (2021 TV series)" }],
+    [hit, hit],
+    [{ ...hit, title: "Another Journey (2021 film)" }],
+  ])(
+    "avoids a second lookup for unrelated or ambiguous hits %j",
+    async (...items) => {
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(results(items));
+      const wiki = new WikipediaSearchProvider(fetch);
+      expect(
+        await wiki.subtitleTerms(
+          work,
+          "en",
+          "cs",
+          new AbortController().signal,
+        ),
+      ).toEqual([]);
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
+  it("requests only title, year and public links, under a fixed host", async () => {
+    let now = Date.now();
+    const fetch = vi.fn<typeof globalThis.fetch>(async () => {
+      now += 2500;
+      return fetch.mock.calls.length === 1
+        ? results([hit])
+        : pages("cs", "Smaragd (film)");
+    });
+    const wiki = new WikipediaSearchProvider(fetch, () => now);
+    expect(
+      await wiki.subtitleTerms(work, "en", "cs", new AbortController().signal),
+    ).toEqual(sample);
+    const urls = fetch.mock.calls.map(([url, options]) => {
+      expect(options?.redirect).toBe("error");
+      const api = new URL(String(url));
+      expect(api.host).toBe("en.wikipedia.org");
+      return api.searchParams;
+    });
+    expect(urls[0]!.get("srsearch")).toBe("The Journey 2021");
+    expect(urls[1]!.get("titles")).toBe(hit.title);
+    expect(urls[1]!.get("lllang")).toBe("cs");
+    expect(urls[1]!.get("redirects")).toBe("1");
+    expect(JSON.stringify(fetch.mock.calls)).not.toContain("Private");
+  });
+  it("aligns two non-English links via page IDs", async () => {
+    let now = Date.now();
+    const replies = [
+      results([hit]),
+      pages("de", "Smaragd"),
+      pages("fr", "Émeraude"),
+    ];
+    const wiki = new WikipediaSearchProvider(
+      async () => {
+        now += 2500;
+        return replies.shift()!;
+      },
+      () => now,
+    );
+    expect(
+      await wiki.subtitleTerms(work, "de", "fr", new AbortController().signal),
+    ).toEqual([{ source: "Smaragd", target: "Émeraude" }]);
+  });
+});
+
+function harness(lookup: SubtitleContextSource["lookup"]) {
+  const calls: { lines: { text: string; names?: string[] }[] }[] = [];
+  const h = new SubtitleTranslationHarness(
+    async (url, init) => {
+      if (url.endsWith("/api/show"))
+        return Response.json({
+          model_info: { "general.architecture": "qwen35" },
+        });
+      calls.push(JSON.parse(JSON.parse(init.body!).messages[1].content));
+      return Response.json({
+        message: {
+          content: JSON.stringify({
+            lines: [{ id: 0, text: "Smaragd" }],
+            terms: sample,
+          }),
+        },
+      });
+    },
+    () => ({
+      model: "test:4b",
+      baseUrl: "http://127.0.0.1:11434",
+      enabled: true,
+      wikipedia: true,
+      keepAliveMinutes: 5,
+      batchSize: 1,
+    }),
+    undefined,
+    { work: () => work, lookup },
+  );
+  h.offer(
+    ticket,
+    {
+      seekable: true,
+      subtitleTracks: [{ language: "eng", streamIndex: 1 }],
+    } as PlaybackMediaInfo,
+    "cs",
+  );
+  const translate = (startMs: number, controller = new AbortController()) =>
+    h.translate(
+      ticket,
+      {
+        trackId: "embedded:1",
+        cues: [{ startMs, endMs: startMs + 1, text: "Emerald" }],
+      } as SubtitleWindow,
+      "cs",
+      controller.signal,
+    );
+  return { h, calls, translate };
+}
+
+describe("playback glossary lifecycle", () => {
+  it("shares lookup across seeks, aborts one waiter and reuses translated cues", async () => {
+    let finish!: (terms: Term[]) => void;
+    const lookup = vi.fn<SubtitleContextSource["lookup"]>(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const { calls, translate } = harness(lookup);
+    const controller = new AbortController();
+    const a = translate(1, controller);
+    const b = translate(2);
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    controller.abort();
+    await expect(a).rejects.toMatchObject({ name: "AbortError" });
+    expect(lookup.mock.calls[0]![3].aborted).toBe(false);
+    finish(sample);
+    expect((await b).cues[0]).toMatchObject({
+      startMs: 2,
+      endMs: 3,
+      text: "Smaragd",
+    });
+    await translate(2);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.lines[0]!.names).toEqual(["Emerald → Smaragd"]);
+  });
+  it("cancels the shared lookup on revocation", async () => {
+    const lookup = vi.fn<SubtitleContextSource["lookup"]>(
+      () => new Promise(() => {}),
+    );
+    const { h, calls, translate } = harness(lookup);
+    const pending = translate(1);
+    await vi.waitFor(() => expect(lookup).toHaveBeenCalledOnce());
+    h.reset();
+    await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    expect(lookup.mock.calls[0]![3].aborted).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+  it("continues after timeout, avoids repeated delays and later retries", async () => {
+    vi.useFakeTimers();
+    try {
+      const lookup = vi
+        .fn<SubtitleContextSource["lookup"]>()
+        .mockImplementationOnce(() => new Promise(() => {}))
+        .mockResolvedValue(sample);
+      const { calls, translate } = harness(lookup);
+      const first = translate(1);
+      await vi.advanceTimersByTimeAsync(6501);
+      await first;
+      await translate(2);
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(calls[0]!.lines[0]!.names).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(60001);
+      await translate(3);
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(calls[2]!.lines[0]!.names).toEqual(["Emerald → Smaragd"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("learns across windows after two observations without another model call", async () => {
+    const { calls, translate } = harness(async () => []);
+    for (const id of [1, 2, 3]) await translate(id);
+    expect(calls.map((c) => c.lines[0]!.names)).toEqual([
+      undefined,
+      undefined,
+      ["Emerald → Smaragd"],
+    ]);
+  });
+});

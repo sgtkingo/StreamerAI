@@ -100,6 +100,7 @@ export function SubtitleTranslationPanel({
   }, [api, retry]);
   if (!api.getSubtitleTranslation || !api.saveSubtitleTranslation) return null;
   const agent = draft?.engine === "agent";
+  const useContext = draft?.titleContext ?? !agent;
   const unavailable =
     globalAgent &&
     (!globalAgent.available ||
@@ -116,13 +117,26 @@ export function SubtitleTranslationPanel({
     (saved.enabled !== draft.enabled ||
       (saved.engine ?? "ollama") !== (draft.engine ?? "ollama") ||
       saved.batchSize !== draft.batchSize ||
+      saved.titleContext !== draft.titleContext ||
+      saved.wikipedia !== draft.wikipedia ||
       (!agent &&
         (saved.model !== draft.model.trim() ||
           !!saved.manualOnly !== !!draft.manualOnly)));
   function change(patch: Partial<SubtitleTranslationSettings>) {
     setError("");
     setJustSaved(false);
-    setDraft((current) => current && { ...current, ...patch });
+    setDraft((current) => {
+      if (!current) return current;
+      if (patch.engine && patch.engine !== (current.engine ?? "ollama")) {
+        return {
+          ...current,
+          ...patch,
+          titleContext: undefined,
+          wikipedia: undefined,
+        };
+      }
+      return { ...current, ...patch };
+    });
   }
   const save = async () => {
     if (!api.saveSubtitleTranslation || busy || !dirty || invalidModel) return;
@@ -133,6 +147,8 @@ export function SubtitleTranslationPanel({
           enabled: draft.enabled,
           engine: draft.engine,
           batchSize: draft.batchSize,
+          titleContext: draft.titleContext,
+          wikipedia: draft.wikipedia,
         }
       : draft;
     const parsed = SubtitleTranslationSettingsSchema.safeParse(value);
@@ -309,6 +325,49 @@ export function SubtitleTranslationPanel({
                 </select>
               </label>
             </div>
+            {draft.enabled && (
+              <fieldset disabled={busy}>
+                <legend>Names and terminology</legend>
+                <div className="subtitle-engines">
+                  <label>
+                    <span>
+                      Use title context
+                      <small>
+                        Share the title, year, synopsis and episode with the
+                        translator. It keeps a glossary for this playback.
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      aria-label="Use title context"
+                      checked={useContext}
+                      onChange={(event) =>
+                        change({ titleContext: event.target.checked })
+                      }
+                    />
+                  </label>
+                  <label>
+                    <span>
+                      Look up names on Wikipedia
+                      <small>
+                        Send the title, year and language codes to Wikipedia.
+                        Dialogue stays out of the lookup. Requires Wikipedia in
+                        Harness.
+                      </small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      aria-label="Look up names on Wikipedia"
+                      disabled={!useContext}
+                      checked={useContext && !!draft.wikipedia}
+                      onChange={(event) =>
+                        change({ wikipedia: event.target.checked })
+                      }
+                    />
+                  </label>
+                </div>
+              </fieldset>
+            )}
             {invalidModel && (
               <div role="alert" id="subtitle-model-error">
                 Use a local model name or leave the field blank.

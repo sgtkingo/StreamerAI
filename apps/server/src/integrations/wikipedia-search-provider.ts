@@ -4,6 +4,7 @@ import {
   WebSearchRequestSchema,
   WebSearchResponseSchema,
   type SearchProvider,
+  type MediaLanguage,
   type ProviderContext,
   type WebSearchRequest,
   type WebSearchResponse,
@@ -90,6 +91,145 @@ export class WikipediaSearchProvider implements SearchProvider {
       Date.parse(cached.cacheExpiresAt) > this.now()
     )
       return cached;
+    const body = await this.query(context, {
+      list: "search",
+      srnamespace: "0",
+      srsearch: input.query,
+      srlimit: String(input.maxResults),
+      srprop: "snippet",
+    });
+    if (!Array.isArray(body.query.search)) throw new Error("WIKIPEDIA_INVALID");
+    const now = this.now();
+    const expiresAt = new Date(now + ttl).toISOString();
+    const result = WebSearchResponseSchema.parse({
+      results: body.query.search
+        .slice(0, input.maxResults)
+        .map((hit: { title: unknown; snippet: unknown }) => {
+          const title = plain(hit.title);
+          return {
+            title,
+            url:
+              "https://en.wikipedia.org/wiki/" +
+              encodeURIComponent(title.replaceAll(" ", "_")),
+            snippet: plain(hit.snippet).slice(0, 400),
+            publishedAt: null,
+            sanitized: true,
+            provenance: {
+              providerId: "wikipedia",
+              retrievedAt: new Date(now).toISOString(),
+              connectorVersion: "1",
+              confidence: 0.5,
+              validationState: "unverified",
+              expiresAt,
+            },
+          };
+        }),
+      queryBudgetRemaining: 0,
+      cacheExpiresAt: expiresAt,
+    });
+    if (this.cache.size >= 128)
+      this.cache.delete(this.cache.keys().next().value!);
+    this.cache.set(key, result);
+    return result;
+  }
+
+  // Only article titles and alternate-language links cross this boundary.
+  // Never send dialogue, a synopsis, a file name or a model-generated query.
+  async subtitleTerms(
+    work: {
+      title: string;
+      originalTitle?: string;
+      year?: number;
+      kind: string;
+    },
+    from: MediaLanguage,
+    to: MediaLanguage,
+    signal: AbortSignal,
+  ) {
+    const title = work.originalTitle || work.title;
+    if (
+      !work.year ||
+      /[|<>{}@/\\:\r\n]|\.\w{2,4}$/.test(title.replace(/: /g, " "))
+    )
+      return [];
+    const context = {
+      signal,
+      deadlineAt: new Date(this.now() + 6500).toISOString(),
+    };
+    const body = await this.query(context, {
+      list: "search",
+      srnamespace: "0",
+      srsearch: title + " " + work.year,
+      srlimit: "5",
+      srprop: "snippet",
+    });
+    const kind =
+      work.kind === "movie"
+        ? /\bfilm\b/i
+        : /\b(?:TV series|television series|miniseries)\b/i;
+    const normalize = (s: string) =>
+      s.normalize("NFKC").replace(/[’‘]/g, "'").toLowerCase();
+    const matches = (
+      body.query.search as { title: string; snippet: string }[]
+    ).filter((hit) => {
+      const name = plain(hit.title);
+      const base = name.replace(/ \([^()]*\)$/, "");
+      const suffix = name.slice(base.length);
+      const description = suffix + " " + plain(hit.snippet);
+      const year =
+        suffix.match(/\b\d{4}\b/)?.[0] ??
+        description.match(/\b(?:18|19|20)\d{2}\b/)?.[0];
+      return (
+        [work.title, title].some((t) => normalize(base) === normalize(t)) &&
+        year === String(work.year) &&
+        kind.test(suffix || description) &&
+        !/[|#]/.test(name)
+      );
+    });
+    if (matches.length !== 1) return [];
+    const linked = async (lang: MediaLanguage) => {
+      const result = await this.query(context, {
+        generator: "links",
+        redirects: "1",
+        titles: plain(matches[0]!.title),
+        gplnamespace: "0",
+        gpllimit: "500",
+        prop: "langlinks",
+        lllang: lang,
+        lllimit: "max",
+        formatversion: "2",
+      });
+      const names = new Map<number, { en: string; local: string }>();
+      for (const page of result.query.pages.slice(0, 500)) {
+        const link = page.langlinks?.find(
+          (item: { lang: string }) => item.lang === lang,
+        );
+        if (Number.isInteger(page.pageid) && page.ns === 0 && link?.title) {
+          const strip = (value: string) =>
+            plain(value).replace(/ \([^()]*\)$/, "");
+          names.set(page.pageid, {
+            en: strip(page.title),
+            local: strip(link.title),
+          });
+        }
+      }
+      return names;
+    };
+    const first = await linked(from === "en" ? to : from);
+    const second =
+      from !== "en" && to !== "en" && first.size ? await linked(to) : first;
+    return [...first].flatMap(([id, entry]) => {
+      const source = from === "en" ? entry.en : entry.local;
+      const target = to === "en" ? entry.en : second.get(id)?.local;
+      return target && source !== target ? [{ source, target }] : [];
+    });
+  }
+
+  private async query(
+    context: Pick<ProviderContext, "deadlineAt" | "signal">,
+    params: Record<string, string>,
+  ) {
+    context.signal?.throwIfAborted();
     const wait = Math.max(0, this.nextAt - this.now());
     const remaining = Date.parse(context.deadlineAt) - this.now();
     if (this.busy || this.cooldown > this.now() || remaining <= wait + 250)
@@ -101,11 +241,7 @@ export class WikipediaSearchProvider implements SearchProvider {
       const url = new URL("https://en.wikipedia.org/w/api.php");
       url.search = new URLSearchParams({
         action: "query",
-        list: "search",
-        srnamespace: "0",
-        srsearch: input.query,
-        srlimit: String(input.maxResults),
-        srprop: "snippet",
+        ...params,
         format: "json",
         utf8: "1",
         maxlag: "5",
@@ -154,7 +290,7 @@ export class WikipediaSearchProvider implements SearchProvider {
         chunks.push(value);
       }
       const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-      if (!Array.isArray(body?.query?.search)) {
+      if (!body?.query) {
         if (
           body?.error?.code === "maxlag" ||
           body?.error?.code === "ratelimited"
@@ -164,38 +300,7 @@ export class WikipediaSearchProvider implements SearchProvider {
             retryDelay(response.headers.get("retry-after"), this.now());
         throw new Error("WIKIPEDIA_INVALID");
       }
-      const now = this.now();
-      const expiresAt = new Date(now + ttl).toISOString();
-      const result = WebSearchResponseSchema.parse({
-        results: body.query.search
-          .slice(0, input.maxResults)
-          .map((hit: { title: unknown; snippet: unknown }) => {
-            const title = plain(hit.title);
-            return {
-              title,
-              url:
-                "https://en.wikipedia.org/wiki/" +
-                encodeURIComponent(title.replaceAll(" ", "_")),
-              snippet: plain(hit.snippet).slice(0, 400),
-              publishedAt: null,
-              sanitized: true,
-              provenance: {
-                providerId: "wikipedia",
-                retrievedAt: new Date(now).toISOString(),
-                connectorVersion: "1",
-                confidence: 0.5,
-                validationState: "unverified",
-                expiresAt,
-              },
-            };
-          }),
-        queryBudgetRemaining: 0,
-        cacheExpiresAt: expiresAt,
-      });
-      if (this.cache.size >= 128)
-        this.cache.delete(this.cache.keys().next().value!);
-      this.cache.set(key, result);
-      return result;
+      return body;
     } finally {
       this.busy = false;
     }

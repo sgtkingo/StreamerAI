@@ -107,7 +107,11 @@ async function setup(
       "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nHello!\n\n00:00:05.000 --> 00:00:07.000\nGoodbye!\n",
     ),
   );
+  const wikipediaFetch = vi
+    .fn<typeof globalThis.fetch>()
+    .mockResolvedValue(new Response("", { status: 503 }));
   const app = createApp({
+    wikipediaFetch,
     inferenceFetch: inference,
     subtitleTranscriber,
     database,
@@ -199,6 +203,7 @@ async function setup(
     info,
     probe,
     inference,
+    wikipediaFetch,
     database,
     fetch,
     state,
@@ -390,6 +395,26 @@ describe("subtitle translation harness", () => {
           model,
         });
       select("test-model");
+      const record = new PreviewContentProvider()
+        .bootstrapTitles()
+        .find((item) => item.kind === "series")!;
+      database.titles.upsert({
+        ...record,
+        id: "film",
+        title: "A verified series",
+        originalTitle: null,
+        year: 2021,
+        synopsis: "A short synopsis.",
+        metadataProvider: "tmdb",
+        metadataProvenance: {
+          providerId: "tmdb",
+          retrievedAt: new Date().toISOString(),
+          connectorVersion: "1",
+          confidence: 1,
+          validationState: "verified",
+          expiresAt: null,
+        },
+      });
       const generate = vi
         .spyOn(AgentRouter.prototype, "generateStructured")
         .mockResolvedValue({
@@ -416,9 +441,16 @@ describe("subtitle translation harness", () => {
         await app.inject({
           method: "PUT",
           url,
-          payload: { ...config, engine: "agent" },
+          payload: {
+            ...config,
+            engine: "agent",
+            ...(mode === "api" && { titleContext: true }),
+          },
         });
-        const base = grant();
+        const base = grant("webshare", undefined, {
+          seasonNumber: 2,
+          episodeNumber: 3,
+        });
         const offered = (await app.inject(base + "/manifest")).json()
           .subtitleTranslation;
         expect(offered).toMatchObject({
@@ -444,6 +476,15 @@ describe("subtitle translation harness", () => {
         expect(JSON.stringify(input.messages)).not.toMatch(
           /startMs|Film.2020|private/,
         );
+        const data = JSON.parse(input.messages[1]!.content);
+        if (mode === "api")
+          expect(data.work).toMatchObject({
+            title: "A verified series",
+            season: 2,
+            episode: 3,
+            year: 2021,
+          });
+        else expect(data.work).toBeUndefined();
         expect(ctx.profileId).toBe("default");
         select("other-model");
         expect((await app.inject(selected)).statusCode).not.toBe(200);
@@ -455,6 +496,87 @@ describe("subtitle translation harness", () => {
     },
   );
 
+  it.each([
+    [false, true, true, 0],
+    [true, false, true, 0],
+    [true, true, false, 0],
+    [true, true, true, 1],
+  ] as const)(
+    "gates the catalog lookup (context %s, Wikipedia %s, harness %s)",
+    async (titleContext, wikipedia, enabled, count) => {
+      const { app, grant, info, inference, wikipediaFetch, database } =
+        await setup(false);
+      info.subtitleTracks.push({ ...embedded, language: "eng" });
+      const record = new PreviewContentProvider()
+        .bootstrapTitles()
+        .find((item) => item.kind === "movie")!;
+      database.titles.upsert({
+        ...record,
+        id: "film",
+        title: "Výprava",
+        originalTitle: "The Journey",
+        year: 2021,
+        synopsis: "<i>A private synopsis.</i>",
+        metadataProvider: "tmdb",
+        metadataProvenance: {
+          providerId: "tmdb",
+          retrievedAt: new Date().toISOString(),
+          connectorVersion: "1",
+          confidence: 1,
+          validationState: "verified",
+          expiresAt: null,
+        },
+      });
+      database.settings.set(
+        "agent.harness." + database.profiles.getRequired("default").accountId,
+        { enabled, wikipedia: true },
+      );
+      await app.inject({
+        method: "PUT",
+        url,
+        payload: { ...config, titleContext, wikipedia },
+      });
+      const base = grant();
+      await app.inject(base + "/manifest");
+      expect(wikipediaFetch).not.toHaveBeenCalled();
+      const lines = [
+        { id: 0, text: "Ahoj" },
+        { id: 1, text: "Sbohem" },
+      ];
+      inference
+        .mockResolvedValueOnce(localModel())
+        .mockResolvedValueOnce(
+          answer(titleContext ? { lines, terms: [] } : lines),
+        );
+      const reply = await app.inject(
+        base + "/subtitles/3/window?startMs=0&translate=cs",
+      );
+      expect(reply.statusCode).toBe(200);
+      expect(wikipediaFetch).toHaveBeenCalledTimes(count);
+      if (count) {
+        const request = String(wikipediaFetch.mock.calls[0]![0]);
+        expect(new URL(request).searchParams.get("srsearch")).toBe(
+          "The Journey 2021",
+        );
+        expect(request).not.toMatch(/Hello|Goodbye|synopsis|private|Film.2020/);
+      }
+      const input = JSON.parse(
+        JSON.parse(inference.mock.calls[1]![1].body!).messages[1].content,
+      );
+      if (titleContext)
+        expect(input.work).toEqual({
+          kind: "movie",
+          title: "Výprava",
+          originalTitle: "The Journey",
+          year: 2021,
+          synopsis: "A private synopsis.",
+        });
+      else expect(input.work).toBeUndefined();
+      expect(JSON.stringify(input)).not.toMatch(
+        /private-media-id|startMs|Film.2020|secret-link/,
+      );
+    },
+  );
   it("only translates a missing language on an authorized track, preserving cue times and the original", async () => {
     const { app, grant, info, inference, set } = await setup(false);
     info.subtitleTracks.push({ ...embedded, language: "eng" });

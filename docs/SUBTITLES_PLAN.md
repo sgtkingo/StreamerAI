@@ -170,8 +170,9 @@ přehrávač překlad nenabídne.
 Přehrávač požaduje 30sekundové úseky a od poloviny připravuje následující.
 U samostatné Ollamy server přes `/api/show` ověří místní model.
 Doporučujeme používat vlastní důvěryhodnou instanci Ollamy. Tento režim
-nepřepíná na cloud. Do `/api/chat` jdou pouze jazykové pokyny, očíslované
-texty a nejvýše dvě předcházející repliky ze stejného úseku. Časy doplňuje
+nepřepíná na cloud. Do `/api/chat` jdou jazykové pokyny, očíslované
+texty a nejvýše dvě předcházející repliky ze stejného úseku. Volitelně
+přidáváme údaje o díle a odpovídající hesla ze slovníčku. Časy doplňuje
 server. Při chybě formátu nebo pořadí se dávka jednou rozdělí. Při dalším
 selhání přehrávač zobrazí chybu a uživatel může zvolit originál. Výsledky zůstávají
 v paměti nejvýše pro 512 replik jednoho přehrávání. Zrušení přehrávání nebo
@@ -180,6 +181,29 @@ změna nastavení zruší i běžící požadavky.
 Při zkoušce na filmu Tears of Steel místní Qwen3.5 4B zpracoval 76 replik
 v 18 požadavcích na překlad. Ověřili jsme zachování časů a shodu replik
 přes hranice úseků. V oslovení postav zůstaly chyby ve skloňování.
+
+### Jak překlad zachovává názvosloví díla
+
+**Use title context** přidá k replikám ověřený název, původní název,
+rok, typ díla, až 480 znaků popisu a dostupné číslo řady a dílu.
+Samostatná Ollama má tuto volbu ve výchozím stavu zapnutou. U globálního
+agenta ji správce zapíná výslovně, protože může jít o externí službu.
+Bez ověřeného titulu překladač dál pracuje jen s dialogy.
+
+[Slovníček](../apps/server/src/services/subtitle-glossary.ts) vybírá ke každé
+replice nejvýše čtyři hesla, celkem osm na dávku. Pro překlad z angličtiny
+do češtiny obsahuje krátké názvy ze světa Harryho Pottera, Středozemě,
+Star Wars a Narnie. Model může navrhnout další dvojice ve stejné odpovědi.
+Nová dvojice se použije v dalších úsecích až po potvrzení ve dvou replikách
+s různými časy. Slovníček zanikne s přehráváním. Model může při překladu
+jména skloňovat.
+
+**Look up names on Wikipedia** je ve výchozím stavu vypnuté. Vyžaduje
+i povolenou Wikipedii v nastavení Harness. Po zahájení překladu vyhledáme
+podle názvu a roku článek odpovídající typu díla. Z prvních nejvýše 500
+odkazů sestavíme dvojice názvů podle jazykových verzí článků. Při nejasné
+shodě nebo po 6,5 sekundy čekání pokračujeme bez nich. Wikipedie nedostává
+repliky, popis díla ani název souboru.
 
 ### Kdy se hodí Lingarr
 

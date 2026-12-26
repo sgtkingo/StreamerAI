@@ -105,6 +105,8 @@ export const SubtitleTranslationSettingsSchema = z
   .object({
     engine: z.enum(["ollama", "agent"]).optional(),
     manualOnly: z.boolean().optional(),
+    titleContext: z.boolean().optional(),
+    wikipedia: z.boolean().optional(),
     enabled: z.boolean(),
     model: z
       .string()

@@ -99,6 +99,12 @@ The household must enable translation first. Dedicated Ollama can start
 automatically or manually. **Same as global agent** uses the global agent’s
 model and API or CLI connection. Translation starts only when you select the
 lightning bolt and may send dialogue to an external provider and incur charges.
+With **Use title context**, the translator also receives available catalog
+details and short name hints to keep translations consistent. **Look up names
+on Wikipedia** is optional and can add a few seconds to the first translation.
+Wikipedia receives a title, year and language codes. Dialogue stays out of
+this lookup. Both options are under **AI subtitle translation**.
+
 The original remains selectable. Translation uses 30-second windows with
 15 seconds of prefetch and requires an existing text track. Seeking or
 selecting another track cancels outstanding requests.

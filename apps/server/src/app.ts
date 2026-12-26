@@ -14,6 +14,7 @@ import {
   type SourceSelectionContext,
 } from "@streamer-ai/contracts";
 import { createHash, randomUUID } from "node:crypto";
+import { subtitleWork } from "./services/subtitle-glossary.js";
 import { SubtitleTranslationHarness } from "./services/subtitle-translation.js";
 import { titleLanguages } from "./services/title-languages.js";
 import { mkdirSync } from "node:fs";
@@ -185,6 +186,7 @@ export interface CreateAppOptions {
   environment?: string;
   logger?: FastifyBaseLogger | false;
   fetch?: FetchLike;
+  wikipediaFetch?: typeof fetch;
   providerFetch?: ProviderFetch;
   inferenceFetch?: InferenceFetch;
   remoteApiFetch?: typeof fetch;
@@ -736,12 +738,13 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       ? { ...DEFAULT_HARNESS_SETTINGS, ...settings.data }
       : { ...DEFAULT_HARNESS_SETTINGS, wikipedia: false };
   };
+  const wikipedia = new WikipediaSearchProvider(options.wikipediaFetch);
   const contentProvider =
     options.contentProvider ??
     (environment === "production"
       ? new LiveContentCoordinator({
           agent,
-          wikipedia: new WikipediaSearchProvider(),
+          wikipedia,
           harnessForProfile: (profileId) =>
             readHarness(database.profiles.getRequired(profileId).accountId),
           agentReady: async (profileId) => {
@@ -1401,15 +1404,27 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     (profileId) => {
       const account = database.profiles.getRequired(profileId).accountId;
       const settings = readTranslation(account);
+      const harness = readHarness(account);
       const config = configForProfile(profileId);
       return {
         ...settings,
+        wikipedia: !!(
+          settings.wikipedia &&
+          harness.enabled !== false &&
+          harness.wikipedia
+        ),
         baseUrl: config.baseUrl,
         model: settings.model || config.model,
         keepAliveMinutes: keepAliveMinutes(profileId),
       };
     },
     agent,
+    {
+      work: (ticket) =>
+        subtitleWork(database.titles.get(ticket.titleId), ticket),
+      lookup: (work, from, to, signal) =>
+        wikipedia.subtitleTerms(work, from, to, signal),
+    },
   );
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {
     reply.header("cache-control", "no-store");
@@ -1542,11 +1557,18 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       builtin.refreshIdleTimeout();
     },
     readHarness: (request) => readHarness(accountAuth.account(request).id),
-    saveHarness: (request, settings) =>
-      database.settings.set(
-        harnessKey(accountAuth.account(request).id),
-        settings,
-      ),
+    saveHarness: (request, settings) => {
+      const account = accountAuth.account(request).id;
+      const previous = readHarness(account);
+      database.settings.set(harnessKey(account), settings);
+      if (
+        previous.enabled !== false &&
+        previous.wikipedia &&
+        readTranslation(account).wikipedia &&
+        (!settings.wikipedia || settings.enabled === false)
+      )
+        translator.reset();
+    },
     agentRouter: agent,
     secretStore: stores.secretStore,
     fetch: inferenceFetcher,
