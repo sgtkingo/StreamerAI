@@ -201,8 +201,11 @@ jména skloňovat.
 **Offline movie glossary** v **Admin → Agent → AI subtitle translation**
 přidá po zapnutí kontextu ověřenému filmu české názvy postav, míst
 a předmětů k anglickým replikám. Ve výchozím stavu je vypnutý.
-[Filmové slovníčky](SUBTITLE_GLOSSARIES.md) popisují prohlížení dostupných
-hesel, měření na 1 000 filmech i přípravu dat.
+Slovníček se instaluje i aktualizuje s aplikací. V části **Features and
+dictionaries** lze přes **My dictionary** přidat vlastní CSV pro konkrétní
+filmy nebo všechny tituly. Vlastní hesla mají přednost a jsou uložená
+u účtu. [Filmové slovníčky](SUBTITLE_GLOSSARIES.md) popisují formát CSV,
+prohlížení dostupných hesel, měření na 1 000 filmech i přípravu dat.
 
 **Look up names on Wikipedia** je ve výchozím stavu vypnuté. Vyžaduje
 i povolenou Wikipedii v nastavení Harness. Po zahájení překladu vyhledáme

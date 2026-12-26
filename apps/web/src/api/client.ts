@@ -14,7 +14,7 @@ import type {
   DiscoveryPlan,
   HarnessSettings,
   MovieGlossaryCatalog,
-  SubtitleTranslationSettings,
+  SubtitleTranslationAdmin,
   ModelKeepAlive,
   BuiltinInferenceStatus,
   AutoAgentJob,
@@ -464,10 +464,10 @@ export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
   getMovieGlossary?(): Promise<MovieGlossaryCatalog>;
-  getSubtitleTranslation?(): Promise<SubtitleTranslationSettings>;
+  getSubtitleTranslation?(): Promise<SubtitleTranslationAdmin>;
   saveSubtitleTranslation?(
-    settings: SubtitleTranslationSettings,
-  ): Promise<SubtitleTranslationSettings>;
+    settings: SubtitleTranslationAdmin,
+  ): Promise<SubtitleTranslationAdmin>;
   getHarnessSettings?(): Promise<HarnessSettings>;
   getModelKeepAlive?(): Promise<ModelKeepAlive>;
   saveModelKeepAlive?(value: ModelKeepAlive): Promise<ModelKeepAlive>;
@@ -1455,9 +1455,9 @@ export const apiClient: StreamerApi = {
   getMovieGlossary: () =>
     request<MovieGlossaryCatalog>("/admin/subtitle-translation/glossary"),
   getSubtitleTranslation: () =>
-    request<SubtitleTranslationSettings>("/admin/subtitle-translation"),
+    request<SubtitleTranslationAdmin>("/admin/subtitle-translation"),
   saveSubtitleTranslation: (settings) =>
-    request<SubtitleTranslationSettings>("/admin/subtitle-translation", {
+    request<SubtitleTranslationAdmin>("/admin/subtitle-translation", {
       method: "PUT",
       body: JSON.stringify(settings),
     }),

@@ -2,8 +2,8 @@
 
 ## Zapnutí v administraci
 
-V **Admin → Agent → AI subtitle translation** zapněte překlad a **Use title
-context**. Volba **Offline movie glossary** přidává k anglickým replikám
+V **Admin → Agent → AI subtitle translation** zapněte překlad. V části
+**Features and dictionaries** zaškrtněte **Use title context**. Volba **Offline movie glossary** přidává k anglickým replikám
 česká jména. Funkce je ve výchozím stavu vypnutá. Změnu uložte přes
 **Save subtitle settings**. Nastavení platí od dalšího přehrávání pro všechny
 profily v účtu. Při změně překladače se souhlas resetuje.
@@ -27,6 +27,41 @@ v prohlížeči.
   je součástí aplikace. Změny přijdou s aktualizací aplikace. Experimentální
   SQLite ani balíčky z internetu přehrávač neotevírá. Přepis zvuku přes
   Whisper se nemění.
+
+## Vlastní slovník
+
+U **My dictionary** si stáhněte vzor přes **Example CSV**. Upravte ho,
+vyberte **Upload CSV** a rozbalte **Preview**. Po kontrole uložte celý
+formulář tlačítkem **Save subtitle settings**. Změny platí pro všechny
+profily účtu od dalšího přehrávání. Slovník zůstane uložený i po aktualizaci
+aplikace. Vypnutím **My dictionary** ho můžete dočasně přestat používat.
+
+```csv
+from,to,source,target,tmdb_id
+en,cs,White Tree,Bílý strom,120
+en,cs,Starport,Kosmický přístav,
+```
+
+- `from` a `to` určují původní a cílový jazyk. Použijte dva různé kódy
+  ze seznamu `cs`, `en`, `sk`, `de`, `fr`, `es`, `it`, `pl`, `ja`.
+- Do `source` napište výraz tak, jak se objevuje v titulcích, včetně
+  velkých písmen. Do `target` patří váš překlad. Každý výraz má 2 až 56
+  znaků a nejvýše 7 slov. Začněte písmenem. Lze použít i číslice, mezery,
+  spojovníky a apostrofy.
+- Sloupec `tmdb_id` je nepovinný. První příklad platí pouze pro ověřený
+  film s TMDB ID 120. Druhý platí pro všechny tituly. Při shodě má přednost
+  vaše heslo pro film, potom vaše obecné heslo a pak vestavěný slovníček.
+- Soubor uložte jako CSV v UTF-8. Oddělovačem může být čárka nebo středník.
+  Limit je 500 hesel a 64 KB. Jeden soubor může obsahovat více jazyků i filmů.
+
+Na účtu je jeden vlastní slovník. Další hesla přidáte tak, že přes **Download
+CSV** stáhnete stávající soubor, doplníte řádky a použijete **Replace CSV**.
+Volba **Remove** připraví smazání. Před uložením lze změny vrátit přes **Discard**.
+
+Vlastní slovník funguje i bez **Use title context** a Wikipedie. Výběr
+probíhá na serveru. Překladač včetně externího agenta dostane u repliky
+jen odpovídající dvojice výrazů. Při změně překladače zapněte **My dictionary**
+znovu.
 
 ## Rozšířený pilot na 1 000 filmech
 
@@ -182,8 +217,5 @@ umožní zjistit změnu obsahu, pravost vydavatele zatím nic neověřuje.
 - Pro běžná slova vyžadovat důkaz, že replika skutečně odkazuje na postavu.
   Testovat také příjmení odvozená z celých jmen. Automatické přiřazení
   „Potter → Potterová“ podle Lily Potterové by poškodilo repliky o Harrym.
-- Při distribuci využít [podepsaný katalog](MARKETPLACE_PLAN.md) a samostatný
-  datový balíček na jazykovou dvojici. Klient si stáhne celý balíček,
-  takže při přehrávání nemusí sdělovat cloudu, na který film se dívá.
-  Ověřit podpis, verzi, hash, limity a schéma před aktivací. Ponechat
-  předchozí verzi pro návrat při chybě.
+- Nové revize vestavěného slovníčku zahrnovat do aktualizací aplikace.
+  Při kontrole vydání ověřit, že vlastní hesla správce zůstávají zachována.

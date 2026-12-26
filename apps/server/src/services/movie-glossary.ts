@@ -2,6 +2,7 @@ import type {
   CatalogTitle,
   MediaLanguage,
   MovieGlossaryCatalog,
+  SubtitleDictionary,
 } from "@streamer-ai/contracts";
 import type { Term } from "./subtitle-glossary.js";
 import pack from "./movie-glossary.en-cs.json" with { type: "json" };
@@ -39,17 +40,13 @@ export const movieGlossaryCatalog: MovieGlossaryCatalog = {
   ),
 };
 
-export function movieGlossaryTerms(
-  title: Pick<
-    CatalogTitle,
-    "metadataProvider" | "metadataRef" | "metadataProvenance" | "kind" | "year"
-  > | null,
-  from: MediaLanguage,
-  to: MediaLanguage,
-): Term[] {
+type MovieMetadata = Pick<
+  CatalogTitle,
+  "metadataProvider" | "metadataRef" | "metadataProvenance" | "kind" | "year"
+> | null;
+
+function verifiedMovieId(title: MovieMetadata) {
   if (
-    from !== "en" ||
-    to !== "cs" ||
     title?.kind !== "movie" ||
     title.metadataProvider !== "tmdb" ||
     title.metadataProvenance?.validationState !== "verified" ||
@@ -57,7 +54,37 @@ export function movieGlossaryTerms(
     title.metadataRef?.providerId !== "tmdb" ||
     title.metadataRef.entityType !== "movie"
   )
-    return [];
-  const film = movies.get(title.metadataRef.externalId);
-  return film && film.year === title.year ? film.terms : [];
+    return;
+  return title.metadataRef.externalId;
+}
+
+export function movieGlossaryTerms(
+  title: MovieMetadata,
+  from: MediaLanguage,
+  to: MediaLanguage,
+): Term[] {
+  if (from !== "en" || to !== "cs") return [];
+  const id = verifiedMovieId(title);
+  const film = id && movies.get(id);
+  return film && film.year === title?.year ? film.terms : [];
+}
+
+export function customDictionaryTerms(
+  rows: SubtitleDictionary,
+  title: MovieMetadata,
+  from: MediaLanguage,
+  to: MediaLanguage,
+): Term[] {
+  const id = verifiedMovieId(title);
+  const selected = new Map<string, Term>();
+  for (const row of rows) {
+    if (row.from !== from || row.to !== to || (row.tmdbId && row.tmdbId !== id))
+      continue;
+    const key = row.source.toLowerCase();
+    // A movie-specific spelling wins regardless of CSV row order.
+    if (row.tmdbId || !selected.has(key)) {
+      selected.set(key, { source: row.source, target: row.target });
+    }
+  }
+  return [...selected.values()];
 }

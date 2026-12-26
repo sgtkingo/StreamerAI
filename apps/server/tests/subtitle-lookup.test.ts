@@ -572,6 +572,94 @@ describe("subtitle translation harness", () => {
     },
   );
 
+  it("keeps the dictionary through unrelated saves and rejects invalid replacements atomically", async () => {
+    const { app } = await setup(false);
+    const dictionary = [
+      { from: "en", to: "cs", source: "Home", target: "Domov" },
+    ];
+    const put = (settings: Record<string, unknown>) =>
+      app.inject({ method: "PUT", url, payload: { ...config, ...settings } });
+    expect((await put({ customDictionary: true })).statusCode).toBe(400);
+    expect(
+      (await put({ dictionary, customDictionary: true })).json().dictionary,
+    ).toEqual(dictionary);
+    expect(
+      (
+        await put({
+          enabled: false,
+          dictionary: [...dictionary, ...dictionary],
+        })
+      ).statusCode,
+    ).toBe(400);
+    expect((await app.inject(url)).json()).toMatchObject({
+      enabled: true,
+      customDictionary: true,
+      dictionary,
+    });
+    expect((await put({ customDictionary: false })).json().dictionary).toEqual(
+      dictionary,
+    );
+    expect(
+      (await put({ dictionary: null, customDictionary: true })).statusCode,
+    ).toBe(400);
+    expect((await put({ dictionary: null })).statusCode).toBe(200);
+    expect((await app.inject(url)).json()).not.toHaveProperty("dictionary");
+  });
+
+  it.each([true, false])(
+    "sends only relevant custom terms with title sharing %s",
+    async (titleContext) => {
+      const { app, grant, info, inference, wikipediaFetch, extract } =
+        await setup(false);
+      info.subtitleTracks.push({ ...embedded, language: "eng" });
+      const dictionary = [
+        { from: "en", to: "cs", source: "Gollum", target: "Smíšek" },
+        {
+          from: "en",
+          to: "cs",
+          source: "Gollum",
+          target: "Jiný",
+          tmdbId: "120",
+        },
+        { from: "en", to: "de", source: "Gollum", target: "Anderer" },
+        { from: "en", to: "cs", source: "Private", target: "Soukromé" },
+      ];
+      const saved = await app.inject({
+        method: "PUT",
+        url,
+        payload: {
+          ...config,
+          titleContext,
+          customDictionary: true,
+          dictionary,
+        },
+      });
+      expect(saved.statusCode).toBe(200);
+      extract.mockResolvedValueOnce(
+        Buffer.from(
+          "WEBVTT\n\n00:00:02.000 --> 00:00:04.000\nGollum is hiding.\n",
+        ),
+      );
+      const base = grant();
+      await app.inject(base + "/manifest");
+      const lines = [{ id: 0, text: "Smíšek se skrývá." }];
+      inference
+        .mockResolvedValueOnce(localModel())
+        .mockResolvedValueOnce(answer(lines));
+      expect(
+        (await app.inject(base + "/subtitles/3/window?startMs=0&translate=cs"))
+          .statusCode,
+      ).toBe(200);
+      const prompt = JSON.parse(inference.mock.calls[1]![1].body!).messages;
+      expect(prompt[0].content).toContain("translation pairs");
+      const input = JSON.parse(prompt[1].content);
+      expect(input.lines[0].names).toEqual(["Gollum → Smíšek"]);
+      expect(input.work).toBeUndefined();
+      expect(prompt[1].content).not.toMatch(/Private|tmdb|Jiný|Anderer/);
+      expect(wikipediaFetch).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     [true, true, 2001, true],
     [false, true, 2001, false],

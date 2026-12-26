@@ -7,6 +7,7 @@ import {
   type Term,
 } from "../src/services/subtitle-glossary.js";
 import {
+  customDictionaryTerms,
   movieGlossaryCatalog,
   movieGlossaryTerms,
 } from "../src/services/movie-glossary.js";
@@ -51,6 +52,26 @@ describe("offline movie glossary", () => {
   } as const;
   const gollum = { source: "Gollum", target: "Glum" };
 
+  it("gives the exact movie priority over global entries and built-in translations", () => {
+    const row = {
+      from: "en",
+      to: "cs",
+      source: "Gollum",
+      target: "Smíšek",
+    } as const;
+    const rows = [{ ...row, tmdbId: "120", target: "Glůmek" }, row];
+    const chosen = customDictionaryTerms(rows, film, "en", "cs");
+    expect(chosen).toEqual([{ source: "Gollum", target: "Glůmek" }]);
+    expect(customDictionaryTerms(rows, null, "en", "cs")).toEqual([
+      { source: "Gollum", target: "Smíšek" },
+    ]);
+    expect(customDictionaryTerms(rows, null, "de", "cs")).toEqual([]);
+    expect(
+      new SubtitleGlossary([gollum], [gollum], [gollum], chosen).relevant(
+        "Gollum!",
+      ),
+    ).toEqual(chosen);
+  });
   it("only uses the correct verified movie, release year and language pair", () => {
     expect(movieGlossaryTerms(film, "en", "cs")).toContainEqual(gollum);
     const wrong = [
@@ -109,6 +130,22 @@ describe("offline movie glossary", () => {
 });
 
 describe("subtitle terminology", () => {
+  it("respects case, numeric boundaries and admin overrides inside longer built-in hints", () => {
+    const custom = [
+      { source: "Hogwarts", target: "Škola" },
+      { source: "R2-D2", target: "Artu" },
+      { source: "Harry Potter", target: "Harry Hrnčíř" },
+    ];
+    const glossary = new SubtitleGlossary(
+      [],
+      [hogwarts, { source: "Hogwarts is", target: "Bradavice jsou" }],
+      [],
+      custom,
+    );
+    expect(glossary.relevant("Hogwarts is open.")).toEqual([custom[0]]);
+    expect(glossary.relevant("hogwarts, Potter and R2-D22.")).toEqual([]);
+    expect(glossary.relevant("R2-D2!")).toEqual([custom[1]]);
+  });
   it("skips titles inferred from file names and unverified metadata", () => {
     const title = {
       ...work,

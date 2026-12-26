@@ -49,6 +49,11 @@ export type SubtitleWork = NonNullable<ReturnType<typeof subtitleWork>>;
 export type Term = { source: string; target: string };
 export type SubtitleContextSource = {
   work(ticket: PlaybackTicketRecord): SubtitleWork | undefined;
+  custom?(
+    ticket: PlaybackTicketRecord,
+    from: MediaLanguage,
+    to: MediaLanguage,
+  ): Term[];
   offline?(
     ticket: PlaybackTicketRecord,
     from: MediaLanguage,
@@ -161,7 +166,7 @@ function contains(line: string, term: string, fold = false) {
   return /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(term)
     ? line.includes(term)
     : new RegExp(
-        "(?<![\\p{L}\\p{M}])" + term + "(?![\\p{L}\\p{M}])",
+        "(?<![\\p{L}\\p{M}\\p{N}])" + term + "(?![\\p{L}\\p{M}\\p{N}])",
         fold ? "iu" : "u",
       ).test(line);
 }
@@ -170,8 +175,16 @@ export class SubtitleGlossary {
   private readonly terms = new Map<string, Term>();
   private readonly seen = new Map<string, number>();
   private readonly preferred = new Set<string>();
+  private readonly overrides: Set<string>;
 
-  constructor(pairs: Term[], preferred: Term[] = [], local: Term[] = []) {
+  constructor(
+    pairs: Term[],
+    preferred: Term[] = [],
+    local: Term[] = [],
+    custom: Term[] = [],
+  ) {
+    const overrides = new Set(custom.map((pair) => pair.source.toLowerCase()));
+    this.overrides = overrides;
     // Pack entries are full names only. Shared surnames can have different
     // Czech forms, for example Lily Potter and Harry Potter.
     const exact = new Map<string, Term>();
@@ -181,7 +194,12 @@ export class SubtitleGlossary {
     const aliases: Term[] = [];
     const ambiguous = new Set<string>();
     for (const pair of pairs) {
-      if (!validTerm(pair) || exact.has(pair.source.toLowerCase())) continue;
+      if (
+        !validTerm(pair) ||
+        exact.has(pair.source.toLowerCase()) ||
+        overrides.has(pair.source.toLowerCase())
+      )
+        continue;
       const { source, target } = pair;
       if (this.terms.has(source) && this.terms.get(source)?.target !== target)
         ambiguous.add(source);
@@ -208,13 +226,25 @@ export class SubtitleGlossary {
     }
     for (const key of ambiguous) this.terms.delete(key);
     for (const pair of exact.values()) this.terms.set(pair.source, pair);
-    for (const pair of preferred) this.preferred.add(pair.source.toLowerCase());
+    for (const pair of preferred) {
+      const key = pair.source.toLowerCase();
+      if (!overrides.has(key)) this.preferred.add(key);
+    }
     for (const source of this.terms.keys()) {
-      if (this.preferred.has(source.toLowerCase())) this.terms.delete(source);
+      if (
+        this.preferred.has(source.toLowerCase()) ||
+        overrides.has(source.toLowerCase())
+      )
+        this.terms.delete(source);
     }
     for (const pair of preferred) {
-      this.terms.set(pair.source, pair);
+      if (!overrides.has(pair.source.toLowerCase()))
+        this.terms.set(pair.source, pair);
     }
+    // Admin entries have already passed SubtitleDictionarySchema. Keep exact
+    // case and never infer surnames or send scope IDs to the translator.
+    for (const { source, target } of custom)
+      this.terms.set(source, { source, target });
   }
 
   // Require the same pair in separate aligned cues. An overlapping window
@@ -231,6 +261,7 @@ export class SubtitleGlossary {
         !valid(target) ||
         source === target ||
         this.terms.has(source) ||
+        this.overrides.has(source.toLowerCase()) ||
         this.preferred.has(source.toLowerCase()) ||
         !/^[\p{Lu}\p{Lo}]/u.test(source) ||
         !/^[\p{Lu}\p{Lo}]/u.test(target) ||
@@ -251,7 +282,9 @@ export class SubtitleGlossary {
   }
 
   relevant(text: string) {
-    return [...this.terms.values()]
+    const custom = (pair: Term) =>
+      this.overrides.has(pair.source.toLowerCase());
+    const matches = [...this.terms.values()]
       .filter((pair) =>
         contains(
           text,
@@ -259,13 +292,28 @@ export class SubtitleGlossary {
           this.preferred.has(pair.source.toLowerCase()),
         ),
       )
-      .sort((a, b) => b.source.length - a.source.length)
-      .filter(
-        (pair, i, all) =>
-          !all
-            .slice(0, i)
-            .some((longer) => contains(longer.source, pair.source, true)),
+      .sort(
+        (a, b) =>
+          Number(custom(b)) - Number(custom(a)) ||
+          b.source.length - a.source.length,
+      );
+    const hints: Term[] = [];
+    for (const pair of matches) {
+      // Keep the most specific phrase unless an admin explicitly chose
+      // a shorter term inside it, such as “Hogwarts” in “Hogwarts is”.
+      if (
+        hints.some(
+          (earlier) =>
+            contains(earlier.source, pair.source, true) ||
+            (custom(earlier) &&
+              !custom(pair) &&
+              contains(pair.source, earlier.source, true)),
+        )
       )
-      .slice(0, 4);
+        continue;
+      hints.push(pair);
+      if (hints.length === 4) break;
+    }
+    return hints;
   }
 }

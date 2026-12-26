@@ -1287,12 +1287,10 @@ header .connection-icon {
   font-size: 12px;
   font-weight: 600;
 }
-.movie-glossary__header input:checked,
 .subtitle-switch input:checked {
   border-color: var(--bolt);
   background: var(--bolt);
 }
-.movie-glossary__header input:checked::before,
 .subtitle-switch input:checked::before {
   background: #221d13;
 }
@@ -1312,51 +1310,116 @@ header .connection-icon {
   font-weight: 500;
   letter-spacing: 0.03em;
 }
-.movie-glossary {
-  margin-top: 12px;
-  padding: 15px;
+.subtitle-features {
   display: grid;
-  gap: 9px;
+  gap: 16px;
   min-width: 0;
-  background: #101012;
-  border: 1px solid #39393e;
-  border-radius: 10px;
 }
-.movie-glossary:has(#movie-glossary-enabled:checked) {
-  border-color: #ffce52aa;
-  background: var(--bolt-tint);
+.subtitle-feature {
+  min-width: 0;
 }
-.movie-glossary__header,
-.movie-glossary__footer,
+.subtitle-feature__heading,
 .movie-glossary__search,
-.movie-glossary__footer button {
+.movie-glossary__footer button,
+.subtitle-dictionary__actions,
+.subtitle-dictionary__actions a {
   display: flex;
   align-items: center;
-  gap: 8px;
 }
-.movie-glossary__header label {
+.subtitle-feature__heading .admin-toggle {
+  align-items: center;
+  min-height: 24px;
+}
+.subtitle-feature__heading .admin-toggle > input {
+  margin-top: 0;
+}
+.subtitle-feature__heading .admin-toggle strong {
   font-weight: 600;
-  cursor: pointer;
+  font-size: 13px;
 }
-.movie-glossary__header > .admin-icon {
-  color: var(--bolt);
-}
-.movie-glossary__header input {
-  flex: none;
-  margin-left: auto;
-}
-.movie-glossary__header input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.movie-glossary__footer {
-  justify-content: space-between;
-  flex-wrap: wrap;
+.subtitle-feature__body {
+  margin: 3px 0 0 31px;
   color: var(--slate);
   font-size: 12px;
+  line-height: 1.55;
 }
-.movie-glossary .text-button {
+.subtitle-feature__body > label {
+  cursor: pointer;
+}
+.subtitle-feature:has(.admin-toggle input:disabled) .admin-toggle,
+.subtitle-feature:has(.admin-toggle input:disabled)
+  .subtitle-feature__body
+  > label {
+  cursor: not-allowed;
+  opacity: 0.68;
+}
+.movie-glossary {
+  margin-top: 4px;
+}
+.movie-glossary__search,
+.movie-glossary__footer button {
+  gap: 8px;
+}
+.movie-glossary__browser {
+  margin-top: 8px;
+  color: var(--paper, #eee);
+}
+.movie-glossary .text-button,
+.subtitle-dictionary__actions a {
   color: var(--bolt);
+}
+.subtitle-dictionary {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin-top: 8px;
+}
+.subtitle-dictionary__actions {
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+.subtitle-dictionary__actions .button {
+  font-size: 12px;
+  min-height: 32px;
+  padding: 6px 12px;
+}
+.subtitle-dictionary__actions .text-button {
+  color: inherit;
+}
+.subtitle-dictionary__actions a {
+  gap: 5px;
+  text-decoration: none;
+}
+.subtitle-dictionary__actions a:hover {
+  text-decoration: underline;
+}
+.subtitle-dictionary__actions .admin-icon {
+  width: 15px;
+  height: 15px;
+}
+.subtitle-dictionary__actions a,
+.subtitle-dictionary summary {
+  padding-block: 4px;
+}
+.subtitle-dictionary summary {
+  cursor: pointer;
+  color: var(--paper, #eee);
+}
+.subtitle-dictionary__preview {
+  max-height: 230px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.subtitle-dictionary__preview > div {
+  padding: 8px 0;
+  border-top: 1px solid #ffffff12;
+  overflow-wrap: anywhere;
+  color: var(--paper, #eee);
+}
+.subtitle-dictionary__preview small {
+  display: block;
+  color: var(--slate);
+  font-size: 11px;
 }
 .movie-glossary__list summary:focus-visible {
   outline: 2px solid var(--bolt);

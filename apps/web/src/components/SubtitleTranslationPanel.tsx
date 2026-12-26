@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import {
-  SubtitleTranslationSettingsSchema,
-  type SubtitleTranslationSettings,
+  SubtitleTranslationAdminSchema,
+  type SubtitleTranslationAdmin,
 } from "@streamer-ai/contracts";
 import {
   safeErrorMessage,
   type AgentSelection,
   type StreamerApi,
 } from "../api/client";
-import { MovieGlossaryPanel } from "./MovieGlossaryPanel";
+import { SubtitleFeatures } from "./SubtitleFeatures";
 import { TranscriptionSetupPanel } from "./TranscriptionSetupPanel";
 import { AdminIcon, AdminStatus } from "./AdminUI";
 
@@ -62,7 +62,7 @@ export function SubtitleTranslationPanel({
               .map((item) => item.id)
               .filter(
                 (model) =>
-                  SubtitleTranslationSettingsSchema.shape.model.safeParse(model)
+                  SubtitleTranslationAdminSchema.shape.model.safeParse(model)
                     .success,
               ),
           );
@@ -74,10 +74,12 @@ export function SubtitleTranslationPanel({
       active = false;
     };
   }, [api, profileId]);
-  const [saved, setSaved] = useState<SubtitleTranslationSettings>();
-  const [draft, setDraft] = useState<SubtitleTranslationSettings>();
+  const [saved, setSaved] = useState<SubtitleTranslationAdmin>();
+  const [draft, setDraft] = useState<SubtitleTranslationAdmin>();
   const [justSaved, setJustSaved] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [reading, setReading] = useState(false);
+  const busy = saving || reading;
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -110,8 +112,7 @@ export function SubtitleTranslationPanel({
   const invalidModel =
     !agent &&
     draft &&
-    !SubtitleTranslationSettingsSchema.shape.model.safeParse(draft.model)
-      .success;
+    !SubtitleTranslationAdminSchema.shape.model.safeParse(draft.model).success;
   const dirty =
     saved &&
     draft &&
@@ -121,10 +122,12 @@ export function SubtitleTranslationPanel({
       saved.titleContext !== draft.titleContext ||
       saved.wikipedia !== draft.wikipedia ||
       saved.movieGlossary !== draft.movieGlossary ||
+      !!saved.customDictionary !== !!draft.customDictionary ||
+      saved.dictionary !== draft.dictionary ||
       (!agent &&
         (saved.model !== draft.model.trim() ||
           !!saved.manualOnly !== !!draft.manualOnly)));
-  function change(patch: Partial<SubtitleTranslationSettings>) {
+  function change(patch: Partial<SubtitleTranslationAdmin>) {
     setError("");
     setJustSaved(false);
     setDraft((current) => {
@@ -136,8 +139,11 @@ export function SubtitleTranslationPanel({
           titleContext: undefined,
           wikipedia: undefined,
           movieGlossary: undefined,
+          customDictionary: undefined,
         };
       }
+      if (patch.dictionary === null && !saved?.dictionary)
+        return { ...current, ...patch, dictionary: undefined };
       return { ...current, ...patch };
     });
   }
@@ -153,14 +159,21 @@ export function SubtitleTranslationPanel({
           titleContext: draft.titleContext,
           wikipedia: draft.wikipedia,
           movieGlossary: draft.movieGlossary,
+          customDictionary: draft.customDictionary,
+          dictionary: draft.dictionary,
         }
       : draft;
-    const parsed = SubtitleTranslationSettingsSchema.safeParse(value);
+    // Do not resend the dictionary for an unrelated settings change.
+    const parsed = SubtitleTranslationAdminSchema.safeParse({
+      ...value,
+      dictionary:
+        draft.dictionary === saved.dictionary ? undefined : draft.dictionary,
+    });
     if (!parsed.success) {
       setError("Check your subtitle settings and try again.");
       return;
     }
-    setBusy(true);
+    setSaving(true);
     setError("");
     try {
       const result = await api.saveSubtitleTranslation(parsed.data);
@@ -170,7 +183,7 @@ export function SubtitleTranslationPanel({
     } catch (reason) {
       setError(safeErrorMessage(reason));
     } finally {
-      setBusy(false);
+      setSaving(false);
     }
   };
   return (
@@ -330,55 +343,14 @@ export function SubtitleTranslationPanel({
               </label>
             </div>
             {draft.enabled && (
-              <fieldset disabled={busy}>
-                <legend>Names and terminology</legend>
-                <div className="subtitle-engines">
-                  <label>
-                    <span>
-                      Use title context
-                      <small>
-                        Share the title, year, synopsis and episode with the
-                        translator. It keeps a glossary for this playback.
-                      </small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      aria-label="Use title context"
-                      checked={useContext}
-                      onChange={(event) =>
-                        change({ titleContext: event.target.checked })
-                      }
-                    />
-                  </label>
-                  <label>
-                    <span>
-                      Look up names on Wikipedia
-                      <small>
-                        Send the title, year and language codes to Wikipedia.
-                        Dialogue stays out of the lookup. Requires Wikipedia in
-                        Harness.
-                      </small>
-                    </span>
-                    <input
-                      type="checkbox"
-                      aria-label="Look up names on Wikipedia"
-                      disabled={!useContext}
-                      checked={useContext && !!draft.wikipedia}
-                      onChange={(event) =>
-                        change({ wikipedia: event.target.checked })
-                      }
-                    />
-                  </label>
-                </div>
-                {api.getMovieGlossary && (
-                  <MovieGlossaryPanel
-                    load={api.getMovieGlossary}
-                    enabled={!!draft.movieGlossary}
-                    useContext={useContext}
-                    onChange={(movieGlossary) => change({ movieGlossary })}
-                  />
-                )}
-              </fieldset>
+              <SubtitleFeatures
+                api={api}
+                draft={draft}
+                useContext={useContext}
+                change={change}
+                busy={busy}
+                setReading={setReading}
+              />
             )}
             {invalidModel && (
               <div role="alert" id="subtitle-model-error">
@@ -451,7 +423,11 @@ export function SubtitleTranslationPanel({
               type="submit"
               disabled={busy || !dirty || !!invalidModel}
             >
-              {busy ? "Saving…" : "Save subtitle settings"}
+              {reading
+                ? "Reading CSV…"
+                : saving
+                  ? "Saving…"
+                  : "Save subtitle settings"}
             </button>
           </div>
         )}

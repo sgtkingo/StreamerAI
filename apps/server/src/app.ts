@@ -7,6 +7,8 @@ import {
   DEFAULT_HARNESS_SETTINGS,
   DEFAULT_SUBTITLE_TRANSLATION,
   SubtitleTranslationSettingsSchema,
+  SubtitleDictionarySchema,
+  SubtitleTranslationAdminSchema,
   DEFAULT_MODEL_KEEP_ALIVE_MINUTES,
   ModelKeepAliveSchema,
   HarnessSettingsSchema,
@@ -16,6 +18,7 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { subtitleWork } from "./services/subtitle-glossary.js";
 import {
+  customDictionaryTerms,
   movieGlossaryCatalog,
   movieGlossaryTerms,
 } from "./services/movie-glossary.js";
@@ -1398,6 +1401,11 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       (!localAccess.enabled && environment !== "production"),
   );
   const translationKey = (id: string) => "agent.subtitle-translation." + id;
+  const dictionaryKey = (id: string) => "agent.subtitle-dictionary." + id;
+  const readDictionary = (id: string) => {
+    const saved = database.settings.get(dictionaryKey(id));
+    return saved ? SubtitleDictionarySchema.safeParse(saved).data : undefined;
+  };
   const readTranslation = (id: string) => {
     const saved = SubtitleTranslationSettingsSchema.safeParse(
       database.settings.get(translationKey(id)),
@@ -1427,6 +1435,15 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     {
       work: (ticket) =>
         subtitleWork(database.titles.get(ticket.titleId), ticket),
+      custom: (ticket, from, to) => {
+        const id = database.profiles.getRequired(ticket.profileId).accountId;
+        return customDictionaryTerms(
+          readDictionary(id) ?? [],
+          database.titles.get(ticket.titleId),
+          from,
+          to,
+        );
+      },
       offline: (ticket, from, to) =>
         movieGlossaryTerms(database.titles.get(ticket.titleId), from, to),
       lookup: (work, from, to, signal) =>
@@ -1443,24 +1460,44 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   );
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {
     reply.header("cache-control", "no-store");
-    return readTranslation(accountAuth.account(request).id);
+    const id = accountAuth.account(request).id;
+    return { ...readTranslation(id), dictionary: readDictionary(id) };
   });
-  app.put("/api/v1/admin/subtitle-translation", async (request, reply) => {
-    const parsed = SubtitleTranslationSettingsSchema.safeParse(request.body);
-    if (!parsed.success)
-      return reply.code(400).send({
-        error: {
-          code: "INVALID_TRANSLATION_SETTINGS",
-          message: "Choose a local Ollama model and a batch of 1 to 16 lines.",
-        },
+  app.put(
+    "/api/v1/admin/subtitle-translation",
+    { bodyLimit: 256 * 1024 },
+    async (request, reply) => {
+      const id = accountAuth.account(request).id;
+      reply.header("cache-control", "no-store");
+      const parsed = SubtitleTranslationAdminSchema.safeParse(request.body);
+      if (!parsed.success)
+        return reply.code(400).send({
+          error: {
+            code: "INVALID_TRANSLATION_SETTINGS",
+            message: "Check the translation settings and dictionary entries.",
+          },
+        });
+      const { dictionary, ...settings } = parsed.data;
+      const active = dictionary === undefined ? readDictionary(id) : dictionary;
+      if (settings.customDictionary && !active)
+        return reply
+          .code(400)
+          .send({
+            error: {
+              code: "MISSING_DICTIONARY",
+              message: "Upload a dictionary before enabling it.",
+            },
+          });
+      database.transaction(() => {
+        database.settings.set(translationKey(id), settings);
+        if (dictionary === null) database.settings.delete(dictionaryKey(id));
+        else if (dictionary)
+          database.settings.set(dictionaryKey(id), dictionary);
       });
-    database.settings.set(
-      translationKey(accountAuth.account(request).id),
-      parsed.data,
-    );
-    translator.reset();
-    return parsed.data;
-  });
+      translator.reset();
+      return { ...settings, dictionary: active ?? undefined };
+    },
+  );
   registerPlaybackRoutes(
     app,
     playbackTicketStore,

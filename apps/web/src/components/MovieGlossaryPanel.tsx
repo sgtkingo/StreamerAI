@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { MovieGlossaryCatalog } from "@streamer-ai/contracts";
 import type { StreamerApi } from "../api/client";
-import { AdminHelp, AdminIcon } from "./AdminUI";
+import { AdminIcon } from "./AdminUI";
 
 function fold(text: string) {
   return text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -9,14 +9,8 @@ function fold(text: string) {
 
 export function MovieGlossaryPanel({
   load,
-  enabled,
-  useContext,
-  onChange,
 }: {
   load: NonNullable<StreamerApi["getMovieGlossary"]>;
-  enabled: boolean;
-  useContext: boolean;
-  onChange: (enabled: boolean) => void;
 }) {
   const [catalog, setCatalog] = useState<MovieGlossaryCatalog>();
   const [open, setOpen] = useState(false);
@@ -57,31 +51,7 @@ export function MovieGlossaryPanel({
       : [];
   return (
     <div className="movie-glossary">
-      <div className="movie-glossary__header">
-        <AdminIcon name="library" />
-        <label htmlFor="movie-glossary-enabled">Offline movie glossary</label>
-        <AdminHelp label="About the offline movie glossary">
-          StreamerAI checks the movie ID and release year on your server. Only
-          names found in a line go to your translator. This works without
-          Wikipedia. Films in a series can share terms.
-        </AdminHelp>
-        <input
-          id="movie-glossary-enabled"
-          className="connection-switch"
-          type="checkbox"
-          checked={useContext && enabled}
-          disabled={!useContext}
-          aria-describedby="movie-glossary-note"
-          onChange={(event) => onChange(event.target.checked)}
-        />
-      </div>
-      <p id="movie-glossary-note">
-        {useContext
-          ? "Help your translator use familiar Czech names for characters, places and objects. For example, Gollum becomes Glum."
-          : "Turn on Use title context to match a movie to its glossary."}
-      </p>
       <div className="movie-glossary__footer">
-        <span>English → Czech · Included</span>
         <button
           type="button"
           className="text-button"

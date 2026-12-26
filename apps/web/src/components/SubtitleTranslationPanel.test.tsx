@@ -339,3 +339,97 @@ it("keeps the draft available for retry after a save fails", async () => {
   expect(save).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
+
+it("checks and previews a CSV locally, saves once, and allows discard or removal", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async (value) => value);
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      enabled: true,
+    }),
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const toggle = await screen.findByRole("checkbox", { name: "My dictionary" });
+  expect(toggle).toBeDisabled();
+  expect(
+    screen.getByRole("group", { name: "Features and dictionaries" }),
+  ).toBeVisible();
+  const help = screen.getByRole("button", { name: "About My dictionary" });
+  await user.hover(help);
+  expect(screen.getByRole("tooltip")).toHaveTextContent("UTF-8 CSV");
+  await user.unhover(help);
+  expect(screen.getByRole("link", { name: /Example CSV/ })).toHaveAttribute(
+    "download",
+  );
+  const upload = screen.getByLabelText("Dictionary CSV file");
+  const file = (contents: string) =>
+    new File([contents], "test.csv", { type: "text/csv" });
+  const saveButton = screen.getByRole("button", {
+    name: "Save subtitle settings",
+  });
+  await user.upload(upload, file("from,to,source,target\nen,cs,Home,Domov\n"));
+  expect(await screen.findByText(/1 term · Preview/)).toBeVisible();
+  expect(toggle).toBeChecked();
+  expect(screen.getByLabelText("Use title context")).not.toBeChecked();
+  expect(save).not.toHaveBeenCalled();
+  await user.click(screen.getByText(/1 term · Preview/));
+  expect(screen.getByText("Domov")).toBeVisible();
+  await user.click(saveButton);
+  await waitFor(() => expect(saveButton).toBeDisabled());
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      customDictionary: true,
+      dictionary: [{ from: "en", to: "cs", source: "Home", target: "Domov" }],
+    }),
+  );
+  await user.upload(upload, file("broken file"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("column headings");
+  expect(screen.getByText("Domov")).toBeVisible();
+  expect(saveButton).toBeDisabled();
+  await user.upload(upload, file("x".repeat(65537)));
+  expect(screen.getByRole("alert")).toHaveTextContent("64 KB");
+  await user.upload(
+    upload,
+    file("from,to,source,target,tmdb_id\nen,cs,Home,Doma,120"),
+  );
+  expect(await screen.findByText("Doma")).toBeVisible();
+  await user.upload(upload, file("wrong"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Discard" }));
+  expect(screen.getByText("Domov")).toBeVisible();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  await user.click(screen.getByRole("button", { name: "Remove" }));
+  expect(toggle).toBeDisabled();
+  expect(screen.getByText(/Saving will remove/)).toBeVisible();
+  await user.click(saveButton);
+  expect(save).toHaveBeenLastCalledWith(
+    expect.objectContaining({ dictionary: null, customDictionary: false }),
+  );
+});
+it("keeps the dictionary but resets sharing when switching engines", async () => {
+  const user = userEvent.setup();
+  const save = vi.fn(async (value) => value);
+  const api = {
+    getSubtitleTranslation: async () => ({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      engine: "ollama",
+      enabled: true,
+      customDictionary: true,
+      dictionary: [{ from: "en", to: "cs", source: "Home", target: "Domov" }],
+    }),
+    saveSubtitleTranslation: save,
+  } as unknown as StreamerApi;
+  render(<SubtitleTranslationPanel api={api} />);
+  const toggle = await screen.findByRole("checkbox", { name: "My dictionary" });
+  expect(toggle).toBeChecked();
+  await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toBeEnabled();
+  await user.click(
+    screen.getByRole("button", { name: "Save subtitle settings" }),
+  );
+  expect(save.mock.calls[0]![0].dictionary).toBeUndefined();
+  expect(save.mock.calls[0]![0].customDictionary).toBeFalsy();
+});

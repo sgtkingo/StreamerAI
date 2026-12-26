@@ -107,6 +107,7 @@ export const SubtitleTranslationSettingsSchema = z
     manualOnly: z.boolean().optional(),
     titleContext: z.boolean().optional(),
     movieGlossary: z.boolean().optional(),
+    customDictionary: z.boolean().optional(),
     wikipedia: z.boolean().optional(),
     enabled: z.boolean(),
     model: z
