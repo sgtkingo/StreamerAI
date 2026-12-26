@@ -661,6 +661,7 @@ describe("subtitle translation harness", () => {
   );
 
   it.each([
+    [undefined, true, 2001, true],
     [true, true, 2001, true],
     [false, true, 2001, false],
     [true, false, 2001, false],
@@ -718,7 +719,9 @@ describe("subtitle translation harness", () => {
         payload: { ...config, titleContext, movieGlossary },
       });
       expect(saved.statusCode).toBe(200);
-      expect((await app.inject(url)).json().movieGlossary).toBe(movieGlossary);
+      expect((await app.inject(url)).json().movieGlossary).toBe(
+        movieGlossary ?? true,
+      );
       const base = grant();
       await app.inject(base + "/manifest");
       const lines = [{ id: 0, text: "Glum se skrývá." }];
@@ -842,7 +845,10 @@ describe("subtitle translation harness", () => {
     );
     expect((await save({ ...config, batchSize: 0 })).statusCode).toBe(400);
     expect((await save(config)).json()).toEqual(config);
-    expect((await app.inject(url)).json()).toEqual(config);
+    expect((await app.inject(url)).json()).toEqual({
+      ...config,
+      movieGlossary: true,
+    });
     set({ autoFindSubtitles: true }, "off");
     expect(
       (await app.inject(grant() + "/manifest")).json().subtitleTranslation,

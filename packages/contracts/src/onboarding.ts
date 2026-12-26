@@ -134,6 +134,7 @@ export type MovieGlossaryCatalog = {
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
   engine: "agent",
   enabled: false,
+  movieGlossary: true,
   model: "",
   batchSize: 8,
 };

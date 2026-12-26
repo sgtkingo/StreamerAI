@@ -1410,7 +1410,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     const saved = SubtitleTranslationSettingsSchema.safeParse(
       database.settings.get(translationKey(id)),
     );
-    return saved.success ? saved.data : DEFAULT_SUBTITLE_TRANSLATION;
+    return saved.success
+      ? { ...saved.data, movieGlossary: saved.data.movieGlossary ?? true }
+      : DEFAULT_SUBTITLE_TRANSLATION;
   };
   const translator = new SubtitleTranslationHarness(
     inferenceFetcher,

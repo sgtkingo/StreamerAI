@@ -68,7 +68,7 @@ it("defaults to the global agent for manual translation", async () => {
   );
 });
 
-it("browses the local glossary without changing settings and saves the opt-in independently of Wikipedia", async () => {
+it("defaults the glossary on and saves its setting independently of Wikipedia", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const load = vi.fn().mockResolvedValue({
@@ -94,6 +94,7 @@ it("browses the local glossary without changing settings and saves the opt-in in
       ...DEFAULT_SUBTITLE_TRANSLATION,
       engine: "ollama",
       enabled: true,
+      movieGlossary: undefined,
     }),
     getMovieGlossary: load,
     saveSubtitleTranslation: save,
@@ -102,7 +103,7 @@ it("browses the local glossary without changing settings and saves the opt-in in
   const toggle = await screen.findByRole("checkbox", {
     name: "Offline movie glossary",
   });
-  expect(toggle).not.toBeChecked();
+  expect(toggle).toBeChecked();
   expect(load).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Browse glossary" }));
   expect(await screen.findByText("2 movies · 3 terms")).toBeVisible();
@@ -124,14 +125,14 @@ it("browses the local glossary without changing settings and saves the opt-in in
     screen.getByRole("button", { name: "Save subtitle settings" }),
   );
   expect(save).toHaveBeenCalledWith(
-    expect.objectContaining({ movieGlossary: true }),
+    expect.objectContaining({ movieGlossary: false }),
   );
   expect(screen.getByLabelText("Look up names on Wikipedia")).not.toBeChecked();
   await user.click(screen.getByLabelText("Use title context"));
   expect(toggle).toBeDisabled();
   expect(toggle).not.toBeChecked();
   await user.click(screen.getByRole("button", { name: "Discard" }));
-  expect(toggle).toBeChecked();
+  expect(toggle).not.toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
   expect(toggle).toBeDisabled();
   await user.click(screen.getByLabelText("Use title context"));
@@ -239,6 +240,11 @@ it("saves the independent subtitle harness with an installed model and batch siz
       model: "qwen3.5:4b",
       manualOnly: true,
       batchSize: 4,
+      movieGlossary: true,
+      titleContext: undefined,
+      wikipedia: undefined,
+      customDictionary: undefined,
+      dictionary: undefined,
     }),
   );
   expect(await screen.findByText("Enabled")).toBeVisible();

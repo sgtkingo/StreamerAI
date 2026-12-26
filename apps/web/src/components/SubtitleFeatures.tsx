@@ -226,7 +226,7 @@ export function SubtitleFeatures({
             description="Use familiar Czech names in English-to-Czech movie translations."
             help="Requires title context. StreamerAI matches the movie ID and release year on your server. This glossary comes with the app and updates with it. Films in a series can share terms."
             disabled={!useContext}
-            checked={useContext && !!draft.movieGlossary}
+            checked={useContext && (draft.movieGlossary ?? true)}
             onChange={(movieGlossary) => change({ movieGlossary })}
           >
             <MovieGlossaryPanel load={api.getMovieGlossary} />

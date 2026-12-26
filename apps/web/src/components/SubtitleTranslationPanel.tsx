@@ -138,7 +138,6 @@ export function SubtitleTranslationPanel({
           ...patch,
           titleContext: undefined,
           wikipedia: undefined,
-          movieGlossary: undefined,
           customDictionary: undefined,
         };
       }
