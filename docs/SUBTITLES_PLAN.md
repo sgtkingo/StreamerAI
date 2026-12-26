@@ -168,15 +168,29 @@ Vynucené, nejisté a obrazové stopy se vynechají. Soubor načtený ručně
 v prohlížeči zůstává v prohlížeči. Pokud žádná předloha nevyhovuje,
 přehrávač překlad nenabídne.
 
-Přehrávač požaduje 30sekundové úseky a od poloviny připravuje následující.
+Přehrávač začíná 30sekundovým úsekem u aktuální scény. U samostatné místní
+Ollamy a vestavěného modelu se známou délkou videa pak postupně překládá až
+do konce a doplní i vynechaný začátek. Při posunu dostane přednost nová scéna.
+U ostatních agentů přehrávač před odesláním první repliky vyžádá potvrzení
+i v režimu Auto, protože poskytovatel může účtovat každou dávku. Při neznámé délce videa
+zůstává dostupný jen průběžný překlad.
+
+Server ukládá průběh do `generated-subtitles/translations` v datovém adresáři.
+Po přepnutí stopy nebo ukončení přehrávání se práce zastaví. Při dalším spuštění
+lze pokračovat se stejnou předlohou. Po dokončení všech úseků server uloží SRT
+a kontrolní součet. Přehrávač načte celou stopu najednou. Pro další přehrávání
+stačí stejný profil, verze videa, epizoda a cílový jazyk. Původní předloha
+ani připojení k modelu už nejsou potřeba. Původní titulky v cílovém jazyce
+mají nadále přednost.
+
 U samostatné Ollamy server přes `/api/show` ověří místní model.
 Doporučujeme používat vlastní důvěryhodnou instanci Ollamy. Tento režim
 nepřepíná na cloud. Do `/api/chat` jdou jazykové pokyny, očíslované
 texty a nejvýše dvě předcházející repliky ze stejného úseku. Volitelně
 přidáváme údaje o díle a odpovídající hesla ze slovníčku. Časy doplňuje
 server. Při chybě formátu nebo pořadí se dávka jednou rozdělí. Při dalším
-selhání přehrávač zobrazí chybu a uživatel může zvolit originál. Výsledky zůstávají
-v paměti nejvýše pro 512 replik jednoho přehrávání. Zrušení přehrávání nebo
+selhání přehrávač zobrazí chybu a uživatel může zvolit originál. Pro rychlé opakování
+si překladač navíc drží v paměti až 512 replik jednoho přehrávání. Zrušení přehrávání nebo
 změna nastavení zruší i běžící požadavky.
 
 Při zkoušce na filmu Tears of Steel místní Qwen3.5 4B zpracoval 76 replik

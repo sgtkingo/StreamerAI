@@ -51,6 +51,7 @@ type Selection =
       track: ExternalSubtitleTrack;
       source: FilenameSubtitleSource;
       originalId: string;
+      providerId: string;
     }
   | {
       kind: "sibling";
@@ -195,6 +196,19 @@ export class MultiSourceExternalSubtitleService {
 
   trackFor(grantId: string, fileId: string) {
     return this.#selections.get(grantId)?.tracks.get(fileId)?.track;
+  }
+
+  // Public IDs for provider tracks are scoped to a single playback grant.
+  translationSourceId(grantId: string, fileId: string) {
+    const item = this.#selections.get(grantId)?.tracks.get(fileId);
+    if (!item) return fileId;
+    const id =
+      item.kind === "provider"
+        ? item.candidate.ref
+        : item.kind === "filename"
+          ? [item.providerId, item.originalId]
+          : fileId;
+    return [item.kind, id, item.track.filename];
   }
 
   subtitlePreferences(
@@ -396,6 +410,7 @@ export class MultiSourceExternalSubtitleService {
             kind: "filename",
             source,
             originalId,
+            providerId: id,
             track: { ...parsed.data, fileId },
           },
         ];

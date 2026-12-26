@@ -1,4 +1,6 @@
 import { Readable } from "node:stream";
+import { usableExternalSubtitle } from "@streamer-ai/contracts";
+import { SavedTranslation } from "../services/saved-translations.js";
 import type { SavedTranscriptions } from "../services/saved-transcriptions.js";
 import type { SubtitleTranscriber } from "../services/subtitle-transcription.js";
 import type { SubtitleTranslationHarness } from "../services/subtitle-translation.js";
@@ -50,6 +52,7 @@ export function registerPlaybackRoutes(
   translator?: SubtitleTranslationHarness,
   transcriber?: SubtitleTranscriber,
   transcripts?: SavedTranscriptions,
+  translationDirectory?: string,
 ): void {
   const playbackFor =
     typeof playback === "function" ? playback : legacyMediaPlayback(playback);
@@ -68,12 +71,15 @@ export function registerPlaybackRoutes(
       }
     | undefined;
   let activeTranscription: AbortController | undefined;
+  let translationGrant: string | undefined;
+  const translations = new Map<string, SavedTranslation>();
   app.addHook("preClose", async () => {
     activeTranscription?.abort();
     await transcriber?.close();
   });
   const unsubscribeRevocation = ticketStore.onRevoke?.(() => {
     transcriptionOffer = undefined;
+    translations.clear();
     activeTranscription?.abort();
     translator?.reset();
     activeMedia?.stop();
@@ -302,13 +308,65 @@ export function registerPlaybackRoutes(
         transcriptionOffer = offeredAudio.length
           ? { grantId, audio: offeredAudio, saved }
           : undefined;
-        const translation = translator?.offer(
-          ticket,
-          result,
-          desired,
-          preferences?.audioLanguage,
-          preferences?.manualTarget,
-        );
+        const target = desired ?? preferences?.manualTarget;
+        const durationMs = Math.ceil((info.durationSeconds ?? 0) * 1000);
+        const persist =
+          !!translationDirectory && durationMs > 0 && durationMs <= 86_400_000;
+        const translation =
+          translator?.offer(
+            ticket,
+            result,
+            desired,
+            preferences?.audioLanguage,
+            preferences?.manualTarget,
+            persist,
+          ) ?? {};
+        if (
+          persist &&
+          translationDirectory &&
+          target &&
+          !discovery.externalSubtitleTracks.some((track) =>
+            usableExternalSubtitle(track, target),
+          )
+        ) {
+          if (translationGrant !== grantId) {
+            translations.clear();
+            translationGrant = grantId;
+          }
+          const plan = translation.subtitleTranslation;
+          let file = translations.get(target);
+          if (!file || (!file.saved && plan && !file.accepts(plan))) {
+            file = new SavedTranslation(
+              translationDirectory,
+              ticket,
+              target,
+              durationMs,
+            );
+            const sourceId = plan?.trackId.startsWith("external:")
+              ? (multiSourceSubtitles?.translationSourceId(
+                  grantId,
+                  plan.trackId.slice(9),
+                ) ?? plan.trackId)
+              : plan?.trackId;
+            await file.open(plan, sourceId);
+            if (!ticketStore.get(grantId))
+              return reply.code(404).send(expiredResponse);
+            translations.set(target, file);
+          }
+          if (file.saved) {
+            translation.subtitleTranslation = {
+              trackId: "saved",
+              storage: "saved",
+              from: file.saved.from,
+              to: target,
+              ...(!desired ? { manualOnly: true } : {}),
+            };
+          } else if (plan) {
+            const completedStarts = file.completedStarts();
+            if (completedStarts.length)
+              translation.subtitleTranslation = { ...plan, completedStarts };
+          }
+        }
         return reply.header("cache-control", "no-store, private").send({
           ...result,
           ...translation,
@@ -324,6 +382,22 @@ export function registerPlaybackRoutes(
         );
         return reply.code(502).send(errorResponse);
       }
+    },
+  );
+
+  app.get(
+    "/api/v1/playback/grants/:grantId/subtitles/translated/:target",
+    async (request, reply) => {
+      const { grantId, target } = request.params as {
+        grantId: string;
+        target: string;
+      };
+      const saved = translations.get(target)?.saved;
+      if (!saved || grantId !== translationGrant || !ticketStore.get(grantId))
+        return reply.code(404).send(errorResponse);
+      return reply
+        .header("cache-control", "no-store, private")
+        .send(saved.cues);
     },
   );
 
@@ -712,15 +786,40 @@ export function registerPlaybackRoutes(
   ) => {
     if (translate) {
       if (!translator) return reply.code(404).send(errorResponse);
+      const file =
+        translationGrant === ticket.grantId
+          ? translations.get(translate)
+          : undefined;
+      const store = file?.matches(result, translate, agent) ? file : undefined;
+      const cached = store?.cached(result);
       result = await translator.translate(
         ticket,
         result,
         translate,
         signal,
         agent,
+        cached,
       );
       if (!ticketStore.get(ticket.grantId))
         return reply.code(404).send(expiredResponse);
+      if (store) {
+        try {
+          if (!cached) await store.record(result, signal);
+          reply.header(
+            "x-subtitle-translation",
+            store.saved ? "saved" : "partial",
+          );
+        } catch {
+          signal.throwIfAborted();
+          app.log.warn(
+            { code: "TRANSLATION_SAVE_FAILED" },
+            "Could not save translated subtitles",
+          );
+          reply.header("x-subtitle-translation", "unsaved");
+        }
+        if (!ticketStore.get(ticket.grantId))
+          return reply.code(404).send(expiredResponse);
+      }
     }
     return reply.header("cache-control", "no-store, private").send(result);
   };

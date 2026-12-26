@@ -235,6 +235,9 @@ export function SubtitleTranslationPanel({
           <p>
             {t(
               "Translate an existing text track when your preferred subtitle language is missing.",
+            )}{" "}
+            {t(
+              "The server saves the translated SRT for the next time you watch. You can resume an unfinished translation.",
             )}
           </p>
         </div>

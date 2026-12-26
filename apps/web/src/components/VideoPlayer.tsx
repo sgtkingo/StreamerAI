@@ -4,6 +4,7 @@ import { useTranscription, SubtitleBolt } from "./useTranscription";
 import { useUpdateSave } from "./updateSave";
 import {
   fullEmbeddedSubtitle,
+  SubtitleCueSchema,
   preferredSubtitleLanguage,
   usableExternalSubtitle,
 } from "@streamer-ai/contracts";
@@ -202,8 +203,11 @@ export function VideoPlayer({
   const [translationPending, setTranslationPending] = useState(false);
   const [translatedWindows, setTranslatedWindows] = useState<{
     url: string;
+    track: string;
     starts: Set<number>;
+    status?: string | null;
   }>();
+  const [approvedTranslation, setApprovedTranslation] = useState<string>();
   const [audioOutputError, setAudioOutputError] = useState("");
   const [playbackError, setPlaybackError] = useState("");
   const [retryingPlayback, setRetryingPlayback] = useState(false);
@@ -710,6 +714,19 @@ export function VideoPlayer({
     const keydown = (event: KeyboardEvent) => {
       if (closingRef.current) return;
       revealControls();
+      if (showConsent) {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          answerConsent(false);
+        } else if (event.key === "Tab") {
+          const buttons = consentRef.current?.querySelectorAll("button");
+          if (buttons?.length === 2) {
+            event.preventDefault();
+            buttons[document.activeElement === buttons[0] ? 1 : 0]?.focus();
+          }
+        }
+        return;
+      }
       if (event.code === "Space") {
         event.preventDefault();
         event.stopPropagation();
@@ -793,7 +810,7 @@ export function VideoPlayer({
     : selectedExternal
       ? `${grant.url}/subtitles/external/${encodeURIComponent(selectedExternal.fileId)}/window`
       : null;
-  const remoteSubtitleUrl =
+  const windowUrl =
     sourceSubtitleUrl && translating
       ? sourceSubtitleUrl +
         "?translate=" +
@@ -802,6 +819,58 @@ export function VideoPlayer({
           ? "&agent=" + encodeURIComponent(translating.agent)
           : "")
       : sourceSubtitleUrl;
+  const translationKey = grant.url + ":" + aiTrack;
+  const translationProgress =
+    translatedWindows?.track === translationKey ? translatedWindows : undefined;
+  const hasTranslation =
+    plan?.storage === "saved" || translationProgress?.status === "saved";
+  const savedTranslationUrl =
+    translating && hasTranslation
+      ? grant.url + "/subtitles/translated/" + translating.to
+      : null;
+  const needsConsent =
+    translating?.storage === "confirm" &&
+    !hasTranslation &&
+    approvedTranslation !== translationKey;
+  const showConsent = needsConsent && !resumePrompt && !closing;
+  const consentRef = useRef<HTMLElement>(null);
+  const resumeAfterConsent = useRef(false);
+  useEffect(() => {
+    if (!showConsent) return;
+    consentRef.current?.querySelector("button")?.focus();
+    const video = videoRef.current;
+    if (video && !video.paused) {
+      resumeAfterConsent.current = true;
+      video.pause();
+    }
+  }, [showConsent]);
+
+  const answerConsent = (allowed: boolean) => {
+    if (allowed) setApprovedTranslation(translationKey);
+    else selectSubtitle("off");
+    if (resumeAfterConsent.current) {
+      resumeAfterConsent.current = false;
+      resumeAfterLoadRef.current = false;
+      void videoRef.current
+        ?.play()
+        .then(() => setNeedsClick(false))
+        .catch(() => setNeedsClick(true));
+    }
+  };
+  const remoteSubtitleUrl =
+    savedTranslationUrl || needsConsent || (translating && closing)
+      ? null
+      : windowUrl;
+  const completeTranslation =
+    !!translating &&
+    !closing &&
+    duration > 0 &&
+    duration <= 86400 &&
+    !hasTranslation &&
+    translationProgress?.status !== "unsaved" &&
+    (translating.storage === "background" ||
+      (translating.storage === "confirm" &&
+        approvedTranslation === translationKey));
   const subtitleLookupPosition =
     duration > 0 ? Math.min(position, Math.max(0, duration - 0.001)) : position;
   const currentSubtitleWindowStartMs = canonicalSubtitleWindowStart(
@@ -963,14 +1032,22 @@ export function VideoPlayer({
             subtitleTrackUrlRef.current !== url
           )
             return;
-          subtitleWindowsRef.current.set(startMs, result);
+          if (Math.abs(startMs - subtitleWindowStartRef.current) <= windowMs)
+            subtitleWindowsRef.current.set(startMs, result);
           if (translating) {
             setTranslatedWindows((previous) => {
               const starts = new Set(
-                previous?.url === url ? previous.starts : [],
+                previous?.url === url
+                  ? previous.starts
+                  : translating.completedStarts,
               );
               starts.add(startMs);
-              return { url, starts };
+              return {
+                url,
+                track: translationKey,
+                starts,
+                status: response.headers.get("x-subtitle-translation"),
+              };
             });
           }
           setSubtitleCues(
@@ -1002,7 +1079,7 @@ export function VideoPlayer({
         }
       })();
     },
-    [t, translating, windowMs],
+    [t, translating, windowMs, translationKey],
   );
 
   const invalidateSubtitleRequests = useCallback(() => {
@@ -1054,6 +1131,41 @@ export function VideoPlayer({
     invalidateSubtitleRequests,
     selectedLocal,
     windowMs,
+    subtitleSeekVersion,
+  ]);
+
+  // Fill one gap at a time starting at the playhead. A seek cancels the
+  // pending request and gives the newly visible window priority.
+  useEffect(() => {
+    if (
+      !completeTranslation ||
+      !remoteSubtitleUrl ||
+      !info?.durationSeconds ||
+      !translationProgress?.starts.has(currentSubtitleWindowStartMs) ||
+      subtitleRequestsRef.current.size
+    )
+      return;
+    const count = Math.ceil((info.durationSeconds * 1000) / windowMs);
+    for (let i = 1; i < count; i++) {
+      const startMs =
+        (currentSubtitleWindowStartMs + i * windowMs) % (count * windowMs);
+      if (!translationProgress.starts.has(startMs)) {
+        requestSubtitleWindow(
+          remoteSubtitleUrl,
+          startMs,
+          subtitleGenerationRef.current,
+        );
+        break;
+      }
+    }
+  }, [
+    completeTranslation,
+    remoteSubtitleUrl,
+    info?.durationSeconds,
+    translationProgress,
+    currentSubtitleWindowStartMs,
+    windowMs,
+    requestSubtitleWindow,
     subtitleSeekVersion,
   ]);
 
@@ -1131,14 +1243,24 @@ export function VideoPlayer({
   };
 
   useEffect(() => {
-    if (!selectedLocal) return;
+    const url = savedTranslationUrl ?? selectedLocal?.url;
+    if (!url) return;
     let active = true;
     const controller = new AbortController();
     setSubtitleError("");
     setSubtitleLoading(true);
-    void fetch(selectedLocal.url, { signal: controller.signal })
+    void fetch(url, { signal: controller.signal, credentials: "same-origin" })
       .then(async (response) => {
         if (!response.ok) throw new Error(t("Subtitle download failed."));
+        if (savedTranslationUrl)
+          return SubtitleCueSchema.array()
+            .max(10_000)
+            .parse(await response.json())
+            .map(({ startMs, endMs, text }) => ({
+              start: startMs / 1000,
+              end: endMs / 1000,
+              text,
+            }));
         return parseWebVtt(await response.text());
       })
       .then((cues) => {
@@ -1155,7 +1277,7 @@ export function VideoPlayer({
       active = false;
       controller.abort();
     };
-  }, [t, selectedLocal]);
+  }, [t, selectedLocal, savedTranslationUrl]);
 
   const restartAt = (seconds: number, audio = selectedAudio) => {
     const at =
@@ -1357,6 +1479,10 @@ export function VideoPlayer({
               }
               setRetryingPlayback(false);
               if (!resumeAfterLoadRef.current || resumePrompt) return;
+              if (needsConsent) {
+                resumeAfterConsent.current = true;
+                return;
+              }
               resumeAfterLoadRef.current = false;
               void videoRef.current
                 ?.play()
@@ -1364,6 +1490,11 @@ export function VideoPlayer({
                 .catch(() => setNeedsClick(true));
             }}
             onPlay={() => {
+              if (needsConsent) {
+                resumeAfterConsent.current = true;
+                videoRef.current?.pause();
+                return;
+              }
               startedRef.current = true;
               setHasEnded(false);
               setPlaying(true);
@@ -1555,6 +1686,51 @@ export function VideoPlayer({
               <Icon name="updates" />
               {t("Retry playback")}
             </button>
+          </div>
+        )}
+        {showConsent && (
+          <div className="video-player__resume-backdrop">
+            <section
+              ref={consentRef}
+              className="video-player__resume-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="translation-title"
+              aria-describedby="translation-cost"
+            >
+              <p className="video-player__eyebrow">{translating.agent}</p>
+              <h3 id="translation-title">
+                {t("AI translation")} · {translating.from.toUpperCase()} →{" "}
+                {translating.to.toUpperCase()}
+              </h3>
+              <p id="translation-cost">
+                {duration
+                  ? t(
+                      "This sends all subtitle text to the agent. Charges may apply.",
+                    )
+                  : t(
+                      "The agent receives subtitle text as you watch. Charges may apply.",
+                    )}
+              </p>
+              <div className="video-player__resume-actions">
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => answerConsent(false)}
+                >
+                  {t("Cancel")}
+                </button>
+                <button
+                  type="button"
+                  className="button button--primary"
+                  onClick={() => answerConsent(true)}
+                >
+                  {duration
+                    ? t("Translate and save the whole video")
+                    : t("Translate while watching")}
+                </button>
+              </div>
+            </section>
           </div>
         )}
         {resumePrompt && info && (
@@ -2051,9 +2227,11 @@ export function VideoPlayer({
                     <SubtitleBolt audio active={processing} />
                   ) : null}
                   <span>
-                    {processing || translationIncomplete
-                      ? t("Transcribing...")
-                      : t("Subtitles")}
+                    {translationIncomplete && translating?.storage
+                      ? t("Translating…")
+                      : processing || translationIncomplete
+                        ? t("Transcribing...")
+                        : t("Subtitles")}
                     {processing && transcriptionProgress
                       ? " · " + transcriptionProgress
                       : ""}
@@ -2178,7 +2356,31 @@ export function VideoPlayer({
                           source="translated"
                           active={translatingNow}
                         />
-                        {plan.agent && (
+                        {hasTranslation ? (
+                          <small>{t("Saved SRT")}</small>
+                        ) : translationProgress?.status === "unsaved" ? (
+                          <small>
+                            {t(
+                              "Could not save subtitles. Translation will continue as you watch.",
+                            )}
+                          </small>
+                        ) : completeTranslation && info.durationSeconds ? (
+                          <small>
+                            {t("Translating the whole video")} ·{" "}
+                            {Math.min(
+                              99,
+                              Math.floor(
+                                (100 *
+                                  (translationProgress?.starts.size ?? 0)) /
+                                  Math.ceil(
+                                    (info.durationSeconds * 1000) / windowMs,
+                                  ),
+                              ),
+                            )}
+                            %
+                          </small>
+                        ) : null}
+                        {plan.agent && !hasTranslation && (
                           <small>
                             {plan.agent}{" "}
                             {t("· Sends text to the agent. Charges may apply.")}

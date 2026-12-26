@@ -158,6 +158,7 @@ export class SubtitleTranslationHarness {
       return {
         ...settings,
         selection: JSON.stringify(selection),
+        confirm: selection.provider !== "builtin",
         provider: selection.provider,
         model: selection.model ?? selection.provider,
       };
@@ -173,6 +174,7 @@ export class SubtitleTranslationHarness {
         ...parseManualAgentConfig(settings),
         selection: undefined,
         provider: undefined,
+        confirm: false,
       };
     } catch {
       return;
@@ -184,6 +186,7 @@ export class SubtitleTranslationHarness {
     desired?: MediaLanguage,
     audioLanguage?: string | null,
     manualTarget?: MediaLanguage,
+    persist = false,
   ): Partial<PlaybackMediaInfo> {
     const config = this.config(ticket.profileId);
     if (!config) return {};
@@ -197,6 +200,8 @@ export class SubtitleTranslationHarness {
       if (!desired || (config.provider ? !config.agentAuto : config.manualOnly))
         plan.manualOnly = true;
       if (config.provider) plan.agent = config.provider;
+      if (config.confirm) plan.storage = "confirm";
+      else if (persist) plan.storage = "background";
       this.plans.set(plan.to + ":" + plan.trackId, {
         plan,
         selection: config.selection,
@@ -307,6 +312,7 @@ export class SubtitleTranslationHarness {
     target: string,
     abort: AbortSignal,
     agent?: string,
+    cached?: SubtitleWindow,
   ): Promise<SubtitleWindow> {
     const offer = this.plans.get(target + ":" + window.trackId);
     const plan = offer?.plan;
@@ -321,6 +327,7 @@ export class SubtitleTranslationHarness {
       window.cues.length > 96
     )
       throw new Error("Translation unavailable");
+    if (cached) return cached;
     const signal = AbortSignal.any([
       abort,
       this.lifetime.signal,

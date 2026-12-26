@@ -485,6 +485,141 @@ describe("VideoPlayer output and episode flow", () => {
     );
     expect(screen.getByRole("button", { name: "Subtitles" })).toBeVisible();
   });
+  it("starts at the playhead, skips completed windows and wraps to the beginning", async () => {
+    const order: number[] = [];
+    const request = vi.fn(async (url: string) => {
+      const startMs = Number(
+        new URL(url, "http://localhost").searchParams.get("startMs"),
+      );
+      order.push(startMs);
+      return Response.json(
+        { ...subtitleWindow(startMs), endMs: startMs + 30000 },
+        { headers: { "x-subtitle-translation": "partial" } },
+      );
+    });
+    vi.stubGlobal("fetch", request);
+    render(
+      <VideoPlayer
+        api={api({
+          getPlaybackManifest: vi.fn().mockResolvedValue({
+            ...manifest,
+            durationSeconds: 150,
+            subtitleTracks: [
+              {
+                ...manifest.subtitleTracks[0],
+                language: "en",
+                title: "English",
+              },
+            ],
+            subtitleTranslation: {
+              trackId: "embedded:3",
+              from: "en",
+              to: "cs",
+              storage: "background",
+              completedStarts: [90000],
+            },
+          }),
+        })}
+        profileId="default"
+        title={{ ...baseTitle, resumePositionSeconds: 60, progressPercent: 40 }}
+        grant={{ ...grant, titleLanguages: { audio: "en", subtitles: "cs" } }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    await waitFor(() => expect(order).toEqual([60000, 120000, 0, 30000]));
+  });
+  it.each(["background", "confirm", "saved"] as const)(
+    "loads a complete SRT with %s storage",
+    async (storage) => {
+      const starts: number[] = [];
+      const cues = [{ startMs: 0, endMs: 10000, text: "Hotovo" }];
+      const fetchWindow = vi.fn(async (url: string) => {
+        if (url.endsWith("/subtitles/translated/cs"))
+          return Response.json(cues);
+        const startMs = Number(
+          new URL(url, "http://localhost").searchParams.get("startMs"),
+        );
+        starts.push(startMs);
+        return Response.json(
+          {
+            ...subtitleWindow(startMs),
+            endMs: Math.min(65000, startMs + 30000),
+          },
+          {
+            headers: {
+              "x-subtitle-translation":
+                starts.length === 3 ? "saved" : "partial",
+            },
+          },
+        );
+      });
+      vi.stubGlobal("fetch", fetchWindow);
+      const { unmount } = render(
+        <VideoPlayer
+          api={api({
+            getPlaybackManifest: vi.fn().mockResolvedValue({
+              ...manifest,
+              durationSeconds: 65,
+              subtitleTracks:
+                storage === "saved"
+                  ? []
+                  : [
+                      {
+                        ...manifest.subtitleTracks[0],
+                        language: "en",
+                        title: "English",
+                      },
+                    ],
+              subtitleTranslation: {
+                trackId: storage === "saved" ? "saved" : "embedded:3",
+                from: "en",
+                to: "cs",
+                storage,
+                agent: storage === "confirm" ? "codex" : undefined,
+              },
+            }),
+          })}
+          profileId="default"
+          title={baseTitle}
+          grant={{ ...grant, titleLanguages: { audio: "en", subtitles: "cs" } }}
+          preferences={DEFAULT_PLAYBACK_PREFERENCES}
+          onPlayEpisode={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      if (storage === "confirm") {
+        const approve = await screen.findByRole("button", {
+          name: /Translate and save the whole video/,
+        });
+        expect(fetchWindow).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+        expect(fetchWindow).not.toHaveBeenCalled();
+        expect(approve).not.toBeInTheDocument();
+        fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+        fireEvent.click(
+          screen.getByRole("button", { name: /AI translation.*codex/ }),
+        );
+        expect(fetchWindow).not.toHaveBeenCalled();
+        fireEvent.click(
+          await screen.findByRole("button", {
+            name: /Translate and save the whole video/,
+          }),
+        );
+      }
+      expect(await screen.findByText("Hotovo")).toBeVisible();
+      expect(starts).toEqual(storage === "saved" ? [] : [0, 30000, 60000]);
+      expect(
+        fetchWindow.mock.calls.filter(([url]) =>
+          url.endsWith("/subtitles/translated/cs"),
+        ),
+      ).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+      expect(await screen.findByText("Saved SRT")).toBeVisible();
+      unmount();
+    },
+  );
   it.each([undefined, "codex"])(
     "uses automatic translation with %s and keeps the original selectable",
     async (agent) => {

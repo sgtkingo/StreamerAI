@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRuntimeConfig } from "../src/runtime-config.js";
@@ -57,11 +57,7 @@ async function setup(
   subtitleTranscriber?: SubtitleTranscriber,
   dataDir?: string,
 ) {
-  const dir =
-    dataDir ??
-    (subtitleTranscriber
-      ? await mkdtemp(join(tmpdir(), "streamer-subtitles-"))
-      : undefined);
+  const dir = dataDir ?? (await mkdtemp(join(tmpdir(), "streamer-subtitles-")));
   const database = openStreamerDatabase({ filename: ":memory:" });
   const tickets = new InMemoryPlaybackTicketStore();
   const state = new NonPersistentMemoryIntegrationStateStore();
@@ -535,6 +531,7 @@ describe("subtitle translation harness", () => {
         const offered = (await app.inject(base + "/manifest")).json()
           .subtitleTranslation;
         expect(offered.manualOnly).toBe(auto ? undefined : true);
+        expect(offered.storage).toBe("confirm");
         expect(offered).toMatchObject({
           agent: provider,
           to: "cs",
@@ -945,6 +942,92 @@ describe("subtitle translation harness", () => {
       );
     },
   );
+  it("resumes a partial translation, publishes one SRT and replays after restart without the source track or AI", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "streamer-translation-"));
+    close.push(() => rm(dir, { recursive: true, force: true }));
+    const path = "/subtitles/translated/cs";
+    const start = async () => {
+      const session = await setup(false, undefined, dir);
+      session.info.durationSeconds = 65;
+      session.info.subtitleTracks.push({ ...embedded, language: "eng" });
+      await session.app.inject({ method: "PUT", url, payload: config });
+      const base = session.grant();
+      expect(
+        (await session.app.inject(base + "/manifest")).json()
+          .subtitleTranslation.storage,
+      ).toBe("background");
+      return { ...session, base };
+    };
+    const first = await start();
+    const part = (n: number) =>
+      "/subtitles/3/window?translate=cs&durationMs=30000&startMs=" + n;
+    first.inference.mockResolvedValueOnce(localModel()).mockResolvedValueOnce(
+      answer([
+        { id: 0, text: "Ahoj!" },
+        { id: 1, text: "Sbohem!" },
+      ]),
+    );
+    const translated = await first.app.inject(first.base + part(0));
+    expect(translated.headers["x-subtitle-translation"]).toBe("partial");
+    expect((await first.app.inject(first.base + path)).statusCode).toBe(404);
+    const second = await start();
+    expect(
+      (await second.app.inject(second.base + "/manifest")).json()
+        .subtitleTranslation.completedStarts,
+    ).toEqual([0]);
+    expect(
+      (await second.app.inject(second.base + part(0))).json().cues[0].text,
+    ).toBe("Ahoj!");
+    expect(
+      (await second.app.inject(second.base + part(60000))).headers[
+        "x-subtitle-translation"
+      ],
+    ).toBe("partial");
+    expect(
+      (await second.app.inject(second.base + part(30000))).headers[
+        "x-subtitle-translation"
+      ],
+    ).toBe("saved");
+    expect(second.inference).not.toHaveBeenCalled();
+    const folder = join(dir, "generated-subtitles", "translations");
+    const files = (await readdir(folder)).filter((f) => f.endsWith(".srt"));
+    expect(files).toHaveLength(1);
+    expect(await readFile(join(folder, files[0]!), "utf8")).toContain(
+      "00:00:02,000 --> 00:00:04,000\nAhoj!",
+    );
+    const replay = await setup(false, undefined, dir);
+    replay.info.durationSeconds = 65;
+    const base = replay.grant();
+    expect((await replay.app.inject(base + path)).statusCode).toBe(404);
+    const manifest = PlaybackMediaInfoSchema.parse(
+      (await replay.app.inject(base + "/manifest")).json(),
+    );
+    expect(manifest.subtitleTranslation).toEqual({
+      from: "en",
+      to: "cs",
+      trackId: "saved",
+      storage: "saved",
+    });
+    expect((await replay.app.inject(base + path)).json()).toEqual(
+      translated.json().cues,
+    );
+    expect(
+      (await replay.app.inject(base + "/subtitles/translated/de")).statusCode,
+    ).toBe(404);
+    const episode = replay.grant("webshare", undefined, {
+      seasonNumber: 1,
+      episodeNumber: 2,
+    });
+    expect(
+      (await replay.app.inject(episode + "/manifest")).json()
+        .subtitleTranslation,
+    ).toBeUndefined();
+    expect((await replay.app.inject(base + path)).statusCode).toBe(404);
+    expect((await replay.app.inject(episode + path)).statusCode).toBe(404);
+    expect(replay.extract).not.toHaveBeenCalled();
+    expect(replay.inference).not.toHaveBeenCalled();
+  });
+
   it("only translates a missing language on an authorized track, preserving cue times and the original", async () => {
     const { app, grant, info, inference, set } = await setup(false);
     info.subtitleTracks.push({ ...embedded, language: "eng" });
@@ -976,6 +1059,7 @@ describe("subtitle translation harness", () => {
       (await app.inject(base + "/manifest")).json(),
     );
     expect(manifest.subtitleTranslation).toEqual({
+      storage: "background",
       from: "en",
       to: "cs",
       trackId: "embedded:3",
