@@ -6,7 +6,12 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Update or remove the Faster-whisper subtitle transcription model from
+  settings, with confirmation before either action.
+- Enable local weather during profile setup. The desktop app can remember
+  microphone permission separately for each server.
 
 ## v0.30.0 (2026-12-26)
 
