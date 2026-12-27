@@ -229,6 +229,24 @@ it("persists a random client identity independently of the selected household", 
   };
   await saveClientState(filename, { ...initial, selected });
   expect(await loadClientState(filename)).toEqual({ ...initial, selected });
+  const { url, serverId, householdId } = selected;
+  const microphone = { url, serverId, householdId };
+  await saveClientState(filename, { ...initial, selected, microphone });
+  expect((await loadClientState(filename)).microphone).toEqual(microphone);
+  for (const changed of [
+    { url: "https://other.local" },
+    { serverId: "server-2" },
+    { householdId: "other" },
+  ]) {
+    await saveClientState(filename, {
+      ...initial,
+      selected,
+      microphone: { ...microphone, ...changed },
+    });
+    expect((await loadClientState(filename)).microphone).toBeUndefined();
+  }
+  await saveClientState(filename, { ...initial, microphone });
+  expect((await loadClientState(filename)).microphone).toBeUndefined();
   const warp = { team: "my-team", autoConnect: true };
   await saveClientState(filename, { ...initial, selected, warp });
   const state = await loadClientState(filename);

@@ -9,6 +9,7 @@ import {
   DEFAULT_APPEARANCE_PREFERENCES,
   SetupProfileSchema,
   type ViewerProfile,
+  type WeatherLocation,
 } from "@streamer-ai/contracts";
 import type {
   ConnectionState,
@@ -74,6 +75,8 @@ export function Onboarding({
     updateEnvironment,
   } = useTheme();
   const [motionOverride, setMotionOverride] = useState<boolean>();
+  const [location, setLocation] = useState<WeatherLocation | null>(null);
+  const [locating, setLocating] = useState(false);
   const profileId = existingProfile?.id ?? "default";
   const [step, setStep] = useState(0);
   const [masterPinReady, setMasterPinReady] = useState(false);
@@ -240,10 +243,17 @@ export function Onboarding({
         profileId,
       });
       rememberAppearance(profile.appearance);
-      if (motionOverride !== undefined) {
+      const weatherLocation =
+        profile.appearance.mode === "auto" ? location : null;
+      if (motionOverride !== undefined || weatherLocation) {
         updateEnvironment({
           ...environment,
-          animateDespiteReducedMotion: motionOverride,
+          ...(motionOverride !== undefined
+            ? { animateDespiteReducedMotion: motionOverride }
+            : {}),
+          ...(weatherLocation
+            ? { location: weatherLocation, weatherEnabled: true }
+            : {}),
         });
       }
       await discardUpdateDraft(draftScope);
@@ -330,7 +340,7 @@ export function Onboarding({
                 className="text-button"
                 type="button"
                 onClick={() => enterStep(4)}
-                disabled={step === 4 || signingIn || isCompleting}
+                disabled={step === 4 || signingIn || isCompleting || locating}
               >
                 {t("Finish later")}
               </button>
@@ -407,6 +417,10 @@ export function Onboarding({
                 profile={profile}
                 onChange={setProfile}
                 onMotionOverride={setMotionOverride}
+                location={location}
+                onLocation={setLocation}
+                pending={locating}
+                setPending={setLocating}
               />
             )}
             {step === 2 && !profileOnly && (
@@ -475,7 +489,9 @@ export function Onboarding({
                   className="button button--primary"
                   type="button"
                   onClick={next}
-                  disabled={!canContinue || isCompleting || signingIn}
+                  disabled={
+                    !canContinue || isCompleting || signingIn || locating
+                  }
                 >
                   {step === steps.length - 1
                     ? isCompleting

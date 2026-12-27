@@ -37,6 +37,7 @@ const paths = {
     "M8 6 6 3m10 3 2-3M8 9V8a4 4 0 0 1 8 0v1M6 9h12v5a6 6 0 0 1-12 0V9Zm6 0v11M3 9l3 2m12 0 3-2M3 14h3m12 0h3m-18 6 4-3m10 0 4 3",
   arrow: "M7 17 17 7M7 7h10v10",
   check: "m5 12 4 4L19 6",
+  location: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0ZM15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z",
   lock: "M7 10V7a5 5 0 0 1 10 0v3M5 10h14v11H5zM12 14v3",
   trash: "M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7",
   download: "M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5",

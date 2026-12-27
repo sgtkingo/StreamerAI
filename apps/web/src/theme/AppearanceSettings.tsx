@@ -17,6 +17,7 @@ import { ThemeSelect } from "./ThemeSelect";
 import { ThemePerformanceToggle } from "./ThemePerformanceToggle";
 import { AppearanceInfluenceFields } from "./AppearanceInfluenceFields";
 import { useTheme } from "./ThemeProvider";
+import { requestDeviceLocation } from "./device-location";
 import { useLocalClock } from "./useLocalClock";
 import { WeatherLocationCard } from "./WeatherLocationCard";
 import { UpdateSaveError, useUpdateSave } from "../components/updateSave";
@@ -204,73 +205,24 @@ export function AppearanceSettings({
 
   const locate = () => {
     setSearchError("");
-    const nativeLocation = (
-      window as Window & {
-        streamerDeviceLocation?: {
-          locate: () => Promise<
-            { latitude: number; longitude: number } | { error: string }
-          >;
-        };
-      }
-    ).streamerDeviceLocation;
-    if (nativeLocation) {
-      setLocating(true);
-      const request = ++locationRequest.current;
-      void nativeLocation
-        .locate()
-        .then((result) => {
-          if (request !== locationRequest.current) return;
-          setLocating(false);
-          if ("error" in result) {
-            setSearchError(result.error);
-            return;
-          }
-          chooseLocation({
-            id: "device-location",
-            label: t("Current approximate location"),
-            ...result,
-            timezone: timeZone,
-          });
-        })
-        .catch(() => {
-          if (request !== locationRequest.current) return;
-          setLocating(false);
-          setSearchError(
-            t("Location is unavailable. Search for your city instead."),
-          );
-        });
-      return;
-    }
-    if (!navigator.geolocation) {
-      setSearchError(
-        t("Location is unavailable here. Search for your city instead."),
-      );
-      return;
-    }
     setLocating(true);
     const request = ++locationRequest.current;
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        if (request !== locationRequest.current) return;
-        setLocating(false);
-        chooseLocation({
-          id: "device-location",
-          label: t("Current approximate location"),
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-          timezone: timeZone,
-        });
+    requestDeviceLocation(
+      timeZone,
+      t("Current approximate location"),
+      (location) => {
+        if (request === locationRequest.current) chooseLocation(location);
       },
-      () => {
+      (message) => {
         if (request !== locationRequest.current) return;
         setLocating(false);
         setSearchError(
-          t(
-            "Location was unavailable or permission was denied. Search for your city instead.",
-          ),
+          message ||
+            t(
+              "Location was unavailable or permission was denied. Search for your city instead.",
+            ),
         );
       },
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 15 * 60_000 },
     );
   };
 

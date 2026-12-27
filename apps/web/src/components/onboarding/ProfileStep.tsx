@@ -1,4 +1,9 @@
 import { useTranslation } from "../../i18n";
+import { useEffect, useRef, useState } from "react";
+import type { WeatherLocation } from "@streamer-ai/contracts";
+import { requestDeviceLocation } from "../../theme/device-location";
+import { useTheme } from "../../theme/ThemeProvider";
+import { Icon } from "../Icon";
 import type { ProfileDraft } from "../../api/client";
 import { PlaybackLanguageFields } from "../PlaybackLanguageFields";
 import { ThemeSelect } from "../../theme/ThemeSelect";
@@ -21,12 +26,108 @@ interface ProfileStepProps {
   profile: ProfileDraft;
   onChange: (profile: ProfileDraft) => void;
   onMotionOverride: (allow: boolean) => void;
+  location: WeatherLocation | null;
+  onLocation: (location: WeatherLocation | null) => void;
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+}
+
+function LocationPrompt({
+  location,
+  onLocation,
+  pending,
+  setPending,
+}: Pick<
+  ProfileStepProps,
+  "location" | "onLocation" | "pending" | "setPending"
+>) {
+  const t = useTranslation();
+  const { timeZone, environment } = useTheme();
+  const request = useRef(0);
+  const [error, setError] = useState("");
+  useEffect(
+    () => () => {
+      request.current++;
+      setPending(false);
+    },
+    [setPending],
+  );
+  if (environment.location) return null;
+  const locate = () => {
+    const id = ++request.current;
+    setPending(true);
+    setError("");
+    requestDeviceLocation(
+      timeZone,
+      t("Current approximate location"),
+      (result) => {
+        if (id !== request.current) return;
+        setPending(false);
+        onLocation(result);
+      },
+      (message) => {
+        if (id !== request.current) return;
+        setPending(false);
+        setError(
+          message ||
+            t(
+              "Location unavailable or permission denied. Try again or continue without location.",
+            ),
+        );
+      },
+    );
+  };
+  return (
+    <div className="form-stack">
+      <strong>{t("Use local weather for the Seasonal theme?")}</strong>
+      <p>
+        {t(
+          "Your home server sends your approximate location to Open-Meteo. You can change this in Appearance settings.",
+        )}
+      </p>
+      {location ? (
+        <span role="status">
+          <Icon name="check" /> {t("Local weather enabled")}
+        </span>
+      ) : (
+        <button
+          type="button"
+          className="button button--ghost"
+          disabled={pending}
+          aria-busy={pending}
+          onClick={locate}
+        >
+          <Icon name={pending ? "loading" : "location"} />{" "}
+          {pending ? t("Finding your location…") : t("Use my location")}
+        </button>
+      )}
+      {(pending || location) && (
+        <button
+          type="button"
+          className="text-button"
+          onClick={() => {
+            request.current++;
+            setPending(false);
+            onLocation(null);
+          }}
+        >
+          {t("Continue without location")}
+        </button>
+      )}
+      {error && (
+        <p role="alert">
+          <Icon name="warning" /> {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function ProfileStep({
   profile,
   onChange,
   onMotionOverride,
+  ...locationProps
 }: ProfileStepProps) {
   const t = useTranslation();
   const togglePreference = (preference: string) => {
@@ -120,6 +221,9 @@ export function ProfileStep({
               }
             />
           </div>
+          {profile.appearance.mode === "auto" && (
+            <LocationPrompt {...locationProps} />
+          )}
           <ThemePerformanceToggle
             locale={profile.locale}
             onChange={(patch, allowMotion) => {

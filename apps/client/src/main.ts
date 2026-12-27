@@ -33,6 +33,7 @@ import {
   loadClientState,
   saveClientState,
   savedWarpFor,
+  savedMicrophoneFor,
 } from "./settings.js";
 import { WarpPanel } from "./warp-panel.js";
 import type {
@@ -84,7 +85,29 @@ let watchTimer: ReturnType<typeof setInterval> | undefined;
 async function updateState(next: ClientState) {
   await saveClientState(settingsFile, next);
   state = next;
+  const reset = Menu.getApplicationMenu()?.getMenuItemById("reset-microphone");
+  if (reset) reset.enabled = !!state.microphone;
   chooser?.webContents.send("client:state", state);
+}
+
+async function setMicrophoneGrant(microphone: ClientState["microphone"]) {
+  if (connecting) await connecting.catch(() => undefined);
+  if (
+    connecting ||
+    (microphone && !savedMicrophoneFor(microphone, state.selected))
+  )
+    return;
+  connecting = updateState({ ...state, microphone });
+  try {
+    await connecting;
+  } catch {
+    dialog.showErrorBox(
+      t("Voice search"),
+      t("Could not save microphone permission."),
+    );
+  } finally {
+    connecting = null;
+  }
 }
 
 function publishWarp() {
@@ -614,6 +637,7 @@ async function openServer(
       const nextState = {
         clientId: state.clientId,
         selected: announcement,
+        microphone: savedMicrophoneFor(state.microphone, announcement),
         warp,
       };
       await updateState(nextState);
@@ -836,7 +860,17 @@ app
           callback(false);
           return;
         }
-        const selectedUrl = state.selected.url;
+        const { url, serverId, householdId } = state.selected;
+        const grant = { url, serverId, householdId };
+        const stillValid = () =>
+          !!savedMicrophoneFor(grant, state.selected) &&
+          contents === remote?.webContents &&
+          !contents.isDestroyed() &&
+          isServerNavigation(contents.getURL(), url);
+        if (savedMicrophoneFor(state.microphone, state.selected)) {
+          callback(stillValid());
+          return;
+        }
         void dialog
           .showMessageBox(remote!, {
             type: "question",
@@ -846,18 +880,18 @@ app
               "Audio is sent only to your selected home server for local transcription.",
             ),
             buttons: [t("Allow microphone"), t("Cancel")],
+            checkboxLabel: t("Remember for this server on this device"),
+            checkboxChecked: true,
             defaultId: 0,
             cancelId: 1,
           })
           .then(
-            (result) =>
-              callback(
-                result.response === 0 &&
-                  state.selected?.url === selectedUrl &&
-                  contents === remote?.webContents &&
-                  !contents.isDestroyed() &&
-                  isServerNavigation(contents.getURL(), selectedUrl),
-              ),
+            async (result) => {
+              if (result.response !== 0 || !stillValid())
+                return callback(false);
+              if (result.checkboxChecked) await setMicrophoneGrant(grant);
+              callback(stillValid());
+            },
             () => callback(false),
           );
       },
@@ -868,7 +902,9 @@ app
         contents === remote?.webContents &&
         isServerNavigation(origin, state.selected.url) &&
         (permission === "fullscreen" ||
-          (permission === "media" && details.mediaType === "audio")),
+          (permission === "media" &&
+            details.mediaType === "audio" &&
+            !!savedMicrophoneFor(state.microphone, state.selected))),
     );
     remoteSession.webRequest.onBeforeSendHeaders((details, callback) => {
       if (
@@ -965,6 +1001,12 @@ app
               label: t("Choose home server…"),
               accelerator: "CmdOrCtrl+,",
               click: showChooser,
+            },
+            {
+              id: "reset-microphone",
+              label: t("Reset microphone permission"),
+              enabled: !!state.microphone,
+              click: () => void setMicrophoneGrant(undefined),
             },
             {
               label: t("Reload"),

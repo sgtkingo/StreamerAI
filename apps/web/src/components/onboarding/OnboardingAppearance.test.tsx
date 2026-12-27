@@ -105,6 +105,61 @@ afterEach(() => {
 });
 
 describe("onboarding appearance", () => {
+  it("requests approximate weather location only on demand and saves it only on this device after setup", async () => {
+    const api = createApi();
+    const locate = vi
+      .fn()
+      .mockResolvedValue({ latitude: 50.0873, longitude: 14.421 });
+    vi.stubGlobal("streamerDeviceLocation", { locate });
+    render(<Flow api={api} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
+    expect(locate).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Use my location" }));
+    expect(await screen.findByText("Local weather enabled")).toBeVisible();
+    expect(readDeviceEnvironment().location).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
+    fireEvent.click(screen.getByRole("button", { name: /Enter StreamerAI/ }));
+    await waitFor(() =>
+      expect(readDeviceEnvironment()).toMatchObject({
+        weatherEnabled: true,
+        location: { latitude: 50.09, longitude: 14.42 },
+      }),
+    );
+    expect(
+      JSON.stringify(vi.mocked(api.completeSetup).mock.calls),
+    ).not.toContain("latitude");
+  });
+
+  it("allows retry after denial and ignores a location returned after cancellation", async () => {
+    let resolve!: (coords: { latitude: number; longitude: number }) => void;
+    const locate = vi
+      .fn()
+      .mockResolvedValueOnce({ error: "Windows denied location access." })
+      .mockReturnValueOnce(
+        new Promise((done) => {
+          resolve = done;
+        }),
+      );
+    vi.stubGlobal("streamerDeviceLocation", { locate });
+    render(<Flow api={createApi()} onComplete={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: /Start setup/ }));
+    const request = screen.getByRole("button", { name: "Use my location" });
+    fireEvent.click(request);
+    expect(
+      await screen.findByText("Windows denied location access."),
+    ).toBeVisible();
+    fireEvent.click(request);
+    expect(screen.getByRole("button", { name: "Finish later" })).toBeDisabled();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue without location" }),
+    );
+    expect(screen.getByRole("button", { name: "Finish later" })).toBeEnabled();
+    await act(async () => resolve({ latitude: 50, longitude: 14 }));
+    expect(request).toBeEnabled();
+    expect(screen.queryByText("Local weather enabled")).toBeNull();
+    expect(readDeviceEnvironment().location).toBeNull();
+  });
+
   it("offers automatic subtitle search even when skipping ahead and saves an opt-out", async () => {
     const api = createApi();
     render(<Flow api={api} onComplete={vi.fn()} />);

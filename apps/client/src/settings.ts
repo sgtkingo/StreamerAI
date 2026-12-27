@@ -4,6 +4,21 @@ import { readFile, rename, mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { parseAnnouncement, validWarpTeam } from "@streamer-ai/discovery";
 import type { ClientState, WarpConfiguration } from "./types.js";
+
+export function savedMicrophoneFor(
+  grant: ClientState["microphone"],
+  selected: ClientState["selected"],
+) {
+  if (!selected || !grant) return;
+  const { url, serverId, householdId } = selected;
+  if (
+    grant.url === url &&
+    grant.serverId === serverId &&
+    grant.householdId === householdId
+  )
+    return { url, serverId, householdId };
+}
+
 export async function loadClientState(filename: string): Promise<ClientState> {
   try {
     const value = JSON.parse(
@@ -19,6 +34,7 @@ export async function loadClientState(filename: string): Promise<ClientState> {
     return {
       clientId: value.clientId,
       selected,
+      microphone: savedMicrophoneFor(value.microphone, selected),
       ...(selected?.url.startsWith("https://") &&
       warp &&
       typeof warp === "object" &&
