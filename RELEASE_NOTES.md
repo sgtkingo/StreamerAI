@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.33.0 (2026-12-27)
+
 ### Added
 
 - Find named movie collections and film lists across quick, balanced and deep
