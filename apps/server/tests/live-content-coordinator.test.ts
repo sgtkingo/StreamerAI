@@ -515,6 +515,206 @@ describe("LiveContentCoordinator", () => {
     },
   );
 
+  it.each([
+    ["top", 4],
+    ["balanced", 8],
+    ["deep", 20],
+  ] as const)(
+    "finds a named movie collection in the catalog after choosing %s",
+    async (searchDepth, limit) => {
+      const deps = coordinatorDependencies();
+      const message = "Najdi mi všechny filmy s Asterixem a obelixem";
+      const titles = [
+        {
+          ...metadataPayload("1", "Asterix a Obelix: Mise Kleopatra"),
+          originalTitle: "Astérix & Obélix : Mission Cléopâtre",
+        },
+        {
+          ...metadataPayload("2", "Asterix a Vikingové"),
+          synopsis: "Asterix se vydává s Obelixem na sever.",
+        },
+        metadataPayload("3", "Asterix a jiný příběh"),
+        metadataPayload("4", "Asterixem a Obelixem inspirovaná reklama"),
+        {
+          ...metadataPayload("5", "Asterix a Obelix"),
+          kind: "series" as const,
+        },
+      ];
+      deps.metadata.discover = vi.fn().mockResolvedValue([]);
+      vi.mocked(deps.metadata.search).mockImplementation(
+        async ({ query, person, limit }) => {
+          if (person || !/^(asterix|obelix)$/i.test(query)) return [];
+          return titles
+            .slice(0, limit)
+            .map(({ ref, kind, title, originalTitle, year }) => ({
+              ref,
+              kind,
+              title,
+              originalTitle,
+              year,
+              confidence: 1,
+              provenance,
+            }));
+        },
+      );
+      vi.mocked(deps.metadata.getTitle).mockImplementation(
+        async (ref) => titles[Number(ref.externalId) - 1]!,
+      );
+      vi.mocked(deps.media.search).mockImplementation(async ({ title }) =>
+        title === titles[0]!.title
+          ? [
+              {
+                ref: { providerId: "webshare", candidateId: "file-1" },
+                releaseName: "Asterix.a.Obelix.Mise.Kleopatra.1080p.mkv",
+                sizeBytes: 10,
+                seasonNumber: null,
+                episodeNumber: null,
+                confidence: 1,
+                provenance: { ...provenance, providerId: "webshare" },
+              },
+            ]
+          : [],
+      );
+      deps.generateStructured.mockRejectedValue(
+        new Error("A list of known names should not require title generation."),
+      );
+      const coordinator = await seriesCoordinator(deps);
+      const plan = await coordinator.planDiscovery("default", message, search);
+      expect(plan).toEqual({ question: "depth", recommended: "deep" });
+      const result = await coordinator.discover(
+        { ...search, message, searchDepth },
+        NOW,
+      );
+      expect(result.bestMatch?.title.title).toBe(
+        "Asterix a Obelix: Mise Kleopatra",
+      );
+      expect(result.bestMatch?.title.availability).toBe("available");
+      expect(result.unavailable.map((item) => item.title.title)).toEqual([
+        "Asterix a Vikingové",
+      ]);
+      expect(result.available).toEqual([]);
+      expect(result.unverified).toEqual([]);
+      expect(deps.metadata.search).toHaveBeenCalledWith(
+        expect.objectContaining({
+          query: "Asterix",
+          kind: "movie",
+          person: null,
+          year: null,
+          limit,
+        }),
+        expect.anything(),
+      );
+      expect(deps.metadata.getTitle).toHaveBeenCalledTimes(3);
+      expect(deps.metadata.discover).not.toHaveBeenCalled();
+      expect(deps.generateStructured).not.toHaveBeenCalled();
+    },
+  );
+
+  it("retains the rest of a collection as unverified when playback checks stop", async () => {
+    const deps = coordinatorDependencies();
+    const titles = Array.from({ length: 21 }, (_, i) =>
+      metadataPayload(String(i + 1), "Orbit " + (i + 1)),
+    );
+    vi.mocked(deps.metadata.search).mockResolvedValue(
+      titles.map(({ ref, kind, title, originalTitle, year }) => ({
+        ref,
+        kind,
+        title,
+        originalTitle,
+        year,
+        confidence: 1,
+        provenance,
+      })),
+    );
+    vi.mocked(deps.metadata.getTitle).mockImplementation(
+      async (ref) => titles[Number(ref.externalId) - 1]!,
+    );
+    const coordinator = await seriesCoordinator(deps);
+    const message = "All Orbit movies";
+    const quick = await coordinator.discover(
+      { ...search, message, searchDepth: "top" },
+      NOW,
+    );
+    expect(quick.unavailable).toHaveLength(4);
+    const result = await coordinator.discover(
+      {
+        ...search,
+        idempotencyKey: "another-turn-deep",
+        message: "Ne, hlouběji",
+      },
+      NOW,
+      {
+        sessionId: search.sessionId,
+        messages: [
+          {
+            role: "user",
+            content: { message, searchDepth: "top" },
+            createdAt: NOW,
+          },
+          {
+            role: "assistant",
+            content: {
+              stage: "completed",
+              titles: quick.unavailable.map((item) => item.title.title),
+            },
+            createdAt: NOW,
+          },
+          {
+            role: "user",
+            content: { message: "Ne, hlouběji" },
+            createdAt: NOW,
+          },
+        ],
+      },
+    );
+    expect(result.unavailable).toHaveLength(12);
+    expect(result.unverified).toHaveLength(8);
+    expect(result.unverified[0]?.title.title).toBe("Orbit 13");
+    expect(
+      vi
+        .mocked(deps.media.search)
+        .mock.calls.every(
+          ([request]) => Number(request.title.split(" ")[1]) <= 12,
+        ),
+    ).toBe(true);
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  it("checks a proposal if the catalog only supports full titles", async () => {
+    const deps = coordinatorDependencies();
+    const { ref, kind, title, originalTitle, year } = metadataPayload(
+      "1",
+      "Batman Begins",
+    );
+    vi.mocked(deps.metadata.search).mockImplementation(async (q) =>
+      q.query === title
+        ? [{ ref, kind, title, originalTitle, year, confidence: 1, provenance }]
+        : [],
+    );
+    vi.mocked(deps.metadata.getTitle).mockResolvedValue(
+      metadataPayload("1", title),
+    );
+    deps.generateStructured.mockResolvedValue({
+      output: {
+        people: [],
+        candidates: [{ title, kind, year, matchPercent: 92, reason: "Fits" }],
+      },
+    });
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discover(
+      {
+        ...search,
+        message: "All Batman movies",
+        searchDepth: "top",
+      },
+      NOW,
+    );
+    expect(
+      vi.mocked(deps.metadata.search).mock.calls.map(([q]) => q.query),
+    ).toEqual(["Batman", "Batman Begins"]);
+    expect(result.unavailable[0]?.title.title).toBe(title);
+  });
+
   it("does not offer provisional literal matches for a chosen format", async () => {
     const deps = coordinatorDependencies();
     const coordinator = await seriesCoordinator(deps);

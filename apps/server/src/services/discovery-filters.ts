@@ -14,7 +14,7 @@ import {
 } from "./thematic-discovery-intent.js";
 
 const instructions = `Convert a Czech, English or German film/series request into filters. Use only what the user states or clearly implies. Use null or [] when not stated. Kind is any unless the user asks for a movie or series.
-includeGenres: wanted genres; a mood may imply one (laugh = Comedy, be scared = Horror, cry = Drama). excludeGenres: only genres the user rejects. Decades become ranges. "not older than 2005" / "ne starší než 2005" = yearFrom 2005. similarTo: reference title. person: actor or director in base form.
+includeGenres: wanted genres; a mood may imply one (laugh = Comedy, be scared = Horror, cry = Drama). excludeGenres: only genres the user rejects. Decades become ranges. "not older than 2005" / "ne starší než 2005" = yearFrom 2005. similarTo: reference title. person: actor or director in base form, never a character or franchise.
 Examples:
 "napínavý seriál ze 60. let, ne válečný" -> {"kind":"series","includeGenres":["Thriller"],"excludeGenres":["War"],"yearFrom":1960,"yearTo":1969,"similarTo":null,"person":null}
 "detektivka s Davidem Suchetem" -> {"kind":"any","includeGenres":["Mystery"],"excludeGenres":[],"yearFrom":null,"yearTo":null,"similarTo":null,"person":"David Suchet"}
@@ -31,7 +31,7 @@ const planningInstructions = `Classify a Czech, English or German viewer request
 intent: title = a particular named work, plot = identify a work from remembered events, recommendation = suggestions by mood, genre, actor or similarity. Wanting to feel an emotion is a recommendation, never a plot.
 question: none for a title, depth for a plot or if format is given, format for recommendations when movie vs series is open.
 depth: top for easy picks, balanced for a genre, person or comparison, deep for identifying a plot or many constraints.
-Extract filters from explicit preferences only. Use kind any if unstated. Use null and [] for missing fields. Use base forms for names. similarTo is only the comparison title. For an exact title or plot leave the filter lists empty.
+Extract filters from explicit preferences only. Use kind any if unstated. Use null and [] for missing fields. Use base forms for names. person is only for cast or crew, never characters. similarTo is only the comparison title. For an exact title or plot leave the filter lists empty.
 "I want to laugh" -> recommendation, format, balanced, Comedy
 "Chci se bát" -> recommendation, format, balanced, Horror
 "A movie like Heat" -> recommendation, depth, balanced, similarTo Heat
@@ -47,14 +47,6 @@ export async function analyzeDiscovery(
 ) {
   const output = await requestFilters(agent, model, message, context, true);
   const { intent, question, depth, ...fields } = analysisSchema.parse(output);
-  // A fabricated reference would bypass genre discovery and exclude a title.
-  if (
-    fields.similarTo &&
-    !/(?:^|\s)(?:like|similar|jako|wie|podobn|ve stylu|reminiscent|[äa]hnlich)/iu.test(
-      message,
-    )
-  )
-    fields.similarTo = null;
   return {
     intent,
     question,
@@ -107,6 +99,14 @@ async function requestFilters(
 }
 
 function normalizeFilters(filters: DiscoveryFilters, message: string) {
+  // A fabricated reference would bypass genre discovery and exclude a title.
+  if (
+    filters.similarTo &&
+    !/(?:^|\s)(?:like|similar|jako|wie|podobn|ve stylu|reminiscent|[äa]hnlich)/iu.test(
+      message,
+    )
+  )
+    filters.similarTo = null;
   const kind = requestedKind(message);
   if (
     kind === "any" ||

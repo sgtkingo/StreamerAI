@@ -115,6 +115,18 @@ describe("discovery filters", () => {
       ),
     ).toMatchObject({ kind: "any" });
   });
+  it("does not exclude the requested work when the model invents a comparison", async () => {
+    const agent = () => agentWith({ ...filters, similarTo: "Asterix" });
+    expect(
+      (await parseDiscoveryFilters(agent(), "model", "Filmy s Asterixem", ctx))
+        .similarTo,
+    ).toBeNull();
+    expect(
+      (await parseDiscoveryFilters(agent(), "model", "Filmy jako Asterix", ctx))
+        .similarTo,
+    ).toBe("Asterix");
+  });
+
   it("rejects contradictory or malformed output and keeps a reserve for catalog checks", async () => {
     for (const output of [
       { ...filters, yearTo: 1985 },

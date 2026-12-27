@@ -5,6 +5,7 @@ import {
   requestedKind,
   shortSearchModifier,
 } from "./thematic-discovery-intent.js";
+import { movieCollection } from "./movie-collection.js";
 import { requestsUnseenTitles } from "./unseen-discovery.js";
 import { isDescription } from "./wikipedia-discovery.js";
 
@@ -192,6 +193,9 @@ export function decideDiscovery(message: string): PlanningDecision {
     return skip;
   const searchDepth = explicitDepth(message);
   if (searchDepth) return { fallback: { question: null, searchDepth } };
+  const collection = movieCollection(message);
+  if (collection)
+    return { fallback: ask(false, collection.all ? "deep" : "balanced") };
   const text = words(outsideTitles(message));
   const compare = /\b(?:jako|podobn\w*|like|similar to|ahnlich wie|wie)\b/.test(
     text,

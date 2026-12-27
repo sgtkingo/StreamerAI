@@ -1157,6 +1157,7 @@ export function HomePage({
           {result &&
             !isSearching &&
             !chatSearching &&
+            (displayGroups?.bestMatch || candidates.length > 0) &&
             candidates.length <= visibleCandidateCount &&
             result.stage === "completed" && (
               <p className="shortlist-end">

@@ -153,6 +153,30 @@ describe("quick questions before discovery", () => {
       expect(api.discoverFast).not.toHaveBeenCalled();
     },
   );
+  it("shows just the search reply when the selected depth yields no titles", async () => {
+    const { api } = await start({ question: "depth", recommended: "balanced" });
+    vi.mocked(api.discover).mockResolvedValueOnce({
+      sessionId: "empty",
+      mode: "live",
+      stage: "completed",
+      reply: "No matching titles.",
+      bestMatch: null,
+      available: [],
+      unavailable: [],
+      unverified: [],
+      warnings: [],
+      completedAt: "2026-09-27T12:00:00.000Z",
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Balanced/i }));
+    });
+    const results = within(
+      screen.getByRole("region", { name: /a considered shortlist/i }),
+    );
+    expect(results.getByText("No matching titles.")).toBeInTheDocument();
+    expect(results.queryByText(/no more suggestions/i)).not.toBeInTheDocument();
+  });
+
   it("pauses and resumes the timer and applies only the recommended answer", async () => {
     const { api } = await start({ question: "depth", recommended: "deep" });
     expect(

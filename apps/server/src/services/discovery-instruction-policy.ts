@@ -118,9 +118,9 @@ export function discoveryInstructionPolicy(
   const shared = [
     `Suggest ${candidateCount} distinct real films or series for this ${options.locale} user.`,
     "Match the WHOLE request: setting, themes, mood and exclusions, not only genre. Apply the latest correction first.",
-    "Use exact title names; use null for uncertain years.",
+    "Keep original release titles untranslated and use null for uncertain years.",
     "For complete series, suggest concluded series; episode coverage is checked separately.",
-    "Keep people empty unless the user explicitly names an actor, director or creator. If named, every suggestion must feature them.",
+    "Keep people empty unless the user explicitly names real cast or crew. Every suggestion must feature them. Characters do not count.",
     "Include an exact quick-search hit for a named title.",
     "Avoid rejected or watched titles.",
     "Never claim availability or full episode coverage.",
@@ -130,7 +130,7 @@ export function discoveryInstructionPolicy(
     family === "Mini"
       ? [
           shared[0],
-          "Match the latest request and its exclusions. Put the best title first. Use null for unknown years. Only include explicitly named people. No availability claims. Return JSON.",
+          "Match the latest request and its exclusions. Use original release titles, best first. Use null for unknown years. Only include explicitly named cast or crew, never characters. No availability claims. Return JSON.",
         ].join(" ")
       : family === "Large"
         ? [
@@ -182,7 +182,7 @@ export function discoveryInstructionPolicy(
       return [
         `Suggest ${candidateCount} different, familiar real titles that fit the user's latest request.`,
         rejected ? `Do not repeat: ${rejected}.` : "",
-        "Use exact title names; use null for uncertain years. Return only JSON.",
+        "Use original release titles. Never translate them. Use null for uncertain years. Return only JSON.",
       ]
         .filter(Boolean)
         .join(" ");

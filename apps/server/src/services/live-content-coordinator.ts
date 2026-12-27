@@ -81,6 +81,11 @@ import {
   matchesFollowUp,
   type DiscoveryFollowUp,
 } from "./discovery-follow-up.js";
+import {
+  collectionTitleScore,
+  matchesCollection,
+  type MovieCollection,
+} from "./movie-collection.js";
 import { isDescription, wikipediaHints } from "./wikipedia-discovery.js";
 import {
   analyzeDiscovery,
@@ -210,6 +215,8 @@ interface ValidatedCandidate {
   seriesStructure?: SeriesStructure;
   episodeCandidates?: Map<string, MediaCandidateRef[]>;
 }
+
+type CatalogIntent = ThematicDiscoveryIntent | MovieCollection;
 
 interface ResolvedThematicCandidate {
   selected: MetadataCandidate;
@@ -346,7 +353,7 @@ function confirmedPlayback(item: RankedTitle, completeOnly = false): boolean {
 function mergeExpandedDiscovery(
   initial: DiscoveryResponse,
   expansion: DiscoveryResponse,
-  locale: string,
+  locale: "cs" | "en" | "de",
   intent: ThematicDiscoveryIntent,
 ): DiscoveryResponse {
   const byId = new Map<string, RankedTitle>();
@@ -387,7 +394,7 @@ function mergeExpandedDiscovery(
     };
   return DiscoveryResponseSchema.parse({
     ...initial,
-    reply: thematicReply(locale, intent, items.length, best, false),
+    reply: catalogReply(locale, intent, items.length, best, false),
     bestMatch: best,
     available: playable,
     unavailable: items.filter(
@@ -633,11 +640,15 @@ function discoveryReply(
   if (locale === "cs") {
     question = "Je to to, co sis představoval? Napiš mi, co mám změnit.";
     if (best !== null) summary = `Nejlepší ověřený tip je ${best.title.title}.`;
-    else if (validatedCount > 0)
-      summary = `Našel jsem ${validatedCount} odpovídající tituly, ale u žádného zatím nemám potvrzené přehrání.`;
-    else
-      summary =
-        "Našel jsem několik námětů, ale žádný se nepodařilo spolehlivě ověřit.";
+    else {
+      const titles =
+        validatedCount === 1
+          ? "odpovídající titul"
+          : validatedCount < 5
+            ? "odpovídající tituly"
+            : "odpovídajících titulů";
+      summary = `Našel jsem ${validatedCount} ${titles}, ale přehrání zatím nemám potvrzené.`;
+    }
   } else if (locale === "de") {
     question =
       "Ist das, was du dir vorgestellt hast? Sag mir, was ich ändern soll.";
@@ -659,10 +670,13 @@ function discoveryReply(
   return `${acknowledgement ? `${acknowledgement} ` : ""}${summary} ${question}`;
 }
 
-function thematicReason(
-  intent: ThematicDiscoveryIntent,
-  locale: string,
-): string {
+function catalogReason(intent: CatalogIntent, locale: string): string {
+  if ("names" in intent)
+    return locale === "cs"
+      ? "Film odpovídá hledání v katalogu."
+      : locale === "de"
+        ? "Der Film passt zu deiner Suche."
+        : "This film matches your search.";
   const scienceFiction = intent.genres.includes("Science fiction");
   if (locale === "cs") {
     if (intent.completeOnly)
@@ -681,13 +695,15 @@ function thematicReason(
   return "Matches the requested genre.";
 }
 
-function thematicReply(
-  locale: string,
-  intent: ThematicDiscoveryIntent,
+function catalogReply(
+  locale: "cs" | "en" | "de",
+  intent: CatalogIntent,
   validatedCount: number,
   best: RankedTitle | null,
   validationFailed: boolean,
 ): string {
+  if ("names" in intent)
+    return discoveryReply(locale, validatedCount, best, "", validationFailed);
   if (validatedCount === 0) {
     if (locale === "cs")
       return validationFailed
@@ -1534,9 +1550,28 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
     request = { ...request, searchDepth: depth };
     const locale = context.locale;
+    const collection =
+      !followUp && !directTitle && request.searchKind !== "series"
+        ? wording?.collection
+        : null;
+    if (collection) {
+      this.trace("DISCOVERY_ROUTE_SELECTED", context, {
+        searchDepth: depth,
+        route: "collection",
+      });
+      const result = await this.discoverCatalog(
+        request,
+        completedAt,
+        context,
+        collection,
+        conversation,
+      );
+      if (result) return result;
+    }
     const web =
       enabled &&
       !directTitle &&
+      !collection &&
       !prepared?.filters &&
       !top &&
       !proposalOnly &&
@@ -1584,17 +1619,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           ? null
           : (asThematicIntent(filters, query) ?? regex);
     }
-    if (request.searchKind) {
+    const searchKind = request.searchKind ?? (collection ? "movie" : undefined);
+    if (searchKind) {
       filters = {
         ...(filters ?? refinementFilters([])),
-        kind: request.searchKind,
+        kind: searchKind,
       };
       if (thematicIntent)
         thematicIntent = {
           ...thematicIntent,
-          kind: request.searchKind,
-          completeOnly:
-            request.searchKind === "series" && thematicIntent.completeOnly,
+          kind: searchKind,
+          completeOnly: searchKind === "series" && thematicIntent.completeOnly,
         };
     }
     this.trace("DISCOVERY_ROUTE_SELECTED", context, {
@@ -1608,7 +1643,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const rejectedThematicIds = new Set<string>();
     let initial: DiscoveryResponse | null = null;
     if (thematicIntent) {
-      const thematic = await this.discoverThematic(
+      const thematic = await this.discoverCatalog(
         request,
         completedAt,
         context,
@@ -2151,11 +2186,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     });
   }
 
-  private async discoverThematic(
+  private async discoverCatalog(
     request: DiscoveryRequest,
     completedAt: string,
     context: ProviderContext,
-    intent: ThematicDiscoveryIntent,
+    intent: CatalogIntent,
     conversation?: DiscoveryConversationContext,
     rejectedTitles: string[] = [],
     rejectedIds: Set<string> = new Set(),
@@ -2166,21 +2201,31 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       request.searchDepth,
       intent.completeOnly ? "complete" : "thematic",
     );
+    const collection = "names" in intent;
+    // A deep request for the entire collection can use a full catalog page.
+    // The existing per-depth limits on playback probes still apply.
+    const limit =
+      collection && intent.all && request.searchDepth === "deep"
+        ? 20
+        : budget.retrieve;
     let candidates: MetadataCandidate[] | null;
     try {
-      candidates = await this.thematicMetadata(
-        intent,
-        context,
-        budget.retrieve,
-      );
+      candidates = collection
+        ? await this.collectionMetadata(intent, context, limit)
+        : await this.thematicMetadata(intent, context, limit);
     } catch (error) {
       context.signal?.throwIfAborted();
-      // A temporarily unavailable genre endpoint may still allow exact title
-      // proposals through the agent and the ordinary metadata search path.
-      this.trace("DISCOVERY_THEMATIC_FALLBACK", context, {
-        reason: "catalog-failed",
-        failure: discoveryFailure(error),
-      });
+      // Individual title proposals may still work if a catalog lookup fails.
+      this.trace(
+        collection
+          ? "DISCOVERY_COLLECTION_FALLBACK"
+          : "DISCOVERY_THEMATIC_FALLBACK",
+        context,
+        {
+          reason: "catalog-failed",
+          failure: discoveryFailure(error),
+        },
+      );
       return null;
     }
     if (candidates === null) return null;
@@ -2189,7 +2234,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         sessionId: request.sessionId,
         mode: "live",
         stage: "completed",
-        reply: thematicReply(context.locale, intent, 0, null, false),
+        reply: catalogReply(context.locale, intent, 0, null, false),
         bestMatch: null,
         available: [],
         unavailable: [],
@@ -2203,7 +2248,11 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const excludedNames = new Set(
       (conversation?.unseen?.titles ?? []).map(normalize),
     );
-    for (const message of conversation?.messages ?? []) {
+    // An explicit request for the entire series can include earlier tips,
+    // but never remove the user's watched exclusions.
+    const history =
+      collection && intent.all ? [] : (conversation?.messages ?? []);
+    for (const message of history) {
       if (message.role !== "assistant") continue;
       const body = record(message.content);
       if (body?.stage === "quick" || !Array.isArray(body?.titles)) continue;
@@ -2224,31 +2273,37 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       const key = metadataIdentity(candidate);
       grouped.set(key, [...(grouped.get(key) ?? []), candidate]);
     }
-    // Genre feeds are retrieval hints. Resolve their descriptions and let even
-    // the smallest model check the whole request before spending the media budget.
+    // Apply the same checks to alternate providers if the first one has
+    // no playable sources for this title.
+    const resolve = async (candidate: MetadataCandidate) => {
+      const metadata = CanonicalTitlePayloadSchema.parse(
+        await this.cachedTitle(candidate.ref, context),
+      );
+      if (
+        metadata.ref.providerId !== candidate.ref.providerId ||
+        metadata.ref.externalId !== candidate.ref.externalId ||
+        metadata.kind !== candidate.kind ||
+        metadata.ref.entityType !== candidate.kind ||
+        (collection && !matchesCollection(intent, metadata)) ||
+        (filters && !matchesDiscoveryFilters(metadata, filters))
+      )
+        return null;
+      return metadata;
+    };
     const resolved: ResolvedThematicCandidate[] = [];
     const warnings: string[] = [];
-    const groups = [...grouped.values()].slice(0, budget.validate);
+    const groups = [...grouped.values()].slice(
+      0,
+      collection ? limit : budget.validate,
+    );
     for (let offset = 0; offset < groups.length; offset += 2) {
       context.signal?.throwIfAborted();
       const batch = await Promise.allSettled(
         groups.slice(offset, offset + 2).map(async (alternatives) => {
           for (const selected of alternatives) {
             try {
-              const metadata = CanonicalTitlePayloadSchema.parse(
-                await this.metadataProvider(selected.ref.providerId).getTitle(
-                  selected.ref,
-                  this.scopedContext(selected.ref.providerId, context),
-                ),
-              );
-              if (
-                metadata.ref.providerId !== selected.ref.providerId ||
-                metadata.ref.externalId !== selected.ref.externalId ||
-                metadata.kind !== selected.kind ||
-                metadata.ref.entityType !== selected.kind ||
-                (filters && !matchesDiscoveryFilters(metadata, filters))
-              )
-                continue;
+              const metadata = await resolve(selected);
+              if (!metadata) continue;
               return { selected, metadata, alternatives };
             } catch (error) {
               context.signal?.throwIfAborted();
@@ -2267,19 +2322,26 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           resolved.push(result.value);
       }
     }
-    const selected = await this.selectThematic(
-      request,
+    // A named list already has verifiable criteria. A recommendation model
+    // could reject real installments or cut the list to its proposal limit.
+    const selected = collection
+      ? resolved
+      : await this.selectThematic(request, context, resolved, conversation);
+    this.trace(
+      collection
+        ? "DISCOVERY_COLLECTION_SHORTLIST"
+        : "DISCOVERY_THEMATIC_SHORTLIST",
       context,
-      resolved,
-      conversation,
+      {
+        retrievedCount: candidates.length,
+        freshCount: fresh.length,
+        resolvedIds: resolved.map((item) =>
+          canonicalTitleId(item.metadata.ref),
+        ),
+        selectedIds:
+          selected?.map((item) => canonicalTitleId(item.metadata.ref)) ?? null,
+      },
     );
-    this.trace("DISCOVERY_THEMATIC_SHORTLIST", context, {
-      retrievedCount: candidates.length,
-      freshCount: fresh.length,
-      resolvedIds: resolved.map((item) => canonicalTitleId(item.metadata.ref)),
-      selectedIds:
-        selected?.map((item) => canonicalTitleId(item.metadata.ref)) ?? null,
-    });
     // An unsuitable or unverifiable shortlist must trigger fresh title
     // proposals, never silently restore the provider's popularity order.
     if (!selected?.length) {
@@ -2299,6 +2361,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
     const validated: ValidatedCandidate[] = [];
     const seen = new Set<string>();
+    let probePlayback = true;
     for (let offset = 0; offset < selected.length; offset += 2) {
       context.signal?.throwIfAborted();
       const batch = await Promise.allSettled(
@@ -2311,17 +2374,22 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             ...alternatives.filter((item) => item !== resolved.selected),
           ]) {
             try {
+              const details =
+                candidate === resolved.selected
+                  ? metadata
+                  : await resolve(candidate);
+              if (!details) continue;
               const result = await this.validateResolvedCandidate(
                 candidate,
                 Math.max(60, 88 - (offset + index) * 4),
-                thematicReason(intent, context.locale),
+                catalogReason(intent, context.locale),
                 context,
                 sources.inspect,
-                sources.playable,
+                probePlayback ? sources.playable : 0,
                 false,
                 undefined,
                 alternatives.map((item) => item.ref),
-                candidate === resolved.selected ? metadata : undefined,
+                details,
                 filters,
               );
               if (
@@ -2366,7 +2434,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           (!intent.completeOnly ||
             item.ranked.title.seriesCoverage?.complete === true),
       );
-      if (playable.length >= budget.playable) break;
+      if (
+        playable.length >= budget.playable ||
+        offset + batch.length >= budget.validate
+      ) {
+        if (!collection) break;
+        // Keep verified installments visible even after finding enough
+        // playable options. Unchecked sources stay unknown until requested.
+        probePlayback = false;
+      }
     }
     context.signal?.throwIfAborted();
     const ordered = validated;
@@ -2398,7 +2474,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       sessionId: request.sessionId,
       mode: "live",
       stage: "completed",
-      reply: thematicReply(
+      reply: catalogReply(
         context.locale,
         intent,
         validated.length,
@@ -2644,10 +2720,14 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       (playbackTitle(request.message) ||
         (await this.#prepared.get(this.preparationKey(request)))?.literal);
     const thematicIntent = literal ? null : parseThematicDiscoveryIntent(query);
-    const hasChoice =
-      wording && !directEpisode && (request.searchKind || request.searchDepth);
+    const deferToCatalog =
+      wording &&
+      !directEpisode &&
+      (request.searchKind ||
+        request.searchDepth ||
+        (!literal && wording.collection));
     if (
-      hasChoice ||
+      deferToCatalog ||
       (wording?.refinement && !wording.refinedTitle) ||
       (!wording?.refinedTitle &&
         !directEpisode &&
@@ -2666,7 +2746,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         mode: "live",
         stage: "completed",
         reply:
-          hasChoice || wording?.refinement
+          deferToCatalog || wording?.refinement
             ? locale === "cs"
               ? "Upřesňuji hledání."
               : locale === "de"
@@ -4703,6 +4783,51 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     return candidates;
   }
 
+  private async collectionMetadata(
+    collection: MovieCollection,
+    context: ProviderContext,
+    limit: number,
+  ) {
+    // Separate names work across localized conjunctions, punctuation, and
+    // installments whose titles only mention one character.
+    const lookups = await Promise.allSettled(
+      collection.names.map((query) =>
+        this.searchMetadata(
+          {
+            query,
+            kind: "movie",
+            person: null,
+            year: null,
+            locale: context.locale,
+            limit,
+          },
+          context,
+        ),
+      ),
+    );
+    context.signal?.throwIfAborted();
+    if (lookups.every((result) => result.status === "rejected"))
+      throw new Error("All movie collection searches failed.");
+    const seen = new Set<string>();
+    const matches = lookups
+      .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
+      .flatMap((candidate) => {
+        const id = canonicalTitleId(candidate.ref);
+        if (seen.has(id)) return [];
+        const score = collectionTitleScore(collection, candidate);
+        if (!score) return [];
+        seen.add(id);
+        return [{ candidate, score }];
+      });
+    return interleaveProviders(
+      matches,
+      (item) => item.candidate.ref.providerId,
+      matches.length,
+    )
+      .sort((a, b) => b.score - a.score)
+      .map((item) => item.candidate);
+  }
+
   private async thematicMetadata(
     intent: ThematicDiscoveryIntent,
     context: ProviderContext,
@@ -5166,7 +5291,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     let seriesStructure: SeriesStructure | undefined;
     const episodeCandidates = new Map<string, MediaCandidateRef[]>();
     const availabilityReasons = new Set<string>();
-    let searchExhausted = true;
+    let searchExhausted = desiredPlayableSources > 0;
     if (metadata.kind === "series") {
       try {
         seriesStructure = await this.#seriesStructures.load(
@@ -5223,6 +5348,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
           : metadata.kind === "movie",
       );
       const searches =
+        desiredPlayableSources === 0 ||
         (metadata.kind === "series" && !mediaEpisode) ||
         (cachedTarget && !searchAllVariants)
           ? []
@@ -5629,7 +5755,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       });
     }
 
-    if (sources.length === 0) availabilityReasons.add("no-admissible-files");
+    if (sources.length === 0)
+      availabilityReasons.add(
+        desiredPlayableSources ? "no-admissible-files" : "playback-deferred",
+      );
     this.trace("DISCOVERY_AVAILABILITY", context, {
       titleId,
       title: metadata.title,

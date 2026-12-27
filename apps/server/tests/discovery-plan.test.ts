@@ -1,6 +1,42 @@
 import { describe, expect, it } from "vitest";
 import { DiscoveryPlanSchema } from "@streamer-ai/contracts";
 import { planDiscovery } from "../src/services/discovery-plan.js";
+import { movieCollection } from "../src/services/movie-collection.js";
+
+describe("named movie collections", () => {
+  it.each([
+    ["Najdi mi všechny filmy s Asterixem a obelixem", ["Asterix", "obelix"]],
+    ["vsechny filmy s asterixem a obelixem", ["asterix", "obelix"]],
+    ["Filmy s Batmanem", ["Batman"]],
+    ["Všechny filmy o Shrekovi", ["Shrek"]],
+    ["Ukaž mi všechny filmy ze série Harry Potter", ["Harry Potter"]],
+    ["Show me all Star Wars movies", ["Star Wars"]],
+    ["All movies with Astérix and Obélix", ["Astérix", "Obélix"]],
+    ["Zeige mir alle Filme mit Tom und Jerry", ["Tom", "Jerry"]],
+  ] as const)("extracts catalog names from %s", (message, names) => {
+    expect(movieCollection(message)?.names).toEqual(names);
+    expect(planDiscovery(message).question).toBe("depth");
+  });
+
+  it.each([
+    "Find two films",
+    "Could you recommend some movies",
+    "Find me some action movies",
+    "movies about time travel",
+    "Všechny filmy s Tomem Hanksem",
+    "All movies with Tom Hanks",
+    "Alle Filme mit Tom Hanks",
+    "Všechny filmy s Asterixem a Obelixem bez animovaných",
+    "Filmy s Batmanem z roku 1989",
+    "Filmy podobné Asterixovi",
+    "Najdi film s názvem Asterix a Obelix",
+    "Asterix a Obelix: Mise Kleopatra",
+    "Asterix S01E01",
+    "Seriály s Asterixem a Obelixem",
+  ])("preserves other discovery routes for %s", (message) => {
+    expect(movieCollection(message)).toBeNull();
+  });
+});
 
 describe("discovery questions", () => {
   it.each([

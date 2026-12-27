@@ -4,6 +4,7 @@ import {
 } from "@streamer-ai/contracts";
 import { depthOnly, explicitDepth, playbackTitle } from "./discovery-plan.js";
 import type { SearchFilters } from "./discovery-filters.js";
+import { movieCollection } from "./movie-collection.js";
 import type { DiscoveryConversationContext } from "./content-provider.js";
 import {
   namesTitle,
@@ -288,6 +289,12 @@ export function discoveryWording(
       const filters = refinementFilters([...clues, request.message], priorKind);
       return {
         filters,
+        // A depth-only reply reruns the list. Additional preferences still
+        // need the full refinement prompt.
+        collection:
+          changeDepth && clues.length === 1
+            ? movieCollection(previousSearch)
+            : null,
         query: refinedTitle ? name : request.message,
         refinedTitle,
         directAlias: false,
@@ -312,6 +319,7 @@ export function discoveryWording(
   );
   return {
     query,
+    collection: movieCollection(query),
     filters: undefined,
     refinedTitle: false,
     directAlias:
