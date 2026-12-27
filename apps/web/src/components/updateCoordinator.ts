@@ -1,3 +1,4 @@
+import { randomUUID } from "../random-uuid";
 import { translate } from "../i18n";
 import { UpdateSaveError } from "./updateSave";
 
@@ -36,7 +37,7 @@ async function within<T>(operation: Promise<T>, ms: number, message: string) {
 
 /** Messages contain coordination metadata only, never form data or credentials. */
 export class UpdateCoordinator {
-  private readonly id = crypto.randomUUID();
+  private readonly id = randomUUID();
   private readonly peers = new Map<
     string,
     { protocol: number; busy: boolean }
@@ -264,7 +265,7 @@ export class UpdateCoordinator {
 
   async apply(activate: (signal: AbortSignal) => Promise<void>) {
     if (this.request || this.disposed) return;
-    const request = crypto.randomUUID();
+    const request = randomUUID();
     this.request = request;
     const preparation = new AbortController();
     this.preparation = preparation;

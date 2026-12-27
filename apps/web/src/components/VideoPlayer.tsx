@@ -1,3 +1,4 @@
+import { randomUUID } from "../random-uuid";
 import { type Translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranscription, SubtitleBolt } from "./useTranscription";
@@ -1378,7 +1379,7 @@ export function VideoPlayer({
       }
       const vtt = subtitleFileToVtt(file.name, await file.text());
       const url = URL.createObjectURL(new Blob([vtt], { type: "text/vtt" }));
-      const track = { id: crypto.randomUUID(), name: file.name, url };
+      const track = { id: randomUUID(), name: file.name, url };
       localUrlsRef.current.add(url);
       invalidateSubtitleChoice();
       setLocalSubtitles((current) => [...current, track]);

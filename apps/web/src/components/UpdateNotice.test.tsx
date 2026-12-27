@@ -40,6 +40,22 @@ function PendingSetting({ save }: { save: () => Promise<void> }) {
   return <input aria-label="Setting" />;
 }
 
+it("keeps the app mounted on HTTP LAN servers without crypto.randomUUID", async () => {
+  vi.stubGlobal("crypto", {
+    getRandomValues: crypto.getRandomValues.bind(crypto),
+  });
+  render(
+    <>
+      <main>StreamerAI</main>
+      <UpdateNotice />
+    </>,
+  );
+  expect(screen.getByRole("main")).toBeVisible();
+  act(() => shared.notify());
+  fireEvent.click(screen.getByRole("button", { name: "Update now" }));
+  await waitFor(() => expect(shared.reload).toHaveBeenCalledOnce());
+});
+
 it("saves on one click without a separate saved-work confirmation", async () => {
   let finish!: () => void;
   const save = vi.fn(

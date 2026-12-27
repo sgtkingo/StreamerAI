@@ -1,3 +1,4 @@
+import { randomUUID } from "../random-uuid";
 import { useTranslation } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type {
@@ -598,9 +599,7 @@ export function HomePage({
       dualSearchingRef.current = true;
       const fastController = new AbortController();
       activeFast.current = fastController;
-      const sessionId =
-        globalThis.crypto?.randomUUID?.() ??
-        `search-${Date.now()}-${turnId}-${Math.random().toString(36).slice(2, 10)}`;
+      const sessionId = randomUUID();
       const request = { profileId, message, sessionId, idempotencyKey };
       let quickResult: DiscoveryResponse | null = null;
       let deepResult: DiscoveryResponse | null = null;

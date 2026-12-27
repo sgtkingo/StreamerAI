@@ -1,3 +1,4 @@
+import { randomUUID } from "../random-uuid";
 import { translate } from "../i18n";
 import { useEffect, useRef } from "react";
 import { UpdateSaveError, useUpdateSave } from "./updateSave";
@@ -9,7 +10,7 @@ type Draft = { key: string; value: unknown; expires: number };
 function draftKey(scope: string) {
   let tab = sessionStorage.getItem(TAB_KEY);
   if (!tab) {
-    tab = crypto.randomUUID();
+    tab = randomUUID();
     sessionStorage.setItem(TAB_KEY, tab);
   }
   return `${tab}:${scope}`;
