@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.32.0 (2026-12-27)
+
 ### Added
 
 - Set up AI subtitle translation and optional Whisper transcription during
