@@ -6,7 +6,11 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Find named movie collections and film lists across quick, balanced and deep
+  searches. Discovery can use catalog collections and film credits to resolve
+  matching titles.
 
 ## v0.32.0 (2026-12-27)
 
