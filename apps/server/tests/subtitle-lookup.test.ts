@@ -260,6 +260,7 @@ describe("audio transcription during playback", () => {
         modelBytes: 7,
       }),
       prepare: vi.fn(async () => undefined),
+      remove: vi.fn(async () => undefined),
       close: async () => undefined,
       transcribe: vi.fn<SubtitleTranscriber["transcribe"]>(async function* () {
         yield {
@@ -404,6 +405,25 @@ describe("audio transcription during playback", () => {
     });
     expect(prep.statusCode).toBe(202);
     expect(worker.prepare).toHaveBeenCalledOnce();
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/api/v1/admin/transcription/prepare",
+          payload: { update: true },
+        })
+      ).statusCode,
+    ).toBe(202);
+    expect(worker.prepare).toHaveBeenLastCalledWith(true);
+    expect(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: "/api/v1/admin/transcription/model",
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(worker.remove).toHaveBeenCalledOnce();
   });
   it("cancels work on revoke, rejects concurrent jobs and redacts worker errors", async () => {
     const worker = stub();

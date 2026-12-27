@@ -959,8 +959,30 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
     if (!transcriber.status().supported)
       return reply.code(409).send({ error: { code: "UNSUPPORTED_PLATFORM" } });
-    void transcriber.prepare().catch(() => undefined);
+    const update =
+      (request.body as { update?: unknown } | undefined)?.update === true;
+    const status = transcriber.status();
+    if (update && (!status.ready || status.busy))
+      return reply.code(409).send({ error: { code: "TRANSCRIPTION_BUSY" } });
+    void transcriber.prepare(update).catch(() => undefined);
     return reply.code(202).send(transcriber.status());
+  });
+  app.delete("/api/v1/admin/transcription/model", async (request, reply) => {
+    reply.header("cache-control", "no-store");
+    if (localAccess.enabled && !localAccess.isOwner(request))
+      return reply
+        .code(403)
+        .send({ error: { code: "INSTALLATION_OWNER_REQUIRED" } });
+    if (transcriber.status().busy)
+      return reply.code(409).send({ error: { code: "TRANSCRIPTION_BUSY" } });
+    try {
+      await transcriber.remove();
+    } catch {
+      return reply
+        .code(500)
+        .send({ error: { code: "TRANSCRIPTION_REMOVE_FAILED" } });
+    }
+    return transcriber.status();
   });
   registerSpeechRoutes(app, {
     service: new SpeechService(resolve(runtimeConfig.server.dataDir, "speech")),

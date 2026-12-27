@@ -403,6 +403,9 @@ export const TranscriptionEventSchema = z.discriminatedUnion("type", [
 ]);
 export type TranscriptionEvent = z.infer<typeof TranscriptionEventSchema>;
 export interface TranscriptionSetup {
+  installed?: boolean;
+  updateFailed?: boolean;
+  busy?: boolean;
   supported: boolean;
   ready: boolean;
   state:

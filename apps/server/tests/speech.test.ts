@@ -225,6 +225,15 @@ it("requires pairing, household membership, profile unlock and owner access for 
       payload: { masterPin: "01234567", admin: false },
     });
     const viewerHeaders = { ...headers, cookie: cookie(viewer) };
+    expect(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: "/api/v1/admin/transcription/model",
+          headers: viewerHeaders,
+        })
+      ).statusCode,
+    ).toBe(403);
     const remove = {
       method: "DELETE",
       url: "/api/v1/admin/speech/model",

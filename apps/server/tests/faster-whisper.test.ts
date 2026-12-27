@@ -1,9 +1,58 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import {
+  mkdir,
+  writeFile,
+  truncate,
+  mkdtemp,
+  readdir,
+  rm,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { FasterWhisperRuntime } from "../src/services/faster-whisper-runtime.js";
 import lock from "../src/services/faster-whisper-lock.json" with { type: "json" };
+
+it("keeps the previous model after a failed update and removes only the transcription bundle", async () => {
+  const root = await mkdtemp(join(tmpdir(), "streamer-update-"));
+  const download = vi.fn(async () => new Response("bad"));
+  const runtime = new FasterWhisperRuntime(root, download);
+  try {
+    if (!runtime.status().supported) return;
+    const dir = runtime.directory;
+    await mkdir(join(dir, "python/bin"), { recursive: true });
+    await mkdir(join(dir, "packages/faster_whisper"), { recursive: true });
+    await mkdir(join(dir, "model"));
+    for (const path of [
+      runtime.python,
+      join(dir, "ready"),
+      join(dir, "packages/faster_whisper/__init__.py"),
+      join(root, "other"),
+    ])
+      await writeFile(path, "");
+    for (const asset of lock.model) {
+      const file = join(dir, "model", basename(new URL(asset.url).pathname));
+      await writeFile(file, "");
+      await truncate(file, asset.bytes);
+    }
+    expect(runtime.status().ready).toBe(true);
+    const task = runtime.prepare(true);
+    expect(runtime.status().totalBytes).toBe(runtime.status().modelBytes);
+    await expect(runtime.remove()).rejects.toThrow("busy");
+    await expect(task).rejects.toThrow();
+    expect(download.mock.calls[0]).toContain(lock.model[0]!.url);
+    expect(runtime.status()).toMatchObject({ ready: true, updateFailed: true });
+    await runtime.remove();
+    expect(await readdir(root)).toEqual(["other"]);
+    expect(runtime.status()).toMatchObject({
+      ready: false,
+      installed: false,
+      state: "idle",
+    });
+  } finally {
+    await runtime.close();
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 it("pins the runtime, binary wheels and model for each supported server", () => {
   for (const platform of ["linux", "win32"] as const) {

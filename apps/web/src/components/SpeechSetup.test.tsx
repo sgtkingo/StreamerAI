@@ -44,6 +44,56 @@ it("confirms updates and deletion separately and returns to setup", async () => 
   expect(await screen.findByText("Enable voice search")).toBeVisible();
   expect(removeSpeechModel).toHaveBeenCalledOnce();
 });
+it("confirms subtitle model updates and deletion independently of voice search", async () => {
+  const status = {
+    supported: true,
+    state: "ready",
+    ready: true,
+    receivedBytes: 635000000,
+    totalBytes: 635000000,
+    modelBytes: 486000000,
+  };
+  const prepareTranscription = vi.fn(async () => ({
+    ...status,
+    updateFailed: true,
+  }));
+  const removed = { ...status, ready: false, state: "idle" };
+  const removeTranscriptionModel = vi.fn(async () => removed);
+  const getTranscriptionSetup = vi
+    .fn()
+    .mockResolvedValueOnce(status)
+    .mockResolvedValueOnce({ ...status, updateFailed: true })
+    .mockResolvedValue(removed);
+  render(
+    <TranscriptionSetupPanel
+      api={
+        {
+          prepareTranscription,
+          removeTranscriptionModel,
+          getTranscriptionSetup,
+        } as unknown as StreamerApi
+      }
+    />,
+  );
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Update Faster-whisper Small" }),
+  );
+  expect(screen.getByRole("dialog")).toHaveTextContent("486.0 MB");
+  expect(prepareTranscription).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("previous model");
+  expect(prepareTranscription).toHaveBeenCalledWith(true);
+  const remove = screen.getByRole("button", {
+    name: "Delete Faster-whisper Small",
+  });
+  fireEvent.click(remove);
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(removeTranscriptionModel).not.toHaveBeenCalled();
+  fireEvent.click(remove);
+  fireEvent.click(screen.getByText("Delete model"));
+  expect(await screen.findByText("Enable audio transcription")).toBeVisible();
+  expect(removeTranscriptionModel).toHaveBeenCalledOnce();
+});
 const idle = {
   runtime: true,
   ready: false,

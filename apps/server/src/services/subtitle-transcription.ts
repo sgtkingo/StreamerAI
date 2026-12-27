@@ -16,7 +16,8 @@ import {
 
 export interface SubtitleTranscriber {
   status(): TranscriptionSetup;
-  prepare(): Promise<void>;
+  prepare(update?: boolean): Promise<void>;
+  remove(): Promise<void>;
   close(): Promise<void>;
   transcribe(
     source: string,
@@ -80,16 +81,35 @@ export class FasterWhisperTranscriber implements SubtitleTranscriber {
     private readonly runtime: FasterWhisperRuntime,
     private readonly ffmpeg = process.env.STREAMERAI_FFMPEG_PATH || "ffmpeg",
   ) {}
+  private active = 0;
   status() {
-    return this.runtime.status();
+    const status = this.runtime.status();
+    return { ...status, busy: status.busy || this.active > 0 };
   }
-  prepare() {
-    return this.runtime.prepare();
+  prepare(update = false) {
+    if (this.active) return Promise.reject(new Error("Transcription busy"));
+    return this.runtime.prepare(update);
+  }
+  remove() {
+    if (this.active) return Promise.reject(new Error("Transcription busy"));
+    return this.runtime.remove();
   }
   close() {
     return this.runtime.close();
   }
   async *transcribe(
+    source: string,
+    audio: PlaybackAudioTrack,
+    signal: AbortSignal,
+  ): AsyncGenerator<TranscriptionEvent> {
+    this.active++;
+    try {
+      yield* this.run(source, audio, signal);
+    } finally {
+      this.active--;
+    }
+  }
+  private async *run(
     source: string,
     audio: PlaybackAudioTrack,
     signal: AbortSignal,

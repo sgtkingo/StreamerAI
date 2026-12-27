@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
-import { createReadStream, statSync } from "node:fs";
+import { createReadStream, existsSync, statSync } from "node:fs";
 import { mkdir, mkdtemp, open, rename, rm, writeFile } from "node:fs/promises";
 import { join, basename, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -46,6 +46,8 @@ export class FasterWhisperRuntime {
   private phase: "idle" | "downloading" | "installing" | "verifying" | "error" =
     "idle";
   private verified?: string;
+  private updateFailed = false;
+  private updating = false;
   constructor(
     directory: string,
     private readonly download: typeof fetch = fetch,
@@ -87,32 +89,80 @@ export class FasterWhisperRuntime {
     return {
       supported,
       ready,
+      installed: ready || existsSync(this.directory),
+      busy: !!this.task,
+      updateFailed: this.updateFailed,
       state: ready ? ("ready" as const) : this.phase,
       receivedBytes: ready ? totalBytes : this.receivedBytes,
-      totalBytes,
+      totalBytes: this.updating ? modelBytes : totalBytes,
       modelBytes,
     };
   }
 
-  prepare() {
+  prepare(update = false) {
     if (this.task) return this.task;
     if (!supported || this.lifetime.signal.aborted)
       return Promise.reject(new Error("Unsupported platform"));
-    if (this.status().ready) return Promise.resolve();
+    const ready = this.status().ready;
+    if (ready && !update) return Promise.resolve();
+    this.updating = ready;
+    this.updateFailed = false;
     this.phase = "downloading";
     this.receivedBytes = 0;
-    this.task = this.install()
+    this.task = (ready ? this.refreshModel() : this.install())
       .then(() => {
         this.phase = "idle";
       })
       .catch(() => {
-        this.phase = "error";
+        this.updateFailed = ready && !!this.stamp();
+        this.phase = this.updateFailed ? "idle" : "error";
         throw new Error("Transcription setup failed");
+      })
+      .finally(() => {
+        this.updating = false;
+        this.task = undefined;
+      });
+    return this.task;
+  }
+
+  remove() {
+    if (this.task || this.lifetime.signal.aborted)
+      return Promise.reject(new Error("Transcription busy"));
+    this.task = rm(this.directory, { recursive: true, force: true })
+      .then(() => {
+        this.verified = undefined;
+        this.updateFailed = false;
+        this.receivedBytes = 0;
+        this.phase = "idle";
       })
       .finally(() => {
         this.task = undefined;
       });
     return this.task;
+  }
+
+  private async refreshModel() {
+    const current = join(this.directory, "model");
+    const staged = await mkdtemp(join(this.directory, "model-update-"));
+    const backup = join(this.directory, "model-previous");
+    try {
+      // save checks the pinned byte count and SHA-256 for each asset.
+      for (const asset of lock.model)
+        await this.save(asset, join(staged, filename(asset)));
+      this.lifetime.signal.throwIfAborted();
+      await rm(backup, { recursive: true, force: true });
+      await rename(current, backup);
+      try {
+        await rename(staged, current);
+      } catch (error) {
+        await rename(backup, current);
+        throw error;
+      }
+      this.verified = this.stamp();
+      await rm(backup, { recursive: true, force: true }).catch(() => undefined);
+    } finally {
+      await rm(staged, { recursive: true, force: true });
+    }
   }
 
   async verify(signal: AbortSignal) {

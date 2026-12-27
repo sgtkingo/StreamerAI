@@ -1,3 +1,5 @@
+import { AdminIcon } from "./AdminUI";
+import { DownloadConfirmation } from "./DownloadConfirmation";
 import { useTranslation } from "../i18n";
 import { useEffect, useState } from "react";
 import type { TranscriptionSetup } from "@streamer-ai/contracts";
@@ -8,7 +10,11 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
   const t = useTranslation();
   const [status, setStatus] = useState<TranscriptionSetup>();
   const [error, setError] = useState(false);
-  const [starting, setStarting] = useState(false);
+  const [starting, setStarting] = useState<
+    "install" | "update" | "remove" | null
+  >(null);
+  const [confirm, setConfirm] = useState<"update" | "remove" | null>(null);
+  const [actionFailed, setActionFailed] = useState(false);
   useEffect(() => {
     if (!api.getTranscriptionSetup || starting || error) return;
     let active = true;
@@ -32,15 +38,24 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
     };
   }, [api, starting, error]);
 
-  const prepare = async () => {
-    setStarting(true);
+  const prepare = async (
+    action: "install" | "update" | "remove" = "install",
+  ) => {
+    setConfirm(null);
+    setActionFailed(false);
+    setStarting(action);
     setError(false);
     try {
-      setStatus(await api.prepareTranscription!());
+      setStatus(
+        action === "remove"
+          ? await api.removeTranscriptionModel!()
+          : await api.prepareTranscription!(action === "update"),
+      );
     } catch {
-      setError(true);
+      if (action === "install") setError(true);
+      else setActionFailed(true);
     } finally {
-      setStarting(false);
+      setStarting(null);
     }
   };
   if (!api.getTranscriptionSetup || !api.prepareTranscription) return null;
@@ -58,7 +73,7 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
       message: t("Could not reach the server."),
       retry: () => setError(false),
     };
-  } else if (!status) {
+  } else if (!status || starting === "remove") {
     state = { phase: "loading" };
   } else if (!status.supported) {
     state = {
@@ -75,7 +90,7 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
             ? t("Checking the model…")
             : t("Downloading faster-whisper…"),
       verifying: status.state === "verifying",
-      total: status.totalBytes,
+      total: starting === "update" ? status.modelBytes : status.totalBytes,
       received: downloading ? status.receivedBytes : undefined,
     };
   } else if (ready) {
@@ -101,5 +116,100 @@ export function TranscriptionSetupPanel({ api }: { api: StreamerApi }) {
       enable: () => void prepare(),
     };
   }
-  return <SpeechModelPanel kind="transcription" state={state} />;
+  const update = t("Update Faster-whisper Small");
+  const remove = t("Delete Faster-whisper Small");
+  return (
+    <SpeechModelPanel kind="transcription" state={state}>
+      {!pending &&
+        !error &&
+        status?.supported &&
+        (ready || status.installed) && (
+          <>
+            <div className="speech-model__tools">
+              {ready && (
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  aria-label={update}
+                  title={t(
+                    "Download the supported Faster-whisper Small model again",
+                  )}
+                  onClick={() => setConfirm("update")}
+                >
+                  <AdminIcon name="updates" />
+                </button>
+              )}
+              {api.removeTranscriptionModel && (
+                <button
+                  className="button button--ghost admin-danger-button"
+                  type="button"
+                  aria-label={remove}
+                  title={remove}
+                  onClick={() => setConfirm("remove")}
+                >
+                  <AdminIcon name="trash" />
+                </button>
+              )}
+            </div>
+            {actionFailed ? (
+              <p role="alert">
+                {t(
+                  "Could not change the transcription model. Wait for any active transcription to finish and try again.",
+                )}
+              </p>
+            ) : (
+              status.updateFailed && (
+                <p role="alert">
+                  {t("Update failed. The previous model is still installed.")}
+                </p>
+              )
+            )}
+            {confirm === "update" && ready && (
+              <DownloadConfirmation
+                downloads={[
+                  {
+                    action: t(
+                      "Download the supported Faster-whisper Small model again",
+                    ),
+                    bytes: status.modelBytes,
+                  },
+                ]}
+                note={t(
+                  "New transcriptions pause during the update. The current model stays in place until the download is verified.",
+                )}
+                onDecision={(ok) => {
+                  if (ok) void prepare("update");
+                  else setConfirm(null);
+                }}
+              />
+            )}
+            {confirm === "remove" && (
+              <div role="group" aria-label={t("Confirm model deletion")}>
+                <p>
+                  {t(
+                    "Delete the transcription model and its runtime? Saved subtitles and voice search will still work.",
+                  )}
+                </p>
+                <div className="speech-model__tools">
+                  <button
+                    type="button"
+                    className="button button--secondary"
+                    onClick={() => setConfirm(null)}
+                  >
+                    {t("Cancel")}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--ghost admin-danger-button"
+                    onClick={() => void prepare("remove")}
+                  >
+                    {t("Delete model")}
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
+    </SpeechModelPanel>
+  );
 }

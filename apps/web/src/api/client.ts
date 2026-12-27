@@ -491,9 +491,12 @@ export interface StreamerApi {
   getTranscriptionSetup?(): Promise<
     import("@streamer-ai/contracts").TranscriptionSetup
   >;
-  prepareTranscription?(): Promise<
+  removeTranscriptionModel?(): Promise<
     import("@streamer-ai/contracts").TranscriptionSetup
   >;
+  prepareTranscription?(
+    update?: boolean,
+  ): Promise<import("@streamer-ai/contracts").TranscriptionSetup>;
   getSpeechSetup?(): Promise<{
     installed?: boolean;
     download?: {
@@ -1540,8 +1543,13 @@ export const apiClient: StreamerApi = {
       body: JSON.stringify(settings),
     }),
   getTranscriptionSetup: () => request("/admin/transcription"),
-  prepareTranscription: () =>
-    request("/admin/transcription/prepare", { method: "POST", body: "{}" }),
+  prepareTranscription: (update = false) =>
+    request("/admin/transcription/prepare", {
+      method: "POST",
+      body: JSON.stringify({ update }),
+    }),
+  removeTranscriptionModel: () =>
+    request("/admin/transcription/model", { method: "DELETE" }),
   getSpeechSetup: () => request("/admin/speech"),
   prepareSpeech: (update = false) =>
     request("/admin/speech/prepare", {
