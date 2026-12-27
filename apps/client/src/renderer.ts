@@ -23,6 +23,7 @@ const element = <T extends HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 
 const icons = {
+  power: "M12 2v10M6.3 5.5a9 9 0 1 0 11.4 0",
   checking: "M21.5 12a9.5 9.5 0 1 1-9.5-9.5",
   waiting:
     "m2 2 20 20M2 8q1.6-1.4 3.6-2.2M10 4.5Q16 3.6 22 8M5 12a11 11 0 0 1 4.6-2.5m5-.2q2.6.7 4.4 2.7M8.5 16a5 5 0 0 1 6.6-.4M12 20h.01",
@@ -44,6 +45,11 @@ function icon(name: keyof typeof icons) {
   svg.append(path);
   return svg;
 }
+
+const quit = element<HTMLButtonElement>("quit");
+quit.append(icon("power"));
+quit.title = t("Quit StreamerAI");
+quit.onclick = () => void window.streamerClient.quit();
 
 let selected: ServerAnnouncement | null = null;
 let lastChoice: { address: string; expectedServerId?: string } | undefined;

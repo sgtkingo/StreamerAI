@@ -917,6 +917,10 @@ app
         details.requestHeaders["X-Streamer-Client-Id"] = state.clientId;
       callback({ requestHeaders: details.requestHeaders });
     });
+    ipcMain.handle("client:quit", (event) => {
+      trusted(event);
+      app.quit();
+    });
     ipcMain.handle("client:state", (event) => {
       trusted(event);
       return state;
@@ -1030,6 +1034,10 @@ app
         shellWindow.webContents.once("did-finish-load", () => resolve()),
       );
       console.log("Native chooser loaded");
+      const powerVisible = await shellWindow.webContents.executeJavaScript(
+        '!!document.querySelector("#quit[aria-label] svg[data-icon=power]")?.getBoundingClientRect().width',
+      );
+      if (!powerVisible) throw new Error("Missing chooser power button");
       const local = await shellWindow.webContents.executeJavaScript(
         "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop})",
       );
@@ -1148,7 +1156,9 @@ app
             recoveredFromHttp530: true,
           }),
       );
-      reconnected.close();
+      void shellWindow.webContents.executeJavaScript(
+        'document.getElementById("quit").click()',
+      );
       return;
     }
     if (app.isPackaged && process.platform === "win32") {

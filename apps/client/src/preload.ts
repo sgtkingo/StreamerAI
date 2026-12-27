@@ -5,6 +5,7 @@ const bridge: ClientBridge = Object.freeze({
     process.argv
       .find((arg) => arg.startsWith("--streamer-lang="))
       ?.split("=")[1] ?? "en",
+  quit: () => ipcRenderer.invoke("client:quit"),
   state: () => ipcRenderer.invoke("client:state"),
   onState: (listener: Parameters<ClientBridge["onState"]>[0]) => {
     ipcRenderer.on("client:state", (_event, state) => listener(state));

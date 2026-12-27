@@ -42,6 +42,7 @@ export interface RecoveryStatus {
 }
 export interface ClientBridge {
   readonly language: string;
+  quit(): Promise<void>;
   state(): Promise<ClientState>;
   onState(listener: (state: ClientState) => void): void;
   discover(): Promise<ServerAnnouncement[]>;
