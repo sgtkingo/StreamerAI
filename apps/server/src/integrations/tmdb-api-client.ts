@@ -121,6 +121,18 @@ export class TmdbApiClient {
     );
   }
 
+  searchCollection(query: string, language: string, signal?: AbortSignal) {
+    return this.get(
+      "/search/collection",
+      { query, language, include_adult: "false", page: "1" },
+      signal,
+    );
+  }
+
+  getCollection(id: number, language: string, signal?: AbortSignal) {
+    return this.get(`/collection/${this.safeId(id)}`, { language }, signal);
+  }
+
   searchSeries(
     input: {
       query: string;

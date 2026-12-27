@@ -150,7 +150,7 @@ export function playbackTitle(message: string) {
     match?.[1]?.trim() ??
     (named &&
     /^\p{Lu}[\p{L}\d'-]*(?:\s+[\p{L}\d'-]+){0,2}$/u.test(named) &&
-    !/\b(?:film|serial|movie|series|podobn\w*|jako|like|rychle|vyvazene|dukladne)\b/.test(
+    !/\b(?:film|films|filmy|filme|serial|movies?|series|podobn\w*|jako|like|rychle|vyvazene|dukladne)\b/.test(
       words(named),
     ) &&
     !parseThematicDiscoveryIntent(named)

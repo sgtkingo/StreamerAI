@@ -210,6 +210,73 @@ export class TmdbMetadataProvider implements MetadataProvider {
     }
   }
 
+  async searchMovieCollection(
+    name: string,
+    context: ProviderContext,
+  ): Promise<MetadataCandidate[]> {
+    const client = this.#client.forProfile(context.profileId ?? "default");
+    const language = tmdbLanguage(context.locale);
+    // Compare the original and localized collection names, never trust
+    // the first fuzzy result (e.g. Batman vs Batman Unlimited).
+    const key = (s: string) =>
+      normalizedIdentity(s)
+        .replace(
+          /\b(?:collection|kolekce|filmreihe|reihe|sammlung|and|und|et|a|the)\b/g,
+          " ",
+        )
+        .replace(/\s+/g, " ")
+        .trim();
+    const target = key(name);
+    if (!target) return [];
+    const matches = results(
+      await client.searchCollection(name, language, context.signal),
+    );
+    const match = matches.find(
+      (row) =>
+        row.adult !== true &&
+        Number.isInteger(row.id) &&
+        [row.name, row.original_name].some(
+          (value) => typeof value === "string" && key(value) === target,
+        ),
+    );
+    if (!match) return [];
+    const id = positiveInteger(match.id);
+    const detail = object(
+      await client.getCollection(id, language, context.signal),
+    );
+    if (detail.id !== id || !Array.isArray(detail.parts))
+      throw new ProviderRequestError("tmdb", "invalid-response", true);
+    const retrievedAt = this.#now().toISOString();
+    return detail.parts
+      .map(object)
+      .filter(
+        (part) =>
+          part.adult !== true &&
+          part.video !== true &&
+          (!part.media_type || part.media_type === "movie") &&
+          Number.isInteger(part.id) &&
+          Number(part.id) > 0 &&
+          optionalString(part.title) &&
+          typeof part.release_date === "string" &&
+          part.release_date &&
+          part.release_date <= retrievedAt.slice(0, 10),
+      )
+      .sort((a, b) => Number(b.popularity ?? 0) - Number(a.popularity ?? 0))
+      .map((part) => ({
+        ref: {
+          providerId: "tmdb",
+          externalId: String(part.id),
+          entityType: "movie" as const,
+        },
+        kind: "movie" as const,
+        title: requiredString(part.title),
+        originalTitle: optionalString(part.original_title),
+        year: year(part.release_date),
+        confidence: 1,
+        provenance: provenance(retrievedAt),
+      }));
+  }
+
   private async creditsFor(
     personName: string,
     locale: string,
@@ -221,12 +288,26 @@ export class TmdbMetadataProvider implements MetadataProvider {
         .searchPerson(personName, tmdbLanguage(locale), context.signal),
     );
     const requestedPerson = normalizedIdentity(personName);
-    const person = people.find(
+    const exact = people.find(
       (item) =>
         Number.isInteger(item.id) &&
         typeof item.name === "string" &&
         normalizedIdentity(item.name) === requestedPerson,
     );
+    // Accept a lone surname only when it resolves unambiguously to a
+    // performer or director. Never substitute a partial first-name match.
+    const surnames =
+      !exact && !requestedPerson.includes(" ")
+        ? people.filter(
+            (item) =>
+              Number.isInteger(item.id) &&
+              typeof item.name === "string" &&
+              (item.known_for_department === "Acting" ||
+                item.known_for_department === "Directing") &&
+              normalizedIdentity(item.name).endsWith(" " + requestedPerson),
+          )
+        : [];
+    const person = exact ?? (surnames.length === 1 ? surnames[0] : undefined);
     if (person === undefined) return [];
     const credits = object(
       await this.#client

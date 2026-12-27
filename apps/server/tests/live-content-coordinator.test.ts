@@ -605,10 +605,158 @@ describe("LiveContentCoordinator", () => {
         expect.anything(),
       );
       expect(deps.metadata.getTitle).toHaveBeenCalledTimes(3);
-      expect(deps.metadata.discover).not.toHaveBeenCalled();
+      expect(deps.metadata.search).toHaveBeenCalledWith(
+        expect.objectContaining({ query: "Asterix and obelix", person: null }),
+        expect.anything(),
+      );
       expect(deps.generateStructured).not.toHaveBeenCalled();
     },
   );
+
+  function movieHit(id: string, title: string) {
+    const { ref, kind, originalTitle, year } = metadataPayload(id, title);
+    return { ref, kind, title, originalTitle, year, confidence: 1, provenance };
+  }
+
+  it.each([
+    ["All Tom Hanks movies", "Tom Hanks"],
+    ["Všechny filmy s Tomem Hanksem", "Tom Hanks"],
+    ["All movies with Tom Hanks", "Tom Hanks"],
+    ["Alle Filme mit Tom Hanks", "Tom Hanks"],
+    ["Alle Tom Hanks Filme", "Tom Hanks"],
+    ["Filmy s Chaplinem", "Chaplin"],
+  ])(
+    "prefers actual credits to a biography for %s",
+    async (message, person) => {
+      const deps = coordinatorDependencies();
+      deps.metadata.discover = vi
+        .fn()
+        .mockImplementation(async (q) =>
+          q.person === person ? [movieHit("1", "Credited movie")] : [],
+        );
+      vi.mocked(deps.metadata.search).mockResolvedValue([
+        movieHit("2", person + ": Biography"),
+      ]);
+      vi.mocked(deps.metadata.getTitle).mockResolvedValue(
+        metadataPayload("1", "Credited movie"),
+      );
+      const coordinator = await seriesCoordinator(deps);
+      const result = await coordinator.discover(
+        { ...search, message, searchDepth: "balanced" },
+        NOW,
+      );
+      expect(result.unavailable.map((item) => item.title.title)).toEqual([
+        "Credited movie",
+      ]);
+      expect(deps.metadata.search).not.toHaveBeenCalled();
+      expect(deps.generateStructured).not.toHaveBeenCalled();
+    },
+  );
+
+  it("uses confirmed collection members without requiring the franchise in their titles", async () => {
+    const deps = coordinatorDependencies();
+    deps.metadata.searchMovieCollection = vi
+      .fn()
+      .mockResolvedValue([
+        movieHit("1", "Goldfinger"),
+        movieHit("2", "Skyfall"),
+      ]);
+    vi.mocked(deps.metadata.search).mockResolvedValue([
+      movieHit("3", "Being James Bond"),
+    ]);
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
+      metadataPayload(
+        ref.externalId,
+        ref.externalId === "1"
+          ? "Goldfinger"
+          : ref.externalId === "2"
+            ? "Skyfall"
+            : "Being James Bond",
+      ),
+    );
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discover(
+      { ...search, message: "All James Bond movies", searchDepth: "deep" },
+      NOW,
+    );
+    expect(result.unavailable.map((item) => item.title.title)).toEqual([
+      "Goldfinger",
+      "Skyfall",
+    ]);
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  it("supplements a weak title match but rejects unrelated proposals", async () => {
+    const deps = coordinatorDependencies();
+    const titles = ["Being James Bond", "Goldfinger", "Unrelated"];
+    vi.mocked(deps.metadata.search).mockImplementation(async (q) =>
+      titles.flatMap((t, i) =>
+        t.includes(q.query) ? [movieHit(String(i + 1), t)] : [],
+      ),
+    );
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) => ({
+      ...metadataPayload(ref.externalId, titles[Number(ref.externalId) - 1]!),
+      synopsis:
+        ref.externalId === "2"
+          ? "James Bond investigates a gold smuggler."
+          : "",
+    }));
+    deps.generateStructured.mockResolvedValue({
+      output: {
+        candidates: titles.slice(1).map((title) => ({ title, kind: "movie" })),
+      },
+    });
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discover(
+      { ...search, message: "All James Bond movies", searchDepth: "deep" },
+      NOW,
+    );
+    expect(result.unavailable.map((item) => item.title.title)).toEqual([
+      "Being James Bond",
+      "Goldfinger",
+    ]);
+    expect(result.warnings.join(" ")).toContain("incomplete");
+  });
+
+  it("preserves earlier results when deepening a collection without all, excluding watched films", async () => {
+    const deps = coordinatorDependencies();
+    const titles = ["Shrek", "Shrek 2", "Shrek 3", "Shrek 4"];
+    vi.mocked(deps.metadata.search).mockImplementation(async (q) =>
+      q.query === "Shrek"
+        ? titles.map((t, i) => movieHit(String(i + 1), t))
+        : [],
+    );
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
+      metadataPayload(ref.externalId, titles[Number(ref.externalId) - 1]!),
+    );
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discover(
+      { ...search, message: "Hlouběji" },
+      NOW,
+      {
+        sessionId: search.sessionId,
+        unseen: { titles: ["Shrek 2"], titleIds: [] },
+        messages: [
+          {
+            role: "user",
+            content: { message: "Filmy se Shrekem", searchDepth: "top" },
+            createdAt: NOW,
+          },
+          {
+            role: "assistant",
+            content: { stage: "completed", titles },
+            createdAt: NOW,
+          },
+          { role: "user", content: { message: "Hlouběji" }, createdAt: NOW },
+        ],
+      },
+    );
+    expect(result.unavailable.map((item) => item.title.title)).toEqual([
+      "Shrek",
+      "Shrek 3",
+      "Shrek 4",
+    ]);
+  });
 
   it("retains the rest of a collection as unverified when playback checks stop", async () => {
     const deps = coordinatorDependencies();
@@ -678,6 +826,63 @@ describe("LiveContentCoordinator", () => {
         ),
     ).toBe(true);
     expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  it("keeps verified catalog matches when one name or the movie collection endpoint fails", async () => {
+    const deps = coordinatorDependencies();
+    deps.metadata.searchMovieCollection = vi
+      .fn()
+      .mockRejectedValue(new Error("offline"));
+    const titles = ["Asterix a Obelix", "Asterix a Kleopatra"];
+    vi.mocked(deps.metadata.search).mockImplementation(async (q) => {
+      if (q.query !== "Asterix") throw Error("offline");
+      return titles.map((t, i) => movieHit(String(i + 1), t));
+    });
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) => ({
+      ...metadataPayload(ref.externalId, titles[Number(ref.externalId) - 1]!),
+      synopsis: "",
+    }));
+    const coordinator = await seriesCoordinator(deps);
+    const result = await coordinator.discover(
+      { ...search, message: "Filmy s Asterixem a Obelixem do hloubky" },
+      NOW,
+    );
+    expect(result.unavailable.map((item) => item.title.title)).toEqual(titles);
+    expect(result.warnings.join(" ")).toContain("incomplete");
+    expect(deps.generateStructured).not.toHaveBeenCalled();
+  });
+
+  it("keeps resolved titles if media probes time out without claiming unavailability", async () => {
+    const deps = coordinatorDependencies();
+    const titles = ["Orbit One", "Orbit Two"];
+    vi.mocked(deps.metadata.search).mockResolvedValue(
+      titles.map((title, i) => movieHit(String(i + 1), title)),
+    );
+    vi.mocked(deps.metadata.getTitle).mockImplementation(async (ref) =>
+      metadataPayload(ref.externalId, titles[Number(ref.externalId) - 1]!),
+    );
+    const controller = new AbortController();
+    const timeout = AbortSignal.timeout.bind(AbortSignal);
+    const timeoutSpy = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockImplementation((ms) =>
+        ms === 30000 ? controller.signal : timeout(ms),
+      );
+    vi.mocked(deps.media.search).mockImplementation(async () => {
+      controller.abort();
+      return [];
+    });
+    try {
+      const coordinator = await seriesCoordinator(deps);
+      const result = await coordinator.discover(
+        { ...search, message: "Orbit movies", searchDepth: "top" },
+        NOW,
+      );
+      expect(result.unverified.map((item) => item.title.title)).toEqual(titles);
+      expect(result.unavailable).toHaveLength(0);
+    } finally {
+      timeoutSpy.mockRestore();
+    }
   });
 
   it("checks a proposal if the catalog only supports full titles", async () => {

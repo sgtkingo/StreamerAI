@@ -218,6 +218,13 @@ interface ValidatedCandidate {
 
 type CatalogIntent = ThematicDiscoveryIntent | MovieCollection;
 
+interface MovieCollectionMatches extends MovieCollection {
+  candidates: MetadataCandidate[];
+  verified: Set<string>;
+  partial: boolean;
+  limit: number;
+}
+
 interface ResolvedThematicCandidate {
   selected: MetadataCandidate;
   metadata: CanonicalTitlePayload;
@@ -354,7 +361,7 @@ function mergeExpandedDiscovery(
   initial: DiscoveryResponse,
   expansion: DiscoveryResponse,
   locale: "cs" | "en" | "de",
-  intent: ThematicDiscoveryIntent,
+  intent: CatalogIntent,
 ): DiscoveryResponse {
   const byId = new Map<string, RankedTitle>();
   const priority = { available: 3, partial: 2, unknown: 1, unavailable: 0 };
@@ -1554,24 +1561,41 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       !followUp && !directTitle && request.searchKind !== "series"
         ? wording?.collection
         : null;
+    let initial: DiscoveryResponse | null = null;
     if (collection) {
       this.trace("DISCOVERY_ROUTE_SELECTED", context, {
         searchDepth: depth,
         route: "collection",
       });
+      const limit =
+        collection.all && depth === "deep"
+          ? 20
+          : thematicBudget(depth, false).retrieve;
+      const lookup = await this.collectionMetadata(collection, context, limit);
       const result = await this.discoverCatalog(
         request,
         completedAt,
         context,
-        collection,
+        { ...collection, ...lookup, limit },
         conversation,
       );
-      if (result) return result;
+      if (result) {
+        const items = discoveryItems(result);
+        if (
+          !items.length ||
+          items.length >= 2 ||
+          items.some((item) => lookup.verified.has(item.title.id))
+        )
+          return result;
+        // A single title hit can be a documentary rather than the series.
+        // Keep it while asking for other independently verifiable movies.
+        initial = result;
+      }
     }
     const web =
       enabled &&
       !directTitle &&
-      !collection &&
+      !initial &&
       !prepared?.filters &&
       !top &&
       !proposalOnly &&
@@ -1585,8 +1609,9 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         ? this.#wikipedia
         : undefined;
     let filters: SearchFilters | undefined = wording?.filters;
-    let thematicIntent = web ? null : regex;
+    let thematicIntent = web || collection ? null : regex;
     if (
+      !collection &&
       !proposalOnly &&
       !web &&
       enabled &&
@@ -1641,7 +1666,6 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     });
     const rejectedThematicTitles: string[] = [];
     const rejectedThematicIds = new Set<string>();
-    let initial: DiscoveryResponse | null = null;
     if (thematicIntent) {
       const thematic = await this.discoverCatalog(
         request,
@@ -1675,7 +1699,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         return initial;
       }
       this.trace("DISCOVERY_EXPANSION_STARTED", context, {
-        reason: "no-confirmed-playback",
+        reason: collection ? "single-title-hit" : "no-confirmed-playback",
         remainingMs,
         candidates: discoveryItems(initial).map((item) => ({
           id: item.title.id,
@@ -1698,10 +1722,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         enabled && !top && harness.retrySuggestions,
         followUp,
         wording,
+        collection,
       );
+      const intent = collection ?? thematicIntent;
       const response =
-        initial && thematicIntent
-          ? mergeExpandedDiscovery(initial, proposed, locale, thematicIntent)
+        initial && intent
+          ? mergeExpandedDiscovery(initial, proposed, locale, intent)
           : proposed;
       if (initial)
         this.trace("DISCOVERY_EXPANSION_COMPLETED", context, {
@@ -1741,6 +1767,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     retrySuggestions: boolean,
     followUp: DiscoveryFollowUp | null,
     wording: ReturnType<typeof discoveryWording> | null,
+    collection?: MovieCollection | null,
   ): Promise<DiscoveryResponse> {
     const locale = context.locale;
     const enabled = !!wording;
@@ -1812,9 +1839,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       item.title.title,
       ...(item.title.originalTitle ? [item.title.originalTitle] : []),
     ]);
-    const expansionNote = alreadyChecked.length
-      ? `Playback is not confirmed for these matching titles already checked: ${checkedNames.map((title) => JSON.stringify(title)).join(", ")}. Suggest different familiar real titles that fit the WHOLE request and earlier preferences. Do not repeat these titles or their alternate names.`
-      : "";
+    const expansionNote =
+      collection && alreadyChecked.length
+        ? `Find additional real installments of the requested film series, even if the series name is not in the title. Exclude these catalog matches: ${JSON.stringify(checkedNames)}.`
+        : alreadyChecked.length
+          ? `Playback is not confirmed for these matching titles already checked: ${checkedNames.map((title) => JSON.stringify(title)).join(", ")}. Suggest different familiar real titles that fit the WHOLE request and earlier preferences. Do not repeat these titles or their alternate names.`
+          : "";
     const rejectedNames = new Set(
       [...rejectedThematicTitles, ...checkedNames].map(normalize),
     );
@@ -2048,12 +2078,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
         try {
           const result = await this.validateCandidate(
             candidate,
-            followUp ? null : (filters?.person ?? proposal.people[0] ?? null),
+            followUp || collection
+              ? null
+              : (filters?.person ?? proposal.people[0] ?? null),
             context,
             sources,
             { ids: excludedIds, names: rejectedNames },
             filters,
             followUp,
+            collection,
           );
           if (result === null) {
             this.trace("DISCOVERY_CANDIDATE_SKIPPED", context, {
@@ -2190,7 +2223,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     request: DiscoveryRequest,
     completedAt: string,
     context: ProviderContext,
-    intent: CatalogIntent,
+    intent: ThematicDiscoveryIntent | MovieCollectionMatches,
     conversation?: DiscoveryConversationContext,
     rejectedTitles: string[] = [],
     rejectedIds: Set<string> = new Set(),
@@ -2202,30 +2235,19 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       intent.completeOnly ? "complete" : "thematic",
     );
     const collection = "names" in intent;
-    // A deep request for the entire collection can use a full catalog page.
-    // The existing per-depth limits on playback probes still apply.
-    const limit =
-      collection && intent.all && request.searchDepth === "deep"
-        ? 20
-        : budget.retrieve;
+    const limit = collection ? intent.limit : budget.retrieve;
     let candidates: MetadataCandidate[] | null;
     try {
       candidates = collection
-        ? await this.collectionMetadata(intent, context, limit)
+        ? intent.candidates
         : await this.thematicMetadata(intent, context, limit);
     } catch (error) {
       context.signal?.throwIfAborted();
       // Individual title proposals may still work if a catalog lookup fails.
-      this.trace(
-        collection
-          ? "DISCOVERY_COLLECTION_FALLBACK"
-          : "DISCOVERY_THEMATIC_FALLBACK",
-        context,
-        {
-          reason: "catalog-failed",
-          failure: discoveryFailure(error),
-        },
-      );
+      this.trace("DISCOVERY_THEMATIC_FALLBACK", context, {
+        reason: "catalog-failed",
+        failure: discoveryFailure(error),
+      });
       return null;
     }
     if (candidates === null) return null;
@@ -2248,10 +2270,8 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const excludedNames = new Set(
       (conversation?.unseen?.titles ?? []).map(normalize),
     );
-    // An explicit request for the entire series can include earlier tips,
-    // but never remove the user's watched exclusions.
-    const history =
-      collection && intent.all ? [] : (conversation?.messages ?? []);
+    // Changing depth reruns the same list. Keep explicit watched exclusions.
+    const history = collection ? [] : (conversation?.messages ?? []);
     for (const message of history) {
       if (message.role !== "assistant") continue;
       const body = record(message.content);
@@ -2273,18 +2293,23 @@ export class LiveContentCoordinator implements StreamerContentProvider {
       const key = metadataIdentity(candidate);
       grouped.set(key, [...(grouped.get(key) ?? []), candidate]);
     }
+    const detailContext = collection
+      ? (optionalStep(context, this.#now().getTime(), 12000) ?? context)
+      : context;
     // Apply the same checks to alternate providers if the first one has
     // no playable sources for this title.
     const resolve = async (candidate: MetadataCandidate) => {
       const metadata = CanonicalTitlePayloadSchema.parse(
-        await this.cachedTitle(candidate.ref, context),
+        await this.cachedTitle(candidate.ref, detailContext),
       );
       if (
         metadata.ref.providerId !== candidate.ref.providerId ||
         metadata.ref.externalId !== candidate.ref.externalId ||
         metadata.kind !== candidate.kind ||
         metadata.ref.entityType !== candidate.kind ||
-        (collection && !matchesCollection(intent, metadata)) ||
+        (collection &&
+          !intent.verified.has(canonicalTitleId(candidate.ref)) &&
+          !matchesCollection(intent, metadata)) ||
         (filters && !matchesDiscoveryFilters(metadata, filters))
       )
         return null;
@@ -2292,12 +2317,17 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     };
     const resolved: ResolvedThematicCandidate[] = [];
     const warnings: string[] = [];
+    let incomplete = collection && intent.partial;
     const groups = [...grouped.values()].slice(
       0,
       collection ? limit : budget.validate,
     );
     for (let offset = 0; offset < groups.length; offset += 2) {
       context.signal?.throwIfAborted();
+      if (detailContext.signal?.aborted) {
+        incomplete = true;
+        break;
+      }
       const batch = await Promise.allSettled(
         groups.slice(offset, offset + 2).map(async (alternatives) => {
           for (const selected of alternatives) {
@@ -2307,6 +2337,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
               return { selected, metadata, alternatives };
             } catch (error) {
               context.signal?.throwIfAborted();
+              incomplete = true;
               this.trace("DISCOVERY_METADATA_RESOLUTION_FAILED", context, {
                 providerId: selected.ref.providerId,
                 candidateId: canonicalTitleId(selected.ref),
@@ -2361,9 +2392,13 @@ export class LiveContentCoordinator implements StreamerContentProvider {
 
     const validated: ValidatedCandidate[] = [];
     const seen = new Set<string>();
+    const playbackContext = collection
+      ? (optionalStep(context, this.#now().getTime(), 30000) ?? context)
+      : context;
     let probePlayback = true;
     for (let offset = 0; offset < selected.length; offset += 2) {
       context.signal?.throwIfAborted();
+      if (playbackContext.signal?.aborted) probePlayback = false;
       const batch = await Promise.allSettled(
         selected.slice(offset, offset + 2).map(async (resolved, index) => {
           const { alternatives, metadata } = resolved;
@@ -2379,19 +2414,30 @@ export class LiveContentCoordinator implements StreamerContentProvider {
                   ? metadata
                   : await resolve(candidate);
               if (!details) continue;
-              const result = await this.validateResolvedCandidate(
-                candidate,
-                Math.max(60, 88 - (offset + index) * 4),
-                catalogReason(intent, context.locale),
-                context,
-                sources.inspect,
-                probePlayback ? sources.playable : 0,
-                false,
-                undefined,
-                alternatives.map((item) => item.ref),
-                details,
-                filters,
-              );
+              const validate = (probe: boolean) =>
+                this.validateResolvedCandidate(
+                  candidate,
+                  Math.max(60, 88 - (offset + index) * 4),
+                  catalogReason(intent, context.locale),
+                  probe ? playbackContext : context,
+                  sources.inspect,
+                  probe ? sources.playable : 0,
+                  false,
+                  undefined,
+                  alternatives.map((item) => item.ref),
+                  details,
+                  filters,
+                );
+              const result =
+                collection && probePlayback
+                  ? await awaitProvider(playbackContext.signal, () =>
+                      validate(true),
+                    ).catch((error) => {
+                      context.signal?.throwIfAborted();
+                      if (!playbackContext.signal?.aborted) throw error;
+                      return validate(false);
+                    })
+                  : await validate(probePlayback);
               if (
                 result.ranked.title.availability === "available" ||
                 (!intent.completeOnly &&
@@ -2446,6 +2492,15 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     }
     context.signal?.throwIfAborted();
     const ordered = validated;
+    if (collection && (incomplete || (intent.all && !intent.verified.size))) {
+      warnings.push(
+        context.locale === "cs"
+          ? "Seznam filmů nemusí být úplný."
+          : context.locale === "de"
+            ? "Die Filmliste ist möglicherweise unvollständig."
+            : "This movie list may be incomplete.",
+      );
+    }
     this.rememberValidated(request.profileId, ordered);
 
     const available = ordered.filter((item) =>
@@ -4788,44 +4843,145 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     context: ProviderContext,
     limit: number,
   ) {
-    // Separate names work across localized conjunctions, punctuation, and
-    // installments whose titles only mention one character.
-    const lookups = await Promise.allSettled(
-      collection.names.map((query) =>
-        this.searchMetadata(
-          {
-            query,
-            kind: "movie",
-            person: null,
-            year: null,
-            locale: context.locale,
-            limit,
-          },
-          context,
-        ),
-      ),
+    const { names } = collection;
+    const phrase = names.join(
+      context.locale === "cs"
+        ? " a "
+        : context.locale === "de"
+          ? " und "
+          : " and ",
     );
+    const id = (candidate: MetadataCandidate) =>
+      canonicalTitleId(candidate.ref);
+    const verified = new Set<string>();
+    const providers = await this.activeProviders(
+      this.#metadataProviders,
+      context.profileId ?? "default",
+    );
+    const step = optionalStep(context, this.#now().getTime(), 5500);
+    // Collection membership and real credits take priority over title text.
+    // Probe both in parallel: character names can also belong to real people.
+    const lists = step
+      ? providers
+          .filter(([, p]) => p.searchMovieCollection)
+          .map(async ([providerId, provider]) => {
+            const scoped = this.scopedContext(providerId, step);
+            const rows = await awaitProvider(scoped.signal, () =>
+              provider.searchMovieCollection!(phrase, scoped),
+            );
+            return rows.slice(0, limit + 1).flatMap((row) => {
+              const parsed = MetadataCandidateSchema.safeParse(row);
+              return parsed.success &&
+                parsed.data.ref.providerId === providerId &&
+                parsed.data.kind === "movie" &&
+                parsed.data.ref.entityType === "movie" &&
+                hasValidAttribution(provider, parsed.data)
+                ? [parsed.data]
+                : [];
+            });
+          })
+      : [];
+    const people =
+      step && collection.checkCredits
+        ? names.map((person) =>
+            awaitProvider(step.signal, () =>
+              this.thematicMetadata(
+                { kind: "movie", person, genres: [], completeOnly: false },
+                step,
+                names.length > 1 ? 50 : limit,
+              ),
+            ),
+          )
+        : [];
+    const [members, credits] = await Promise.all([
+      Promise.allSettled(lists),
+      Promise.allSettled(people),
+    ]);
     context.signal?.throwIfAborted();
-    if (lookups.every((result) => result.status === "rejected"))
-      throw new Error("All movie collection searches failed.");
-    const seen = new Set<string>();
-    const matches = lookups
-      .flatMap((result) => (result.status === "fulfilled" ? result.value : []))
-      .flatMap((candidate) => {
-        const id = canonicalTitleId(candidate.ref);
-        if (seen.has(id)) return [];
-        const score = collectionTitleScore(collection, candidate);
-        if (!score) return [];
-        seen.add(id);
-        return [{ candidate, score }];
-      });
-    return interleaveProviders(
-      matches,
+    let partial = [...members, ...credits].some(
+      (row) => row.status === "rejected",
+    );
+    const matches = new Map<
+      string,
+      { candidate: MetadataCandidate; score: number }
+    >();
+    for (const result of members) {
+      if (result.status !== "fulfilled") continue;
+      for (const candidate of result.value) {
+        verified.add(id(candidate));
+        matches.set(id(candidate), { candidate, score: 3 });
+      }
+    }
+    if (!verified.size && credits.length) {
+      const rows = credits.map((result) =>
+        result.status === "fulfilled" ? (result.value ?? []) : [],
+      );
+      const shared = rows[0]!.filter((movie) =>
+        rows.every((group) => group.some((row) => id(row) === id(movie))),
+      );
+      if (shared.length) {
+        shared.forEach((movie) => verified.add(id(movie)));
+        return {
+          candidates: shared,
+          verified,
+          partial: partial || shared.length >= limit,
+        };
+      }
+    }
+    if (verified.size && names.length === 1)
+      return {
+        candidates: [...matches.values()].map((item) => item.candidate),
+        verified,
+        partial: partial || verified.size > limit,
+      };
+
+    // Keep space for detail and playback checks if a title endpoint stalls.
+    const titleContext =
+      optionalStep(context, this.#now().getTime(), 8000) ?? context;
+    const lookup = (query: string) =>
+      this.searchMetadata(
+        {
+          query,
+          kind: "movie",
+          year: null,
+          person: null,
+          locale: context.locale,
+          limit,
+        },
+        titleContext,
+      );
+    const addTitles = async (queries: string[]) => {
+      const results = await Promise.allSettled(queries.map(lookup));
+      context.signal?.throwIfAborted();
+      partial ||= results.some((row) => row.status === "rejected");
+      const hits = results.flatMap((row) =>
+        row.status === "fulfilled" ? [row.value] : [],
+      );
+      // Give both characters a chance even with the smallest depth budget.
+      for (let i = 0; i < Math.max(0, ...hits.map((row) => row.length)); i++) {
+        for (const row of hits) {
+          const candidate = row[i];
+          if (!candidate || matches.has(id(candidate))) continue;
+          const score = collectionTitleScore(collection, candidate);
+          if (score) matches.set(id(candidate), { candidate, score });
+        }
+      }
+    };
+    await addTitles([...new Set([phrase, ...names])]);
+    if (!matches.size && names.length === 1 && collection.variants.length)
+      await addTitles(collection.variants);
+    const candidates = interleaveProviders(
+      [...matches.values()],
       (item) => item.candidate.ref.providerId,
-      matches.length,
+      matches.size,
     )
       .sort((a, b) => b.score - a.score)
       .map((item) => item.candidate);
+    return {
+      candidates,
+      verified,
+      partial: partial || candidates.length >= limit,
+    };
   }
 
   private async thematicMetadata(
@@ -5070,6 +5226,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     exclusions?: { ids: ReadonlySet<string>; names: ReadonlySet<string> },
     filters?: SearchFilters,
     followUp?: DiscoveryFollowUp | null,
+    collection?: MovieCollection | null,
   ): Promise<ValidatedCandidate | null> {
     const selection = followUp?.selection;
     const rankMetadata = (candidates: MetadataCandidate[]) =>
@@ -5118,6 +5275,13 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     let nonPlayable: ValidatedCandidate | null = null;
     for (const { candidate } of ranked) {
       try {
+        const details = collection
+          ? CanonicalTitlePayloadSchema.parse(
+              await this.cachedTitle(candidate.ref, context),
+            )
+          : undefined;
+        if (collection && details && !matchesCollection(collection, details))
+          continue;
         const validated = await this.validateResolvedCandidate(
           candidate,
           agent.matchPercent,
@@ -5135,7 +5299,7 @@ export class LiveContentCoordinator implements StreamerContentProvider {
             )
             .slice(0, 20)
             .map((item) => item.candidate.ref),
-          undefined,
+          details,
           filters,
           selection,
         );
@@ -5161,7 +5325,10 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     const scope = this.scopedContext(ref.providerId, context);
     return this.#titleMetadata.load(
       this.providerCacheKey(ref.providerId, scope, ref),
-      () => this.metadataProvider(ref.providerId).getTitle(ref, scope),
+      () =>
+        awaitProvider(scope.signal, () =>
+          this.metadataProvider(ref.providerId).getTitle(ref, scope),
+        ),
       () => VERIFIED_SOURCE_TTL_MS,
     );
   }
@@ -5240,10 +5407,12 @@ export class LiveContentCoordinator implements StreamerContentProvider {
     if (filters && !matchesDiscoveryFilters(metadata, filters, "agent"))
       throw new Error("DISCOVERY_FILTER_MISMATCH");
     const ratingResults = await Promise.allSettled(
-      metadataRefs.slice(0, 20).map((ref) => {
+      metadataRefs.slice(0, desiredPlayableSources ? 20 : 0).map((ref) => {
         const scope = this.scopedContext(ref.providerId, context);
         const fetchRatings = () =>
-          this.metadataProvider(ref.providerId).getRatings(ref, scope);
+          awaitProvider(scope.signal, () =>
+            this.metadataProvider(ref.providerId).getRatings(ref, scope),
+          );
         return this.#titleRatings.load(
           this.providerCacheKey(ref.providerId, scope, ref),
           fetchRatings,

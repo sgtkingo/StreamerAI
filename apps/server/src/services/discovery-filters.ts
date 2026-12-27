@@ -102,7 +102,7 @@ function normalizeFilters(filters: DiscoveryFilters, message: string) {
   // A fabricated reference would bypass genre discovery and exclude a title.
   if (
     filters.similarTo &&
-    !/(?:^|\s)(?:like|similar|jako|wie|podobn|ve stylu|reminiscent|[äa]hnlich)/iu.test(
+    !/(?:^|\s)(?:like|similar|jako|wie|podobn|ve stylu|na zp[uů]sob|im stil von|in the (?:style|vein) of|[àa] la |reminiscent|[äa]hnlich)/iu.test(
       message,
     )
   )

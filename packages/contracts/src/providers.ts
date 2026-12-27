@@ -650,6 +650,11 @@ export interface MetadataProvider {
     query: MetadataSearchQuery,
     context: ProviderContext,
   ): Promise<MetadataCandidate[]>;
+  /** Movies belonging to an explicitly matched collection, in catalog order. */
+  searchMovieCollection?(
+    name: string,
+    context: ProviderContext,
+  ): Promise<MetadataCandidate[]>;
   /** Optional because title-search-only metadata sources remain valid. */
   discover?(
     request: MetadataDiscoveryRequest,

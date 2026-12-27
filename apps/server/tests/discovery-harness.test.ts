@@ -172,6 +172,86 @@ describe("discovery filters", () => {
       matchesDiscoveryFilters(film, { ...filters, similarTo: "original" }),
     ).toBe(false);
   });
+  it.each([
+    "Filme im Stil von Heat",
+    "in the vein of Heat",
+    "films in the style of Heat",
+    "filmy à la Heat",
+  ])("keeps a comparison in %s", async (message) => {
+    expect(
+      (
+        await parseDiscoveryFilters(
+          agentWith({ ...filters, similarTo: "Heat" }),
+          "model",
+          message,
+          ctx,
+        )
+      ).similarTo,
+    ).toBe("Heat");
+  });
+  it("resolves only the matching TMDB collection ID and released movie parts", async () => {
+    const secrets = new NonPersistentMemorySecretStore();
+    await secrets.set(TMDB_READ_TOKEN_SECRET_KEY, "test");
+    const calls: URL[] = [];
+    const provider = new TmdbMetadataProvider({
+      client: new TmdbApiClient({
+        baseUrl: "https://tmdb.test/3",
+        secretStore: secrets,
+        fetch: async (url) => {
+          const u = new URL(url);
+          calls.push(u);
+          const part = {
+            id: 1,
+            title: "Goldfinger",
+            release_date: "1964-01-01",
+          };
+          const data = u.pathname.endsWith("/search/collection")
+            ? {
+                results: [
+                  { name: "Fake James Bond Collection", id: 2 },
+                  { name: "James Bond – kolekce", id: 7 },
+                  { name: "The Fast and the Furious Collection", id: 8 },
+                ],
+              }
+            : u.pathname.endsWith("/collection/8")
+              ? { id: 8, parts: [{ ...part, title: "Fast Five" }] }
+              : {
+                  id: 7,
+                  parts: [
+                    part,
+                    { ...part, id: 2, adult: true },
+                    { ...part, id: 3, release_date: "2099-01-01" },
+                    { ...part, id: 4, media_type: "tv" },
+                  ],
+                };
+          return {
+            ok: true,
+            status: 200,
+            headers: { get: () => null },
+            text: async () => JSON.stringify(data),
+          };
+        },
+      }),
+    });
+    expect(
+      (await provider.searchMovieCollection("James Bond", ctx)).map(
+        (item) => item.title,
+      ),
+    ).toEqual(["Goldfinger"]);
+    expect(calls.map((u) => u.pathname)).toEqual([
+      "/3/search/collection",
+      "/3/collection/7",
+    ]);
+    expect(calls[0]?.searchParams.get("query")).toBe("James Bond");
+    expect(calls[1]?.searchParams.get("language")).toBe("cs-CZ");
+    expect(await provider.searchMovieCollection("Bond", ctx)).toEqual([]);
+    expect(
+      (await provider.searchMovieCollection("Fast & Furious", ctx)).map(
+        (item) => item.title,
+      ),
+    ).toEqual(["Fast Five"]);
+  });
+
   it("applies movie/TV date ranges and exclusions, and searches actual person credits", async () => {
     const urls: URL[] = [];
     const secrets = new NonPersistentMemorySecretStore();

@@ -5,9 +5,39 @@ import { movieCollection } from "../src/services/movie-collection.js";
 
 describe("named movie collections", () => {
   it.each([
+    ["Filmy s Vetřelcem", "Vetřelec"],
+    ["Filmy s Rambem", "Rambo"],
+    ["Filmy o Rambovi", "Rambo"],
+  ])("tries alternate Czech base forms for %s", (message, name) => {
+    const query = movieCollection(message)!;
+    expect([...query.names, ...query.variants]).toContain(name);
+  });
+  it.each([
+    "Všechny filmy s Asterixem a Obelixem do hloubky",
+    "Hledej do hloubky všechny filmy s Asterixem a Obelixem",
+  ])("keeps explicit depth separate for %s", (message) => {
+    expect(planDiscovery(message)).toEqual({
+      question: null,
+      searchDepth: "deep",
+    });
+    expect(movieCollection(message)?.names).toEqual(["Asterix", "Obelix"]);
+  });
+  it.each([
     ["Najdi mi všechny filmy s Asterixem a obelixem", ["Asterix", "obelix"]],
     ["vsechny filmy s asterixem a obelixem", ["asterix", "obelix"]],
     ["Filmy s Batmanem", ["Batman"]],
+    ["Find Batman movies", ["Batman"]],
+    ["Najdi mi Batman filmy", ["Batman"]],
+    ["Find me Star Wars movies", ["Star Wars"]],
+    ["všechny filmy s batmanem", ["batman"]],
+    ["All Batman movies please", ["Batman"]],
+    ["all harry potter movies", ["harry potter"]],
+    ["Finde alle Filme mit Batman", ["Batman"]],
+    ["Zeig mir alle Filme mit Batman", ["Batman"]],
+    ["Alle Harry-Potter-Filme", ["Harry Potter"]],
+    ["All Fast and Furious movies", ["Fast and Furious"]],
+    ["Filmy s Godzillou", ["Godzilla"]],
+    ["Filmy s Harrym Potterem", ["Harry Potter"]],
     ["Všechny filmy o Shrekovi", ["Shrek"]],
     ["Ukaž mi všechny filmy ze série Harry Potter", ["Harry Potter"]],
     ["Show me all Star Wars movies", ["Star Wars"]],
@@ -23,9 +53,14 @@ describe("named movie collections", () => {
     "Could you recommend some movies",
     "Find me some action movies",
     "movies about time travel",
-    "Všechny filmy s Tomem Hanksem",
-    "All movies with Tom Hanks",
-    "Alle Filme mit Tom Hanks",
+    "War movies",
+    "Show me French movies",
+    "Scary movies",
+    "Movies about Vietnam",
+    "Andere Filme",
+    "More movies",
+    "Filmy o válce",
+    "Filme über Vietnam",
     "Všechny filmy s Asterixem a Obelixem bez animovaných",
     "Filmy s Batmanem z roku 1989",
     "Filmy podobné Asterixovi",

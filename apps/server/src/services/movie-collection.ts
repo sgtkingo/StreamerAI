@@ -9,12 +9,30 @@ import {
 
 export interface MovieCollection {
   names: string[];
+  variants: string[];
   all: boolean;
+  checkCredits: boolean;
   completeOnly: false;
 }
 
-// Only accept a whole list request. A plot, comparison, actor's full name
-// or extra constraint still needs the ordinary filter and proposal paths.
+// These are search hints only. Providers still have to confirm each title.
+function baseForms(name: string, preposition: string) {
+  if (!/^(?:s|se|o)$/i.test(preposition)) return [name];
+  const base = name
+    .replace(/(?:em|ovi|(?<=y)m)(?= |$)/giu, "")
+    .replace(/ou$/iu, "a");
+  const forms = [base];
+  if (/cem$/iu.test(name)) forms.push(name.slice(0, -3) + "ec");
+  else if (/b(?:em|ovi)$/iu.test(name)) forms.push(base + "o");
+  return forms;
+}
+
+// A capitalized adjective, topic or continuation is not evidence of a series.
+const generic =
+  /^(?:more|other|another|some|two|best|good|great|new|latest|top|popular|classic|scary|funny|war|western|family|history|historical|christmas|french|american|british|indian|japanese|chinese|korean|german|italian|spanish|czech|weitere|andere|mehr|beste|neue|deutsche|franzosische|dalsi|jine|nejlepsi|ceske|valecne)\b/i;
+const modifier =
+  /(?:^| )(?:like|similar|jako|wie|bez|without|ohne|starring|featuring|hercem|hereckou|reziserem|except|excluding|krome|not|jen|only|nur|from|before|after|about|with|mit|uber|podobn\w*)(?: |$)/;
+
 export function movieCollection(message: string): MovieCollection | null {
   if (message.length > 200 || namesTitle(message)) return null;
   const text = message
@@ -22,7 +40,15 @@ export function movieCollection(message: string): MovieCollection | null {
     .replace(/[.?!]+$/, "")
     .replace(/\s+/g, " ")
     .replace(
-      /^(?:(?:pros[ií]m|please|bitte) )?(?:(?:najdi|vyhledej|uka[zž]|vypi[sš]|chci|hled[aá]m|find|show|list|suche|zeige)(?: mi| me| mir)? )?/iu,
+      /^(?:(?:pros[ií]m|please|bitte|rychle|quickly|schnell|do hloubky)[, ]+)?(?:(?:najdi|vyhledej|hledej|uka[zž]|vypi[sš]|chci|hled[aá]m|find|show|list|suche?|finde|zeige?)(?: mi| me| mir)? )?/iu,
+      "",
+    )
+    .replace(
+      /^(?:rychle|vyv[aá][zž]en[eě]|(?:co )?nejhloub[eě]ji|do hloubky|d[uů]kladn[eě]|quickly|in depth|schnell|gr[uü]ndlich) /iu,
+      "",
+    )
+    .replace(
+      /(?:,? (?:pros[ií]m|please|bitte|rychle|vyv[aá][zž]en[eě]|(?:co )?nejhloub[eě]ji|do hloubky|d[uů]kladn[eě]|quickly|in depth|schnell|gr[uü]ndlich))+$/iu,
       "",
     );
   const list = text.replace(
@@ -31,54 +57,59 @@ export function movieCollection(message: string): MovieCollection | null {
   );
   const all = list !== text;
   const after =
-    /^(?:filmy|movies|films|filme) (s|se|with|mit|o|about|[uü]ber|ze s[eé]rie|z [řr]ady|in the series|der reihe) (.+)$/iu.exec(
+    /^(?:filmy|movies|films|filme) (s|se|with|mit|o|ze s[eé]rie|z [řr]ady|in the series|der reihe) (.+)$/iu.exec(
       list,
     );
+  const prep = after?.[1] ?? "";
   const name =
     after?.[2] ??
-    /^(.+) (?:movies|films|filme)$/iu.exec(list)?.[1] ??
+    /^(.+) (?:movies|films|filme|filmy)$/iu.exec(list)?.[1] ??
+    /^(.+)-filme$/iu.exec(list)?.[1]?.replaceAll("-", " ") ??
     (all ? /^filmy (.+)$/iu.exec(list)?.[1] : undefined);
+  if (!name || (prep.toLowerCase() === "o" && !/ovi$/iu.test(name)))
+    return null;
+  const key = normalized(name).trim();
   if (
-    !name ||
-    // "Find two films" and "movies about time travel" are not names.
-    (!/^\p{Lu}/u.test(name) &&
-      !/^filmy (?:s|se) \S+em a \S+em$/iu.test(list)) ||
+    key.length < 3 ||
+    generic.test(key) ||
+    modifier.test(key) ||
     parseThematicDiscoveryIntent(name) ||
-    /\b(?:like|similar|jako|wie|bez|without|ohne|starring|featuring|hercem|here[cč]kou|re[zž]is[eé]rem)\b/iu.test(
-      name,
-    )
+    (!all && !/^\p{Lu}/u.test(name) && !/^\S+em a \S+em$/iu.test(name))
   )
     return null;
 
-  const names = name.split(/ (?:a|and|und|&) /iu);
-  const withPerson = /^(?:s|se|with|mit)$/iu.test(after?.[1] ?? "");
+  // Keep a franchise such as Fast and Furious intact. Only a request
+  // *with* two characters asks for their individual names.
+  const withNames = /^(?:s|se|with|mit)$/iu.test(prep);
+  const parts = withNames ? name.split(/ (?:a|and|und|&) /iu) : [name];
   if (
-    names.length > 2 ||
-    names.some(
+    parts.length > 2 ||
+    parts.some(
       (part) =>
-        !/^[\p{L}][\p{L}'-]*(?: [\p{L}][\p{L}'-]*){0,4}$/u.test(part) ||
-        (withPerson && part.includes(" ")) ||
-        part
-          .split(" ")
-          .slice(1)
-          .some(
-            (word) =>
-              !/^\p{Lu}/u.test(word) &&
-              !/^(?:the|of|to|in|on|der|des|von|und|a|o|ze|z)$/u.test(word),
-          ),
+        !/^\p{L}[\p{L}'-]*(?: (?:&|\p{L}[\p{L}'-]*)){0,5}$/u.test(part) ||
+        (withNames && part.split(" ").length > 3) ||
+        (!all &&
+          part
+            .split(" ")
+            .slice(1)
+            .some(
+              (word) =>
+                !/^\p{Lu}/u.test(word) &&
+                !/^(?:the|of|to|in|on|der|des|von|und|and|&|a|o|ze|z)$/u.test(
+                  word,
+                ),
+            )),
     )
   )
     return null;
-  const terms = names.map((part) => {
-    if (/^(?:s|se)$/iu.test(after?.[1] ?? ""))
-      return part.replace(/em$|(?<=y)m$/iu, "");
-    if (after?.[1]?.toLowerCase() === "o") return part.replace(/ovi$/iu, "");
-    return part;
-  });
-  if (terms.some((term) => term.length < 3)) return null;
+  const forms = parts.map((part) => baseForms(part, prep));
+  const names = forms.map((group) => group[0]!);
+  if (names.some((term) => term.length < 3)) return null;
   return {
-    names: [...new Set(terms)],
+    names,
+    variants: forms.flatMap((group) => group.slice(1)),
     all,
+    checkCredits: withNames || !prep,
     completeOnly: false,
   };
 }
@@ -91,6 +122,8 @@ function normalized(text: string) {
       .replace(/\p{M}/gu, "")
       .toLowerCase()
       .replace(/[^\p{L}\d]+/gu, " ")
+      .replace(/\b(?:and|und|et|a)\b/g, " ")
+      .replace(/\s+/g, " ")
       .trim() +
     " "
   );
@@ -102,18 +135,25 @@ function titleNames(title: Pick<MetadataCandidate, "title" | "originalTitle">) {
   );
 }
 
-// Prefer films naming both characters even if the catalog ranks spin-offs first.
+function terms(collection: MovieCollection) {
+  return collection.names.length === 1
+    ? [...collection.names, ...collection.variants]
+    : collection.names;
+}
+
 export function collectionTitleScore(
   collection: MovieCollection,
   title: MetadataCandidate,
 ) {
   if (title.kind !== "movie" || title.ref.entityType !== "movie") return 0;
   const titles = titleNames(title);
-  return collection.names.filter((name) =>
+  return terms(collection).filter((name) =>
     titles.some((t) => t.includes(normalized(name))),
   ).length;
 }
 
+// A proposal without a shared title must be grounded in the synopsis,
+// unless the catalog itself established membership via credits or collection ID.
 export function matchesCollection(
   collection: MovieCollection,
   metadata: CanonicalTitlePayload,
@@ -124,16 +164,18 @@ export function matchesCollection(
     ...metadata.localizedTitles.map((t) => normalized(t.value)),
   ];
   const synopsis = normalized(metadata.synopsis);
-  let named = false;
-  for (const name of collection.names) {
+  const appears = (name: string) => {
     const term = normalized(name);
-    if (titles.some((t) => t.includes(term))) named = true;
-    else if (
-      !["", "em", "ovi", "e", "a"].some((suffix) =>
+    return (
+      titles.some((t) => t.includes(term)) ||
+      ["", "em", "ovi", "e", "a", "ou"].some((suffix) =>
         synopsis.includes(term.trimEnd() + suffix + " "),
       )
-    )
-      return false;
-  }
-  return named;
+    );
+  };
+  if (collection.names.length === 1) return terms(collection).some(appears);
+  return (
+    collection.names.every(appears) ||
+    (!metadata.synopsis.trim() && collection.names.some(appears))
+  );
 }
