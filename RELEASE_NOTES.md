@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.31.0 (2026-12-27)
+
 ### Added
 
 - Update or remove the Faster-whisper subtitle transcription model from
