@@ -1513,6 +1513,14 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
   app.get("/api/v1/admin/subtitle-translation", async (request, reply) => {
     reply.header("cache-control", "no-store");
     const id = accountAuth.account(request).id;
+    // The setup wizard needs to distinguish an explicit opt-out from a new
+    // installation. Uploaded dictionary entries stay out of this response.
+    if ((request.query as { setup?: string }).setup === "1") {
+      return {
+        ...readTranslation(id),
+        configured: database.settings.get(translationKey(id)) != null,
+      };
+    }
     return { ...readTranslation(id), dictionary: readDictionary(id) };
   });
   app.put(

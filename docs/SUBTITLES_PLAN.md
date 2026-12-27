@@ -145,6 +145,14 @@ pracovní adresář. Na Showracku zůstaly výstupy v `~/StreamerAI-subtitles-20
 
 ## Fáze 2 – překlad existujících titulků
 
+V průvodci domácnosti následuje po volbě agenta krok **Titulky a hlas**.
+Při prvním nastavení se pro vestavěný model a běžné modely Ollamy předvolí
+automatický překlad se slovníkem. U externích služeb a předplatných správce
+překlad zapíná výslovně. Uložené volby mají při opakovaném průchodu přednost.
+Přepis ze zvuku a hlasové vyhledávání lze připravit i bez agenta. Průvodce
+zobrazí velikost vybraných modelů včetně potřebného běhového prostředí
+a vyžádá si jeden souhlas. Stahování pokračuje na pozadí.
+
 V **Agents → AI subtitle translation** může správce zapnout samostatný
 [překladový modul](../apps/server/src/services/subtitle-translation.ts) pro
 domácnost. Výchozí stav je vypnuto. Je možné zadat vlastní nainstalovaný

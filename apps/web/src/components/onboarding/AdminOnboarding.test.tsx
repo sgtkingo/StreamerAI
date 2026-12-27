@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StreamerApi } from "../../api/client";
+import { DEFAULT_SUBTITLE_TRANSLATION } from "@streamer-ai/contracts";
 import { AdminOnboarding } from "./AdminOnboarding";
 
 vi.mock("../IntegrationManager", () => ({
@@ -70,7 +71,11 @@ it("walks the owner through the shared household setup and completes it", async 
     screen.getByRole("heading", { name: /One assistant for/ }),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
-  expect(screen.getByText("Backup schedule editor")).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "AI subtitles and voice search" }),
+  ).toBeVisible();
+  fireEvent.click(await screen.findByRole("button", { name: /Continue/ }));
+  expect(await screen.findByText("Backup schedule editor")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
   expect(screen.getByText("Device pairing")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
@@ -92,7 +97,225 @@ it("jumps to the summary with Finish later and keeps the step across reloads", a
   expect(
     await screen.findByRole("heading", { name: "Home is ready." }),
   ).toBeVisible();
-  expect(sessionStorage.getItem("streamerai.adminOnboardingStep")).toBe("6");
+  expect(sessionStorage.getItem("streamerai.adminOnboardingStep")).toBe(
+    "Finish",
+  );
+});
+
+function subtitleApi() {
+  sessionStorage.setItem(
+    "streamerai.adminOnboardingStep",
+    "Subtitles and voice",
+  );
+  const client = api();
+  client.getSubtitleTranslation = vi
+    .fn()
+    .mockResolvedValue({ ...DEFAULT_SUBTITLE_TRANSLATION, configured: false });
+  client.saveSubtitleTranslation = vi.fn(async (value) => value);
+  client.getSpeechSetup = vi.fn().mockResolvedValue({
+    runtime: true,
+    ready: false,
+    downloading: false,
+    modelBytes: 190000000,
+  });
+  client.getTranscriptionSetup = vi.fn().mockResolvedValue({
+    supported: true,
+    ready: false,
+    state: "idle",
+    totalBytes: 635000000,
+    modelBytes: 486000000,
+  });
+  client.prepareTranscription = vi.fn().mockResolvedValue({
+    state: "downloading",
+    ready: false,
+    supported: true,
+    totalBytes: 635000000,
+  });
+  client.prepareSpeech = vi.fn().mockResolvedValue({ ready: false });
+  return client;
+}
+const translateBox = () =>
+  screen.findByRole("checkbox", { name: "Translate missing subtitles" });
+const choose = (name: string) =>
+  fireEvent.click(screen.getByRole("checkbox", { name }));
+const proceed = () =>
+  fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
+
+it("uses the local model automatically and confirms only the two optional downloads together", async () => {
+  const client = subtitleApi();
+  renderOnboarding(client);
+  expect(await translateBox()).toBeChecked();
+  expect(
+    screen.getByRole("combobox", { name: /Start translation/ }),
+  ).toHaveValue("auto");
+  expect(
+    screen.getByRole("checkbox", { name: "Offline movie glossary" }),
+  ).toBeChecked();
+  expect(
+    screen.getByRole("checkbox", { name: "Voice search" }),
+  ).not.toBeChecked();
+  expect(
+    screen.getByRole("checkbox", { name: "Whisper audio transcription" }),
+  ).not.toBeChecked();
+  choose("Voice search");
+  choose("Whisper audio transcription");
+  proceed();
+  expect(screen.getByRole("dialog")).toHaveTextContent("825.0 MB");
+  fireEvent.click(screen.getByText("Decline"));
+  expect(client.saveSubtitleTranslation).not.toHaveBeenCalled();
+  expect(client.prepareTranscription).not.toHaveBeenCalled();
+  expect(client.prepareSpeech).not.toHaveBeenCalled();
+  proceed();
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+  expect(client.saveSubtitleTranslation).toHaveBeenCalledWith(
+    expect.objectContaining({
+      engine: "agent",
+      enabled: true,
+      agentAuto: true,
+      titleContext: true,
+      movieGlossary: true,
+    }),
+  );
+  expect(client.prepareTranscription).toHaveBeenCalledOnce();
+  expect(client.prepareSpeech).toHaveBeenCalledOnce();
+});
+
+it.each([
+  ["api", "openai"],
+  ["local", "codex"],
+  ["api", "custom"],
+  ["api", "ollama"],
+])(
+  "requires opt-in for %s / %s and defaults to manual without metadata",
+  async (mode, provider) => {
+    const client = subtitleApi();
+    client.getAgentSelection = vi.fn().mockResolvedValue({
+      mode,
+      provider,
+      model: "test:cloud",
+      available: true,
+    });
+    renderOnboarding(client);
+    expect(await translateBox()).not.toBeChecked();
+    expect(screen.getByText(/may charge for translating/)).toBeVisible();
+    choose("Translate missing subtitles");
+    expect(
+      screen.getByRole("combobox", { name: /Start translation/ }),
+    ).toHaveValue("manual");
+    expect(
+      screen.getByRole("checkbox", { name: "Offline movie glossary" }),
+    ).not.toBeChecked();
+    proceed();
+    expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+    expect(client.saveSubtitleTranslation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        enabled: true,
+        agentAuto: false,
+        movieGlossary: false,
+      }),
+    );
+    expect(client.prepareTranscription).not.toHaveBeenCalled();
+  },
+);
+
+it("respects saved choices, installed models and work in progress without making writes", async () => {
+  const client = subtitleApi();
+  client.getSubtitleTranslation = vi
+    .fn()
+    .mockResolvedValue({ ...DEFAULT_SUBTITLE_TRANSLATION, configured: true });
+  client.getSpeechSetup = vi
+    .fn()
+    .mockResolvedValue({ runtime: true, ready: true });
+  client.getTranscriptionSetup = vi
+    .fn()
+    .mockResolvedValue({ state: "installing", supported: true });
+  renderOnboarding(client);
+  expect(await translateBox()).not.toBeChecked();
+  for (const name of ["Voice search", "Whisper audio transcription"]) {
+    const box = screen.getByRole("checkbox", { name });
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+  }
+  proceed();
+  expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+  expect(client.saveSubtitleTranslation).not.toHaveBeenCalled();
+  expect(client.prepareSpeech).not.toHaveBeenCalled();
+  expect(client.prepareTranscription).not.toHaveBeenCalled();
+});
+
+it("can set up voice and transcription without an agent and retry just the failed download", async () => {
+  const client = subtitleApi();
+  client.getAgentSelection = vi
+    .fn()
+    .mockResolvedValue({ mode: "mcp", available: true });
+  vi.mocked(client.prepareSpeech!).mockRejectedValueOnce(new Error("offline"));
+  renderOnboarding(client);
+  expect(await translateBox()).toBeDisabled();
+  choose("Voice search");
+  choose("Whisper audio transcription");
+  proceed();
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  proceed();
+  expect(screen.getByRole("dialog")).toHaveTextContent("190.0 MB");
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+  expect(client.prepareSpeech).toHaveBeenCalledTimes(2);
+  expect(client.prepareTranscription).toHaveBeenCalledOnce();
+  expect(client.saveSubtitleTranslation).not.toHaveBeenCalled();
+});
+
+it("leaves existing manual translation and separate glossary preferences untouched", async () => {
+  const client = subtitleApi();
+  client.getSubtitleTranslation = vi
+    .fn()
+    .mockResolvedValue({
+      ...DEFAULT_SUBTITLE_TRANSLATION,
+      configured: true,
+      enabled: true,
+      titleContext: false,
+      movieGlossary: true,
+    });
+  renderOnboarding(client);
+  expect(await translateBox()).toBeChecked();
+  expect(
+    screen.getByRole("combobox", { name: /Start translation/ }),
+  ).toHaveValue("manual");
+  proceed();
+  expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+  expect(client.saveSubtitleTranslation).not.toHaveBeenCalled();
+});
+it("saves a local opt-out and starts no downloads when saving fails", async () => {
+  const client = subtitleApi();
+  vi.mocked(client.saveSubtitleTranslation!).mockRejectedValueOnce(
+    new Error("offline"),
+  );
+  renderOnboarding(client);
+  fireEvent.click(await translateBox());
+  choose("Voice search");
+  proceed();
+  fireEvent.click(screen.getByText("Allow download"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  expect(client.saveSubtitleTranslation).toHaveBeenCalledWith(
+    expect.objectContaining({ enabled: false }),
+  );
+  expect(client.prepareSpeech).not.toHaveBeenCalled();
+});
+it("allows skipping the step without enabling or downloading anything", async () => {
+  const client = subtitleApi();
+  renderOnboarding(client);
+  await translateBox();
+  choose("Voice search");
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(screen.getByText("Backup schedule editor")).toBeVisible();
+  expect(client.saveSubtitleTranslation).not.toHaveBeenCalled();
+  expect(client.prepareSpeech).not.toHaveBeenCalled();
+});
+it("resumes legacy backup step numbers after inserting the subtitle step", () => {
+  sessionStorage.setItem("streamerai.adminOnboardingStep", "4");
+  renderOnboarding();
+  expect(screen.getByText("Backup schedule editor")).toBeVisible();
 });
 
 it("stays in setup and explains the problem when completion fails", async () => {

@@ -466,7 +466,9 @@ export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
   getMovieGlossary?(pair?: MovieGlossaryPair): Promise<MovieGlossaryCatalog>;
-  getSubtitleTranslation?(): Promise<SubtitleTranslationAdmin>;
+  getSubtitleTranslation?(
+    setup?: boolean,
+  ): Promise<SubtitleTranslationAdmin & { configured?: boolean }>;
   saveSubtitleTranslation?(
     settings: SubtitleTranslationAdmin,
   ): Promise<SubtitleTranslationAdmin>;
@@ -1494,8 +1496,10 @@ export const apiClient: StreamerApi = {
     const legacy = { from: "en", to: "cs" } as const;
     return { ...catalog, ...legacy, availablePairs: [legacy] };
   },
-  getSubtitleTranslation: () =>
-    request<SubtitleTranslationAdmin>("/admin/subtitle-translation"),
+  getSubtitleTranslation: (setup = false) =>
+    request<SubtitleTranslationAdmin & { configured?: boolean }>(
+      "/admin/subtitle-translation" + (setup ? "?setup=1" : ""),
+    ),
   saveSubtitleTranslation: (settings) =>
     request<SubtitleTranslationAdmin>("/admin/subtitle-translation", {
       method: "PUT",

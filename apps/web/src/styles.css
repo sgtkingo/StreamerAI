@@ -2405,6 +2405,105 @@ svg.source-icon {
   letter-spacing: -0.15px;
 }
 
+.subtitle-choices {
+  min-width: 0;
+  display: grid;
+  padding: 0;
+  margin: 24px 0 0;
+  border: 0;
+  gap: 10px;
+}
+.subtitle-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: var(--deep-black);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.subtitle-choice:has(:checked) {
+  border-color: #37614d;
+  background: #101c17;
+}
+.subtitle-choice:has(:disabled) {
+  cursor: default;
+}
+.subtitle-choice:has(:enabled):hover {
+  border-color: var(--slate);
+}
+.subtitle-choice input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: var(--success);
+}
+.subtitle-choice strong {
+  font-size: 15px;
+}
+.subtitle-choices small {
+  display: block;
+  margin-top: 5px;
+  color: var(--slate);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.subtitle-choice__badge {
+  color: var(--slate);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.subtitle-choices__translation {
+  padding: 4px 0 4px 34px;
+}
+.subtitle-choices__translation > label:first-child {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 14px;
+}
+.subtitle-choices__translation select {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--white);
+}
+.subtitle-choices__translation .subtitle-choice {
+  margin-top: 12px;
+}
+.subtitle-choices__warning {
+  margin: 0 0 4px;
+  color: var(--warning);
+  font-size: 14px;
+}
+.subtitle-choices__total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--slate);
+  font-size: 14px;
+}
+@media (max-width: 540px) {
+  .subtitle-choice {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 8px 12px;
+    padding: 12px;
+  }
+  .subtitle-choice__badge {
+    grid-column: 2;
+  }
+  .subtitle-choices__translation {
+    padding-left: 12px;
+  }
+  .admin-onboarding .step-actions {
+    flex-wrap: wrap;
+  }
+}
+
 .trust-note {
   display: grid;
   grid-template-columns: auto 1fr;

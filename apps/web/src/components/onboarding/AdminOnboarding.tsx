@@ -6,6 +6,7 @@ import { Brand } from "../Brand";
 import { Icon } from "../Icon";
 import { IntegrationManager } from "../IntegrationManager";
 import { LocalAiStep } from "./LocalAiStep";
+import { SubtitleStep } from "./SubtitleStep";
 import { StatusBadge } from "./StatusBadge";
 
 const steps = [
@@ -13,6 +14,7 @@ const steps = [
   "Household",
   "Services",
   "AI agent",
+  "Subtitles and voice",
   "Backups",
   "Devices",
   "Finish",
@@ -61,9 +63,13 @@ export function AdminOnboarding({
   // Survives administration reloads (e.g. after pairing a device) in this tab.
   const [step, setStepState] = useState(() => {
     try {
-      const saved = Number(sessionStorage.getItem(STEP_STORAGE_KEY));
-      return Number.isInteger(saved) && saved > 0 && saved <= FINISH
-        ? saved
+      const saved = sessionStorage.getItem(STEP_STORAGE_KEY);
+      const index = steps.findIndex((label) => label === saved);
+      if (index >= 0) return index;
+      // Previous versions stored numeric indices without the subtitle step.
+      const legacy = Number(saved);
+      return Number.isInteger(legacy) && legacy > 0 && legacy < FINISH
+        ? legacy + (legacy >= 4 ? 1 : 0)
         : 0;
     } catch {
       return 0;
@@ -72,19 +78,26 @@ export function AdminOnboarding({
   const setStep = (next: number) => {
     setStepState(next);
     try {
-      sessionStorage.setItem(STEP_STORAGE_KEY, String(next));
+      sessionStorage.setItem(STEP_STORAGE_KEY, steps[next]!);
     } catch {
       // The step is a convenience; setup works without storage.
     }
   };
+  const [savingSubtitles, setSavingSubtitles] = useState(false);
   const [agentEnabled, setAgentEnabled] = useState(false);
   const [summary, setSummary] = useState<Summary | null>(null);
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState("");
   const contentRef = useRef<HTMLElement>(null);
+  const progressRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     contentRef.current?.querySelector<HTMLElement>("h1")?.focus();
+    const progress = progressRef.current;
+    if (progress && progress.scrollWidth > progress.clientWidth)
+      progress
+        .querySelector<HTMLElement>('[aria-current="step"]')
+        ?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [step]);
 
   useEffect(() => {
@@ -165,7 +178,7 @@ export function AdminOnboarding({
             className="text-button"
             type="button"
             onClick={() => setStep(FINISH)}
-            disabled={step === FINISH || completing}
+            disabled={step === FINISH || completing || savingSubtitles}
           >
             {t("Finish later")}
           </button>
@@ -173,7 +186,7 @@ export function AdminOnboarding({
       </header>
 
       <div className="onboarding-layout">
-        <aside className="progress-panel">
+        <aside className="progress-panel" ref={progressRef}>
           <p className="eyebrow">{t("Household setup")}</p>
           <ol aria-label={t("Setup progress")}>
             {steps.map((label, index) => (
@@ -287,6 +300,17 @@ export function AdminOnboarding({
           )}
 
           {step === 4 && (
+            <SubtitleStep
+              api={api}
+              profileId={profileId}
+              busy={savingSubtitles}
+              setBusy={setSavingSubtitles}
+              back={() => setStep(step - 1)}
+              next={() => setStep(step + 1)}
+            />
+          )}
+
+          {step === 5 && (
             <div className="step-copy">
               <p className="eyebrow">{t("Peace of mind")}</p>
               <h1 tabIndex={-1}>{t("Keep your household safe.")}</h1>
@@ -299,7 +323,7 @@ export function AdminOnboarding({
             </div>
           )}
 
-          {step === 5 && (
+          {step === 6 && (
             <div className="step-copy">
               <p className="eyebrow">{t("Bring your screens")}</p>
               <h1 tabIndex={-1}>
@@ -414,45 +438,47 @@ export function AdminOnboarding({
             </div>
           )}
 
-          <div className="step-actions">
-            {step > 0 && (
+          {step !== 4 && (
+            <div className="step-actions">
+              {step > 0 && (
+                <button
+                  className="button button--ghost"
+                  type="button"
+                  onClick={() => setStep(step - 1)}
+                  disabled={completing}
+                >
+                  {t("Back")}
+                </button>
+              )}
+              {step === FINISH && (
+                <button
+                  className="button button--secondary"
+                  type="button"
+                  onClick={() => void complete("admin")}
+                  disabled={completing}
+                >
+                  {t("Go to administration")}
+                </button>
+              )}
               <button
-                className="button button--ghost"
+                className="button button--primary"
                 type="button"
-                onClick={() => setStep(step - 1)}
                 disabled={completing}
+                onClick={() =>
+                  step === FINISH ? void complete("player") : setStep(step + 1)
+                }
               >
-                {t("Back")}
+                {step === FINISH
+                  ? completing
+                    ? t("Opening…")
+                    : t("Open the player")
+                  : step === 0
+                    ? t("Start setup")
+                    : t("Continue")}
+                {!completing && <Icon name="forward" />}
               </button>
-            )}
-            {step === FINISH && (
-              <button
-                className="button button--secondary"
-                type="button"
-                onClick={() => void complete("admin")}
-                disabled={completing}
-              >
-                {t("Go to administration")}
-              </button>
-            )}
-            <button
-              className="button button--primary"
-              type="button"
-              disabled={completing}
-              onClick={() =>
-                step === FINISH ? void complete("player") : setStep(step + 1)
-              }
-            >
-              {step === FINISH
-                ? completing
-                  ? t("Opening…")
-                  : t("Open the player")
-                : step === 0
-                  ? t("Start setup")
-                  : t("Continue")}
-              {!completing && <Icon name="forward" />}
-            </button>
-          </div>
+            </div>
+          )}
         </main>
       </div>
     </div>

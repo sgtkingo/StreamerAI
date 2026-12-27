@@ -962,6 +962,27 @@ describe("subtitle translation harness", () => {
       );
     },
   );
+  it("distinguishes fresh setup from an explicit subtitle opt-out without loading the dictionary into onboarding", async () => {
+    const { app } = await setup(false);
+    const setupUrl = url + "?setup=1";
+    expect((await app.inject(setupUrl)).json()).toMatchObject({
+      configured: false,
+      enabled: false,
+    });
+    const dictionary = [
+      { from: "en", to: "cs", source: "Home", target: "Domov" },
+    ];
+    const saved = await app.inject({
+      method: "PUT",
+      url,
+      payload: { ...config, engine: "agent", enabled: false, dictionary },
+    });
+    expect(saved.statusCode).toBe(200);
+    const current = (await app.inject(setupUrl)).json();
+    expect(current).toMatchObject({ configured: true, enabled: false });
+    expect(current).not.toHaveProperty("dictionary");
+    expect((await app.inject(url)).json().dictionary).toEqual(dictionary);
+  });
   it("keeps translation settings from builds with the former confirmation switch", async () => {
     const { app, database } = await setup(false);
     database.settings.set(
