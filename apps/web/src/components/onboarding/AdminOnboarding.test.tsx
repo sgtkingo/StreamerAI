@@ -268,15 +268,13 @@ it("can set up voice and transcription without an agent and retry just the faile
 
 it("leaves existing manual translation and separate glossary preferences untouched", async () => {
   const client = subtitleApi();
-  client.getSubtitleTranslation = vi
-    .fn()
-    .mockResolvedValue({
-      ...DEFAULT_SUBTITLE_TRANSLATION,
-      configured: true,
-      enabled: true,
-      titleContext: false,
-      movieGlossary: true,
-    });
+  client.getSubtitleTranslation = vi.fn().mockResolvedValue({
+    ...DEFAULT_SUBTITLE_TRANSLATION,
+    configured: true,
+    enabled: true,
+    titleContext: false,
+    movieGlossary: true,
+  });
   renderOnboarding(client);
   expect(await translateBox()).toBeChecked();
   expect(
