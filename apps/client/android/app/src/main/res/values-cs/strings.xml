@@ -1,4 +1,5 @@
 <resources>
+    <string name="quit_app">Ukončit StreamerAI</string>
     <string name="invite_expired">Platnost pozvánky vypršela nebo už není dostupná.</string>
     <string name="too_many_attempts">Příliš mnoho pokusů. Počkejte několik minut a zkuste to znovu.</string>
     <string name="pairing_unavailable">Párování přes cloud není dostupné. Zkuste to za chvíli.</string>

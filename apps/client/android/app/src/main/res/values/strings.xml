@@ -1,4 +1,5 @@
 <resources>
+    <string name="quit_app">Quit StreamerAI</string>
     <string name="invite_expired">This invitation expired or is no longer available.</string>
     <string name="too_many_attempts">Too many code attempts. Wait a few minutes and try again.</string>
     <string name="pairing_unavailable">Cloud pairing is unavailable. Try again shortly.</string>

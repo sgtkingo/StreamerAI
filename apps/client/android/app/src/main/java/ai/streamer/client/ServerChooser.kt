@@ -185,6 +185,9 @@ internal class ServerChooser(
             addView(ImageView(context).apply { setImageResource(R.drawable.streamer_mark) }, dp(38), dp(38))
             addView(label("StreamerAI", 21, true), RowParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(9) })
             addView(iconButton(R.drawable.ic_info, resources.getString(R.string.about_updates), about))
+            addView(iconButton(R.drawable.ic_power, resources.getString(R.string.quit_app)) {
+                activity.finishAndRemoveTask()
+            })
         })
 
         notice.visibility = GONE

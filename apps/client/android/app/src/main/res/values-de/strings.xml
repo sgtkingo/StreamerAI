@@ -1,4 +1,5 @@
 <resources>
+    <string name="quit_app">StreamerAI beenden</string>
     <string name="invite_expired">Die Einladung ist abgelaufen oder nicht mehr verfügbar.</string>
     <string name="too_many_attempts">Zu viele Versuche. Warten Sie einige Minuten und versuchen Sie es erneut.</string>
     <string name="pairing_unavailable">Die Cloud-Kopplung ist nicht verfügbar. Versuchen Sie es später erneut.</string>
