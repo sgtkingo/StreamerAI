@@ -6,7 +6,18 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Set up AI subtitle translation and optional Whisper transcription during
+  household onboarding.
+- Quit the desktop or Android client directly from the server selection screen.
+
+### Fixed
+
+- Keep full-screen controls accessible while translating subtitles on narrow
+  screens.
+- Start the web app on HTTP local-network servers where secure browser APIs
+  are unavailable.
 
 ## v0.31.0 (2026-12-27)
 
