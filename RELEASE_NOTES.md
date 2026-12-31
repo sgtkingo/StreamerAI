@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.33.5 (2026-12-31)
+
 ### Added
 
 - Choose automatic subtitle lookup for the whole household during server setup.
