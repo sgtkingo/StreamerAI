@@ -331,3 +331,46 @@ it("stays in setup and explains the problem when completion fails", async () => 
   expect(await screen.findByRole("alert")).toBeVisible();
   expect(onComplete).not.toHaveBeenCalled();
 });
+
+it("keeps the successful checks visible, retries failed checks and returns to a fresh summary after editing", async () => {
+  const client = api();
+  client.getSubtitleLookup = vi
+    .fn()
+    .mockResolvedValue({ enabled: true, local: true, folders: [] });
+  client.getIntegrations = vi.fn().mockResolvedValue({
+    items: [
+      {
+        id: "local-subtitles",
+        configured: true,
+        name: "Local files",
+        category: "subtitle",
+      },
+      {
+        id: "webshare-subtitles",
+        configured: true,
+        name: "Webshare Subtitles",
+        category: "subtitle",
+      },
+    ],
+  });
+  vi.mocked(client.getBackupSchedule!).mockRejectedValueOnce(Error("offline"));
+  renderOnboarding(client);
+  fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
+  expect(
+    await screen.findByText("Local files, Webshare Subtitles"),
+  ).toBeVisible();
+  expect(screen.getByText("Check failed")).toBeVisible();
+  expect(screen.queryByText("Automatic backups are off")).toBeNull();
+  expect(screen.queryByText("Home is ready.")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+  expect(await screen.findByText("Encrypted, daily")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Edit Backups" }));
+  expect(screen.getByText("Backup schedule editor")).toBeVisible();
+  client.getBackupSchedule = vi.fn().mockResolvedValue({ enabled: false });
+  fireEvent.click(screen.getByRole("button", { name: "Review changes" }));
+  expect(await screen.findByText("Automatic backups are off")).toBeVisible();
+  expect(client.setAdminOnboarding).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Household" }));
+  expect(screen.getByText("Household name editor")).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "2");
+});

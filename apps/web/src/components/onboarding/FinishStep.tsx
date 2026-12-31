@@ -3,11 +3,15 @@ import type { ProfileDraft } from "../../api/client";
 import { useState } from "react";
 import { PinPad } from "../PinPad";
 import { Icon } from "../Icon";
-import { StatusBadge } from "./StatusBadge";
+import { SetupSummary } from "./SetupSummary";
 
 interface FinishStepProps {
   profile: ProfileDraft;
-  services: string[];
+  services?: string[];
+  serviceError: boolean;
+  profileOnly: boolean;
+  retry: () => void;
+  onEdit: (step: number) => void;
   localAiEnabled: boolean;
   error: string;
   pinAvailable: boolean;
@@ -23,6 +27,10 @@ interface FinishStepProps {
 export function FinishStep({
   profile,
   services,
+  serviceError,
+  profileOnly,
+  retry,
+  onEdit,
   localAiEnabled,
   error,
   pinAvailable,
@@ -47,37 +55,37 @@ export function FinishStep({
         {t("Your private cinema is ready to explore.")}
       </p>
 
-      <dl className="setup-summary">
-        <div>
-          <dt>{t("Profile")}</dt>
-          <dd>
-            {profile.name || t("Local viewer")} · {profile.locale.toUpperCase()}
-          </dd>
-          <StatusBadge status="success" label={t("Ready")} />
-        </div>
-        <div>
-          <dt>{t("Services")}</dt>
-          <dd>
-            {services.length
-              ? services.join(", ")
-              : t("Connect later in Administration → Services")}
-          </dd>
-          <StatusBadge
-            status={services.length ? "success" : "idle"}
-            label={services.length ? t("Ready") : t("Optional")}
-          />
-        </div>
-        <div>
-          <dt>{t("AI agent")}</dt>
-          <dd>
-            {localAiEnabled ? t("Agent selected") : t("Optional for now")}
-          </dd>
-          <StatusBadge
-            status={localAiEnabled ? "success" : "idle"}
-            label={localAiEnabled ? t("Ready") : t("Optional")}
-          />
-        </div>
-      </dl>
+      <SetupSummary
+        disabled={disabled}
+        retry={retry}
+        items={[
+          {
+            title: t("Profile"),
+            icon: "user",
+            value:
+              (profile.name.trim() || t("Viewer")) +
+              " · " +
+              profile.locale.toUpperCase(),
+            empty: "",
+            edit: () => onEdit(1),
+          },
+          {
+            title: t("Services"),
+            icon: "services",
+            value: services?.join(", "),
+            failed: serviceError,
+            empty: t("Connect later in Administration → Services"),
+            edit: profileOnly ? undefined : () => onEdit(2),
+          },
+          {
+            title: t("AI agent"),
+            icon: "agent",
+            value: localAiEnabled ? t("Agent selected") : null,
+            empty: t("Optional for now"),
+            edit: profileOnly ? undefined : () => onEdit(3),
+          },
+        ]}
+      />
 
       {pinAvailable && (
         <section className="pin-setup" aria-labelledby="setup-pin-title">

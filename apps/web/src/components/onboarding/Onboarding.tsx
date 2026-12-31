@@ -21,6 +21,7 @@ import { DEFAULT_PLAYBACK_PREFERENCES } from "../../playback-preferences";
 import { Brand } from "../Brand";
 import { Icon } from "../Icon";
 import { ConnectionsStep } from "./ConnectionsStep";
+import { SetupProgress } from "./SetupProgress";
 import { FinishStep } from "./FinishStep";
 import { LocalAiStep } from "./LocalAiStep";
 import { ProfileStep } from "./ProfileStep";
@@ -94,7 +95,9 @@ export function Onboarding({
   const [webshareState, setWebshareState] =
     useState<ConnectionState>("not-configured");
   const [localAiEnabled, setLocalAiEnabled] = useState(false);
-  const [services, setServices] = useState<string[]>([]);
+  const [services, setServices] = useState<string[]>();
+  const [serviceError, setServiceError] = useState(false);
+  const [revision, setRevision] = useState(0);
   const [pinRequested, setPinRequested] = useState(false);
   const [pin, setPin] = useState("");
   const [pinConfirmation, setPinConfirmation] = useState("");
@@ -159,8 +162,13 @@ export function Onboarding({
   }, [api, profileId]);
 
   useEffect(() => {
-    if (step !== 4) return;
+    if (step !== 4) {
+      setFinishError("");
+      return;
+    }
     let active = true;
+    setServices(undefined);
+    setServiceError(false);
     const loadServices = async () => {
       const [integrations, account, profileSync] = await Promise.allSettled([
         api.getIntegrations?.(profileId),
@@ -190,13 +198,14 @@ export function Onboarding({
         !(profileSync.status === "fulfilled" && profileSync.value?.paused)
       )
         names.add(t("Cloud Sync"));
+      setServiceError(integrations.status === "rejected" && !names.size);
       setServices([...names]);
     };
     void loadServices();
     return () => {
       active = false;
     };
-  }, [t, api, profileId, step, tmdbState, webshareState]);
+  }, [t, api, profileId, step, tmdbState, webshareState, revision]);
 
   useEffect(() => {
     const heading = contentRef.current?.querySelector<HTMLElement>("h1");
@@ -356,41 +365,17 @@ export function Onboarding({
         )}
 
         <div className="onboarding-layout">
-          <aside className="progress-panel">
-            <p className="eyebrow">{t("Setup")}</p>
-            <ol aria-label={t("Setup progress")}>
-              {steps.map((label, index) =>
-                profileOnly && (index === 2 || index === 3) ? null : (
-                  <li
-                    key={label}
-                    className={
-                      index === step
-                        ? "is-current"
-                        : index < step
-                          ? "is-complete"
-                          : ""
-                    }
-                    aria-current={index === step ? "step" : undefined}
-                  >
-                    <span aria-hidden="true">
-                      {index < step ? (
-                        <Icon name="check" size={16} />
-                      ) : (
-                        String(index + 1).padStart(2, "0")
-                      )}
-                    </span>
-                    {t(label)}
-                  </li>
-                ),
-              )}
-            </ol>
-            <p className="progress-privacy">
-              {t("Home-server setup")}
-              <br />
-              {t("No browser secrets")}
-            </p>
-          </aside>
-
+          <SetupProgress
+            steps={steps}
+            step={step}
+            title={t("Setup")}
+            note={t("Home-server setup")}
+            profileOnly={profileOnly}
+            disabled={
+              creatingMasterPin || signingIn || isCompleting || locating
+            }
+            onSelect={enterStep}
+          />
           <main className="onboarding-main" ref={contentRef}>
             {creatingMasterPin ? (
               <MasterPinSetup
@@ -449,6 +434,10 @@ export function Onboarding({
               <FinishStep
                 profile={profile}
                 services={services}
+                serviceError={serviceError}
+                retry={() => setRevision((n) => n + 1)}
+                profileOnly={profileOnly}
+                onEdit={enterStep}
                 localAiEnabled={localAiEnabled}
                 error={finishError}
                 pinAvailable={

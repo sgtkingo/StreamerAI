@@ -7,7 +7,8 @@ import { Icon } from "../Icon";
 import { ServiceManager } from "../ServiceManager";
 import { LocalAiStep } from "./LocalAiStep";
 import { SubtitleStep } from "./SubtitleStep";
-import { StatusBadge } from "./StatusBadge";
+import { SetupProgress } from "./SetupProgress";
+import { SetupSummary } from "./SetupSummary";
 
 const steps = [
   "Welcome",
@@ -36,7 +37,14 @@ interface AdminOnboardingProps {
 }
 
 interface Summary {
-  services: string[];
+  services: string;
+  subtitles: string | null;
+  failed: {
+    services: boolean;
+    agent: boolean;
+    backups: boolean;
+    subtitles: boolean;
+  };
   agent: string | null;
   backups: string | null;
 }
@@ -77,6 +85,9 @@ export function AdminOnboarding({
   });
   const setStep = (next: number) => {
     setStepState(next);
+    setError("");
+    setSummary(null);
+    setEditing(false);
     try {
       sessionStorage.setItem(STEP_STORAGE_KEY, steps[next]!);
     } catch {
@@ -89,15 +100,15 @@ export function AdminOnboarding({
   const [completing, setCompleting] = useState(false);
   const [error, setError] = useState("");
   const contentRef = useRef<HTMLElement>(null);
-  const progressRef = useRef<HTMLElement>(null);
+  const [revision, setRevision] = useState(0);
+  const [editing, setEditing] = useState(false);
+  const edit = (index: number) => {
+    setStep(index);
+    setEditing(true);
+  };
 
   useEffect(() => {
     contentRef.current?.querySelector<HTMLElement>("h1")?.focus();
-    const progress = progressRef.current;
-    if (progress && progress.scrollWidth > progress.clientWidth)
-      progress
-        .querySelector<HTMLElement>('[aria-current="step"]')
-        ?.scrollIntoView?.({ block: "nearest", inline: "center" });
   }, [step]);
 
   useEffect(() => {
@@ -110,21 +121,45 @@ export function AdminOnboarding({
       attempt(() => api.getIntegrations(profileId)),
       attempt(() => api.getAgentSelection(profileId)),
       attempt(() => api.getBackupSchedule?.() ?? Promise.resolve(null)),
-    ]).then(([integrations, agent, schedule]) => {
+      attempt(() => api.getSubtitleLookup?.() ?? Promise.resolve(null)),
+    ]).then(([integrations, agent, schedule, lookup]) => {
       if (!active) return;
+      const activeItems =
+        integrations.status === "fulfilled"
+          ? integrations.value.items.filter(
+              (item) =>
+                item.configured &&
+                !item.disabled &&
+                (item.category !== "subtitle" || item.selected !== false) &&
+                !item.planned &&
+                item.category !== "inference" &&
+                item.category !== "sync",
+            )
+          : [];
+      const names = (subtitle: boolean) =>
+        activeItems
+          .filter((item) => (item.category === "subtitle") === subtitle)
+          .map((item) =>
+            item.id === "local-subtitles" ? t("Local files") : item.name,
+          )
+          .join(", ");
       setSummary({
-        services:
-          integrations.status === "fulfilled"
-            ? integrations.value.items
-                .filter(
-                  (item) =>
-                    item.configured &&
-                    !item.planned &&
-                    item.category !== "inference" &&
-                    item.category !== "sync",
-                )
-                .map((item) => item.name)
-            : [],
+        services: names(false),
+        subtitles:
+          lookup.status === "fulfilled" && lookup.value?.enabled === false
+            ? null
+            : names(true),
+        failed: {
+          services: integrations.status === "rejected",
+          subtitles:
+            integrations.status === "rejected" || lookup.status === "rejected",
+          agent:
+            agent.status === "rejected" ||
+            (agent.value.mode !== "disabled" &&
+              agent.value.mode !== "mcp" &&
+              !agent.value.available),
+          backups: schedule.status === "rejected",
+        },
         agent:
           agent.status === "fulfilled" &&
           agent.value.mode !== "disabled" &&
@@ -145,7 +180,7 @@ export function AdminOnboarding({
     return () => {
       active = false;
     };
-  }, [t, api, profileId, step]);
+  }, [t, api, profileId, step, revision]);
 
   const complete = async (destination: "admin" | "player") => {
     if (completing) return;
@@ -170,55 +205,32 @@ export function AdminOnboarding({
       <header className="onboarding-header">
         <Brand />
         <LanguagePicker />
-        <nav
-          className="onboarding-header__actions"
-          aria-label={t("Setup actions")}
-        >
-          <button
-            className="text-button"
-            type="button"
-            onClick={() => setStep(FINISH)}
-            disabled={step === FINISH || completing || savingSubtitles}
+        {step !== FINISH && (
+          <nav
+            className="onboarding-header__actions"
+            aria-label={t("Setup actions")}
           >
-            {t("Finish later")}
-          </button>
-        </nav>
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => setStep(FINISH)}
+              disabled={completing || savingSubtitles}
+            >
+              {editing ? t("Back to summary") : t("Finish later")}
+            </button>
+          </nav>
+        )}
       </header>
 
       <div className="onboarding-layout">
-        <aside className="progress-panel" ref={progressRef}>
-          <p className="eyebrow">{t("Household setup")}</p>
-          <ol aria-label={t("Setup progress")}>
-            {steps.map((label, index) => (
-              <li
-                key={label}
-                className={
-                  index === step
-                    ? "is-current"
-                    : index < step
-                      ? "is-complete"
-                      : ""
-                }
-                aria-current={index === step ? "step" : undefined}
-              >
-                <span aria-hidden="true">
-                  {index < step ? (
-                    <Icon name="check" size={16} />
-                  ) : (
-                    String(index + 1).padStart(2, "0")
-                  )}
-                </span>
-                {t(label)}
-              </li>
-            ))}
-          </ol>
-          <p className="progress-privacy">
-            {t("Shared by every profile")}
-            <br />
-            {t("Managed on this server")}
-          </p>
-        </aside>
-
+        <SetupProgress
+          steps={steps}
+          step={step}
+          title={t("Household setup")}
+          note={t("Shared by every profile")}
+          disabled={completing || savingSubtitles}
+          onSelect={setStep}
+        />
         <main className="onboarding-main" ref={contentRef}>
           {step === 0 && (
             <div className="step-copy step-copy--welcome">
@@ -338,91 +350,67 @@ export function AdminOnboarding({
 
           {step === FINISH && (
             <div className="step-copy step-copy--finish">
-              <p className="eyebrow">{t("All set")}</p>
+              <p className="eyebrow">{t("Setup summary")}</p>
               <h1 tabIndex={-1}>
-                {householdName} {t("is ready.")}
+                {summary && Object.values(summary.failed).some(Boolean) ? (
+                  t("Review {0}", householdName)
+                ) : (
+                  <>
+                    {householdName} {t("is ready.")}
+                  </>
+                )}
               </h1>
               <p className="step-lead">
                 {t(
                   "Next, open the player to create your profile. Everyone else can add their own profile from the apps.",
                 )}
               </p>
-              <dl className="setup-summary">
-                <div>
-                  <dt>{t("Services")}</dt>
-                  <dd>
-                    {summary === null
-                      ? t("Checking…")
-                      : summary.services.length
-                        ? summary.services.join(", ")
-                        : t("Connect later in Administration")}
-                  </dd>
-                  <StatusBadge
-                    status={
-                      summary === null
-                        ? "working"
-                        : summary.services.length
-                          ? "success"
-                          : "idle"
-                    }
-                    label={
-                      summary === null
-                        ? undefined
-                        : summary.services.length
-                          ? t("Ready")
-                          : t("Optional")
-                    }
-                  />
-                </div>
-                <div>
-                  <dt>{t("AI agent")}</dt>
-                  <dd>
-                    {summary === null
-                      ? t("Checking…")
-                      : (summary.agent ?? t("Search works without one"))}
-                  </dd>
-                  <StatusBadge
-                    status={
-                      summary === null
-                        ? "working"
-                        : summary.agent
-                          ? "success"
-                          : "idle"
-                    }
-                    label={
-                      summary === null
-                        ? undefined
-                        : summary.agent
-                          ? t("Ready")
-                          : t("Optional")
-                    }
-                  />
-                </div>
-                <div>
-                  <dt>{t("Backups")}</dt>
-                  <dd>
-                    {summary === null
-                      ? t("Checking…")
-                      : (summary.backups ?? t("Automatic backups are off"))}
-                  </dd>
-                  <StatusBadge
-                    status={
-                      summary === null
-                        ? "working"
-                        : summary.backups
-                          ? "success"
-                          : "error"
-                    }
-                    label={
-                      summary === null
-                        ? undefined
-                        : summary.backups
-                          ? t("On")
-                          : t("Off")
-                    }
-                  />
-                </div>
-              </dl>
+              <SetupSummary
+                disabled={completing}
+                retry={() => {
+                  setSummary(null);
+                  setRevision((n) => n + 1);
+                }}
+                items={[
+                  {
+                    icon: "services",
+                    title: t("Services"),
+                    value: summary?.services,
+                    empty: t("Connect later in Administration"),
+                    failed: summary?.failed.services,
+                    edit: () => edit(2),
+                  },
+                  {
+                    icon: "captions",
+                    title: t("Subtitle lookup"),
+                    value: summary?.subtitles,
+                    empty:
+                      summary?.subtitles === null
+                        ? t("Automatic lookup is off")
+                        : t("Add a subtitle source in Services"),
+                    failed: summary?.failed.subtitles,
+                    off: summary?.subtitles === null,
+                    edit: () => edit(2),
+                  },
+                  {
+                    icon: "agent",
+                    title: t("AI agent"),
+                    value: summary?.agent,
+                    empty: t("Search works without one"),
+                    failed: summary?.failed.agent,
+                    edit: () => edit(3),
+                  },
+                  {
+                    icon: "backups",
+                    title: t("Backups"),
+                    value: summary?.backups,
+                    empty: t("Automatic backups are off"),
+                    off: true,
+                    failed: summary?.failed.backups,
+                    edit: () => edit(5),
+                  },
+                ]}
+              />
               {error && (
                 <p
                   className="inline-message inline-message--error"
@@ -436,7 +424,7 @@ export function AdminOnboarding({
 
           {step !== 4 && (
             <div className="step-actions">
-              {step > 0 && (
+              {step > 0 && !editing && (
                 <button
                   className="button button--ghost"
                   type="button"
@@ -461,16 +449,20 @@ export function AdminOnboarding({
                 type="button"
                 disabled={completing}
                 onClick={() =>
-                  step === FINISH ? void complete("player") : setStep(step + 1)
+                  step === FINISH
+                    ? void complete("player")
+                    : setStep(editing ? FINISH : step + 1)
                 }
               >
                 {step === FINISH
                   ? completing
                     ? t("Opening…")
                     : t("Open the player")
-                  : step === 0
-                    ? t("Start setup")
-                    : t("Continue")}
+                  : editing
+                    ? t("Review changes")
+                    : step === 0
+                      ? t("Start setup")
+                      : t("Continue")}
                 {!completing && <Icon name="forward" />}
               </button>
             </div>
