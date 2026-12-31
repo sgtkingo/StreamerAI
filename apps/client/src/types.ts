@@ -3,6 +3,7 @@ export interface ClientState {
   clientId: string;
   selected: ServerAnnouncement | null;
   microphone?: Pick<ServerAnnouncement, "url" | "serverId" | "householdId">;
+  location?: ClientState["microphone"];
   warp?: { team?: string; autoConnect: boolean };
 }
 export interface WarpConfiguration {

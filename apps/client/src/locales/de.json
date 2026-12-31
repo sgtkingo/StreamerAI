@@ -1,4 +1,6 @@
 {
+  "Reset location permission": "Standortberechtigung zurücksetzen",
+  "Could not save location permission.": "Die Standortberechtigung konnte nicht gespeichert werden.",
   "Select the {0} executable": "Ausführbare Datei für {0} auswählen",
   "Connect {0} to this home server?": "{0} mit diesem Heimserver verbinden?",
   "All profiles can use your signed-in CLI account and its quota while Client is open. Client will reconnect on this computer until you disconnect it.": "Solange Client geöffnet ist, können alle Profile Ihr angemeldetes CLI-Konto und dessen Kontingent nutzen. Client verbindet sich beim Start auf diesem Computer erneut, bis Sie die Verbindung trennen.",

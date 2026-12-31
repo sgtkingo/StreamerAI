@@ -34,7 +34,7 @@ import {
   loadClientState,
   saveClientState,
   savedWarpFor,
-  savedMicrophoneFor,
+  savedGrantFor,
 } from "./settings.js";
 import { WarpPanel } from "./warp-panel.js";
 import type {
@@ -88,25 +88,28 @@ let watchTimer: ReturnType<typeof setInterval> | undefined;
 async function updateState(next: ClientState) {
   await saveClientState(settingsFile, next);
   state = next;
-  const reset = Menu.getApplicationMenu()?.getMenuItemById("reset-microphone");
-  if (reset) reset.enabled = !!state.microphone;
+  for (const kind of ["microphone", "location"] as const) {
+    const reset = Menu.getApplicationMenu()?.getMenuItemById("reset-" + kind);
+    if (reset) reset.enabled = !!state[kind];
+  }
   chooser?.webContents.send("client:state", state);
 }
 
-async function setMicrophoneGrant(microphone: ClientState["microphone"]) {
+async function setGrant(
+  kind: "microphone" | "location",
+  grant: ClientState["microphone"],
+) {
   if (connecting) await connecting.catch(() => undefined);
-  if (
-    connecting ||
-    (microphone && !savedMicrophoneFor(microphone, state.selected))
-  )
-    return;
-  connecting = updateState({ ...state, microphone });
+  if (connecting || (grant && !savedGrantFor(grant, state.selected))) return;
+  connecting = updateState({ ...state, [kind]: grant });
   try {
     await connecting;
   } catch {
     dialog.showErrorBox(
-      t("Voice search"),
-      t("Could not save microphone permission."),
+      kind === "location" ? t("Device location") : t("Voice search"),
+      kind === "location"
+        ? t("Could not save location permission.")
+        : t("Could not save microphone permission."),
     );
   } finally {
     connecting = null;
@@ -660,7 +663,8 @@ async function openServer(
       const nextState = {
         clientId: state.clientId,
         selected: announcement,
-        microphone: savedMicrophoneFor(state.microphone, announcement),
+        location: savedGrantFor(state.location, announcement),
+        microphone: savedGrantFor(state.microphone, announcement),
         warp,
       };
       await updateState(nextState);
@@ -882,35 +886,42 @@ app
         return { error: t("A location request is already in progress.") };
       locationPending = true;
       try {
-        const answer = await dialog.showMessageBox(remote!, {
-          type: "question",
-          title: t("Device location"),
-          message: t(
-            "Allow StreamerAI to use this device's approximate location?",
-          ),
-          detail: t(
-            "The location is used for local weather and appearance settings.",
-          ),
-          buttons: [t("Allow"), t("Cancel")],
-          defaultId: 0,
-          cancelId: 1,
-        });
-        if (
-          answer.response !== 0 ||
-          state.selected?.url !== selectedUrl ||
-          remote?.webContents !== contents ||
-          contents.isDestroyed() ||
-          !isServerNavigation(contents.getURL(), selectedUrl)
-        )
-          return { error: t("Location access was cancelled.") };
+        const { serverId, householdId } = state.selected!;
+        const grant = { url: selectedUrl, serverId, householdId };
+        const valid = () =>
+          !!savedGrantFor(grant, state.selected) &&
+          remote?.webContents === contents &&
+          !contents.isDestroyed() &&
+          isServerNavigation(contents.getURL(), selectedUrl);
+        const cancelled = { error: t("Location access was cancelled.") };
+        const remembered = !!savedGrantFor(state.location, state.selected);
+        if (!remembered) {
+          const answer = await dialog.showMessageBox(remote!, {
+            type: "question",
+            title: t("Device location"),
+            message: t(
+              "Allow StreamerAI to use this device's approximate location?",
+            ),
+            detail: t(
+              "The location is used for local weather and appearance settings.",
+            ),
+            buttons: [t("Allow"), t("Cancel")],
+            checkboxLabel: t("Remember for this server on this device"),
+            checkboxChecked: true,
+            defaultId: 0,
+            cancelId: 1,
+          });
+
+          if (answer.response !== 0 || !valid()) return cancelled;
+          if (answer.checkboxChecked) await setGrant("location", grant);
+        }
+        if (!valid()) return cancelled;
         const location = await windowsLocation();
         if (
-          state.selected?.url !== selectedUrl ||
-          remote?.webContents !== contents ||
-          contents.isDestroyed() ||
-          !isServerNavigation(contents.getURL(), selectedUrl)
+          !valid() ||
+          (remembered && !savedGrantFor(state.location, state.selected))
         )
-          return { error: t("Location access was cancelled.") };
+          return cancelled;
         return location;
       } catch (error) {
         return {
@@ -949,11 +960,11 @@ app
         const { url, serverId, householdId } = state.selected;
         const grant = { url, serverId, householdId };
         const stillValid = () =>
-          !!savedMicrophoneFor(grant, state.selected) &&
+          !!savedGrantFor(grant, state.selected) &&
           contents === remote?.webContents &&
           !contents.isDestroyed() &&
           isServerNavigation(contents.getURL(), url);
-        if (savedMicrophoneFor(state.microphone, state.selected)) {
+        if (savedGrantFor(state.microphone, state.selected)) {
           callback(stillValid());
           return;
         }
@@ -975,7 +986,7 @@ app
             async (result) => {
               if (result.response !== 0 || !stillValid())
                 return callback(false);
-              if (result.checkboxChecked) await setMicrophoneGrant(grant);
+              if (result.checkboxChecked) await setGrant("microphone", grant);
               callback(stillValid());
             },
             () => callback(false),
@@ -990,7 +1001,7 @@ app
         (permission === "fullscreen" ||
           (permission === "media" &&
             details.mediaType === "audio" &&
-            !!savedMicrophoneFor(state.microphone, state.selected))),
+            !!savedGrantFor(state.microphone, state.selected))),
     );
     remoteSession.webRequest.onBeforeSendHeaders((details, callback) => {
       if (
@@ -1100,7 +1111,14 @@ app
               id: "reset-microphone",
               label: t("Reset microphone permission"),
               enabled: !!state.microphone,
-              click: () => void setMicrophoneGrant(undefined),
+              click: () => void setGrant("microphone", undefined),
+            },
+            {
+              id: "reset-location",
+              visible: process.platform === "win32",
+              label: t("Reset location permission"),
+              enabled: !!state.location,
+              click: () => void setGrant("location", undefined),
             },
             {
               label: t("Reload"),

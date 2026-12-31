@@ -5,7 +5,7 @@ import { dirname } from "node:path";
 import { parseAnnouncement, validWarpTeam } from "@streamer-ai/discovery";
 import type { ClientState, WarpConfiguration } from "./types.js";
 
-export function savedMicrophoneFor(
+export function savedGrantFor(
   grant: ClientState["microphone"],
   selected: ClientState["selected"],
 ) {
@@ -34,7 +34,8 @@ export async function loadClientState(filename: string): Promise<ClientState> {
     return {
       clientId: value.clientId,
       selected,
-      microphone: savedMicrophoneFor(value.microphone, selected),
+      location: savedGrantFor(value.location, selected),
+      microphone: savedGrantFor(value.microphone, selected),
       ...(selected?.url.startsWith("https://") &&
       warp &&
       typeof warp === "object" &&

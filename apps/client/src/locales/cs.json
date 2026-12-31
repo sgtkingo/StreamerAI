@@ -1,4 +1,6 @@
 {
+  "Reset location permission": "Zrušit souhlas s přístupem k poloze",
+  "Could not save location permission.": "Oprávnění k poloze se nepodařilo uložit.",
   "Select the {0} executable": "Vybrat spustitelný soubor {0}",
   "Connect {0} to this home server?": "Připojit {0} k tomuto domácímu serveru?",
   "All profiles can use your signed-in CLI account and its quota while Client is open. Client will reconnect on this computer until you disconnect it.": "Dokud je Client otevřený, všechny profily mohou využívat váš přihlášený účet CLI a jeho limit. Na tomto počítači se Client při spuštění znovu připojí, dokud připojení nezrušíte.",
