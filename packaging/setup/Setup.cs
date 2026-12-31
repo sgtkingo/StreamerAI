@@ -837,6 +837,10 @@ internal sealed partial class SetupWindow : Form {
     private readonly Label resultSymbol = new Label();
     private readonly Label resultTitle = new Label();
     private readonly Label resultSummary = new Label();
+    private readonly Label detailsTitle = new Label();
+    private readonly Label nextTitle = new Label();
+    private readonly Label nextHint = new Label();
+    private readonly Label stageLabel = new Label();
     private readonly TextBox resultDetails = new TextBox();
     private readonly CheckBox installServer = new CheckBox();
     private readonly CheckBox installClient = new CheckBox();
@@ -851,13 +855,20 @@ internal sealed partial class SetupWindow : Form {
         this.configureOnly = configureOnly;
         Text = configureOnly ? "StreamerAI — Configure local AI" : "StreamerAI Setup" + (Program.Configuration.preview ? " — Preview" : "");
         int offset = configureOnly ? 0 : 75;
+        MaximizeBox = false;
+        FormBorderStyle = FormBorderStyle.FixedSingle;
+        stageLabel.Location = new Point(285, 23); stageLabel.Size = new Size(330, 28);
+        stageLabel.TextAlign = ContentAlignment.MiddleRight;
+        stageLabel.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+        stageLabel.ForeColor = Color.FromArgb(179, 197, 208);
+        stageLabel.Text = "SETUP     /     " + Program.Configuration.version;
         ClientSize = new Size(650, 520 + offset); MinimumSize = new Size(666, 559 + offset); StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(20, 21, 29); ForeColor = Color.FromArgb(242, 238, 231); Font = new Font("Segoe UI", 10);
         Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location);
         Label brand = new Label { Text = "STREAMER", Font = new Font("Segoe UI", 13, FontStyle.Bold), ForeColor = Color.FromArgb(229, 9, 20), AutoSize = true, Location = new Point(30, 25) };
         Label brandAi = new Label { Text = "AI", Font = new Font("Segoe UI", 13, FontStyle.Bold), ForeColor = Color.White, AutoSize = true, Location = new Point(127, 25) };
-        title.Text = configureOnly ? "Local AI, ready when you need it." : "Your home cinema starts here."; title.Font = new Font("Segoe UI", 23, FontStyle.Regular); title.AutoSize = true; title.Location = new Point(28, 60);
-        summary.Text = configureOnly ? "Existing Ollama installations and models will be reused. Downloads need your choice below." : "Choose the server to manage your household, the app to watch on this PC, or both. You can set up AI later."; summary.Location = new Point(30, 112); summary.Size = new Size(585, 50);
+        title.Text = configureOnly ? "Set up local AI" : "Choose what to install"; title.Font = new Font("Segoe UI", 23, FontStyle.Regular); title.AutoSize = true; title.Location = new Point(28, 60);
+        summary.Text = configureOnly ? "Existing Ollama installations and models will be reused. Downloads need your choice below." : "Choose the server, the app for this PC, or both. You can add AI later."; summary.Location = new Point(30, 112); summary.Size = new Size(585, 50);
         // Component choice: the server, the app for this PC, or both.
         string version = Program.Configuration.version;
         bool newerServer = installedServerVersion != null && Program.CompareVersions(installedServerVersion, version) > 0;
@@ -867,12 +878,12 @@ internal sealed partial class SetupWindow : Form {
             : "Upgrade StreamerAI Server " + installedServerVersion + " → " + version + " (keeps your household)";
         serverAllowed = !newerServer;
         installServer.Checked = !newerServer && installedServerVersion != version; installServer.Enabled = !newerServer;
-        installServer.Location = new Point(30, 168); installServer.Size = new Size(585, 30);
+        installServer.Location = new Point(30, 150); installServer.Size = new Size(585, 40);
         bool clientPresent = File.Exists(Program.ClientExecutable());
         installClient.Text = (clientPresent ? "Update the StreamerAI app for this PC" : "StreamerAI app for this PC — watch in its own window") + (Program.ClientAvailable && !String.IsNullOrEmpty(Program.Configuration.clientVersion) ? " (" + Program.Configuration.clientVersion + ")" : "");
         installClient.Checked = Program.ClientAvailable; installClient.Visible = Program.ClientAvailable;
-        installClient.Location = new Point(30, 200); installClient.Size = new Size(585, 30);
-        foreach (CheckBox option in new[] { installServer, installClient }) { option.ForeColor = ForeColor; option.BackColor = BackColor; option.Visible = option.Visible && !configureOnly; option.Font = new Font("Segoe UI", 10, FontStyle.Bold); option.CheckedChanged += (sender, args) => UpdateOptions(); }
+        installClient.Location = new Point(30, 194); installClient.Size = new Size(585, 40);
+        foreach (CheckBox option in new[] { installServer, installClient }) { option.ForeColor = ForeColor; option.BackColor = Color.FromArgb(34, 37, 47); option.FlatStyle = FlatStyle.Flat; option.FlatAppearance.CheckedBackColor = Color.FromArgb(36, 57, 55); option.Padding = new Padding(12, 0, 4, 0); option.Visible = option.Visible && !configureOnly; option.Font = new Font("Segoe UI", 10, FontStyle.Bold); option.CheckedChanged += (sender, args) => UpdateOptions(); }
         aiStatus.Location = new Point(30, 180 + offset); aiStatus.Size = new Size(585, 35); aiStatus.Text = "Checking local AI…";
         installAi.Text = "Install Ollama if it is missing (optional download, about 1.7 GB)"; installAi.Location = new Point(30, 220 + offset); installAi.Size = new Size(585, 32);
         downloadModel.Text = "Download the recommended Qwen 3.5 4B model if missing (about 3.4 GB)"; downloadModel.Location = new Point(30, 255 + offset); downloadModel.Size = new Size(585, 43);
@@ -884,16 +895,27 @@ internal sealed partial class SetupWindow : Form {
         status.Location = new Point(30, 395 + offset); status.Size = new Size(585, 50);
         install.Location = new Point(380, 460 + offset); install.Size = new Size(235, 35);
         install.BackColor = Color.FromArgb(229, 9, 20); install.ForeColor = Color.White; install.FlatStyle = FlatStyle.Flat;
-        cancel.Location = new Point(250, 460 + offset); cancel.Size = new Size(115, 35); cancel.Text = "Close";
-        cancel.Click += (sender, args) => { if (working && aiCancellation != null) { skipRequested = true; aiCancellation.Cancel(); } else { if (installed && aiFailed) OpenStreamerAI(); Close(); } }; install.Click += async (sender, args) => await InstallClicked();
+        cancel.Location = new Point(30, 460 + offset); cancel.Size = new Size(170, 38); cancel.Text = "Close";
+        cancel.FlatStyle = FlatStyle.Flat; cancel.FlatAppearance.BorderColor = Color.FromArgb(87, 94, 109);
+        install.Height = cancel.Height; install.FlatAppearance.BorderSize = 0;
+        install.Font = new Font("Segoe UI", 10, FontStyle.Bold);
+        cancel.Click += (sender, args) => { if (working && aiCancellation != null) { skipRequested = true; aiCancellation.Cancel(); } else { if (installed && !finished) OpenStreamerAI(); Close(); } }; install.Click += async (sender, args) => await InstallClicked();
         result.Location = new Point(30, 95); result.Size = new Size(585, 340 + offset); result.BackColor = Color.FromArgb(28, 30, 39); result.Visible = false;
         resultSymbol.Location = new Point(22, 20); resultSymbol.Size = new Size(55, 52); resultSymbol.Font = new Font("Segoe UI Symbol", 29, FontStyle.Bold);
         resultTitle.Location = new Point(83, 25); resultTitle.Size = new Size(475, 48); resultTitle.Font = new Font("Segoe UI", 20, FontStyle.Bold);
         resultSummary.Location = new Point(24, 93); resultSummary.Size = new Size(535, 78); resultSummary.Font = new Font("Segoe UI", 11);
-        Label detailsTitle = new Label { Text = "INSTALLATION DETAILS", Location = new Point(24, 190), Size = new Size(535, 24), Font = new Font("Segoe UI", 9, FontStyle.Bold), ForeColor = Color.FromArgb(190, 194, 204) };
-        resultDetails.Location = new Point(24, 218); resultDetails.Size = new Size(535, 95); resultDetails.Multiline = true; resultDetails.ReadOnly = true; resultDetails.ScrollBars = ScrollBars.Vertical; resultDetails.BorderStyle = BorderStyle.FixedSingle; resultDetails.BackColor = Color.FromArgb(18, 20, 27); resultDetails.ForeColor = Color.FromArgb(230, 232, 237); resultDetails.Font = new Font("Consolas", 9);
-        result.Controls.AddRange(new Control[] { resultSymbol, resultTitle, resultSummary, detailsTitle, resultDetails });
-        Controls.AddRange(new Control[] { brand, brandAi, title, summary, installServer, installClient, aiStatus, installAi, runtimeNotice, downloadModel, modelNotice, privacy, progress, status, result, install, cancel });
+        foreach (Label heading in new[] { detailsTitle, nextTitle }) {
+            heading.Size = new Size(535, 22); heading.Font = new Font("Segoe UI", 9, FontStyle.Bold);
+            heading.ForeColor = Color.FromArgb(157, 212, 193);
+        }
+        detailsTitle.Location = new Point(24, 164);
+        resultDetails.Location = new Point(24, 192);
+        resultDetails.Multiline = true; resultDetails.ReadOnly = true; resultDetails.BorderStyle = BorderStyle.None;
+        resultDetails.BackColor = result.BackColor; resultDetails.ForeColor = Color.FromArgb(230, 232, 237); resultDetails.Font = new Font("Consolas", 11);
+        nextTitle.Location = new Point(24, 246); nextTitle.Text = "NEXT STEP";
+        nextHint.Location = new Point(24, 272); nextHint.Size = new Size(535, 60); nextHint.ForeColor = Color.FromArgb(212, 220, 228);
+        result.Controls.AddRange(new Control[] { resultSymbol, resultTitle, resultSummary, detailsTitle, resultDetails, nextTitle, nextHint });
+        Controls.AddRange(new Control[] { brand, brandAi, stageLabel, title, summary, installServer, installClient, aiStatus, installAi, runtimeNotice, downloadModel, modelNotice, privacy, progress, status, result, install, cancel });
         installAi.CheckedChanged += (sender, args) => UpdateOptions();
         install.Enabled = false;
         Shown += async (sender, args) => { await DetectAi(); if (!Program.Configuration.reviewOnly && !working) UpdateOptions(); };
@@ -934,31 +956,45 @@ internal sealed partial class SetupWindow : Form {
         if (code == "GATEWAY_CERTIFICATE_TIMEOUT") return "The secure web gateway did not start. Your existing server data and access keys are safe. Retry setup after checking the gateway service.";
         if (code == "HTTPS_READINESS_FAILED") return "The server did not answer over secure HTTPS. Check whether another application uses local port 8443, then retry.";
         if (code == "ACCESS_DENIED") return "Windows did not grant access to finish setup. Retry and approve the administrator prompt.";
-        return "The server could not finish setup. Your existing data was preserved. You can retry without reinstalling everything.";
+        return "The server could not finish setup. Your existing data was preserved. Check the error details and retry.";
     }
     private void ShowResult(bool success, string code, string message, string detail) {
         foreach (Control control in new Control[] { title, summary, installServer, installClient, aiStatus, installAi, runtimeNotice, downloadModel, modelNotice, privacy, progress, status }) control.Visible = false;
-        resultSymbol.Text = success ? "✓" : "☹";
+        stageLabel.Text = success ? "INSTALLATION COMPLETE" : "INSTALLATION INCOMPLETE";
+        resultSymbol.Text = success ? "✓" : "!";
         resultSymbol.ForeColor = success ? Color.FromArgb(110, 226, 166) : Color.FromArgb(249, 119, 125);
-        resultTitle.Text = success ? (HasServer ? "Your server is ready." : "Your app is ready.") : "Setup needs another try.";
+        resultTitle.Text = !success ? "Setup needs another try."
+            : code == "CLIENT_READY" ? "Your app is ready."
+            : code == "AI_READY" ? "Local AI is ready." : "Your server is ready.";
         resultSummary.Text = message;
-        resultDetails.Text = Program.Truncate(detail.Replace('\r', ' ').Replace('\n', ' '), 600) + "\r\n" + code;
-        resultDetails.ScrollBars = detail.Length > 180 ? ScrollBars.Vertical : ScrollBars.None;
+        detailsTitle.Text = success ? (HasServer ? "LOCAL SERVER" : "APPLICATION") : "ERROR DETAILS";
+        resultDetails.Text = success ? (HasServer ? Program.ServerUrl + "/admin" : Program.ClientExecutable())
+            : code + "\r\n" + Program.Truncate(detail.Replace('\r', ' ').Replace('\n', ' '), 600);
+        resultDetails.Size = new Size(535, success ? 50 : result.Height - 214);
+        resultDetails.ScrollBars = !success && detail.Length > 240 ? ScrollBars.Vertical : ScrollBars.None;
+        nextTitle.Visible = nextHint.Visible = success;
+        nextHint.Text = HasServer
+            ? (File.Exists(Program.ClientExecutable()) ? "Continue in StreamerAI Client. You can use Codex or Claude Code from this Windows account in the AI agent settings." : "Continue in your browser. To use a CLI from your Windows account, install StreamerAI Client on this PC.")
+            : "Open the app and choose a server on your network. Enter the pairing code in Administration on that server.";
         result.Visible = true;
         install.Text = success ? (HasServer ? (File.Exists(Program.ClientExecutable()) ? "Continue in the app" : "Continue in browser") : "Open the app") : aiFailed ? "Retry local AI setup" : "Retry installation";
         cancel.Text = !success && installed ? "Open StreamerAI" : "Close";
     }
     private void ShowSetup() {
         result.Visible = false;
+        stageLabel.Text = "INSTALLING     /     " + Program.Configuration.version;
+        title.Text = "Setting up StreamerAI";
+        summary.Text = "You can keep using this PC while setup works. Leave this window open until the installation finishes.";
         foreach (Control control in new Control[] { title, summary, aiStatus, privacy, progress, status }) control.Visible = true;
         UpdateOptions();
     }
     internal void ShowPreviewResult(string state) {
         install.Enabled = true;
         install.BackColor = Color.FromArgb(229, 9, 20);
-        if (state == "success") { installed = true; finished = true; ShowResult(true, "SERVER_READY", "Open your local server to name your household and connect services. Your existing profiles and models are ready.", "Local address: " + Program.ServerUrl); }
+        if (state == "success") { installed = true; finished = true; ShowResult(true, "SERVER_READY", "You can now name your household, connect services and pair your first screen.", "Local address: " + Program.ServerUrl); }
         else if (state == "error") ShowResult(false, "GATEWAY_CERTIFICATE_TIMEOUT", HumanFailure("GATEWAY_CERTIFICATE_TIMEOUT", false), "DETAIL: The HTTPS gateway did not create its certificate. Existing data was preserved.");
         else if (state == "options") {
+            installServer.Enabled = serverAllowed;
             aiStatus.Text = "Ollama is not installed. Choose the local AI components you want.";
             installAi.Visible = true; installAi.Enabled = true; runtimeNotice.Visible = false;
             downloadModel.Visible = true; downloadModel.Enabled = true; modelNotice.Visible = false;
@@ -1016,10 +1052,10 @@ internal sealed partial class SetupWindow : Form {
             if (configureOnly) installed = true;
             finished = true;
             string appNote = clientInstalled ? " The StreamerAI app is in your Start menu." : "";
-            if (configureOnly) ShowResult(true, "AI_READY", "Local AI is ready. Open StreamerAI to select the model.", "Local address: " + Program.ServerUrl);
+            if (configureOnly) ShowResult(true, "AI_READY", "Open the AI agent settings to choose a model and verify it on this computer.", "Local address: " + Program.ServerUrl);
             else if (upgrading) ShowResult(true, "SERVER_UPGRADED", "StreamerAI was upgraded to " + Program.Configuration.version + ". Your household, profiles and settings were kept." + appNote, "Local address: " + Program.ServerUrl);
-            else if (server) ShowResult(true, "SERVER_READY", "Open your local server to name your household and connect services. Your existing profiles and models are ready." + appNote, "Local address: " + Program.ServerUrl);
-            else ShowResult(true, "CLIENT_READY", "The StreamerAI app is installed. Open it and choose your home server; servers on your network are found automatically.", "App: " + Program.ClientExecutable());
+            else if (server) ShowResult(true, "SERVER_READY", "You can now name your household, connect services and pair your first screen." + appNote, "Local address: " + Program.ServerUrl);
+            else ShowResult(true, "CLIENT_READY", "StreamerAI Client is installed. You can also find it in your Start menu.", "App: " + Program.ClientExecutable());
         } catch (Exception exception) {
             if (skipRequested && stage == "ai") {
                 aiFailed = false; finished = true;

@@ -186,9 +186,9 @@ def main():
             self.result_summary.set_xalign(0)
             self.result_summary.set_line_wrap(True)
             result.pack_start(self.result_summary, False, False, 0)
-            heading = Gtk.Label(label="INSTALLATION RESULT")
-            heading.set_xalign(0)
-            result.pack_start(heading, False, False, 0)
+            self.result_heading = Gtk.Label()
+            self.result_heading.set_xalign(0)
+            result.pack_start(self.result_heading, False, False, 0)
             self.result_details = Gtk.Label()
             self.result_details.set_xalign(0)
             self.result_details.set_line_wrap(True)
@@ -211,16 +211,17 @@ def main():
 
         def show_result(self, success, code, detail):
             self.result_success = success
-            self.result_symbol.set_markup("<span foreground='{}' size='xx-large'>{}</span>".format("#6ee2a6" if success else "#f9777d", "✓" if success else "☹"))
-            self.result_title.set_markup("<span size='x-large' weight='bold'>{}</span>".format("Ready to watch." if success else "Setup needs another try."))
+            self.result_symbol.set_markup("<span foreground='{}' size='xx-large'>{}</span>".format("#6ee2a6" if success else "#f9777d", "✓" if success else "!"))
+            self.result_title.set_markup("<span size='x-large' weight='bold'>{}</span>".format("Setup complete" if success else "Setup needs another try."))
             if success:
-                summary = "Your home server is ready. Existing profiles and models were preserved." if code == "SERVER_READY" else "Local AI is ready. Open StreamerAI to select the model."
+                summary = "Open your server to name your household and connect services. Existing profiles and models were preserved." if code == "SERVER_READY" else "Local AI is ready. Open StreamerAI to select the model."
             elif code == "AI_SETUP_FAILED":
                 summary = "The server remains available, but local AI setup needs another try. Existing models were preserved."
             else:
                 summary = "The secure local server could not be opened yet. Your data was preserved; retry setup after checking the details below."
             self.result_summary.set_text(summary)
-            self.result_details.set_text("STATUS: {}\nCODE: {}\nDETAIL: {}".format("OK" if success else "ERROR", code, detail.replace("\n", " ")[:600]))
+            self.result_heading.set_text("LOCAL SERVER" if success else "ERROR DETAILS")
+            self.result_details.set_text("https://localhost:8443/admin" if success else code + "\n" + detail.replace("\n", " ")[:600])
             self.result_primary.set_label("Open StreamerAI" if success else "Retry")
             self.pages.set_visible_child_name("result")
 
