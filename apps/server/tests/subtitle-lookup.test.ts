@@ -273,6 +273,71 @@ describe("audio transcription during playback", () => {
     };
   }
   const body = { audioStreamIndex: 1 };
+  it("translates a completed transcript on demand, saves SRT and invalidates it on regeneration", async () => {
+    const worker = stub();
+    const { app, grant, info, inference } = await setup(false, worker);
+    info.durationSeconds = 20;
+    await app.inject({
+      method: "PUT",
+      url: "/api/v1/admin/subtitle-translation",
+      payload: { enabled: true, model: "test:4b", batchSize: 8 },
+    });
+    const base = grant();
+    const manifest = async () =>
+      PlaybackMediaInfoSchema.parse(
+        (await app.inject(base + "/manifest?audioStreamIndex=1")).json(),
+      );
+    expect((await manifest()).subtitleTranslation).toBeUndefined();
+    const generate = () =>
+      app.inject({
+        method: "POST",
+        url: base + "/subtitles/transcribe",
+        payload: { ...body, mode: "regenerate" },
+      });
+    expect((await generate()).statusCode).toBe(200);
+    const plan = (await manifest()).subtitleTranslation;
+    expect(plan).toMatchObject({
+      from: "en",
+      to: "cs",
+      manualOnly: true,
+      trackId: expect.stringMatching(/^transcribed:1:/),
+    });
+    const url =
+      base +
+      "/subtitles/generated/" +
+      encodeURIComponent(plan!.trackId) +
+      "/window?startMs=0&durationMs=30000&translate=";
+    expect((await app.inject(url + "de")).statusCode).not.toBe(200);
+    expect(inference).not.toHaveBeenCalled();
+    inference
+      .mockResolvedValueOnce(
+        Response.json({ model_info: { "general.architecture": "qwen35" } }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          message: {
+            content: JSON.stringify([{ id: 0, text: "Místní přepis" }]),
+          },
+        }),
+      );
+    const translated = await app.inject(url + "cs");
+    expect(translated.json().cues).toMatchObject([
+      { startMs: 0, endMs: 4000, text: "Místní přepis" },
+    ]);
+    expect((await manifest()).subtitleTranslation?.storage).toBe("saved");
+    expect(worker.transcribe).toHaveBeenCalledOnce();
+    worker.transcribe.mockImplementationOnce(async function* () {
+      yield {
+        type: "progress" as const,
+        through: 20,
+        cues: [{ start: 0, end: 5, text: "Changed" }],
+      };
+      yield { type: "complete" as const };
+    });
+    await generate();
+    expect((await manifest()).subtitleTranslation?.storage).toBe("background");
+    expect((await app.inject(url + "cs")).statusCode).toBe(404);
+  });
   it("only transcribes the audio track offered by an active grant and never downloads on playback", async () => {
     const worker = stub();
     const { app, grant, info } = await setup(false, worker);

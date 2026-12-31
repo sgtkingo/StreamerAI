@@ -94,6 +94,7 @@ export class SavedTranslation {
     ticket: PlaybackTicketRecord,
     readonly target: MediaLanguage,
     private readonly durationMs: number,
+    readonly transcriptId?: string,
   ) {
     this.path = join(
       directory,
@@ -109,6 +110,7 @@ export class SavedTranslation {
           ticket.episodeNumber,
           durationMs,
           target,
+          ...(transcriptId ? [transcriptId] : []),
         ]),
       ),
     );

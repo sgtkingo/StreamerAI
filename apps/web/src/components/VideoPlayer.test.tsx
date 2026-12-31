@@ -252,6 +252,72 @@ describe("VideoPlayer output and episode flow", () => {
     );
   });
 
+  it("offers the orange bolt after the teal transcription completes without restarting playback", async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            type: "progress",
+            through: 30,
+            cues: [{ start: 0, end: 10, text: "Original" }],
+          }) + '\n{"type":"complete"}\n',
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          trackId: "transcribed:2:abc",
+          startMs: 0,
+          endMs: 30000,
+          cues: [{ startMs: 0, endMs: 10000, text: "Překlad" }],
+        }),
+      );
+    vi.stubGlobal("fetch", post);
+    const initial = { ...manifest, subtitleTracks: [], transcription: "ready" };
+    const getPlaybackManifest = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue({
+        ...initial,
+        savedTranscriptions: [2],
+        subtitleTranslation: {
+          trackId: "transcribed:2:abc",
+          from: "en",
+          to: "cs",
+          manualOnly: true,
+        },
+      });
+    render(
+      <VideoPlayer
+        api={api({ getPlaybackManifest })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Generate subtitles/ }),
+    );
+    expect(await screen.findByText("Original")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    const translate = await screen.findByRole("button", {
+      name: /AI translation/,
+    });
+    expect(post).toHaveBeenCalledOnce();
+    fireEvent.click(translate);
+    expect(await screen.findByText("Překlad")).toBeVisible();
+    expect(post).toHaveBeenLastCalledWith(
+      expect.stringContaining(
+        "/subtitles/generated/transcribed%3A2%3Aabc/window?translate=cs",
+      ),
+      expect.anything(),
+    );
+  });
+
   it("offers a saved transcription without starting the model or overriding Off", async () => {
     const post = vi.fn().mockResolvedValue(
       new Response(

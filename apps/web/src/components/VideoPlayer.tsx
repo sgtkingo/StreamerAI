@@ -778,7 +778,12 @@ export function VideoPlayer({
   const selectedLocal = localSubtitles.find(
     (track) => selectedSubtitle === `local:${track.id}`,
   );
-  const plan = info?.subtitleTranslation;
+  const offeredPlan = info?.subtitleTranslation;
+  const plan =
+    offeredPlan?.trackId.startsWith("transcribed:") &&
+    !offeredPlan.trackId.startsWith(`transcribed:${selectedAudio}:`)
+      ? undefined
+      : offeredPlan;
   const aiTrack = plan
     ? `ai:${plan.to}:${plan.trackId}${plan.agent ? ":" + plan.agent : ""}`
     : null;
@@ -792,11 +797,13 @@ export function VideoPlayer({
   const selectedExternal = externalSubtitleTracks.find(
     (track) => sourceTrack === `external:${track.fileId}`,
   );
-  const sourceSubtitleUrl = selectedEmbedded
-    ? `${grant.url}/subtitles/${selectedEmbedded.streamIndex}/window`
-    : selectedExternal
-      ? `${grant.url}/subtitles/external/${encodeURIComponent(selectedExternal.fileId)}/window`
-      : null;
+  const sourceSubtitleUrl = translating?.trackId.startsWith("transcribed:")
+    ? `${grant.url}/subtitles/generated/${encodeURIComponent(translating.trackId)}/window`
+    : selectedEmbedded
+      ? `${grant.url}/subtitles/${selectedEmbedded.streamIndex}/window`
+      : selectedExternal
+        ? `${grant.url}/subtitles/external/${encodeURIComponent(selectedExternal.fileId)}/window`
+        : null;
   const windowUrl =
     sourceSubtitleUrl && translating
       ? sourceSubtitleUrl +
@@ -846,6 +853,27 @@ export function VideoPlayer({
     saved,
     start: startGeneration,
   } = useTranscription(grant.url, selectedAudio, generating && !closing);
+  useEffect(() => {
+    if (
+      generated?.state !== "complete" ||
+      generated.unsaved ||
+      selectedAudio === null
+    )
+      return;
+    let active = true;
+    void api
+      .getPlaybackManifest(grant.grantId, selectedAudio)
+      .then((result) => {
+        if (active && result.savedTranscriptions?.includes(selectedAudio))
+          setInfo(result);
+      })
+      .catch(() => {
+        /* The original transcript remains playable. */
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, grant.grantId, generated, selectedAudio]);
   const hasSaved =
     saved ||
     (selectedAudio !== null &&

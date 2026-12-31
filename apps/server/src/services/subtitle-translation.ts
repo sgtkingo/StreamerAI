@@ -82,6 +82,7 @@ export function translationSource(
   info: PlaybackMediaInfo,
   to: MediaLanguage,
   audioLanguage?: string | null,
+  transcriptId?: string,
 ): Plan | undefined {
   if (
     fullEmbeddedSubtitle(info, to) ||
@@ -94,6 +95,7 @@ export function translationSource(
     if (from.success && from.data !== to)
       sources.push({ trackId, from: from.data, to });
   }
+  if (transcriptId) add(transcriptId, audioLanguage ?? null);
   if (info.seekable !== false)
     for (const track of info.subtitleTracks) {
       if (!track.forced) add("embedded:" + track.streamIndex, track.language);
@@ -185,6 +187,7 @@ export class SubtitleTranslationHarness {
     audioLanguage?: string | null,
     manualTarget?: MediaLanguage,
     persist = false,
+    transcriptId?: string,
   ): Partial<PlaybackMediaInfo> {
     const config = this.config(ticket.profileId);
     if (!config) return {};
@@ -193,9 +196,14 @@ export class SubtitleTranslationHarness {
       this.grant = ticket.grantId;
     }
     const target = desired ?? manualTarget;
-    const plan = target && translationSource(info, target, audioLanguage);
+    const plan =
+      target && translationSource(info, target, audioLanguage, transcriptId);
     if (plan) {
-      if (!desired || (config.provider ? !config.agentAuto : config.manualOnly))
+      if (
+        plan.trackId === transcriptId ||
+        !desired ||
+        (config.provider ? !config.agentAuto : config.manualOnly)
+      )
         plan.manualOnly = true;
       if (config.provider) plan.agent = config.provider;
       if (persist) plan.storage = "background";

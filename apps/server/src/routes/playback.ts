@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { usableExternalSubtitle } from "@streamer-ai/contracts";
 import { SavedTranslation } from "../services/saved-translations.js";
@@ -10,6 +11,7 @@ import type {
   ExternalSubtitleTrack,
   MediaLanguage,
   SubtitleWindow,
+  SubtitleCue,
   TranscriptionEvent,
 } from "@streamer-ai/contracts";
 import { PlaybackMediaError } from "../services/playback-media-engine.js";
@@ -70,6 +72,9 @@ export function registerPlaybackRoutes(
         saved: Set<number>;
       }
     | undefined;
+  let transcriptSource:
+    | { grantId: string; id: string; cues: SubtitleCue[]; durationMs: number }
+    | undefined;
   let activeTranscription: AbortController | undefined;
   let translationGrant: string | undefined;
   const translations = new Map<string, SavedTranslation>();
@@ -79,6 +84,7 @@ export function registerPlaybackRoutes(
   });
   const unsubscribeRevocation = ticketStore.onRevoke?.(() => {
     transcriptionOffer = undefined;
+    transcriptSource = undefined;
     translations.clear();
     activeTranscription?.abort();
     translator?.reset();
@@ -320,6 +326,42 @@ export function registerPlaybackRoutes(
         const durationMs = Math.ceil((info.durationSeconds ?? 0) * 1000);
         const persist =
           !!translationDirectory && durationMs > 0 && durationMs <= 86_400_000;
+        const audio = offeredAudio.find(
+          (track) =>
+            track.streamIndex === preferences?.audioIndex &&
+            saved.has(track.streamIndex),
+        );
+        let transcriptId: string | undefined;
+        if (
+          audio &&
+          target &&
+          transcripts &&
+          translator &&
+          transcriptSource?.grantId === grantId &&
+          transcriptSource.id.startsWith(`transcribed:${audio.streamIndex}:`)
+        ) {
+          transcriptId = transcriptSource.id;
+        } else if (audio && target && transcripts && translator) {
+          const events = await transcripts
+            .read(ticket, audio)
+            .catch(() => null);
+          if (!ticketStore.get(grantId))
+            return reply.code(404).send(expiredResponse);
+          if (events) {
+            const digest = createHash("sha256")
+              .update(JSON.stringify(events))
+              .digest("hex");
+            transcriptId = "transcribed:" + audio.streamIndex + ":" + digest;
+            const cues = events.flatMap((event) =>
+              event.cues.map((cue) => ({
+                startMs: Math.round(cue.start * 1000),
+                endMs: Math.round(cue.end * 1000),
+                text: cue.text,
+              })),
+            );
+            transcriptSource = { grantId, id: transcriptId, cues, durationMs };
+          }
+        }
         const translation =
           translator?.offer(
             ticket,
@@ -328,6 +370,7 @@ export function registerPlaybackRoutes(
             preferences?.audioLanguage,
             preferences?.manualTarget,
             persist,
+            transcriptId,
           ) ?? {};
         if (
           persist &&
@@ -343,12 +386,17 @@ export function registerPlaybackRoutes(
           }
           const plan = translation.subtitleTranslation;
           let file = translations.get(target);
-          if (!file || (!file.saved && plan && !file.accepts(plan))) {
+          if (
+            !file ||
+            file.transcriptId !== transcriptId ||
+            (!file.saved && plan && !file.accepts(plan))
+          ) {
             file = new SavedTranslation(
               translationDirectory,
               ticket,
               target,
               durationMs,
+              transcriptId,
             );
             const sourceId = plan?.trackId.startsWith("external:")
               ? (multiSourceSubtitles?.translationSourceId(
@@ -493,8 +541,15 @@ export function registerPlaybackRoutes(
                     progress,
                     controller.signal,
                   );
-                  if (transcriptionOffer?.grantId === grantId)
+                  if (transcriptionOffer?.grantId === grantId) {
                     transcriptionOffer.saved.add(audioStreamIndex);
+                    if (
+                      transcriptSource?.id.startsWith(
+                        "transcribed:" + audioStreamIndex + ":",
+                      )
+                    )
+                      transcriptSource = undefined;
+                  }
                 } catch {
                   if (controller.signal.aborted) return;
                   request.log.warn(
@@ -1007,6 +1062,68 @@ export function registerPlaybackRoutes(
         return reply.code(failure.status).send(failure.body);
       } finally {
         reply.raw.off("close", onClose);
+      }
+    },
+  );
+
+  app.get(
+    "/api/v1/playback/grants/:grantId/subtitles/generated/:id/window",
+    { schema: { querystring: subtitleQuerySchema } },
+    async (request, reply) => {
+      const { grantId, id } = request.params as { grantId: string; id: string };
+      const {
+        startMs: raw,
+        durationMs,
+        translate,
+        agent,
+      } = request.query as {
+        startMs: string;
+        durationMs?: string;
+        translate?: string;
+        agent?: string;
+      };
+      const ticket = ticketStore.get(grantId);
+      const source = transcriptSource;
+      if (
+        !ticket ||
+        !source ||
+        source.grantId !== grantId ||
+        source.id !== id ||
+        !translate
+      )
+        return reply.code(404).send(errorResponse);
+      const startMs = Number(raw);
+      const endMs = Math.min(startMs + 30000, source.durationMs || Infinity);
+      if (
+        startMs % 30000 ||
+        endMs <= startMs ||
+        (durationMs && Number(durationMs) !== 30000)
+      )
+        return reply.code(400).send(errorResponse);
+      const controller = new AbortController();
+      const abort = () => controller.abort();
+      reply.raw.once("close", abort);
+      try {
+        return await sendWindow(
+          reply,
+          ticket,
+          {
+            trackId: id,
+            startMs,
+            endMs,
+            cues: source.cues.filter(
+              (c) => c.endMs > startMs && c.startMs < endMs,
+            ),
+          },
+          translate,
+          agent,
+          controller.signal,
+        );
+      } catch (error) {
+        const failure = subtitleFailure(error, request, "translate");
+        return reply.code(failure.status).send(failure.body);
+      } finally {
+        reply.raw.off("close", abort);
       }
     },
   );

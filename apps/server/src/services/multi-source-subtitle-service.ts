@@ -239,11 +239,16 @@ export class MultiSourceExternalSubtitleService {
     const desired = preferredSubtitleLanguage(playback, audio, titleLanguages);
     if (desired === "off")
       return {
+        audioIndex: audio?.streamIndex,
         manualTarget: playback.primaryAudioLanguage,
         audioLanguage: audio?.language,
       };
     if (fullEmbeddedSubtitle(info, desired)) return;
-    return { desired, audioLanguage: audio?.language };
+    return {
+      desired,
+      audioLanguage: audio?.language,
+      audioIndex: audio?.streamIndex,
+    };
   }
 
   async discover(
