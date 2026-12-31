@@ -1,3 +1,4 @@
+import { subtitleLookupSettings } from "./local-subtitles.js";
 import {
   AppearancePreferencesSchema,
   CatalogTitleSchema,
@@ -1196,6 +1197,10 @@ export class StreamerCore {
     }
   }
 
+  get automaticSubtitleLookup() {
+    return subtitleLookupSettings(this.database).enabled;
+  }
+
   async preparePlayback(
     profileId: string,
     titleId: string,
@@ -1269,6 +1274,7 @@ export class StreamerCore {
       this.preferredSources.set(profileId, titleId, playedSource, episode);
     return {
       ...playback,
+      automaticSubtitleLookup: this.automaticSubtitleLookup,
       titleLanguages: titleLanguages(
         this.database.profiles.get(profileId),
         titleId,

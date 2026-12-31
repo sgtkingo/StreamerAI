@@ -314,6 +314,7 @@ describe("Fast Search routes", () => {
     expect(first.statusCode).toBe(200);
     const titleId = directTitleId(ref);
     expect(first.json().playback.titleId).toBe(titleId);
+    expect(first.json().playback.automaticSubtitleLookup).toBe(true);
     expect(first.json().title).toMatchObject({
       id: titleId,
       kind: "movie",
@@ -324,11 +325,13 @@ describe("Fast Search routes", () => {
     const direct = new StreamerCore(database, () => new Date());
     direct.recordPlaybackStart("p1", titleId);
     direct.recordPlaybackProgress("p1", titleId, 40, 120, 300);
+    database.settings.set("server.subtitle-lookup", { enabled: false });
     const second = await app.inject({
       method: "POST",
       url: "/api/v1/profiles/p1/direct-search/play",
       payload: { ...ref, releaseName: "Movie.2024.mkv" },
     });
+    expect(second.json().playback.automaticSubtitleLookup).toBe(false);
     expect(second.json().title).toMatchObject({
       progressPercent: 40,
       resumePositionSeconds: 120,

@@ -8939,6 +8939,70 @@ svg.source-icon {
 .video-player__subtitle-menu button {
   overflow-wrap: anywhere;
 }
+.video-player__subtitle-menu .video-player__lookup,
+.video-player__lookup-status,
+.video-player__match-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.video-player__subtitle-menu .video-player__lookup,
+.video-player__lookup-status {
+  color: #a4d8ff;
+  background: #193449;
+  padding: 10px 12px;
+  border-radius: 7px;
+  gap: 12px;
+}
+.video-player__subtitle-menu .video-player__lookup:enabled:hover {
+  background: #254c69;
+}
+.video-player__lookup:disabled {
+  cursor: default;
+}
+.video-player__lookup > span {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+}
+.video-player__lens {
+  flex: none;
+  color: #8bcaff;
+}
+.video-player__lens.is-searching {
+  filter: drop-shadow(0 0 4px currentColor);
+}
+@keyframes subtitle-search {
+  0%,
+  100% {
+    transform: translate(-2px, 1px);
+  }
+  25% {
+    transform: translate(0, -3px);
+  }
+  50% {
+    transform: translate(3px, 0);
+  }
+  75% {
+    transform: translate(0, 3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .video-player__lens.is-searching {
+    animation: subtitle-search 1.15s ease-in-out infinite;
+  }
+}
+.video-player__match {
+  display: inline-flex;
+  gap: 2px;
+  color: #858992;
+}
+.video-player__match .is-filled {
+  color: #ffce52;
+  fill: currentColor;
+}
 .video-player__subtitle-origin {
   display: inline-flex;
   align-items: center;

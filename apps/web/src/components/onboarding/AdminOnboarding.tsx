@@ -284,7 +284,7 @@ export function AdminOnboarding({
               </h1>
               <p className="step-lead">
                 {t(
-                  "Add services in Marketplace. Connected subtitle sources are searched automatically for every profile. Manage lookup in Administration → Services.",
+                  "Add services in Marketplace. Choose automatic subtitle lookup in the Subtitles and voice step.",
                 )}
               </p>
               <ServiceManager api={api} profileId={profileId} setup />

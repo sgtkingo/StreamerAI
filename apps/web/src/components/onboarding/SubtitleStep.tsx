@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type {
   SubtitleTranslationAdmin,
+  SubtitleLookupSettings,
   TranscriptionSetup,
 } from "@streamer-ai/contracts";
 import type { AgentSelection, StreamerApi } from "../../api/client";
@@ -10,6 +11,7 @@ import { Icon } from "../Icon";
 
 type Speech = Awaited<ReturnType<NonNullable<StreamerApi["getSpeechSetup"]>>>;
 type Setup = {
+  lookup?: SubtitleLookupSettings;
   agent?: AgentSelection;
   translation?: SubtitleTranslationAdmin;
   configured: boolean;
@@ -25,16 +27,19 @@ async function loadSetup(api: StreamerApi, profileId: string): Promise<Setup> {
       return undefined;
     }
   };
-  const [agent, settings, transcription, speech] = await Promise.all([
+  const [agent, settings, transcription, speech, lookup] = await Promise.all([
     optional(() => api.getAgentSelection(profileId)),
     optional(() => api.getSubtitleTranslation?.(true)),
     optional(() => api.getTranscriptionSetup?.()),
     optional(() => api.getSpeechSetup?.()),
+    optional(() => api.getSubtitleLookup?.()),
   ]);
-  if (!settings) return { agent, transcription, speech, configured: false };
+  if (!settings)
+    return { agent, transcription, speech, lookup, configured: false };
   const { configured, dictionary: _dictionary, ...translation } = settings;
   return {
     agent,
+    lookup,
     translation,
     transcription,
     speech,
@@ -103,6 +108,7 @@ export function SubtitleStep({
 }) {
   const t = useTranslation();
   const [setup, setSetup] = useState<Setup>();
+  const [lookupEnabled, setLookupEnabled] = useState(false);
   const [enabled, setEnabled] = useState(false);
   const [auto, setAuto] = useState(false);
   const [glossary, setGlossary] = useState(false);
@@ -131,6 +137,7 @@ export function SubtitleStep({
         translation?.titleContext !== false &&
           translation?.movieGlossary !== false,
       );
+      setLookupEnabled(!!result.lookup?.enabled);
       setSetup(result);
     });
     return () => {
@@ -185,6 +192,17 @@ export function SubtitleStep({
     setConfirm(false);
     setFailure(false);
     try {
+      if (
+        setup.lookup &&
+        api.saveSubtitleLookup &&
+        setup.lookup.enabled !== lookupEnabled
+      ) {
+        const lookup = await api.saveSubtitleLookup({
+          ...setup.lookup,
+          enabled: lookupEnabled,
+        });
+        setSetup((prev) => prev && { ...prev, lookup });
+      }
       if (canTranslate && translation && api.saveSubtitleTranslation) {
         const oldAuto = dedicated
           ? !translation.manualOnly
@@ -250,7 +268,12 @@ export function SubtitleStep({
     }
   }
   const unavailable =
-    setup && (!translation || !transcription || !speech || !agent);
+    setup &&
+    ((api.getSubtitleLookup && !setup.lookup) ||
+      !translation ||
+      !transcription ||
+      !speech ||
+      !agent);
   return (
     <>
       <div className="step-copy">
@@ -258,7 +281,7 @@ export function SubtitleStep({
         <h1 tabIndex={-1}>{t("AI subtitles and voice search")}</h1>
         <p className="step-lead">
           {t(
-            "Choose what your household can use. You can change these settings later in Administration → Agent.",
+            "Choose what your household can use. You can change these settings later in Administration.",
           )}
         </p>
         {!setup ? (
@@ -270,6 +293,17 @@ export function SubtitleStep({
               disabled={busy}
               aria-label={t("Subtitles and voice")}
             >
+              {api.getSubtitleLookup && (
+                <Choice
+                  title={t("Automatically find subtitles")}
+                  checked={lookupEnabled}
+                  disabled={!setup.lookup || !api.saveSubtitleLookup}
+                  onChange={setLookupEnabled}
+                  description={t(
+                    "If the video lacks full subtitles in your preferred language, your server searches connected subtitle services. These services may receive the title, year, episode and requested language, even for local files.",
+                  )}
+                />
+              )}
               <Choice
                 title={t("Translate missing subtitles")}
                 checked={enabled && canTranslate}

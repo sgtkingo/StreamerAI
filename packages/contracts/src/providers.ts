@@ -282,6 +282,7 @@ export type PlaybackSourceRefreshRequest = z.infer<
 
 export const PlaybackGrantSchema = z
   .object({
+    automaticSubtitleLookup: z.boolean().optional(),
     titleLanguages: TitleLanguagesSchema.optional(),
     grantId: z.string().trim().min(1).max(160),
     titleId: z.string().trim().min(1).max(160),

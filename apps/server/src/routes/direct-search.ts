@@ -274,7 +274,10 @@ export function registerDirectSearchRoutes(
         );
         return {
           ok: true,
-          playback,
+          playback: {
+            ...playback,
+            automaticSubtitleLookup: core.automaticSubtitleLookup,
+          },
           title: directCatalogTitle(
             ref,
             releaseName,

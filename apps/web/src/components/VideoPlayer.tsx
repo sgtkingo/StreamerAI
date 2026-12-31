@@ -57,11 +57,46 @@ interface LocalSubtitle {
 
 const subtitleOrigins = {
   embedded: { label: "Embedded", icon: "captions" },
-  external: { label: "Auto-found", icon: "search" },
+  external: { label: "Found subtitles", icon: "search" },
   local: { label: "Added manually", icon: "plus" },
   generated: { label: "AI transcription", icon: "bolt" },
   translated: { label: "AI translation", icon: "bolt" },
 } as const;
+
+function SearchLens({ active = false }: { active?: boolean }) {
+  return (
+    <Icon
+      name="search"
+      size={16}
+      className={
+        active ? "video-player__lens is-searching" : "video-player__lens"
+      }
+    />
+  );
+}
+
+function SubtitleMatch({ score }: { score: number }) {
+  const t = useTranslation();
+  const fraction = Math.min(1, Math.max(0, score));
+  const label = t("Subtitle match: {0}%", Math.round(fraction * 100));
+  return (
+    <span
+      className="video-player__match"
+      title={label}
+      role="img"
+      aria-label={label}
+    >
+      {Array.from({ length: 5 }, (_, i) => (
+        <Icon
+          key={i}
+          name="star"
+          size={13}
+          className={i < Math.round(5 * fraction) ? "is-filled" : ""}
+        />
+      ))}
+    </span>
+  );
+}
 
 function SubtitleOrigin({
   source,
@@ -190,6 +225,11 @@ export function VideoPlayer({
   const subtitleWindowsRef = useRef(new Map<number, SubtitleWindow>());
   const subtitleRequestsRef = useRef(new Map<number, AbortController>());
   const subtitleGenerationRef = useRef(0);
+  const searchId = useRef(0);
+  const [lookupState, setLookupState] = useState<
+    "idle" | "searching" | "done" | "failed"
+  >("idle");
+  const searching = lookupState === "searching";
   const subtitleChoiceRef = useRef(0);
   const invalidateSubtitleChoice = useCallback(() => {
     subtitleChoiceRef.current++;
@@ -277,6 +317,7 @@ export function VideoPlayer({
         preferences,
         grant.titleLanguages,
       );
+      setLookupState("idle");
       setInfo(manifest);
       setSelectedAudio(audio?.streamIndex ?? null);
       setSelectedSubtitle(
@@ -451,6 +492,7 @@ export function VideoPlayer({
       });
     return () => {
       active = false;
+      searchId.current++;
       invalidateSubtitleChoice();
       // StrictMode replays effects in development; do not revoke that live grant.
       cleanupTimerRef.current = setTimeout(() => {
@@ -794,6 +836,10 @@ export function VideoPlayer({
     (track) => sourceTrack === `embedded:${track.streamIndex}`,
   );
   const externalSubtitleTracks = info?.externalSubtitleTracks ?? [];
+  const manualAvailable =
+    info?.subtitleLookup === "audio-and-manual" ||
+    grant.automaticSubtitleLookup === false ||
+    lookupState === "failed";
   const selectedExternal = externalSubtitleTracks.find(
     (track) => sourceTrack === `external:${track.fileId}`,
   );
@@ -865,7 +911,16 @@ export function VideoPlayer({
       .getPlaybackManifest(grant.grantId, selectedAudio)
       .then((result) => {
         if (active && result.savedTranscriptions?.includes(selectedAudio)) {
-          setInfo(result);
+          setInfo((previous) =>
+            grant.automaticSubtitleLookup === false &&
+            previous?.externalSubtitleTracks?.length &&
+            !result.externalSubtitleTracks?.length
+              ? {
+                  ...result,
+                  externalSubtitleTracks: previous.externalSubtitleTracks,
+                }
+              : result,
+          );
           const savedPlan = result.subtitleTranslation;
           if (
             generated.translated?.length === generated.cues.length &&
@@ -885,7 +940,14 @@ export function VideoPlayer({
     return () => {
       active = false;
     };
-  }, [api, grant.grantId, generated, selectedAudio, generatedTrack]);
+  }, [
+    api,
+    grant.grantId,
+    grant.automaticSubtitleLookup,
+    generated,
+    selectedAudio,
+    generatedTrack,
+  ]);
   const hasSaved =
     saved ||
     (selectedAudio !== null &&
@@ -1189,8 +1251,10 @@ export function VideoPlayer({
   // A deferred search must not restart playback or undo a newer manual choice.
   const lookupSubtitles = async (lookup: number | "manual") => {
     if (
-      !info?.subtitleLookup ||
-      (lookup === "manual" && info.subtitleLookup !== "audio-and-manual")
+      !info ||
+      (lookup === "manual"
+        ? !manualAvailable || searching
+        : !info.subtitleLookup)
     )
       return;
     const audio = info.audioTracks.find(
@@ -1212,23 +1276,50 @@ export function VideoPlayer({
         return;
     }
     const choice = subtitleChoiceRef.current;
+    const id = ++searchId.current;
+    const manual = lookup === "manual";
+    const discovery = manual || grant.automaticSubtitleLookup !== false;
+    if (discovery) setLookupState("searching");
     try {
-      const result = await api.getPlaybackManifest(grant.grantId, lookup);
-      if (choice !== subtitleChoiceRef.current) return;
-      // Browsing Webshare suggestions must not replace the translation for
-      // an audio track the viewer switched to after the initial manifest.
+      const result = manual
+        ? await api.getPlaybackManifest(
+            grant.grantId,
+            "manual",
+            selectedAudio ?? undefined,
+          )
+        : await api.getPlaybackManifest(grant.grantId, lookup);
+      if (id !== searchId.current) return;
+      if (discovery) setLookupState("done");
+      if (choice !== subtitleChoiceRef.current) {
+        // Keep new suggestions available without replacing a newer selection.
+        if (result.externalSubtitleTracks?.length)
+          setInfo(
+            (previous) =>
+              previous && {
+                ...previous,
+                externalSubtitleTracks: result.externalSubtitleTracks,
+              },
+          );
+        return;
+      }
+      // A translation refresh with automatic lookup off must not discard
+      // the viewer's manually discovered tracks.
+      const updated =
+        !discovery && !result.externalSubtitleTracks?.length
+          ? { ...result, externalSubtitleTracks: info.externalSubtitleTracks }
+          : result;
       setInfo(
-        lookup === "manual" && translating
-          ? { ...result, subtitleTranslation: translating }
-          : result,
+        manual && translating
+          ? { ...updated, subtitleTranslation: translating }
+          : updated,
       );
-      if (lookup !== "manual") {
+      if (!manual) {
         setSelectedSubtitle(
-          preferredSubtitle(result, preferences, audio, grant.titleLanguages),
+          preferredSubtitle(updated, preferences, audio, grant.titleLanguages),
         );
       }
     } catch {
-      // The current manifest and any local subtitles remain usable.
+      if (id === searchId.current && discovery) setLookupState("failed");
     }
   };
 
@@ -1647,6 +1738,12 @@ export function VideoPlayer({
           <div className="video-player__center-message" role="status">
             <span className="video-player__spinner" />
             {t("Preparing your video…")}
+            {grant.automaticSubtitleLookup && (
+              <span className="video-player__lookup-status">
+                <SearchLens active />
+                {t("Searching for subtitles…")}
+              </span>
+            )}
           </div>
         )}
         {info && retryingPlayback && !playbackError && (
@@ -2107,6 +2204,8 @@ export function VideoPlayer({
                         onClick={() => {
                           const mediaTime = videoRef.current?.currentTime;
                           invalidateSubtitleChoice();
+                          searchId.current++;
+                          setLookupState("idle");
                           restartAt(
                             mediaTime !== undefined &&
                               Number.isFinite(mediaTime)
@@ -2148,11 +2247,12 @@ export function VideoPlayer({
                   type="button"
                   className={`video-player__text-button video-player__subtitle-toggle${subtitleLoading || processing ? " is-loading" : ""}`}
                   onClick={() => {
-                    if (menu !== "subtitles") void lookupSubtitles("manual");
                     setMenu(menu === "subtitles" ? null : "subtitles");
                   }}
                   aria-expanded={menu === "subtitles"}
-                  aria-busy={subtitleLoading || processing || translatingNow}
+                  aria-busy={
+                    searching || subtitleLoading || processing || translatingNow
+                  }
                   title={
                     activeOrigin
                       ? t(subtitleOrigins[activeOrigin].label)
@@ -2162,7 +2262,9 @@ export function VideoPlayer({
                     captionError ? "video-player-subtitle-error" : undefined
                   }
                 >
-                  {translating ? (
+                  {searching ? (
+                    <SearchLens active />
+                  ) : translating ? (
                     <SubtitleBolt active={translatingNow} />
                   ) : activeOrigin === "external" ||
                     activeOrigin === "local" ? (
@@ -2214,6 +2316,43 @@ export function VideoPlayer({
                     >
                       {t("Off")}
                     </button>
+                    {(manualAvailable ||
+                      lookupState !== "idle" ||
+                      grant.automaticSubtitleLookup ||
+                      externalSubtitleTracks.length > 0) && (
+                      <button
+                        type="button"
+                        className="video-player__lookup"
+                        disabled={searching || !manualAvailable}
+                        aria-busy={searching}
+                        onClick={() => void lookupSubtitles("manual")}
+                      >
+                        <SearchLens active={searching} />
+                        <span aria-live="polite">
+                          {searching
+                            ? t("Searching for subtitles…")
+                            : lookupState === "failed"
+                              ? t("Search failed. Try again")
+                              : manualAvailable
+                                ? t("Find subtitles")
+                                : t("Subtitle search")}
+                          {!searching &&
+                            lookupState !== "failed" &&
+                            (externalSubtitleTracks.length > 0 ||
+                              lookupState === "done" ||
+                              !manualAvailable) && (
+                              <small>
+                                {externalSubtitleTracks.length
+                                  ? t(
+                                      "Found: {0}",
+                                      externalSubtitleTracks.length,
+                                    )
+                                  : t("No subtitles found")}
+                              </small>
+                            )}
+                        </span>
+                      </button>
+                    )}
                     {(hasGenerated ||
                       generating ||
                       transcriptionOffer === "ready") && (
@@ -2373,7 +2512,10 @@ export function VideoPlayer({
                       >
                         {track.filename}
                         {track.forced ? " · " + t("Forced") : ""}
-                        <SubtitleOrigin source="external" />
+                        <span className="video-player__match-row">
+                          <SubtitleOrigin source="external" />
+                          <SubtitleMatch score={track.matchScore} />
+                        </span>
                       </button>
                     ))}
                     {localSubtitles.map((track) => (

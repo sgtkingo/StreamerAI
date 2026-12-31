@@ -141,6 +141,27 @@ const choose = (name: string) =>
 const proceed = () =>
   fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
 
+it.each([true, false])(
+  "saves household subtitle lookup without changing sources (initially %s)",
+  async (enabled) => {
+    const client = subtitleApi();
+    const lookup = { enabled, local: true, folders: ["/captions"] };
+    client.getSubtitleLookup = vi.fn().mockResolvedValue(lookup);
+    client.saveSubtitleLookup = vi.fn(async (value) => value);
+    renderOnboarding(client);
+    const box = await screen.findByRole("checkbox", {
+      name: "Automatically find subtitles",
+    });
+    expect((box as HTMLInputElement).checked).toBe(enabled);
+    fireEvent.click(box);
+    proceed();
+    expect(await screen.findByText("Backup schedule editor")).toBeVisible();
+    expect(client.saveSubtitleLookup).toHaveBeenCalledWith({
+      ...lookup,
+      enabled: !enabled,
+    });
+  },
+);
 it("uses the local model automatically and confirms only the two optional downloads together", async () => {
   const client = subtitleApi();
   renderOnboarding(client);

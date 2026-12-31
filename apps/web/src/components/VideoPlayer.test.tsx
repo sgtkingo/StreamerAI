@@ -1760,9 +1760,9 @@ describe("VideoPlayer output and episode flow", () => {
     expect(screen.getByText("Current line")).toBeInTheDocument();
   });
 
-  it.each([false, true])(
-    "looks up missing subtitles after an audio switch, respecting a later Off choice (%s)",
-    async (turnOff) => {
+  it.each(["keep", "off", "switch audio"])(
+    "handles a pending subtitle search after changing audio (%s)",
+    async (action) => {
       const initial: PlaybackMediaInfo = {
         ...manifest,
         subtitleTracks: [],
@@ -1823,18 +1823,34 @@ describe("VideoPlayer output and episode flow", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Audio" }));
       fireEvent.click(screen.getByRole("button", { name: /English 5.1/ }));
       expect(getPlaybackManifest).toHaveBeenLastCalledWith(grant.grantId, 2);
+      expect(
+        document.querySelector(".video-player__lens.is-searching"),
+      ).toBeTruthy();
       const video = document.querySelector("video")!;
-      if (turnOff) {
+      if (action === "off") {
         fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
         fireEvent.click(screen.getByRole("button", { name: "Off" }));
+      } else if (action === "switch audio") {
+        fireEvent.click(screen.getByRole("button", { name: "Audio" }));
+        fireEvent.click(screen.getByRole("button", { name: /Czech audio/ }));
       }
       await act(async () => {
         finish(result);
         await pending;
       });
-      expect(document.querySelector("video")).toBe(video);
-      if (turnOff) expect(fetchWindow).not.toHaveBeenCalled();
-      else
+      expect(
+        document.querySelector(".video-player__lens.is-searching"),
+      ).toBeNull();
+      if (action !== "switch audio")
+        expect(document.querySelector("video")).toBe(video);
+      if (action !== "keep") {
+        expect(fetchWindow).not.toHaveBeenCalled();
+        fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+        expect(screen.getByRole("button", { name: "Off" })).toHaveClass(
+          "is-selected",
+        );
+        expect(!!screen.queryByText("Example.cs.srt")).toBe(action === "off");
+      } else
         await waitFor(() =>
           expect(fetchWindow).toHaveBeenCalledWith(
             expect.stringContaining("/subtitles/external/sub_cs/window?"),
@@ -1886,6 +1902,143 @@ describe("VideoPlayer output and episode flow", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local");
   });
 
+  it("animates automatic subtitle discovery while the initial manifest is pending", async () => {
+    let finish!: (info: PlaybackMediaInfo) => void;
+    const pending = new Promise<PlaybackMediaInfo>((resolve) => {
+      finish = resolve;
+    });
+    render(
+      <VideoPlayer
+        api={api({ getPlaybackManifest: vi.fn().mockReturnValue(pending) })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, automaticSubtitleLookup: true }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(
+      screen
+        .getByText(/Searching for subtitles/)
+        .querySelector(".is-searching"),
+    ).toBeTruthy();
+    await act(async () => {
+      finish(manifest);
+      await pending;
+    });
+    expect(screen.queryByText(/Searching for subtitles/)).toBeNull();
+  });
+
+  it("only starts manual discovery on a click and shows each match without interrupting playback", async () => {
+    const initial: PlaybackMediaInfo = {
+      ...manifest,
+      subtitleTracks: [],
+      subtitleLookup: "audio-and-manual",
+    };
+    let finish!: (info: PlaybackMediaInfo) => void;
+    const pending = new Promise<PlaybackMediaInfo>((resolve) => {
+      finish = resolve;
+    });
+    const getPlaybackManifest = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockReturnValue(pending);
+    render(
+      <VideoPlayer
+        api={api({ getPlaybackManifest })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, automaticSubtitleLookup: false }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const toggle = await screen.findByRole("button", { name: "Subtitles" });
+    const video = document.querySelector("video");
+    fireEvent.click(toggle);
+    expect(getPlaybackManifest).toHaveBeenCalledTimes(1);
+    const search = screen.getByRole("button", { name: "Find subtitles" });
+    fireEvent.click(search);
+    expect(search).toHaveAttribute("aria-busy", "true");
+    expect(search).toBeDisabled();
+    expect(search.querySelector(".is-searching")).toBeTruthy();
+    expect(toggle.querySelector(".is-searching")).toBeTruthy();
+    fireEvent.click(toggle);
+    fireEvent.click(toggle);
+    expect(getPlaybackManifest).toHaveBeenCalledTimes(2);
+    expect(getPlaybackManifest).toHaveBeenLastCalledWith(
+      grant.grantId,
+      "manual",
+      2,
+    );
+    await act(async () => {
+      finish({
+        ...initial,
+        subtitleLookup: undefined,
+        externalSubtitleTracks: [1, 0.72].map((matchScore, i) => ({
+          fileId: "track-" + i,
+          filename: "Example." + i + ".srt",
+          extension: "srt",
+          language: "cs",
+          forced: false,
+          default: false,
+          matchScore,
+          matchType: "language",
+        })),
+      });
+      await pending;
+    });
+    expect(screen.getByText("Found: 2")).toBeVisible();
+    expect(document.querySelector(".is-searching")).toBeNull();
+    for (const i of [0, 1]) {
+      const button = screen.getByRole("button", {
+        name: new RegExp("Example." + i + ".srt"),
+      });
+      expect(button.querySelector('[data-icon="search"]')).toBeTruthy();
+      expect(button.querySelectorAll('[data-icon="star"]')).toHaveLength(5);
+      expect(button.querySelectorAll(".is-filled")).toHaveLength(
+        i === 0 ? 5 : 4,
+      );
+    }
+    expect(screen.getByRole("button", { name: "Off" })).toHaveClass(
+      "is-selected",
+    );
+    expect(document.querySelector("video")).toBe(video);
+  });
+
+  it("retries a failed lookup and reports an empty result without losing embedded tracks", async () => {
+    const initial = {
+      ...manifest,
+      subtitleLookup: "audio-and-manual" as const,
+    };
+    const getPlaybackManifest = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockRejectedValueOnce(Error("offline"))
+      .mockResolvedValueOnce({ ...manifest, externalSubtitleTracks: [] });
+    render(
+      <VideoPlayer
+        api={api({ getPlaybackManifest })}
+        profileId="default"
+        title={baseTitle}
+        grant={{ ...grant, automaticSubtitleLookup: false }}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    fireEvent.click(screen.getByRole("button", { name: "Find subtitles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Search failed. Try again" }),
+    );
+    expect(await screen.findByText("No subtitles found")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Czech/ })).toBeVisible();
+    expect(getPlaybackManifest).toHaveBeenCalledTimes(3);
+  });
+
   it("loads an external subtitle track from its manifest file ID", async () => {
     const fetchWindow = vi.fn().mockResolvedValue({
       ok: true,
@@ -1910,7 +2063,7 @@ describe("VideoPlayer output and episode flow", () => {
                 language: "cs",
                 forced: false,
                 default: false,
-                matchScore: 100,
+                matchScore: 1,
                 matchType: "language",
               },
             ],
@@ -1927,11 +2080,11 @@ describe("VideoPlayer output and episode flow", () => {
     await screen.findByRole("button", { name: "Subtitles" });
     fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
     fireEvent.click(
-      screen.getByRole("button", { name: "Example.cs.srt Auto-found" }),
+      screen.getByRole("button", { name: /Example.cs.srt Found subtitles/ }),
     );
     expect(screen.getByRole("button", { name: "Subtitles" })).toHaveAttribute(
       "title",
-      "Auto-found",
+      "Found subtitles",
     );
     await waitFor(() =>
       expect(fetchWindow).toHaveBeenCalledWith(

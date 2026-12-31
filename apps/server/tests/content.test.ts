@@ -854,6 +854,7 @@ describe("provider-neutral content API", () => {
     ]);
     expect(prepared.statusCode).toBe(200);
     expect(prepared.json().playback.titleId).toBe("sai:test:dynamic-title");
+    expect(prepared.json().playback.automaticSubtitleLookup).toBe(true);
     expect(selected.statusCode).toBe(200);
     expect(checked.statusCode).toBe(200);
     expect(malformed.statusCode).toBe(400);
