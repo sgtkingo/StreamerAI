@@ -328,6 +328,11 @@ def main():
 
         def open_browser(self, fingerprint):
             result = privileged("open-administration", self.message, fingerprint)
+            url = result["url"]
+            if not url.startswith("https://localhost:8443/"):
+                raise ValueError("Invalid local server address")
+            # Prepare the per-user Chromium trust store before Client checks local HTTPS.
+            certificates_ready = browser_certificates()
             for client in ("/usr/bin/streamerai-client", "/opt/StreamerAI Client/streamerai-client", "/opt/StreamerAI Client/@streamer-aiclient", "/opt/StreamerAI Client/client"):
                 if not os.access(client, os.X_OK):
                     continue
@@ -336,13 +341,10 @@ def main():
                     return
                 except OSError:
                     continue
-            if not browser_certificates():
+            if not certificates_ready:
                 self.message("The system certificate is trusted. Your browser may ask for its own certificate approval; close and reopen it if needed.")
             else:
                 self.message("Opening your local server in the browser…")
-            url = result["url"]
-            if not url.startswith("https://localhost:8443/"):
-                raise ValueError("Invalid local server address")
             subprocess.Popen(["/usr/bin/xdg-open", url], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
 
     window = Setup()
