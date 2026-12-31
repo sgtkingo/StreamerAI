@@ -361,14 +361,13 @@ describe("AgentBackendSettings", () => {
       accepted: true,
     });
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
-    expect(local.getByRole("radio", { name: /^Auto/ })).toBeChecked();
+    const locked = local.getByRole("radio", { name: /NVIDIA CUDA/ });
+    expect(locked).toBeChecked();
+    expect(locked).toBeDisabled();
     expect(local.getByText(/Last verified on CUDA/)).toBeVisible();
     expect(local.getByText(/loads the model on demand/)).toBeVisible();
-    await user.click(local.getByRole("button", { name: "Auto" }));
-    expect(api.startAutoAgent).toHaveBeenLastCalledWith({
-      profileId: "default",
-    });
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    expect(local.getByRole("button", { name: "Auto" })).toBeDisabled();
+    expect(api.startAutoAgent).toHaveBeenCalledTimes(1);
     expect(local.getByLabelText("Model family")).toHaveValue("qwen3.5-2b");
     expect(local.getByLabelText("Local provider")).toHaveDisplayValue(
       "Auto (llama.cpp)",
@@ -377,13 +376,110 @@ describe("AgentBackendSettings", () => {
       "Auto (Mini · 2B)",
     );
     await user.click(local.getByRole("button", { name: "Settings" }));
-    expect(await local.findByRole("radio", { name: /^Auto/ })).toBeChecked();
+    expect(
+      await local.findByRole("radio", { name: /NVIDIA CUDA/ }),
+    ).toBeChecked();
     expect(local.getByLabelText("Local provider")).toBeEnabled();
     expect(local.getByLabelText("Model family")).toHaveDisplayValue(
       "Mini · 2B",
     );
     expect(api.setAgentSelection).not.toHaveBeenCalled();
   });
+  it("keeps a verified idle Vulkan model locked across a new CUDA recommendation", async () => {
+    const api = createApi();
+    const user = userEvent.setup();
+    const model = "qwen3-8b";
+    vi.mocked(api.getAgentSelection).mockResolvedValue({
+      mode: "api",
+      provider: "builtin",
+      available: true,
+      automatic: true,
+      model,
+      effectiveModel: model,
+      code: "CONFIGURED",
+      message: "Ready",
+    });
+    api.startAutoAgent = vi.fn();
+    api.getBuiltinInference = vi.fn().mockResolvedValue({
+      hardware: {
+        gpu: "NVIDIA RTX 4070",
+        accelerator: "cuda",
+        ramMiB: 32000,
+        freeVramMiB: 7900,
+        vramMiB: 8192,
+      },
+      backends: ["cpu", "cuda", "vulkan"],
+      runtimeBytes: { cuda: 400000000, vulkan: 0 },
+      recommendedModel: model,
+      models: [
+        {
+          id: model,
+          label: "Large",
+          bytes: 1000,
+          local: true,
+          backend: "vulkan",
+          recommendedBackend: "cuda",
+        },
+      ],
+      running: null,
+      job: null,
+      pending: 0,
+      build: "test",
+    });
+    render(<AgentBackendSettings api={api} profileId="default" />);
+    const local = within(screen.getByText("Local Agent").closest("article")!);
+    const vulkan = await local.findByRole("radio", { name: /Vulkan/ });
+    await waitFor(() => expect(vulkan).toBeChecked());
+    expect(vulkan).toBeDisabled();
+    expect(local.getAllByRole("radio")).toHaveLength(1);
+    expect(local.queryByText(/CUDA/)).toBeNull();
+    expect(local.getByLabelText("Local provider")).toBeDisabled();
+    expect(local.getByLabelText("Model family")).toBeDisabled();
+    await user.click(local.getByRole("button", { name: "Discover" }));
+    await local.findByRole("region", { name: "Discovery results" });
+    expect(vulkan).toBeChecked();
+    expect(local.queryByText("Download & activate")).toBeNull();
+    await user.click(local.getByRole("button", { name: "Settings" }));
+    const cuda = await local.findByRole("radio", { name: /NVIDIA CUDA/ });
+    expect(cuda).toBeEnabled();
+    expect(local.getByRole("radio", { name: /Vulkan/ })).toBeChecked();
+    expect(local.queryByText("Download & activate")).toBeNull();
+    await user.click(cuda);
+    expect(await local.findByText("Download & activate")).toBeVisible();
+    expect(api.startAutoAgent).not.toHaveBeenCalled();
+  });
+
+  it("activates a custom installed Ollama tag directly without a managed download", async () => {
+    const api = createApi();
+    const user = userEvent.setup();
+    api.startAutoAgent = vi.fn();
+    const model = "cinema:my-q4";
+    vi.mocked(api.getAgentModels).mockResolvedValue({
+      provider: "ollama",
+      models: [{ id: model, label: model, reasoningEfforts: ["none"] }],
+      recommendedModel: model,
+      status: "available",
+      source: "local",
+      message: "Ready",
+      ollamaConnected: true,
+    });
+    render(<AgentBackendSettings api={api} profileId="default" />);
+    const local = within(screen.getByText("Local Agent").closest("article")!);
+    await user.selectOptions(
+      local.getByLabelText("Model family"),
+      await local.findByRole("option", { name: model }),
+    );
+    await user.click(local.getByRole("button", { name: "Activate" }));
+    expect(api.setAgentSelection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: "ollama",
+        model,
+        reasoningEffort: "none",
+      }),
+    );
+    expect(api.startAutoAgent).not.toHaveBeenCalled();
+  });
+
   it("shows the running device and honours CPU when saving a different model during household setup", async () => {
     const api = createApi();
     const user = userEvent.setup();
@@ -1439,7 +1535,12 @@ describe("AgentBackendSettings", () => {
     expect(
       within(local).getByRole("list", { name: "Custom models" }),
     ).toBeInTheDocument();
-    expect(within(local).getByText("ollama-two")).toBeInTheDocument();
+    expect(
+      within(local).getByRole("list", { name: "Ollama models" }),
+    ).toHaveTextContent("ollama-two");
+    expect(
+      within(local).getByRole("option", { name: "ollama-two" }),
+    ).toHaveValue("ollama-two");
     expect(within(local).getByText("local-quality")).toBeInTheDocument();
     await user.selectOptions(
       within(local).getByRole("combobox", { name: "Local provider" }),

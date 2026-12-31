@@ -3365,11 +3365,15 @@ svg.source-icon {
 }
 .agent-backend__cards {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 355px), 1fr));
   gap: 12px;
+  min-width: 0;
 }
 .agent-backend__card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container-type: inline-size;
+  overflow-wrap: anywhere;
   align-content: start;
   gap: 13px;
   min-width: 0;
@@ -3432,6 +3436,23 @@ svg.source-icon {
 }
 .agent-backend__card .field {
   margin: 0;
+  min-width: 0;
+}
+.agent-backend__card :is(input, select, button) {
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-backend__card button {
+  white-space: normal;
+}
+.agent-backend__server-ollama summary {
+  cursor: pointer;
+  color: #b6dfff;
+}
+.agent-backend__server-ollama > .deployment-card {
+  margin: 0;
+  padding: 0;
+  border: none;
 }
 .agent-backend__provider {
   display: grid;
@@ -3486,9 +3507,19 @@ svg.source-icon {
   min-width: 0;
   padding-inline: 5px;
 }
-@media (max-width: 470px) {
+@container (max-width: 385px) {
   .agent-backend__card-actions-group button svg {
     display: none;
+  }
+}
+@container (max-width: 315px) {
+  .agent-backend__card
+    > .agent-backend__card-actions:has(.agent-backend__card-actions-group) {
+    grid-template-columns: 1fr;
+  }
+  .agent-backend__activate,
+  .agent-backend__server-ollama .button {
+    width: 100%;
   }
 }
 .agent-backend__transport {
@@ -3606,6 +3637,9 @@ svg.source-icon {
 .compute-backend__options input:disabled + span {
   opacity: 0.55;
   cursor: not-allowed;
+}
+.compute-backend__options input:checked:disabled + span {
+  opacity: 1;
 }
 @container (max-width: 345px) {
   .compute-backend__options:has(label:nth-child(4)) {
@@ -3755,6 +3789,10 @@ svg.source-icon {
 .agent-backend__card-actions .agent-auto:disabled {
   opacity: 0.85;
   cursor: wait;
+}
+.agent-backend__card-actions .agent-auto:disabled[aria-busy="false"] {
+  cursor: not-allowed;
+  opacity: 0.6;
 }
 .agent-backend__guide-body > .agent-auto {
   width: 100%;

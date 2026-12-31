@@ -1,11 +1,13 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { StreamerApi } from "../../api/client";
 import { LocalAiStep } from "./LocalAiStep";
-
-vi.mock("../AgentBackendSettings", () => ({
-  AgentBackendSettings: () => null,
-}));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,16 +32,25 @@ it("activates an installed model using a supported thinking level", async () => 
     ),
   );
   const api = {
+    getCustomLocalAgent: vi.fn().mockResolvedValue({ baseUrl: "", model: "" }),
     getOllamaConfig: vi.fn().mockResolvedValue({ model: "qwen3.5:4b" }),
-    getAgentSelection: vi
-      .fn()
-      .mockResolvedValue({ mode: "disabled", available: false }),
+    getAgentSelection: vi.fn().mockResolvedValue({
+      mode: "disabled",
+      provider: "ollama",
+      available: false,
+    }),
     connectLocalAgent: vi.fn().mockResolvedValue({ ok: true }),
     getAgentModels: vi.fn().mockResolvedValue({
+      provider: "ollama",
       status: "available",
       models: [{ id: "qwen3.5:4b", reasoningEfforts: ["none", "high"] }],
     }),
-    setAgentSelection: vi.fn().mockResolvedValue({ available: true }),
+    setAgentSelection: vi.fn().mockResolvedValue({
+      mode: "api",
+      provider: "ollama",
+      model: "qwen3.5:4b",
+      available: true,
+    }),
   } as unknown as StreamerApi;
   const onEnabledChange = vi.fn();
   render(
@@ -51,7 +62,10 @@ it("activates an installed model using a supported thinking level", async () => 
     />,
   );
   expect(fetch).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText("Optional Ollama setup"));
+  expect(screen.queryByText("Optional Ollama setup")).toBeNull();
+  const local = (await screen.findByText("Local Agent")).closest("article")!;
+  fireEvent.click(within(local).getByRole("button", { name: "Settings" }));
+  fireEvent.click(within(local).getByText("Prepare Ollama and a local model"));
   fireEvent.click(
     await screen.findByRole("button", { name: "Use this local model" }),
   );

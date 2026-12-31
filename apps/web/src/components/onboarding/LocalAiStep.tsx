@@ -1,8 +1,7 @@
 import { useTranslation } from "../../i18n";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import type { StreamerApi } from "../../api/client";
 import { AgentBackendSettings } from "../AgentBackendSettings";
-import { ServerAiSetup } from "../ServerAiSetup";
 
 interface LocalAiStepProps {
   api: StreamerApi;
@@ -22,22 +21,6 @@ export function LocalAiStep({
   household = false,
 }: LocalAiStepProps) {
   const t = useTranslation();
-  const [configuredModel, setConfiguredModel] = useState<string>();
-  const [agentRevision, setAgentRevision] = useState(0);
-  const [showOllama, setShowOllama] = useState(false);
-  useEffect(() => {
-    let mounted = true;
-    if (!showOllama || !api.getOllamaConfig) return;
-    void Promise.resolve()
-      .then(() => api.getOllamaConfig(profileId))
-      .then((config) => {
-        if (mounted && config?.model) setConfiguredModel(config.model);
-      })
-      .catch(() => undefined);
-    return () => {
-      mounted = false;
-    };
-  }, [api, profileId, showOllama]);
   useEffect(() => {
     let mounted = true;
     void api
@@ -68,7 +51,7 @@ export function LocalAiStep({
       <p className="step-lead">
         {household
           ? t(
-              "Choose CPU or GPU for the household’s local agent, or leave Compute backend on Auto. Select Auto to pick and verify a model. You can skip this step or change it later in Administration → Agent. External providers receive the requests you send.",
+              "Auto downloads, verifies and activates a model after your approval. Open Local Agent settings to choose a device or your own Ollama model. You can skip this step. External providers receive the requests you send.",
             )
           : t(
               "Pick one AI connection, or continue without one. You can change this later in Administration → Agent. Local tools keep their own sign-in. API providers receive the discovery requests you send to StreamerAI.",
@@ -76,62 +59,12 @@ export function LocalAiStep({
       </p>
 
       <AgentBackendSettings
-        key={agentRevision}
         api={api}
         profileId={profileId}
         onChanged={onEnabledChange}
         admin={household}
         guideAtTop
       />
-      <details
-        onToggle={(event) => {
-          if (event.currentTarget.open) setShowOllama(true);
-        }}
-      >
-        <summary>{t("Optional Ollama setup")}</summary>
-        {showOllama && (
-          <ServerAiSetup
-            configuredModel={configuredModel}
-            onUseLocalModel={async (model) => {
-              const result = await api.connectLocalAgent({
-                profileId,
-                baseUrl: "http://127.0.0.1:11434",
-                model,
-              });
-              if (!result.ok) throw new Error(result.message);
-              const catalog = await api.getAgentModels(
-                "ollama",
-                profileId,
-                "low",
-              );
-              const option = catalog.models.find((item) => item.id === model);
-              if (catalog.status !== "available" || !option)
-                throw new Error(
-                  t(
-                    "The connected model could not be found. Refresh the installed models and try again.",
-                  ),
-                );
-              const reasoningEffort = option.reasoningEfforts.includes("low")
-                ? "low"
-                : (option.reasoningEfforts[0] ?? "none");
-              const selection = await api.setAgentSelection({
-                profileId,
-                mode: "api",
-                provider: "ollama",
-                model,
-                reasoningEffort,
-              });
-              if (!selection.available) {
-                onEnabledChange(false);
-                throw new Error(selection.message);
-              }
-              setConfiguredModel(model);
-              setAgentRevision((value) => value + 1);
-              onEnabledChange(true);
-            }}
-          />
-        )}
-      </details>
       <p className="privacy-line" role="status">
         {enabled
           ? household

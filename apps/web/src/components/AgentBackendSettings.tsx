@@ -24,6 +24,7 @@ import {
 } from "./McpHostSetup";
 import { useToasts } from "./ToastProvider";
 import { Icon } from "./Icon";
+import { ServerAiSetup } from "./ServerAiSetup";
 import { BuiltinSetup } from "./BuiltinSetup";
 import { ComputeBackend, type ComputeChoice } from "./ComputeBackend";
 import {
@@ -314,7 +315,7 @@ export function AgentBackendSettings({
   const [effort, setEffort] = useState<AgentReasoningEffort>("low");
   const [contextTokens, setContextTokens] = useState("");
   const [localModel, setLocalModel] = useState("");
-  const [builtinReady, setBuiltinReady] = useState(false);
+  const [manualReady, setManualReady] = useState(false);
   const [compute, setCompute] = useState<ComputeChoice | null>(null);
   const [externalModel, setExternalModel] = useState("");
   const [localSettingsOpen, setLocalSettingsOpen] = useState(false);
@@ -335,6 +336,7 @@ export function AgentBackendSettings({
     AgentModelOption[]
   > | null>(null);
   const [discovering, setDiscovering] = useState(false);
+  const [manageOllama, setManageOllama] = useState(false);
   const [ollamaUrl, setOllamaUrl] = useState("");
   const [ollamaModel, setOllamaModel] = useState("");
   const [customUrl, setCustomUrl] = useState("");
@@ -389,19 +391,20 @@ export function AgentBackendSettings({
   const timerDirty = !!timerProvider && timer.dirty;
   const saveTimerAfterSetup = useRef(false);
   const [showDiscovery, setShowDiscovery] = useState(false);
-  const setup = useLocalSetup(api, profileId, (next) => {
+  const adoptLocal = (next: AgentSelection) => {
     setCompute(null);
     setCurrent(next);
     setSide("local");
     setLocalProvider(next.provider as LocalProvider);
     setLocalModel(next.model ?? next.effectiveModel ?? "");
     setLocalRevision((n) => n + 1);
-    setBuiltinReady(next.provider === "builtin");
+    setManualReady(next.provider === "builtin");
     setContextTokens(next.contextTokens?.toString() ?? "");
     setEffort(selectionEffort(next) ?? "none");
     setSelectionEdited(false);
     setConnectionEdited(false);
     setLocalSettingsOpen(false);
+    setManageOllama(false);
     setExternalSettingsOpen(false);
     setError("");
     setGuideOpen(false);
@@ -410,23 +413,39 @@ export function AgentBackendSettings({
     if (saveTimerAfterSetup.current && next.provider !== "custom")
       void timer.save();
     saveTimerAfterSetup.current = false;
-  });
+  };
+  const setup = useLocalSetup(api, profileId, adoptLocal);
   const busy = saving || setup.pending || timer.busy;
   const builtinModel = setup.status?.models.find((m) => m.id === localModel);
-  // A verified backend describes the previous run, not a device override.
-  const computeChoice = compute ?? "auto";
-  const requestedBackend = computeChoice === "auto" ? undefined : computeChoice;
+  // Hardware probes fluctuate with VRAM use. Keep the verified device until
+  // the user explicitly selects a different one or runs Auto again.
+  const verifiedBackend =
+    localProvider === "builtin" &&
+    current?.provider === "builtin" &&
+    (current.model ?? current.effectiveModel) === localModel
+      ? builtinModel?.backend
+      : null;
+  const computeChoice = compute ?? verifiedBackend ?? "auto";
+  const requestedBackend = compute && compute !== "auto" ? compute : undefined;
+  const automatic =
+    current?.automatic === true &&
+    current.available &&
+    current.provider === localProvider &&
+    current.model === localModel &&
+    (localProvider !== "builtin" || (compute === null && !!verifiedBackend));
+  const showAutomatic = automatic && !localSettingsOpen;
   const computePicker = setup.status?.hardware &&
     setup.status.backends.length > 0 && (
       <ComputeBackend
         status={setup.status}
         model={localModel}
-        value={computeChoice}
+        value={guideOpen ? (compute ?? "auto") : computeChoice}
         disabled={busy}
+        locked={showAutomatic && !guideOpen}
         onChange={(choice) => {
           chooseSide("local");
           setCompute(choice);
-          setBuiltinReady(false);
+          setManualReady(false);
         }}
       />
     );
@@ -439,27 +458,23 @@ export function AgentBackendSettings({
     )
       return;
     if (!localModel) setLocalModel(setup.status.recommendedModel);
-    setBuiltinReady(
-      !!builtinModel?.backend &&
-        builtinModel.backend ===
-          (requestedBackend ?? builtinModel.recommendedBackend),
-    );
   }, [
-    builtinModel,
-    requestedBackend,
     setup.status,
     setup.pending,
     localModel,
     localProvider,
     localSettingsOpen,
   ]);
+  const builtinReady =
+    localSettingsOpen || !api.startAutoAgent
+      ? manualReady
+      : !!builtinModel?.backend &&
+        builtinModel.backend ===
+          (computeChoice === "auto"
+            ? builtinModel.recommendedBackend
+            : computeChoice);
   const family = agentFamily(localModel);
   const recommendation = agentFamily(setup.status?.recommendedModel ?? "");
-  const automatic =
-    current?.automatic &&
-    current.provider === localProvider &&
-    current.model === localModel;
-  const showAutomatic = automatic && !localSettingsOpen;
   const cli = side === "external" && transport === "cli";
   const provider: AgentBackend =
     side === "local" ? localProvider : cli ? cliProvider : remoteProvider;
@@ -468,8 +483,8 @@ export function AgentBackendSettings({
   const draftLocalActive =
     activeLocal &&
     current.provider === localProvider &&
-    (localProvider !== "builtin" ||
-      (current.effectiveModel === localModel && builtinReady));
+    (current.model ?? current.effectiveModel ?? "") === localModel &&
+    (localProvider !== "builtin" || builtinReady);
   const activeExternal =
     !!current &&
     !isLocal(current) &&
@@ -485,6 +500,15 @@ export function AgentBackendSettings({
   const model = side === "local" ? localModel : externalModel;
   const activeCatalog = catalog?.provider === provider ? catalog : null;
   const models = activeCatalog?.models ?? [];
+  const localModels = catalog?.provider === localProvider ? catalog.models : [];
+  const extraLocalModels =
+    localProvider === "custom"
+      ? localModels
+      : localProvider === "ollama"
+        ? localModels.filter(
+            (m) => !AGENT_FAMILIES.some((f) => f.ollama === m.id),
+          )
+        : [];
   const chosenModel = resolveModel(activeCatalog, model);
   const allowedLevels =
     provider === "custom" || provider === "builtin"
@@ -970,7 +994,7 @@ export function AgentBackendSettings({
         profileId,
         mode,
         provider: selectedProvider,
-        ...(automatic &&
+        ...(showAutomatic &&
         choice.side === "local" &&
         choice.local === localProvider &&
         choice.model === localModel
@@ -1037,8 +1061,11 @@ export function AgentBackendSettings({
     api.startAutoAgent &&
     localProvider !== "custom" &&
     family &&
-    ((localProvider === "builtin" && !builtinReady) ||
-      (localProvider === "ollama" && !models.some((m) => m.id === localModel)));
+    !showAutomatic &&
+    ((localProvider === "builtin" && !!setup.status && !builtinReady) ||
+      (localProvider === "ollama" &&
+        !loadingModels &&
+        !models.some((m) => m.id === localModel)));
   const saveDraft = (explicit = false) => {
     if (
       timerDirty &&
@@ -1132,6 +1159,7 @@ export function AgentBackendSettings({
         setError(result.message);
         return false;
       }
+      setLocalModel(ollamaModel.trim());
       await discover();
       const selection = await api.getAgentSelection(profileId);
       setCurrent(selection);
@@ -1540,6 +1568,49 @@ export function AgentBackendSettings({
     }
   };
 
+  const activateServerModel = async (model: string) => {
+    setBusy(true);
+    try {
+      const result = await api.connectLocalAgent({
+        profileId,
+        baseUrl: "http://127.0.0.1:11434",
+        model,
+      });
+      if (!result.ok) throw new Error(result.message);
+      const catalog = await api.getAgentModels(
+        "ollama",
+        profileId,
+        "low",
+        true,
+      );
+      const option = catalog.models.find((item) => item.id === model);
+      if (catalog.status !== "available" || !option)
+        throw new Error(
+          t(
+            "The connected model could not be found. Refresh the installed models and try again.",
+          ),
+        );
+      const reasoningEffort = option.reasoningEfforts.includes("low")
+        ? "low"
+        : (option.reasoningEfforts[0] ?? "none");
+      const selection = await api.setAgentSelection({
+        profileId,
+        mode: "api",
+        provider: "ollama",
+        model,
+        reasoningEffort,
+      });
+      if (!selection.available) {
+        onChanged?.(false);
+        throw new Error(selection.message);
+      }
+
+      adoptLocal(selection);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const localSettingsContent = (inGuide: boolean) => {
     const markGuideConfigurationChanged = () => {
       if (!inGuide) return;
@@ -1604,9 +1675,9 @@ export function AgentBackendSettings({
           error={!inGuide && side === "local" ? modelError : ""}
           onChange={(value) => {
             setLocalModel(value);
-            if (inGuide && value) {
+            if (value) {
               if (localProvider === "ollama") setOllamaModel(value);
-              else setCustomModel(value);
+              else if (inGuide) setCustomModel(value);
             }
             markGuideConfigurationChanged();
             const option = localCatalog?.models.find(
@@ -1951,7 +2022,9 @@ export function AgentBackendSettings({
         if (
           !(target instanceof HTMLElement) ||
           guideDialogRef.current?.contains(target) ||
-          target.closest(".agent-backend__keep-alive, .admin-toggle")
+          target.closest(
+            ".agent-backend__keep-alive, .admin-toggle, .agent-backend__server-ollama",
+          )
         )
           return;
         if (target.closest(".agent-backend__ollama")) setConnectionEdited(true);
@@ -2024,13 +2097,19 @@ export function AgentBackendSettings({
                 {setup.pending ? t("Setting up…") : t("Download & activate")}
               </button>
             ) : (
-              (!api.startAutoAgent || localSettingsOpen) && (
+              (!api.startAutoAgent ||
+                localSettingsOpen ||
+                (side === "local" &&
+                  !!localModel &&
+                  !draftLocalActive &&
+                  !showAutomatic)) && (
                 <button
                   className={`agent-backend__activate ${draftLocalActive ? "is-active" : ""}`}
                   type="button"
                   disabled={
                     busy ||
                     !loaded ||
+                    loadingModels ||
                     (localProvider === "builtin" && !builtinReady)
                   }
                   onClick={(event) => {
@@ -2062,7 +2141,7 @@ export function AgentBackendSettings({
               onClick={() => chooseSide("local")}
               onChange={(event) => {
                 chooseSide("local");
-                setBuiltinReady(false);
+                setManualReady(false);
                 setConnectionEdited(false);
                 setCompute(null);
                 setLocalProvider(event.target.value as LocalProvider);
@@ -2087,67 +2166,69 @@ export function AgentBackendSettings({
               )}
             </select>
           </label>
-          <label
-            className="field"
-            title={t(
-              "Large needs the most GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. You’ll find more models in Settings.",
-            )}
-          >
-            <span>{t("Model family")}</span>
-            <select
-              aria-label={t("Model family")}
-              disabled={busy || showAutomatic}
-              title={
-                showAutomatic
-                  ? t("Open Settings to change the automatic selection.")
-                  : undefined
-              }
-              value={localModel}
-              onFocus={() => chooseSide("local")}
-              onChange={(event) => {
-                chooseSide("local");
-                setLocalModel(event.target.value);
-                setBuiltinReady(false);
-                setEffort("none");
-              }}
+          {(!localSettingsOpen || localProvider === "builtin") && (
+            <label
+              className="field"
+              title={t(
+                "Large needs the most GPU memory. Optimal balances speed and accuracy. Mini uses the least memory. You’ll find more models in Settings.",
+              )}
             >
-              {showAutomatic && (
-                <option value={localModel}>
-                  {t("Auto (")}
-                  {family ? family.name + " · " + family.size : localModel})
-                </option>
-              )}
-              {!localModel && (
-                <option value="">
-                  {t("Automatic")}
-                  {recommendation && localProvider !== "custom"
-                    ? " · " + recommendation.name
-                    : ""}
-                </option>
-              )}
-              {!showAutomatic &&
-                localProvider !== "custom" &&
-                AGENT_FAMILIES.map((f) => (
-                  <option key={f.name} value={f[localProvider]}>
-                    {f.name} · {f.size}
+              <span>{t("Model family")}</span>
+              <select
+                aria-label={t("Model family")}
+                disabled={busy || showAutomatic}
+                title={
+                  showAutomatic
+                    ? t("Open Settings to change the automatic selection.")
+                    : undefined
+                }
+                value={localModel}
+                onFocus={() => chooseSide("local")}
+                onChange={(event) => {
+                  chooseSide("local");
+                  setLocalModel(event.target.value);
+                  if (localProvider === "ollama" && event.target.value)
+                    setOllamaModel(event.target.value);
+                  setManualReady(false);
+                  setEffort("none");
+                }}
+              >
+                {showAutomatic && (
+                  <option value={localModel}>
+                    {t("Auto (")}
+                    {family ? family.name + " · " + family.size : localModel})
                   </option>
-                ))}
-              {!showAutomatic &&
-                localProvider === "custom" &&
-                models.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.label}
-                  </option>
-                ))}
-              {!showAutomatic &&
-                localModel &&
-                (localProvider === "custom"
-                  ? !models.some((m) => m.id === localModel)
-                  : !family) && (
-                  <option value={localModel}>{localModel}</option>
                 )}
-            </select>
-          </label>
+                {!localModel && (
+                  <option value="">
+                    {t("Automatic")}
+                    {recommendation && localProvider !== "custom"
+                      ? " · " + recommendation.name
+                      : ""}
+                  </option>
+                )}
+                {!showAutomatic &&
+                  localProvider !== "custom" &&
+                  AGENT_FAMILIES.map((f) => (
+                    <option key={f.name} value={f[localProvider]}>
+                      {f.name} · {f.size}
+                    </option>
+                  ))}
+                {!showAutomatic &&
+                  extraLocalModels.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                {!showAutomatic &&
+                  localModel &&
+                  (localProvider === "custom" || !family) &&
+                  !extraLocalModels.some((m) => m.id === localModel) && (
+                    <option value={localModel}>{localModel}</option>
+                  )}
+              </select>
+            </label>
+          )}
           {localProvider === "builtin" &&
             api.startAutoAgent &&
             !localSettingsOpen &&
@@ -2187,7 +2268,7 @@ export function AgentBackendSettings({
             <div className="agent-backend__card-actions-group">
               <AutoButton
                 pending={setup.pending}
-                disabled={busy || discovering || !loaded}
+                disabled={busy || discovering || !loaded || showAutomatic}
                 onRun={() => void autoLocal()}
               />
               <button
@@ -2204,6 +2285,7 @@ export function AgentBackendSettings({
                   chooseSide("local");
                   setShowDiscovery(false);
                   if (localSettingsOpen) setup.refresh();
+                  else setManualReady(builtinReady);
                   setLocalSettingsOpen((open) => !open);
                   setExternalSettingsOpen(false);
                 }}
@@ -2224,6 +2306,11 @@ export function AgentBackendSettings({
               </button>
             </div>
           </div>
+          {showAutomatic && (
+            <p className="settings-note">
+              {t("Open Settings to change the automatic selection.")}
+            </p>
+          )}
           {!guideOpen && setupStatus}
           {showDiscovery &&
             !discovering &&
@@ -2242,6 +2329,23 @@ export function AgentBackendSettings({
               onClick={(event) => event.stopPropagation()}
             >
               {localSettingsContent(false)}
+              {localProvider === "ollama" && (admin || guideAtTop) && (
+                <details
+                  className="agent-backend__server-ollama"
+                  open={manageOllama}
+                  onToggle={(event) =>
+                    setManageOllama(event.currentTarget.open)
+                  }
+                >
+                  <summary>{t("Prepare Ollama and a local model")}</summary>
+                  {manageOllama && (
+                    <ServerAiSetup
+                      configuredModel={localModel || ollamaModel}
+                      onUseLocalModel={activateServerModel}
+                    />
+                  )}
+                </details>
+              )}
             </div>
           )}
           {localProvider === "builtin" &&
@@ -2249,12 +2353,12 @@ export function AgentBackendSettings({
               <BuiltinSetup
                 key={localRevision}
                 api={api}
-                choice={compute}
+                choice={compute ?? verifiedBackend ?? null}
                 onChoice={setCompute}
                 telemetry={setup.status}
                 model={localModel}
                 onModel={setLocalModel}
-                onReady={setBuiltinReady}
+                onReady={setManualReady}
               />
             )}
         </article>

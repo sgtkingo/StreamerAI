@@ -21,6 +21,7 @@ export function ComputeBackend({
   model,
   value,
   disabled,
+  locked = false,
   onChange,
 }: {
   status: BuiltinInferenceStatus;
@@ -28,6 +29,7 @@ export function ComputeBackend({
   model: string;
   value: ComputeChoice;
   disabled: boolean;
+  locked?: boolean;
   onChange: (choice: ComputeChoice) => void;
 }) {
   const t = useTranslation();
@@ -79,40 +81,42 @@ export function ComputeBackend({
     <div>
       <fieldset
         className="compute-backend"
-        disabled={disabled}
+        disabled={disabled || locked}
         aria-describedby={description}
       >
         <legend>{t("Compute backend")}</legend>
         <div className="compute-backend__options">
-          {(["auto", ...status.backends] as const).map((backend) => {
-            const { icon, label } = devices[backend];
-            const unavailable = backend === "cuda" && cudaMissing;
-            return (
-              <label key={backend}>
-                <input
-                  className="sr-only"
-                  type="radio"
-                  name={group}
-                  value={backend}
-                  checked={value === backend}
-                  disabled={unavailable}
-                  onChange={() => onChange(backend)}
-                />
-                <span>
-                  <Icon name={icon} size={21} />
-                  {t(label)}
-                  <small>
-                    {backend === "auto"
-                      ? (recommended?.toUpperCase() ?? t("Recommended"))
-                      : t(devices[backend].detail)}
-                  </small>
-                  {unavailable && (
-                    <span className="sr-only">{t("Unavailable")}</span>
-                  )}
-                </span>
-              </label>
-            );
-          })}
+          {(locked ? [value] : (["auto", ...status.backends] as const)).map(
+            (backend) => {
+              const { icon, label } = devices[backend];
+              const unavailable = backend === "cuda" && cudaMissing;
+              return (
+                <label key={backend}>
+                  <input
+                    className="sr-only"
+                    type="radio"
+                    name={group}
+                    value={backend}
+                    checked={value === backend}
+                    disabled={unavailable}
+                    onChange={() => onChange(backend)}
+                  />
+                  <span>
+                    <Icon name={icon} size={21} />
+                    {t(label)}
+                    <small>
+                      {backend === "auto"
+                        ? (recommended?.toUpperCase() ?? t("Recommended"))
+                        : t(devices[backend].detail)}
+                    </small>
+                    {unavailable && (
+                      <span className="sr-only">{t("Unavailable")}</span>
+                    )}
+                  </span>
+                </label>
+              );
+            },
+          )}
         </div>
       </fieldset>
       <div id={description} className="settings-note">

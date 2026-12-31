@@ -1,6 +1,5 @@
 import { translate, useTranslation } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
-import { useToasts } from "./ToastProvider";
 import { DownloadConfirmation } from "./DownloadConfirmation";
 
 interface AiSetupStatus {
@@ -56,7 +55,6 @@ export function ServerAiSetup({
   const [showInstall, setShowInstall] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const { showToast } = useToasts();
   const [selectedModel, setSelectedModel] = useState("");
   const [offerRecommended, setOfferRecommended] = useState(false);
   const refresh = useCallback(async () => {
@@ -70,7 +68,9 @@ export function ServerAiSetup({
       .then((value) => {
         if (active) setStatus(value);
       })
-      .catch(() => undefined);
+      .catch(() => {
+        if (active) setError("Local AI setup is unavailable.");
+      });
     return () => {
       active = false;
     };
@@ -101,7 +101,12 @@ export function ServerAiSetup({
             : (available[0] ?? ""),
     );
   }, [status, configuredModel]);
-  if (!status) return null;
+  if (!status)
+    return error ? (
+      <p role="alert">{t(error)}</p>
+    ) : (
+      <p role="status">{t("Checking…")}</p>
+    );
   const act = async (operation: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -123,17 +128,8 @@ export function ServerAiSetup({
   return (
     <section
       className="deployment-card"
-      aria-labelledby="server-ai-setup-title"
+      aria-label={t("Local AI on your server")}
     >
-      <p className="eyebrow">{t("Local AI on your server")}</p>
-      <h2 id="server-ai-setup-title">
-        {t("Prepare Ollama and a local model")}
-      </h2>
-      <p>
-        {t(
-          "Ollama and the model run on your StreamerAI server. All you need on other devices is a browser.",
-        )}
-      </p>
       <p role="status">
         {status.runtime === "ready"
           ? t("Ollama {0} is running.", status.runtimeVersion ?? "")
@@ -317,7 +313,6 @@ export function ServerAiSetup({
             onClick={() =>
               void act(async () => {
                 await onUseLocalModel(selectedModel);
-                showToast(t("Local AI is ready for this profile."), "success");
               })
             }
           >
@@ -325,11 +320,6 @@ export function ServerAiSetup({
           </button>
         )}
       </div>
-      <p className="settings-note">
-        {t(
-          "You can finish setup without AI. We’ll use any compatible software and models already installed and ask before downloading anything.",
-        )}
-      </p>
       {error && <p role="alert">{t(error)}</p>}
     </section>
   );
