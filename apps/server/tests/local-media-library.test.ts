@@ -6,6 +6,7 @@ import {
   readdir,
   rm,
   symlink,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -143,6 +144,8 @@ describe("local folder connector", () => {
         [saved.id, copy.id],
       ]);
       await writeFile(target, "two");
+      // Same-size writes can share a timestamp on Windows CI.
+      await utimes(target, 1700000000, 1700000000);
       expect(library.duplicateSourceGroups(await scan())).toEqual([
         [saved.id, variant.id],
       ]);

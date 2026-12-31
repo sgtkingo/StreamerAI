@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  mkdtemp,
+  readdir,
+  readFile,
+  realpath,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRuntimeConfig } from "../src/runtime-config.js";
@@ -57,7 +64,10 @@ async function setup(
   subtitleTranscriber?: SubtitleTranscriber,
   dataDir?: string,
 ) {
-  const dir = dataDir ?? (await mkdtemp(join(tmpdir(), "streamer-subtitles-")));
+  // Windows runners can expose TEMP through an 8.3 alias.
+  const dir =
+    dataDir ??
+    (await mkdtemp(join(await realpath(tmpdir()), "streamer-subtitles-")));
   const database = openStreamerDatabase({ filename: ":memory:" });
   const tickets = new InMemoryPlaybackTicketStore();
   const state = new NonPersistentMemoryIntegrationStateStore();
