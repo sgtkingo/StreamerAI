@@ -53,15 +53,18 @@ StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image wizard.png
 StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image success.png --preview-state success
 StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image error.png --preview-state error
 StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image options.png --preview-state options
+StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image ready.png --preview-state ready
+StreamerAI-Server-0.1.0-win-x64-setup.exe --preview-image progress.png --preview-state progress
+StreamerAI-0.1.0-win-x64-setup.exe --preview-image client.png --preview-state client
 ```
 
 The builder creates a multiresolution Windows icon matching the web app's red
-`S` and white `AI` mark and embeds it in the EXE. The wizard uses the web app's
-red `STREAMER` and white `AI` wordmark. Installed AI components appear as
-readable completion labels instead of disabled dark checkboxes. After setup, a
-dedicated result screen shows a summary, a stable result code,
-technical detail and the appropriate next action. The
-successful flow waits for the user to choose **Open StreamerAI**.
+`S` and white `AI` mark and embeds it in the EXE. The wizard uses selectable cards for the home server and desktop app.
+The Local AI section shows existing components as **Ready** and lists the
+download sizes for optional components. The installation page shows the current
+task and which tasks have finished. On success, the user can copy the local
+administration address and continue in the desktop app or browser. On failure,
+the wizard shows a copyable error code and details and offers a retry.
 
 ## User flow
 

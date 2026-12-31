@@ -156,7 +156,13 @@ test(
         Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
       );
       const resultImages = [];
-      for (const state of ["success", "error", "options"]) {
+      for (const state of [
+        "success",
+        "error",
+        "options",
+        "progress",
+        "ready",
+      ]) {
         const resultImage = path.join(item.temporary, `${state}.png`);
         const renderedResult = spawnSync(
           result.executable,
@@ -169,6 +175,8 @@ test(
       assert.notDeepEqual(resultImages[0], resultImages[1]);
       assert.notDeepEqual(resultImages[0], readFileSync(image));
       assert.notDeepEqual(resultImages[2], readFileSync(image));
+      assert.notDeepEqual(resultImages[3], resultImages[0]);
+      assert.notDeepEqual(resultImages[4], resultImages[2]);
       const pixels = spawnSync(
         "powershell.exe",
         [
@@ -420,6 +428,14 @@ test(
         },
       );
       assert.equal(rendered.status, 0, rendered.stderr);
+      const clientOnly = path.join(item.temporary, "client-only.png");
+      const clientView = spawnSync(
+        result.executable,
+        ["--preview-image", clientOnly, "--preview-state", "client"],
+        { windowsHide: true, encoding: "utf8", timeout: 10000 },
+      );
+      assert.equal(clientView.status, 0, clientView.stderr);
+      assert.notDeepEqual(readFileSync(clientOnly), readFileSync(image));
     } finally {
       item.cleanup();
     }

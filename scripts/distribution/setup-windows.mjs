@@ -224,6 +224,7 @@ export function buildWindowsSetup({
     "/reference:System.IO.Compression.FileSystem.dll",
     "/reference:System.ServiceProcess.dll",
     "/reference:System.Xml.dll",
+    path.join(repository, "packaging/setup/SetupView.cs"),
     path.join(repository, "packaging/setup/Setup.cs"),
   ];
   const built = spawnSync(csc, args, { encoding: "utf8", windowsHide: true });
