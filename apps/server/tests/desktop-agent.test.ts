@@ -19,6 +19,30 @@ const channel = randomUUID();
 const actor = { channel, provider: "codex" };
 const api = "/api/v1/admin/desktop-agent/";
 describe("Local CLI connector", () => {
+  it("restricts the local bridge to the configured HTTPS port", async () => {
+    const app = Fastify();
+    new DesktopAgentHost().register(app, () => true, 9443);
+    const connect = (host: string, origin: string) =>
+      app.inject({
+        url: api + "connect",
+        method: "POST",
+        headers: { ...headers, host, origin },
+        payload: { ...actor, models },
+      });
+    try {
+      expect(
+        (await connect("localhost:8443", "https://localhost:8443")).statusCode,
+      ).toBe(403);
+      expect(
+        (await connect("localhost:9443", "https://localhost:8443")).statusCode,
+      ).toBe(403);
+      expect(
+        (await connect("localhost:9443", "https://localhost:9443")).statusCode,
+      ).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
   it("uses the paired owner session on the installer's HTTPS origin and refuses a paired viewer", async () => {
     const directory = mkdtempSync(join(tmpdir(), "streamer-agent-owner-"));
     const origin = "https://localhost:8443";
@@ -63,6 +87,13 @@ describe("Local CLI connector", () => {
         serverId: expect.any(String),
         clientId: expect.any(String),
       });
+      const network = (cookie: string) =>
+        app.inject({
+          url: "/api/v1/admin/network",
+          headers: { ...headers, cookie },
+        });
+      expect((await network(viewer)).statusCode).toBe(403);
+      expect((await network(owner)).json()).toEqual({ managed: false });
       const connected = await post(api + "connect", payload, owner);
       expect(connected.statusCode, connected.body).toBe(200);
       expect((await post(api + "disconnect", actor, owner)).statusCode).toBe(

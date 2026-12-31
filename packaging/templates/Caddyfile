@@ -12,7 +12,7 @@
     Referrer-Policy no-referrer
   }
   handle /api/* {
-    reverse_proxy 127.0.0.1:4400 {
+    reverse_proxy 127.0.0.1:{$STREAMERAI_PORT:4400} {
       flush_interval -1
     }
   }
@@ -25,14 +25,14 @@
 }
 
 # Local bootstrap and administration.
-https://localhost:8443 {
+https://localhost:{$STREAMERAI_HTTPS_PORT:8443} {
   bind 127.0.0.1 ::1
   tls internal
   import streamerai_web
 }
 
 # cloudflared on the same host terminates the encrypted tunnel here.
-http://:8444 {
+http://:{$STREAMERAI_TUNNEL_PORT:8444} {
   bind 127.0.0.1
   @invalidHost not header_regexp Host (?i)^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*(?::443)?$
   respond @invalidHost 404

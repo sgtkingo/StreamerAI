@@ -1,3 +1,4 @@
+import { readPorts } from "./network.mjs";
 import { spawnSync } from "node:child_process";
 import {
   closeSync,
@@ -81,7 +82,7 @@ function escapeXml(value) {
 }
 
 /** WinSW 2.12 definitions; Server and Gateway match install-windows.ps1. */
-export function serviceXml(service, { release, state }) {
+export function serviceXml(service, { release, state, network }) {
   const node = path.join(release, "runtime", "node.exe");
   const definition = {
     Server: {
@@ -94,7 +95,7 @@ export function serviceXml(service, { release, state }) {
     },
     Gateway: {
       executable: path.join(release, "bin", "caddy.exe"),
-      arguments: `run --config "${path.join(release, "service", "Caddyfile")}" --adapter caddyfile`,
+      arguments: `run --config "${path.join(release, "service", "Caddyfile")}" --adapter caddyfile${network ? ` --envfile "${network}"` : ""}`,
       description: "StreamerAI local HTTPS gateway",
       account:
         "<serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>",
@@ -303,7 +304,13 @@ function writeServiceDefinitions(paths, services, release) {
     const temporary = `${file}.${process.pid}.tmp`;
     writeFileSync(
       temporary,
-      serviceXml(service, { release, state: paths.stateRoot }),
+      serviceXml(service, {
+        release,
+        state: paths.stateRoot,
+        network: existsSync(path.join(paths.programRoot, "network.env"))
+          ? path.join(paths.programRoot, "network.env")
+          : undefined,
+      }),
       { flag: "wx" },
     );
     renameSync(temporary, file);
@@ -341,7 +348,23 @@ export function winswControl(paths, run = spawnSync) {
       );
       call(service, "install");
     },
-    stop: (service) => call(service, "stopwait"),
+    stop: (service) => {
+      // A failed gateway may already be stopped before the repair upgrade.
+      if (run === spawnSync) {
+        const status = run(
+          path.join(
+            process.env.SystemRoot ?? "C:\\Windows",
+            "System32",
+            "sc.exe",
+          ),
+          ["query", "StreamerAI" + service],
+          { windowsHide: true, encoding: "utf8" },
+        );
+        if (status.status === 0 && /:\s*1\s+STOPPED\b/.test(status.stdout))
+          return;
+      }
+      return call(service, "stopwait");
+    },
     start: (service) => call(service, "start"),
     /** Keeps the Installed apps entry (written by setup) on the active version. */
     recordVersion(version) {
@@ -406,7 +429,9 @@ export async function waitForServer(
   return false;
 }
 
-function serverPort(stateRoot) {
+function serverPort(stateRoot, programRoot) {
+  const file = path.join(programRoot, "network.env");
+  if (existsSync(file)) return readPorts(file)[1];
   try {
     const match = /^\s*STREAMERAI_PORT\s*=\s*"?(\d{2,5})"?\s*$/m.exec(
       readFileSync(path.join(stateRoot, "runtime.env"), "utf8"),
@@ -772,7 +797,7 @@ async function main(argv) {
       pathToFileURL(path.join(release, "service", "verify-release.mjs")).href
     );
     const control = winswControl(paths);
-    const port = serverPort(stateRoot);
+
     log(
       `StreamerAI updater ready (release ${bundleManifest(release).version}).`,
     );
@@ -783,7 +808,8 @@ async function main(argv) {
         control,
         verifier: stageRelease,
         verifyBundle,
-        waitHealthy: (version) => waitForServer(version, { port }),
+        waitHealthy: (version) =>
+          waitForServer(version, { port: serverPort(stateRoot, programRoot) }),
         log,
       }).catch((error) => {
         log(`Updater error: ${error.message}`);
@@ -817,7 +843,7 @@ async function main(argv) {
       control: winswControl(paths),
       verifyBundle,
       waitHealthy: (version) =>
-        waitForServer(version, { port: serverPort(stateRoot) }),
+        waitForServer(version, { port: serverPort(stateRoot, programRoot) }),
       mode: "setup",
       ownRelease: null,
       log: (message) => console.error(message),

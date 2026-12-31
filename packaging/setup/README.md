@@ -21,6 +21,26 @@ Ollama installation and model download, even if different administrator
 credentials are used for the server step. No installer is run during the build
 or tests, and no user data is changed by `--self-test` or `--preview-image`.
 
+## Local ports and recovery
+
+The gateway listens on localhost for HTTPS (8443) and the local Cloudflare
+Tunnel target (8444). The API listens on 127.0.0.1 (4400). On first install,
+busy ports have alternatives starting at 9443, 9444 and 4401 respectively.
+Windows Setup shows the proposed change before installation. Linux package
+installation prints the chosen ports. The service configuration lives outside
+the versioned release in either `%ProgramFiles%\StreamerAI\network.env` or
+`/opt/streamerai/network.env`. Only the local administrator can change it.
+
+If setup stopped after registering services, run the newer installer and
+select the server upgrade. For a later conflict use **Network and repair**
+from the Windows tray or Linux launcher. In **Administration → Network** an
+owner can inspect TCP listeners and prepare new ports. The local desktop app
+opens the confirmation dialog. Browser users can run the displayed command
+on the server. Confirming restarts the server and gateway. Restart Client
+and update any external tunnel mapping, bookmarks and saved MCP endpoints.
+The installer does not change remote Cloudflare settings or stop unrelated
+processes.
+
 ## Build
 
 ```sh

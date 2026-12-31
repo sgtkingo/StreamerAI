@@ -89,6 +89,7 @@ export interface LocalAccessOptions {
   enabled: boolean;
   dataDirectory: string;
   origin: string;
+  apiPort?: number;
   now?: () => Date;
   onRevoke?: () => void;
   verifyMasterPin?(pin: string): Promise<boolean>;
@@ -660,7 +661,8 @@ export class LocalAccessService {
         return fail(reply, 403, "HOST_REJECTED");
       }
       const loopbackHealthHost =
-        request.headers.host === "127.0.0.1:4400" &&
+        request.headers.host ===
+          "127.0.0.1:" + (this.options.apiPort ?? 4400) &&
         ["127.0.0.1", "::1", "::ffff:127.0.0.1"].includes(request.ip);
       const allowedHosts = new Set([origin.host]);
       for (const addresses of Object.values(networkInterfaces()))

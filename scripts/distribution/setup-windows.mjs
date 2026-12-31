@@ -186,6 +186,7 @@ export function buildWindowsSetup({
       "/reference:System.Drawing.dll",
       "/reference:System.Windows.Forms.dll",
       "/reference:System.ServiceProcess.dll",
+      path.join(repository, "packaging/setup/Network.cs"),
       path.join(repository, "packaging/setup/ServerTray.cs"),
     ],
     { encoding: "utf8", windowsHide: true },
@@ -224,6 +225,7 @@ export function buildWindowsSetup({
     "/reference:System.IO.Compression.FileSystem.dll",
     "/reference:System.ServiceProcess.dll",
     "/reference:System.Xml.dll",
+    path.join(repository, "packaging/setup/Network.cs"),
     path.join(repository, "packaging/setup/SetupView.cs"),
     path.join(repository, "packaging/setup/Setup.cs"),
   ];

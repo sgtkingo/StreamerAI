@@ -26,6 +26,7 @@ chown streamerai:streamerai /var/lib/streamerai/keys/master.key
 chmod 0600 /var/lib/streamerai/keys/master.key
 ln -s "$target" /opt/streamerai/current
 install -m 0644 "$target/service/streamerai-server.service" "$target/service/streamerai-gateway.service" /etc/systemd/system/
+"$target/runtime/node" "$target/service/network.mjs" /opt/streamerai/network.env
 systemctl daemon-reload
 systemctl enable --now streamerai-server.service streamerai-gateway.service
-printf 'Installed locally: https://localhost:8443. Trust the instance CA before use. User data is retained on service removal.\n'
+printf 'Installed locally. Trust the instance CA before use. User data is retained on service removal.\n'

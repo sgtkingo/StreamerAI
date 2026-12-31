@@ -16,8 +16,10 @@ if (process.isMainFrame)
               ipcRenderer.invoke("desktop:warp", action, team),
           }
         : {}),
-      ...(location.origin === "https://localhost:8443"
+      ...(process.argv.includes("--streamer-local=" + location.origin)
         ? {
+            network: (ports: number[]) =>
+              ipcRenderer.invoke("desktop:network", ports),
             cli: (provider: string, action: string) =>
               ipcRenderer.invoke("desktop:cli", provider, action),
           }

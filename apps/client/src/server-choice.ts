@@ -5,7 +5,37 @@ import {
 } from "@streamer-ai/discovery";
 import { connectionError } from "./connection-error.js";
 
-export const LOCAL_SERVER = "https://localhost:8443";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+export function localServerOrigin(contents: string) {
+  const port = Number(
+    /^STREAMERAI_HTTPS_PORT=(\d{4,5})\r?$/m.exec(contents)?.[1],
+  );
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw new Error("Invalid local HTTPS port");
+  return "https://localhost:" + port;
+}
+function installedServer() {
+  const file =
+    process.platform === "win32"
+      ? join(
+          process.env.ProgramW6432 ??
+            process.env.ProgramFiles ??
+            "C:\\Program Files",
+          "StreamerAI",
+          "network.env",
+        )
+      : "/opt/streamerai/network.env";
+  try {
+    return localServerOrigin(readFileSync(file, "utf8"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT")
+      return "https://localhost:8443";
+    throw error;
+  }
+}
+export const LOCAL_SERVER = installedServer();
 export const LOCAL_SETUP = "--setup-local";
 
 export function launchRequest(argv: string[]) {

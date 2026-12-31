@@ -1,5 +1,5 @@
 [CmdletBinding(SupportsShouldProcess)]
-param([switch]$Apply, [switch]$AllowPrototype)
+param([switch]$Apply, [switch]$AllowPrototype, [ValidateRange(1024,65535)][int]$HttpsPort=8443, [ValidateRange(1024,65535)][int]$ApiPort=4400, [ValidateRange(1024,65535)][int]$TunnelPort=8444)
 $ErrorActionPreference = 'Stop'
 $release = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 if (-not $Apply) {
@@ -108,6 +108,9 @@ foreach ($subdirectory in @('data','keys','logs','gateway')) {
 }
 $masterKey = Join-Path $state 'keys/master.key'
 Initialize-ProtectedMasterKey $masterKey
+$network = Join-Path $programRoot 'network.env'
+if ($HttpsPort -eq $ApiPort -or $HttpsPort -eq $TunnelPort -or $ApiPort -eq $TunnelPort) { throw 'Duplicate ports' }
+Write-ProtectedText $network "STREAMERAI_HTTPS_PORT=$HttpsPort`nSTREAMERAI_PORT=$ApiPort`nSTREAMERAI_TUNNEL_PORT=$TunnelPort`nSTREAMERAI_WEB_ORIGIN=https://localhost:$HttpsPort`n" $false
 function Escape-Xml([string]$Value) { return [System.Security.SecurityElement]::Escape($Value) }
 foreach ($service in @('Server','Gateway','Updater')) {
   $serviceDirectory = Join-Path $programRoot "services/$service"
@@ -116,7 +119,7 @@ foreach ($service in @('Server','Gateway','Updater')) {
   $wrapper = Join-Path $serviceDirectory "StreamerAI$service.exe"
   Copy-ProtectedFile (Join-Path $target 'bin/streamerai-service.exe') $wrapper
   $executable = if ($service -eq 'Gateway') { Join-Path $target 'bin/caddy.exe' } else { Join-Path $target 'runtime/node.exe' }
-  $arguments = if ($service -eq 'Server') { '"' + (Join-Path $target 'service/start.mjs') + '"' } elseif ($service -eq 'Updater') { '"' + (Join-Path $target 'service/updater.mjs') + '" service' } else { 'run --config "' + (Join-Path $target 'service/Caddyfile') + '" --adapter caddyfile' }
+  $arguments = if ($service -eq 'Server') { '"' + (Join-Path $target 'service/start.mjs') + '"' } elseif ($service -eq 'Updater') { '"' + (Join-Path $target 'service/updater.mjs') + '" service' } else { 'run --config "' + (Join-Path $target 'service/Caddyfile') + '" --adapter caddyfile --envfile "' + $network + '"' }
   # The updater runs as LocalSystem (no serviceaccount element) so it can replace
   # administrator-owned program files; the server and gateway stay LocalService.
   $account = if ($service -eq 'Updater') { '' } else { '<serviceaccount><domain>NT AUTHORITY</domain><user>LocalService</user></serviceaccount>' }
@@ -150,7 +153,7 @@ foreach ($service in @('Server','Gateway','Updater')) {
   if ($LASTEXITCODE -ne 0) { throw "Service $service start failed." }
 }
 Write-ProtectedText (Join-Path $programRoot 'current.json') (@{ version = $manifest.version; previous = $null; activatedAt = [DateTime]::UtcNow.ToString('o') } | ConvertTo-Json) $false
-Write-Output 'Installed locally: https://localhost:8443. Trust the instance CA before use. User data is retained on service removal.'
+Write-Output "Installed locally: https://localhost:$HttpsPort. Trust the instance CA before use. User data is retained on service removal."
 } catch {
   $installationFailure = $_
   $cleanupFailures = [System.Collections.Generic.List[string]]::new()

@@ -46,7 +46,7 @@ internal sealed class SetupFailure : Exception {
 
 internal static class Program {
     internal const string Model = "qwen3.5:4b";
-    internal const string ServerUrl = "https://localhost:8443";
+    internal static string ServerUrl { get { return NetworkPorts.Read().Url; } }
     // The first preview's Caddyfile omitted quotes around paths under Program Files.
     private const string BrokenGatewaySha256 = "f9049eabb41ccb266f2da9fc34ca70b7f324dc2ff45648bbbe7903a70eed9d06";
     private const string RepairedGatewaySha256 = "63e03e52e23de7cde4037b770ca4355177c3670524270c9ad432d784779464a0";
@@ -120,6 +120,18 @@ internal static class Program {
             SetProcessDPIAware();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Contains("--network")) {
+                var current = NetworkPorts.Read();
+                string conflicts;
+                var proposed = current.Suggest(true,out conflicts);
+                if (args.Contains("--ports")) proposed = NetworkPorts.Parse(Argument(args,"--ports"));
+                var choice = NetworkPorts.Edit(null,proposed,conflicts,current);
+                if (choice != null) {
+                    Task.Run(() => ElevatedChild.Run("--elevated --network-only --ports " + choice.Values,"installed",message=>{})).GetAwaiter().GetResult();
+                    MessageBox.Show("Local server ready at " + ServerUrl,"StreamerAI");
+                }
+                return 0;
+            }
             Application.Run(new SetupWindow(args.Contains("--configure-ai")));
             return 0;
         } catch (Exception exception) {
@@ -424,6 +436,12 @@ internal static class Program {
                     string state = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "StreamerAI");
                     string receipt = Path.Combine(state, "setup-receipt.json");
                     AssertManagedState(state);
+                    var ports = NetworkPorts.Parse(Argument(args,"--ports"));
+                    if (args.Contains("--network-only")) {
+                        ChangeNetwork(ports, state);
+                        writer.WriteLine(Json.Serialize(new { kind = "installed" }));
+                        return 0;
+                    }
                     bool resume = false;
                     if (File.Exists(receipt)) {
                         var saved = Json.Deserialize<Dictionary<string, object>>(File.ReadAllText(receipt));
@@ -436,6 +454,7 @@ internal static class Program {
                     // Same version installed: repair the remaining steps without reinstalling services.
                     if (installedVersion == Configuration.version && Directory.Exists(installedRelease)) resume = true;
                     bool upgrade = installedVersion != null && !resume;
+                    ports.ValidateFree(installedVersion == null ? null : NetworkPorts.Read());
                     if (resume) {
                         string program = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI");
                         foreach (string relative in new[] { "releases/" + Configuration.version + "/runtime/node.exe", "releases/" + Configuration.version + "/service/verify-bundle.mjs", "releases/" + Configuration.version + "/bundle.json", "setup/StreamerAI-Setup.exe" }) AssertManagedDescendant(program, relative, false);
@@ -452,20 +471,24 @@ internal static class Program {
                         Directory.Move(release, installedRelease);
                         release = installedRelease;
                         node = Path.Combine(release, "runtime", "node.exe");
+                        var oldPorts = NetworkPorts.Read();
+                        SaveNetwork(ports);
                         try {
                             Run(node, Quote(Path.Combine(release, "service", "updater.mjs")) + " activate --source " + Quote(release), program, 600000);
                         } catch (InvalidOperationException error) {
+                            if (InstalledServerVersion() != Configuration.version) SaveNetwork(oldPorts);
                             throw new SetupFailure(error.Message.Contains("restored") ? "UPGRADE_ROLLED_BACK" : "UPGRADE_FAILED", error.Message + " Your previous server and data were kept.");
                         }
                         WriteManagedText(receipt, Json.Serialize(new { version = Configuration.version, phase = "services-installed" }));
                     } else if (!resume) {
                         progress("Installing the StreamerAI services and protected data directory…");
                         string powerShell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
-                        Run(powerShell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(Path.Combine(release, "service", "install-windows.ps1")) + " -Apply -AllowPrototype", release, 180000);
+                        Run(powerShell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(Path.Combine(release, "service", "install-windows.ps1")) + " -Apply -AllowPrototype -HttpsPort " + ports.Https + " -ApiPort " + ports.Api + " -TunnelPort " + ports.Tunnel, release, 180000);
                         WriteManagedText(receipt, Json.Serialize(new { version = Configuration.version, phase = "services-installed" }));
                     } else {
                         progress("Completing the previous local server setup…");
                         RepairPreviousGateway(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI"), state, release, progress);
+                        ChangeNetwork(ports,state);
                     }
                     string certificateFile = Path.Combine(state, "gateway", "pki", "authorities", "local", "root.crt");
                     progress("Preparing trusted local HTTPS for this computer…");
@@ -767,6 +790,56 @@ internal static class Program {
         while (!File.Exists(filename) && DateTime.UtcNow < until) Thread.Sleep(500);
         if (!File.Exists(filename)) throw new TimeoutException("The server did not become ready. Your existing data has been preserved.");
     }
+    private static void SaveNetwork(NetworkPorts ports) {
+        AssertManagedDescendant(ProgramRoot,"network.env",false);
+        string file = NetworkPorts.Filename;
+        string tmp = file + "." + Guid.NewGuid().ToString("N");
+        try {
+            using (var stream = CreateManagedFile(tmp,false,FileMode.CreateNew))
+            using (var writer = new StreamWriter(stream,new UTF8Encoding(false))) writer.Write(ports.Contents);
+            if (File.Exists(file)) File.Replace(tmp,file,null);
+            else File.Move(tmp,file);
+        } finally { if (File.Exists(tmp)) File.Delete(tmp); }
+    }
+    private static void ServiceState(string name,bool start) {
+        using (var s = new ServiceController("StreamerAI"+name)) {
+            var target = start ? ServiceControllerStatus.Running : ServiceControllerStatus.Stopped;
+            if (s.Status == target) return;
+            if (start) s.Start();
+            else if (s.Status != ServiceControllerStatus.StopPending) s.Stop();
+            s.WaitForStatus(target,TimeSpan.FromSeconds(60));
+        }
+    }
+    private static void ChangeNetwork(NetworkPorts ports,string state) {
+        if (!File.Exists(NetworkPorts.Filename)) throw new InvalidOperationException("Upgrade StreamerAI before changing ports.");
+        AssertManagedDescendant(ProgramRoot,"network.env",false);
+        var previous = NetworkPorts.Read();
+        ports.ValidateFree(previous);
+        using (var guard = new FileStream(Path.Combine(ProgramRoot,"update.lock"),FileMode.CreateNew,FileAccess.Write,FileShare.None,1,FileOptions.DeleteOnClose)) {
+            try {
+                ServiceState("Gateway",false); ServiceState("Server",false);
+                ports.ValidateFree(null);
+                SaveNetwork(ports);
+                ServiceState("Server",true); ServiceState("Gateway",true);
+                string ca=Path.Combine(state,"gateway","pki","authorities","local","root.crt");
+                if (File.Exists(ca)) {
+                    using (var root=new X509Certificate2(ca)) {
+                        using(var store=new X509Store(StoreName.Root,StoreLocation.LocalMachine)){
+                            store.Open(OpenFlags.ReadOnly);
+                            if (store.Certificates.Contains(root)) WaitForTrustedServer(root.Thumbprint);
+                        }
+                    }
+                }
+            } catch {
+                ServiceState("Gateway",false); ServiceState("Server",false);
+                SaveNetwork(previous);
+                ServiceState("Server",true); ServiceState("Gateway",true);
+                throw;
+            }
+        }
+        string menu=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),"StreamerAI");
+        if (Directory.Exists(menu)) File.WriteAllText(Path.Combine(menu,"Open StreamerAI.url"),"[InternetShortcut]\r\nURL="+ServerUrl+"\r\n",Encoding.ASCII);
+    }
     private static void WaitForTrustedServer(string rootThumbprint) {
         DateTime until = DateTime.UtcNow.AddSeconds(60);
         for (;;) {
@@ -843,6 +916,8 @@ internal sealed partial class SetupWindow : Form {
     private bool working, installed, clientInstalled, aiAvailable, modelAvailable, aiFailed, skipRequested, detected;
     private CancellationTokenSource aiCancellation;
     private readonly bool serverAllowed;
+    private NetworkPorts selectedPorts;
+    private readonly Button network = new Button();
     private bool ServerSelected { get { return !configureOnly && serverAllowed && installServer.Checked; } }
     private bool ClientSelected { get { return !configureOnly && Program.ClientAvailable && installClient.Checked; } }
 
@@ -862,6 +937,7 @@ internal sealed partial class SetupWindow : Form {
     internal SetupWindow(bool configureOnly, bool preview = false) {
         this.configureOnly = configureOnly;
         installedServerVersion = preview ? null : Program.InstalledServerVersion();
+        selectedPorts = preview ? NetworkPorts.Defaults : NetworkPorts.Read();
         Text = configureOnly ? "StreamerAI — Configure local AI" : "StreamerAI Setup" + (Program.Configuration.preview ? " — Preview" : "");
         MaximizeBox = false;
         FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -925,6 +1001,14 @@ internal sealed partial class SetupWindow : Form {
             0,top+37,674,64,16,SetupArt.Muted);
         if (Program.Configuration.reviewOnly)
             Caption(options,"Review build only. Installation is disabled.",0,top+165,692,33,13,SetupArt.Rose);
+        if (!configureOnly && !Program.Configuration.reviewOnly) {
+            Place(options,network,0,415,325,31);
+            network.FlatStyle=FlatStyle.Flat; network.FlatAppearance.BorderSize=0;
+            network.Font=new Font("Segoe UI",Px(13),FontStyle.Regular,GraphicsUnit.Pixel);
+            network.TextAlign=ContentAlignment.MiddleLeft; network.ForeColor=SetupArt.Mint;
+            network.Cursor=Cursors.Hand;
+            network.Click += (sender,args) => ChooseNetwork(true);
+        }
         foreach (var option in new[] { installServer, installClient, installAi, downloadModel })
             option.CheckedChanged += (sender,args) => UpdateOptions();
 
@@ -965,9 +1049,24 @@ internal sealed partial class SetupWindow : Form {
     }
     private void SetStatus(string message) { if (IsHandleCreated) BeginInvoke((Action)(() => status.Text = Program.Truncate(message, 350))); }
     private bool AiSection { get { return configureOnly || ServerSelected || installedServerVersion != null || installed; } }
+    private bool ChooseNetwork(bool manual) {
+        try {
+            string conflict;
+            var current=installedServerVersion == null ? null : NetworkPorts.Read();
+            var suggested=selectedPorts.Suggest(current != null,out conflict);
+            if (!manual && conflict.Length==0) return true;
+            var choice=NetworkPorts.Edit(this, suggested, conflict, current);
+            if (choice == null) return false;
+            selectedPorts=choice;
+            UpdateOptions();
+            return true;
+        } catch(Exception error) { MessageBox.Show(this,error.Message,"Network ports"); return false; }
+    }
     private bool existingOllama;
     private void UpdateOptions() {
         bool ai = AiSection;
+        network.Visible=ServerSelected;
+        network.Text="Network ports     " + selectedPorts.Values.Replace(",", "  /  ") + "    ›";
         bool review = Program.Configuration.reviewOnly;
         bool runtimeChoice = ai && detected && !review && !aiAvailable && (existingOllama || !String.IsNullOrEmpty(Program.Configuration.ollamaSha256));
         installAi.Visible = downloadModel.Visible = ai;
@@ -1001,7 +1100,7 @@ internal sealed partial class SetupWindow : Form {
     private static string HumanFailure(string code, bool serverReady) {
         if (serverReady) return "Your server is ready, but local AI setup needs another try. You can still open StreamerAI now; your existing models are safe.";
         if (code == "GATEWAY_CERTIFICATE_TIMEOUT") return "The secure web gateway did not start. Your existing server data and access keys are safe. Retry setup after checking the gateway service.";
-        if (code == "HTTPS_READINESS_FAILED") return "The server did not answer over secure HTTPS. Check whether another application uses local port 8443, then retry.";
+        if (code == "HTTPS_READINESS_FAILED") return "The server did not answer over secure HTTPS. Check the local ports and restart setup to change them.";
         if (code == "ACCESS_DENIED") return "Windows did not grant access to finish setup. Retry and approve the administrator prompt.";
         return "The server could not finish setup. Your existing data was preserved. Check the error details and retry.";
     }
@@ -1109,6 +1208,7 @@ internal sealed partial class SetupWindow : Form {
     private async Task InstallClicked() {
         if (Program.Configuration.reviewOnly) return;
         if ((finished && !aiFailed) || (configureOnly && modelAvailable)) { OpenStreamerAI(); return; }
+        if (ServerSelected && !ChooseNetwork(false)) return;
         if (!CheckSpace()) return;
         bool server = ServerSelected, client = ClientSelected;
         ShowSetup();
@@ -1193,7 +1293,7 @@ internal sealed partial class SetupWindow : Form {
     }
     private async Task InstallServer() {
         SetStatus("Requesting permission to install the server services…");
-        await ElevatedChild.Run("--elevated", "installed", SetStatus);
+        await ElevatedChild.Run("--elevated --ports " + selectedPorts.Values, "installed", SetStatus);
         string tray = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI", "setup", "StreamerAI-Server-Tray.exe");
         try { using (Process.Start(new ProcessStartInfo(tray) { UseShellExecute = true })) { } } catch { /* It will start at the next sign-in. */ }
     }

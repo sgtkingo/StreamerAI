@@ -9,6 +9,16 @@ if (!state || !path.isAbsolute(state))
   throw new Error("STREAMERAI_STATE_ROOT must be an absolute state directory.");
 if (existsSync(path.join(state, "runtime.env")))
   loadEnvFile(path.join(state, "runtime.env"));
+const network = path.resolve(release, "../../network.env");
+if (existsSync(network)) {
+  const { readPorts } = await import("./network.mjs");
+  const [https, api, tunnel] = readPorts(network);
+  process.env.STREAMERAI_WEB_ORIGIN = "https://localhost:" + https;
+  process.env.STREAMERAI_PORT = String(api);
+  process.env.STREAMERAI_HTTPS_PORT = String(https);
+  process.env.STREAMERAI_TUNNEL_PORT = String(tunnel);
+  process.env.STREAMERAI_MANAGED_NETWORK = "1";
+}
 const data = path.join(state, "data");
 mkdirSync(data, { recursive: true, mode: 0o700 });
 const key = path.join(state, "keys", "master.key");

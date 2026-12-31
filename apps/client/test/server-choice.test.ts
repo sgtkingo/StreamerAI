@@ -4,6 +4,7 @@ import {
   type ServerAnnouncement,
 } from "@streamer-ai/discovery";
 import {
+  localServerOrigin,
   serverChoices,
   resolveChoice,
   launchRequest,
@@ -21,6 +22,13 @@ it("prioritizes the fixed local setup action over discovery and pairing links", 
     launchRequest(["client", "--setup-local=https://other"]),
   ).toBeUndefined();
   expect(launchRequest(["client", invite])).toBe(invite);
+});
+it("only accepts a numeric port for the installed localhost server", () => {
+  expect(localServerOrigin("STREAMERAI_HTTPS_PORT=9443\r\n")).toBe(
+    "https://localhost:9443",
+  );
+  for (const bad of ["9443@other", "8443/other", "65536", "80"])
+    expect(() => localServerOrigin("STREAMERAI_HTTPS_PORT=" + bad)).toThrow();
 });
 const saved: ServerAnnouncement = {
   protocol: "streamerai-discovery",

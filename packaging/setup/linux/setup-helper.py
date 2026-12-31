@@ -87,6 +87,75 @@ def certificate():
     return pem, hashlib.sha256(der).hexdigest()
 
 
+NETWORK = Path("/opt/streamerai/network.env")
+
+def ports_of(value):
+    if not re.fullmatch(r"[0-9]{4,5},[0-9]{4,5},[0-9]{4,5}", value):
+        raise ValueError("Invalid ports")
+    ports = list(map(int, value.split(",")))
+    if len(set(ports)) != 3 or not all(1024 <= p <= 65535 for p in ports):
+        raise ValueError("Choose different ports from 1024 to 65535")
+    return ports
+
+
+def https_url():
+    match = re.search(rb"^STREAMERAI_HTTPS_PORT=([0-9]{4,5})$", protected_file(NETWORK, 0), re.M)
+    if not match or not 1024 <= int(match[1]) <= 65535:
+        raise ValueError("Invalid local HTTPS port")
+    return "https://localhost:" + match[1].decode()
+
+
+def write_network(data):
+    with tempfile.NamedTemporaryFile(dir=NETWORK.parent, delete=False) as out:
+        out.write(data)
+    try:
+        os.chmod(out.name, 0o644)
+        os.replace(out.name, NETWORK)
+    finally:
+        Path(out.name).unlink(missing_ok=True)
+
+
+def change_network(value):
+    import fcntl
+    import socket
+    https, api, tunnel = ports_of(value)
+    with open("/opt/streamerai/network.lock", "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        old = protected_file(NETWORK, 0)
+        def services(command):
+            run(["/usr/bin/systemctl", command, "streamerai-server.service", "streamerai-gateway.service"], timeout=120)
+        try:
+            services("stop")
+            for port in [https, api, tunnel]:
+                for address in (["127.0.0.1", "::1"] if port == https and socket.has_ipv6 else ["127.0.0.1"]):
+                    try:
+                        with socket.socket(socket.AF_INET6 if address == "::1" else socket.AF_INET) as s:
+                            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                            s.bind((address, port))
+                            s.listen()
+                    except OSError as exc:
+                        raise ValueError("Port {} is unavailable".format(port)) from exc
+            write_network(("STREAMERAI_HTTPS_PORT={}\nSTREAMERAI_PORT={}\nSTREAMERAI_TUNNEL_PORT={}\nSTREAMERAI_WEB_ORIGIN=https://localhost:{}\n".format(https, api, tunnel, https)).encode())
+            services("start")
+            pem, _ = certificate()
+            context = ssl.create_default_context(cadata=pem)
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoApiRedirects(), urllib.request.HTTPSHandler(context=context))
+            for _ in range(40):
+                try:
+                    with opener.open(https_url() + "/api/v1/health/ready", timeout=2) as response:
+                        if json.loads(response.read(4096)).get("status") == "ready":
+                            emit(status="ready")
+                            return
+                except (OSError, ValueError):
+                    pass
+                time.sleep(1)
+            raise ValueError("HTTPS check failed. Previous ports restored.")
+        except Exception:
+            write_network(old)
+            services("restart")
+            raise
+
+
 def open_administration(expected_fingerprint):
     pem, fingerprint = certificate()
     if not re.fullmatch(r"[a-f0-9]{64}", expected_fingerprint) or fingerprint != expected_fingerprint:
@@ -103,7 +172,7 @@ def open_administration(expected_fingerprint):
         run(["/usr/sbin/update-ca-certificates"], timeout=120)
     finally:
         temporary.unlink(missing_ok=True)
-    emit(status="ready", fingerprint=fingerprint, url="https://localhost:8443/admin")
+    emit(status="ready", fingerprint=fingerprint, url=https_url() + "/admin")
 
 
 class TrustedRedirects(urllib.request.HTTPRedirectHandler):
@@ -285,6 +354,13 @@ def main():
             except ValueError:
                 continue
             raise AssertionError("Unsafe archive name accepted")
+        assert ports_of("9443,4400,8444") == [9443, 4400, 8444]
+        for invalid in ("80,4400,8444", "9443,9443,4400", "8443,4400,65536", "8443,4400,8444\\n"):
+            try:
+                ports_of(invalid)
+            except ValueError:
+                continue
+            raise AssertionError("Invalid network ports accepted")
         emit(status="self-test-ok")
         return
     if not hasattr(os, "geteuid") or os.geteuid() != 0:
@@ -295,7 +371,9 @@ def main():
     import pwd
     pwd.getpwuid(int(caller))
     args = sys.argv[1:]
-    if args == ["inspect-ca"]:
+    if len(args) == 2 and args[0] == "network":
+        change_network(args[1])
+    elif args == ["inspect-ca"]:
         _, fingerprint = certificate()
         emit(status="certificate", fingerprint=fingerprint)
     elif len(args) == 2 and args[0] == "open-administration":

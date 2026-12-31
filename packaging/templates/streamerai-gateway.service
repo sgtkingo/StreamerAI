@@ -9,6 +9,7 @@ User=streamerai
 Group=streamerai
 Environment=STREAMERAI_STATE_ROOT=/var/lib/streamerai
 Environment=STREAMERAI_RELEASE_ROOT=/opt/streamerai/current
+EnvironmentFile=-/opt/streamerai/network.env
 WorkingDirectory=/var/lib/streamerai
 ExecStart=/opt/streamerai/current/bin/caddy run --config /opt/streamerai/current/service/Caddyfile --adapter caddyfile
 Restart=on-failure

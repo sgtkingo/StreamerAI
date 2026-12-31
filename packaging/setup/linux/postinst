@@ -29,6 +29,7 @@ elif [ -e /opt/streamerai/current ]; then
 else
   ln -s releases/@VERSION@ /opt/streamerai/current
 fi
+/opt/streamerai/releases/@VERSION@/runtime/node /opt/streamerai/releases/@VERSION@/service/network.mjs /opt/streamerai/network.env
 systemctl daemon-reload
 systemctl enable --now streamerai-server.service streamerai-gateway.service
 echo 'StreamerAI is installed. Open StreamerAI from your applications menu to finish setup and optionally prepare local AI.'

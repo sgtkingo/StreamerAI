@@ -35,6 +35,7 @@ import { useToasts } from "./ToastProvider";
 import { HouseholdMerges } from "./HouseholdMerges";
 import { AdminHelp as InfoTip } from "./AdminUI";
 import { SupportFaq } from "./SupportFaq";
+import { ServerNetwork } from "./ServerNetwork";
 import { ServerUpdateReminder, ServerUpdatesPanel } from "./ServerUpdates";
 import { AdminIcon, AdminNote, AdminStatus } from "./AdminUI";
 import { useUpdatePending, useUpdateSave, UpdateSaveError } from "./updateSave";
@@ -51,6 +52,7 @@ type AdminSection =
   | "agent"
   | "storage"
   | "backups"
+  | "network"
   | "updates"
   | "security"
   | "reports"
@@ -70,6 +72,7 @@ const sectionCopy: Record<AdminSection, string> = {
   agent: "Choose an agent and set up search and voice input for everyone.",
   backups:
     "Choose how often to back up your household and where to keep the encrypted copies.",
+  network: "Check local ports and change them on the server computer.",
   updates:
     "The server checks each update’s signature before installing it. If the update fails, the server restores the previous version.",
   security:
@@ -86,7 +89,15 @@ const navGroups: { label: string; items: AdminSection[] }[] = [
   { label: "Device access", items: ["connection", "devices"] },
   {
     label: "Configuration",
-    items: ["services", "agent", "storage", "backups", "updates", "security"],
+    items: [
+      "services",
+      "agent",
+      "storage",
+      "backups",
+      "network",
+      "updates",
+      "security",
+    ],
   },
   { label: "Help", items: ["support", "reports"] },
 ];
@@ -543,6 +554,7 @@ function AdminScreen({ api }: { api: StreamerApi }) {
           {section !== "updates" && (
             <ServerUpdateReminder onReview={() => selectSection("updates")} />
           )}
+          {section === "network" && <ServerNetwork />}
           {section === "updates" && <ServerUpdatesPanel />}
           {section === "storage" && <StorageSettings api={api} />}
           {section === "household" && (

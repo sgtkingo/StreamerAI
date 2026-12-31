@@ -96,6 +96,15 @@ def browser_certificates():
     return success
 
 
+def local_ports():
+    raw = Path("/opt/streamerai/network.env").read_text()
+    return [int(re.search("^STREAMERAI_" + name + "=([0-9]{4,5})$", raw, re.M)[1]) for name in ("HTTPS_PORT", "PORT", "TUNNEL_PORT")]
+
+
+def local_url():
+    return "https://localhost:{}/admin".format(local_ports()[0])
+
+
 def main():
     if sys.argv[1:] == ["--self-test"]:
         assert MODEL == "qwen3.5:4b"
@@ -174,6 +183,9 @@ def main():
             self.open = Gtk.Button(label="Open StreamerAI")
             self.open.connect("clicked", lambda *_: self.work(self.inspect_for_browser, None))
             box.pack_start(self.open, False, False, 0)
+            network = Gtk.Button(label="Network and repair…")
+            network.connect("clicked", lambda *_: self.network())
+            box.pack_start(network, False, False, 0)
             result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
             self.pages.add_named(result, "result")
             self.result_symbol = Gtk.Label()
@@ -221,7 +233,7 @@ def main():
                 summary = "The secure local server could not be opened yet. Your data was preserved; retry setup after checking the details below."
             self.result_summary.set_text(summary)
             self.result_heading.set_text("LOCAL SERVER" if success else "ERROR DETAILS")
-            self.result_details.set_text("https://localhost:8443/admin" if success else code + "\n" + detail.replace("\n", " ")[:600])
+            self.result_details.set_text(local_url() if success else code + "\n" + detail.replace("\n", " ")[:600])
             self.result_primary.set_label("Open StreamerAI" if success else "Retry")
             self.pages.set_visible_child_name("result")
 
@@ -251,7 +263,7 @@ def main():
                     GLib.idle_add(self.show_result, False, code, detail)
                 else:
                     if outcome:
-                        GLib.idle_add(self.show_result, True, outcome, "Local address: https://localhost:8443")
+                        GLib.idle_add(self.show_result, True, outcome, "Local address: " + local_url())
                 finally:
                     GLib.idle_add(self.finished)
             threading.Thread(target=execute, daemon=True).start()
@@ -315,6 +327,54 @@ def main():
                         raise ValueError("The model download did not complete. Try again when connected")
             self.message("Selected AI components are ready. Existing models were preserved.")
 
+        def network(self):
+            if self.busy:
+                return
+            ports = local_ports()
+            if len(sys.argv) == 4 and sys.argv[1:3] == ["--network", "--ports"] and re.fullmatch(r"[0-9]{4,5},[0-9]{4,5},[0-9]{4,5}", sys.argv[3]):
+                ports = list(map(int, sys.argv[3].split(",")))
+            original = local_ports()
+            notices = []
+            if "--ports" not in sys.argv:
+                import socket
+                def free(port, https):
+                    try:
+                        for host in (["127.0.0.1", "::1"] if https and socket.has_ipv6 else ["127.0.0.1"]):
+                            with socket.socket(socket.AF_INET6 if host == "::1" else socket.AF_INET) as probe:
+                                probe.bind((host, port))
+                        return True
+                    except OSError:
+                        return False
+                for index, port in enumerate(original):
+                    unit = "streamerai-server" if index == 1 else "streamerai-gateway"
+                    if free(port, index == 0) or subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet", unit]).returncode == 0:
+                        continue
+                    first = [9443, 4401, 9444][index]
+                    replacement = next((p for p in range(first, first+128) if p not in ports and free(p, index == 0)), None)
+                    if replacement:
+                        notices.append("Port {} is busy. Suggested port: {}".format(port, replacement))
+                        ports[index] = replacement
+            dialog = Gtk.Dialog(title="Local network ports", transient_for=self, modal=True)
+            dialog.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Restart services", Gtk.ResponseType.OK)
+            box = dialog.get_content_area()
+            box.set_border_width(20)
+            for notice in notices:
+                box.pack_start(Gtk.Label(label=notice), False, False, 6)
+            fields = []
+            for name, value in zip(["HTTPS", "Internal API", "Cloudflare Tunnel"], ports):
+                box.pack_start(Gtk.Label(label=name), False, False, 5)
+                entry = Gtk.SpinButton.new_with_range(1024, 65535, 1)
+                entry.set_value(value)
+                box.pack_start(entry, False, False, 5)
+                fields.append(entry)
+            box.pack_start(Gtk.Label(label="Update saved addresses and the tunnel target after changing ports."), False, False, 8)
+            dialog.show_all()
+            accepted = dialog.run() == Gtk.ResponseType.OK
+            value = ",".join(str(entry.get_value_as_int()) for entry in fields)
+            dialog.destroy()
+            if accepted:
+                self.work(lambda *_: privileged("network", self.message, value), "SERVER_READY")
+
         def inspect_for_browser(self, *_):
             self.message("Checking the local HTTPS certificate…")
             certificate = privileged("inspect-ca", self.message)
@@ -330,7 +390,7 @@ def main():
         def open_browser(self, fingerprint):
             result = privileged("open-administration", self.message, fingerprint)
             url = result["url"]
-            if not url.startswith("https://localhost:8443/"):
+            if url != local_url():
                 raise ValueError("Invalid local server address")
             # Prepare the per-user Chromium trust store before Client checks local HTTPS.
             certificates_ready = browser_certificates()
@@ -350,6 +410,8 @@ def main():
 
     window = Setup()
     window.show_all()
+    if "--network" in sys.argv:
+        GLib.idle_add(window.network)
     Gtk.main()
 
 

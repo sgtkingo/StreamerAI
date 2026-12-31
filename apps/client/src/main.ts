@@ -12,6 +12,7 @@ import {
   type IpcMainInvokeEvent,
 } from "electron";
 import { join } from "node:path";
+import { spawn } from "node:child_process";
 import { pathToFileURL } from "node:url";
 import {
   discoverServers,
@@ -566,6 +567,7 @@ async function openServer(
       ...REMOTE_WEB_PREFERENCES,
       partition: "persist:streamerai-server",
       preload: join(directory, "remote-preload.cjs"),
+      additionalArguments: ["--streamer-local=" + LOCAL_SERVER],
     },
   });
   pendingServer = { id: current.webContents.id, url: announcement.url };
@@ -714,6 +716,43 @@ app
       !!event.senderFrame &&
       event.senderFrame.parent === null &&
       isServerNavigation(event.senderFrame.url, state.selected.url);
+    ipcMain.handle("desktop:network", async (event, ports: unknown) => {
+      if (
+        !trustedRemote(event) ||
+        state.selected?.url !== LOCAL_SERVER ||
+        !Array.isArray(ports) ||
+        ports.length !== 3 ||
+        new Set(ports).size !== 3 ||
+        ports.some(
+          (port) => !Number.isInteger(port) || port < 1024 || port > 65535,
+        )
+      )
+        return false;
+      const windows = process.platform === "win32";
+      if (!windows && process.platform !== "linux") return false;
+      const program = windows
+        ? join(
+            process.env.ProgramW6432 ??
+              process.env.ProgramFiles ??
+              "C:\\Program Files",
+            "StreamerAI",
+            "setup",
+            "StreamerAI-Setup.exe",
+          )
+        : "/usr/bin/streamerai-launch";
+      return new Promise<boolean>((resolve) => {
+        const dialog = spawn(
+          program,
+          ["--network", "--ports", ports.join(",")],
+          { stdio: "ignore", detached: true },
+        );
+        dialog.once("error", () => resolve(false));
+        dialog.once("spawn", () => {
+          dialog.unref();
+          resolve(true);
+        });
+      });
+    });
     ipcMain.handle("desktop:cli", (event, name: unknown, action: unknown) => {
       if (
         !trustedRemote(event) ||
@@ -1271,7 +1310,11 @@ app
       pendingLink = undefined;
       await launch(link);
     } else if (state.selected && !remote && !chooser)
-      startRecovery(state.selected);
+      startRecovery(
+        /^https:\/\/localhost:\d+$/.test(state.selected.url)
+          ? { ...state.selected, url: LOCAL_SERVER }
+          : state.selected,
+      );
     else if (!remote && !chooser) showChooser();
   })
   .catch((error: unknown) => {

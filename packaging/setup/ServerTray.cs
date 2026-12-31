@@ -63,10 +63,11 @@ internal static class ServerTray {
         private readonly ContextMenuStrip menu;
         private readonly ToolStripMenuItem start, stop, restart, startup;
         private readonly System.Windows.Forms.Timer timer;
-        private bool busy, disposed;
+        private bool busy, disposed, reported;
         internal TrayContext() {
             menu = new ContextMenuStrip();
             menu.Items.Add(Ui("Open", "Otevřít", "Öffnen"), null, (s, e) => Open());
+            menu.Items.Add(Ui("Network and repair…","Síť a oprava…","Netzwerk und Reparatur…"),null,(s,e)=>Network());
             start = new ToolStripMenuItem(Ui("Start server", "Spustit server", "Server starten"), null, (s, e) => Invoke("start")); menu.Items.Add(start);
             restart = new ToolStripMenuItem(Ui("Restart server", "Restartovat server", "Server neu starten"), null, (s, e) => Invoke("restart")); menu.Items.Add(restart);
             stop = new ToolStripMenuItem(Ui("Stop server", "Zastavit server", "Server stoppen"), null, (s, e) => Invoke("stop")); menu.Items.Add(stop);
@@ -80,7 +81,15 @@ internal static class ServerTray {
             timer = new System.Windows.Forms.Timer { Interval = 10000 };
             timer.Tick += (s, e) => RefreshStatus(); timer.Start(); RefreshStatus();
         }
-        private void Open() { try { Process.Start(new ProcessStartInfo("https://localhost:8443") { UseShellExecute = true }); } catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); } }
+        private void Network() {
+            try {
+                string setup = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath),"StreamerAI-Setup.exe");
+                Process.Start(new ProcessStartInfo(setup,"--network") { UseShellExecute=false });
+            } catch (Exception error) { MessageBox.Show(error.Message,"StreamerAI Server"); }
+        }
+        private void Open() { try {
+            if (start.Enabled) { Network(); return; }
+            Process.Start(new ProcessStartInfo(NetworkPorts.Read().Url) { UseShellExecute = true }); } catch (Exception error) { MessageBox.Show(error.Message, "StreamerAI Server"); } }
         private async void Invoke(string action) {
             if (busy) return;
             busy = true;
@@ -113,6 +122,10 @@ internal static class ServerTray {
                     bool serverRunning = server.Status == ServiceControllerStatus.Running;
                     bool gatewayRunning = gateway.Status == ServiceControllerStatus.Running;
                     bool running = serverRunning && gatewayRunning;
+                    if (!running && !reported && (serverRunning || gatewayRunning)) {
+                        icon.ShowBalloonTip(5000,"StreamerAI Server",Ui("Check Network and repair in the tray menu.","V nabídce ikony zvolte Síť a oprava.","Netzwerk und Reparatur im Menü öffnen."),ToolTipIcon.Warning);
+                    }
+                    reported = !running;
                     start.Enabled = !running; stop.Enabled = serverRunning || gatewayRunning; restart.Enabled = serverRunning || gatewayRunning;
                     icon.Text = running ? Ui("StreamerAI Server: running", "StreamerAI Server: běží", "StreamerAI Server: läuft") : serverRunning || gatewayRunning ? Ui("StreamerAI Server: partially running", "StreamerAI Server: běží jen částečně", "StreamerAI Server: läuft teilweise") : Ui("StreamerAI Server: stopped", "StreamerAI Server: zastaven", "StreamerAI Server: angehalten");
                 }

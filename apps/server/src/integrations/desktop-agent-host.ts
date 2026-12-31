@@ -80,7 +80,12 @@ export class DesktopAgentHost extends LocalAgentHost {
     for (const finish of channel.pending.values()) finish(null);
     channel.queue.length = 0;
   }
-  register(app: FastifyInstance, owner: (r: FastifyRequest) => boolean) {
+  register(
+    app: FastifyInstance,
+    owner: (r: FastifyRequest) => boolean,
+    port = 8443,
+  ) {
+    const host = "localhost:" + port;
     const prefix = "/api/v1/admin/desktop-agent/";
     app.addHook("preClose", async () => {
       for (const name of this.channels.keys()) this.drop(name);
@@ -96,10 +101,10 @@ export class DesktopAgentHost extends LocalAgentHost {
           !loopback.has(request.ip) ||
           (forwarded !== undefined &&
             !loopback.has(String(forwarded).trim())) ||
-          request.headers.host !== "localhost:8443" ||
+          request.headers.host !== host ||
           request.headers["x-streamer-desktop"] !== "cli" ||
           (request.headers.origin &&
-            request.headers.origin !== "https://localhost:8443")
+            request.headers.origin !== "https://" + host)
         )
           return reply.code(403).send();
         const { action } = request.params as { action: string };

@@ -853,6 +853,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     enabled: runtimeConfig.deployment?.accessMode === "paired",
     dataDirectory: runtimeConfig.server.dataDir,
     origin: runtimeConfig.accounts?.webOrigin ?? "http://localhost:5173",
+    apiPort: runtimeConfig.server.port,
     now,
     onRevoke: () => playbackTicketStore.revokeActive(),
     verifyMasterPin: (pin) => accountAuth.authorizeHouseholdPin(pin),
@@ -910,7 +911,37 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     localAccess,
   });
   accountAuth.register(app);
-  cliHost.register(app, canManageServices);
+  const localHttps = Number(process.env.STREAMERAI_HTTPS_PORT ?? 8443);
+  cliHost.register(app, canManageServices, localHttps);
+  app.get("/api/v1/admin/network", async (request, reply) => {
+    if (!canManageServices(request)) return reply.code(403).send();
+    if (process.env.STREAMERAI_MANAGED_NETWORK !== "1")
+      return { managed: false };
+    const ports = [
+      localHttps,
+      runtimeConfig.server.port,
+      Number(process.env.STREAMERAI_TUNNEL_PORT),
+    ];
+    const { createConnection } = await import("node:net");
+    const listening = await Promise.all(
+      ports.map(
+        (port) =>
+          new Promise<boolean>((resolve) => {
+            const socket = createConnection({ host: "127.0.0.1", port });
+            function done(ok: boolean) {
+              socket.destroy();
+              resolve(ok);
+            }
+            socket.setTimeout(1500, () => done(false));
+            socket.once("connect", () => done(true));
+            socket.once("error", () => done(false));
+          }),
+      ),
+    );
+    return reply
+      .header("cache-control", "no-store")
+      .send({ managed: true, platform: process.platform, ports, listening });
+  });
   const runtime = new PluginRuntime(
     options.plugins?.transport ?? pluginTransport,
     now,
