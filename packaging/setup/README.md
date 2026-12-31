@@ -59,8 +59,8 @@ The builder creates a multiresolution Windows icon matching the web app's red
 `S` and white `AI` mark and embeds it in the EXE. The wizard uses the web app's
 red `STREAMER` and white `AI` wordmark. Installed AI components appear as
 readable completion labels instead of disabled dark checkboxes. After setup, a
-dedicated result screen shows a human summary, `STATUS`, a stable error/result
-`CODE`, technical detail and the appropriate retry or browser action. The
+dedicated result screen shows a summary, a stable result code,
+technical detail and the appropriate next action. The
 successful flow waits for the user to choose **Open StreamerAI**.
 
 ## User flow
@@ -76,7 +76,7 @@ successful flow waits for the user to choose **Open StreamerAI**.
    with that exact CA in the certificate chain. It does not disable certificate
    verification globally or expose a LAN listener automatically. Services are
    verified as LocalService before their first start.
-4. The installer opens `/admin` after checking bounded installation-status JSON
+4. The installer asks the desktop Client to open the local `/admin` page with `--setup-local`, falling back to a browser if unavailable. It does this after checking bounded installation-status JSON
    over the same trusted CA. A fresh server offers household creation, backup
    import or cloud restore directly. A new household requires a new Master PIN;
    imported households require their original backup PIN. The installer does

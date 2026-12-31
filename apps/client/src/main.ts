@@ -53,11 +53,14 @@ import {
 } from "./warp-setup.js";
 import { pairWithWarp, retryDelay } from "./warp-pairing.js";
 import { windowsLocation } from "./location.js";
-import { resolveChoice, serverChoices } from "./server-choice.js";
+import {
+  resolveChoice,
+  serverChoices,
+  LOCAL_SERVER,
+  LOCAL_SETUP,
+  launchRequest,
+} from "./server-choice.js";
 import { connectionError } from "./connection-error.js";
-
-/** A server installed on this PC by StreamerAI Setup (local HTTPS gateway). */
-const LOCAL_SERVER = "https://localhost:8443";
 
 const directory = __dirname;
 const shellUrl = pathToFileURL(join(directory, "renderer.html")).href;
@@ -70,9 +73,7 @@ let chooser: BrowserWindow | null = null,
   remote: BrowserWindow | null = null;
 let state: ClientState;
 let settingsFile = "";
-let pendingLink = process.argv.find((value) =>
-  value.startsWith("streamerai://"),
-);
+let pendingLink = launchRequest(process.argv);
 let scanning: Promise<ServerAnnouncement[]> | null = null;
 let updater: ClientUpdater | null = null;
 let starting = true;
@@ -191,12 +192,12 @@ let connecting: Promise<void> | null = null;
 app.enableSandbox();
 if (!app.requestSingleInstanceLock()) app.quit();
 app.on("second-instance", (_event, argv) => {
-  const value = argv.find((item) => item.startsWith("streamerai://"));
+  const value = launchRequest(argv);
   if (starting) {
     if (value) pendingLink = value;
     return;
   }
-  if (value) void connectChoice(value).catch(showError);
+  if (value) void launch(value);
   else if (remote && !remote.isDestroyed()) {
     remote.show();
     remote.focus();
@@ -289,6 +290,18 @@ function connect(
     });
   return connecting;
 }
+async function launch(input: string) {
+  if (input !== LOCAL_SETUP) return connectChoice(input).catch(showError);
+  stopRecovery();
+  await connecting?.catch(() => undefined);
+  try {
+    await connect(LOCAL_SETUP);
+  } catch {
+    // Setup can only open the fixed, local HTTPS administration page.
+    await shell.openExternal(LOCAL_SERVER + "/admin").catch(showError);
+    if (!remote && !chooser) app.quit();
+  }
+}
 async function connectChoice(input: string, expected?: string) {
   if (recovery) {
     stopRecovery();
@@ -368,8 +381,9 @@ async function openServer(
   signal?: AbortSignal,
   live?: BrowserWindow,
 ) {
+  const setup = input === LOCAL_SETUP;
   const resolved = await resolveCloudConnection(
-    input,
+    setup ? LOCAL_SERVER : input,
     net.fetch as typeof fetch,
     signal,
   );
@@ -510,8 +524,11 @@ async function openServer(
       verify,
     );
   }
+  if (setup && announcement.url !== LOCAL_SERVER)
+    throw Error("Unexpected local server address");
   const saved = state.selected;
   if (
+    !setup &&
     !parsed.requiresWarp &&
     !id &&
     saved?.serverId === announcement.serverId &&
@@ -612,13 +629,16 @@ async function openServer(
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
     const destination = new URL(announcement.url);
+    if (setup) destination.pathname = "/admin";
     if (parsed.invitation)
       destination.hash = new URLSearchParams({
         connect: parsed.invitation,
         serverId: announcement.serverId,
       }).toString();
     await Promise.race([
-      current.loadURL(parsed.invitation ? destination.href : announcement.url),
+      current.loadURL(
+        parsed.invitation || setup ? destination.href : announcement.url,
+      ),
       new Promise<never>((_, reject) => {
         timeout = setTimeout(
           () =>
@@ -1201,7 +1221,7 @@ app
     if (pendingLink) {
       const link = pendingLink;
       pendingLink = undefined;
-      await connect(link).catch(showError);
+      await launch(link);
     } else if (state.selected && !remote && !chooser)
       startRecovery(state.selected);
     else if (!remote && !chooser) showChooser();

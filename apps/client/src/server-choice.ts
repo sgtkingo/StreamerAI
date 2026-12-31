@@ -5,6 +5,15 @@ import {
 } from "@streamer-ai/discovery";
 import { connectionError } from "./connection-error.js";
 
+export const LOCAL_SERVER = "https://localhost:8443";
+export const LOCAL_SETUP = "--setup-local";
+
+export function launchRequest(argv: string[]) {
+  return argv.includes(LOCAL_SETUP)
+    ? LOCAL_SETUP
+    : argv.find((arg) => arg.startsWith("streamerai://"));
+}
+
 export function serverChoices(
   found: ServerAnnouncement[],
   saved: ServerAnnouncement | null,

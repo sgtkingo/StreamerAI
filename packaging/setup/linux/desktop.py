@@ -151,7 +151,7 @@ def main():
             title.set_xalign(0)
             title.get_style_context().add_class("title")
             box.pack_start(title, False, False, 0)
-            description = Gtk.Label(label="Open StreamerAI in your browser. Local AI is optional: existing Ollama installations and models are reused.")
+            description = Gtk.Label(label="Continue in the StreamerAI app or your browser. Local AI is optional. Existing models are kept.")
             description.set_line_wrap(True)
             description.set_xalign(0)
             box.pack_start(description, False, False, 0)
@@ -171,7 +171,7 @@ def main():
             self.prepare.get_style_context().add_class("suggested-action")
             self.prepare.connect("clicked", lambda *_: self.work(self.prepare_ai, "AI_READY"))
             box.pack_start(self.prepare, False, False, 0)
-            self.open = Gtk.Button(label="Open StreamerAI in browser")
+            self.open = Gtk.Button(label="Open StreamerAI")
             self.open.connect("clicked", lambda *_: self.work(self.inspect_for_browser, None))
             box.pack_start(self.open, False, False, 0)
             result = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
@@ -214,7 +214,7 @@ def main():
             self.result_symbol.set_markup("<span foreground='{}' size='xx-large'>{}</span>".format("#6ee2a6" if success else "#f9777d", "✓" if success else "☹"))
             self.result_title.set_markup("<span size='x-large' weight='bold'>{}</span>".format("Ready to watch." if success else "Setup needs another try."))
             if success:
-                summary = "StreamerAI is ready in your browser. Existing profiles and models were preserved." if code == "SERVER_READY" else "Local AI is ready. Open StreamerAI to select the model."
+                summary = "Your home server is ready. Existing profiles and models were preserved." if code == "SERVER_READY" else "Local AI is ready. Open StreamerAI to select the model."
             elif code == "AI_SETUP_FAILED":
                 summary = "The server remains available, but local AI setup needs another try. Existing models were preserved."
             else:
@@ -328,6 +328,14 @@ def main():
 
         def open_browser(self, fingerprint):
             result = privileged("open-administration", self.message, fingerprint)
+            for client in ("/usr/bin/streamerai-client", "/opt/StreamerAI Client/streamerai-client", "/opt/StreamerAI Client/@streamer-aiclient", "/opt/StreamerAI Client/client"):
+                if not os.access(client, os.X_OK):
+                    continue
+                try:
+                    subprocess.Popen([client, "--setup-local"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+                    return
+                except OSError:
+                    continue
             if not browser_certificates():
                 self.message("The system certificate is trusted. Your browser may ask for its own certificate approval; close and reopen it if needed.")
             else:

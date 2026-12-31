@@ -3,11 +3,25 @@ import {
   ServerConnectionError,
   type ServerAnnouncement,
 } from "@streamer-ai/discovery";
-import { serverChoices, resolveChoice } from "../src/server-choice.js";
+import {
+  serverChoices,
+  resolveChoice,
+  launchRequest,
+} from "../src/server-choice.js";
 import { validTeam, downloadWarp, parseWarpStatus } from "../src/warp-setup.js";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+it("prioritizes the fixed local setup action over discovery and pairing links", () => {
+  const invite = "streamerai://connect?url=https://other";
+  expect(launchRequest(["client", invite, "--setup-local"])).toBe(
+    "--setup-local",
+  );
+  expect(
+    launchRequest(["client", "--setup-local=https://other"]),
+  ).toBeUndefined();
+  expect(launchRequest(["client", invite])).toBe(invite);
+});
 const saved: ServerAnnouncement = {
   protocol: "streamerai-discovery",
   version: 1,
