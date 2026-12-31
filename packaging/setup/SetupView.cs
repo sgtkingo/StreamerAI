@@ -15,7 +15,10 @@ internal static class SetupArt {
     internal static readonly Color Mint = Color.FromArgb(103, 226, 186);
     internal static readonly Color Rose = Color.FromArgb(255, 115, 128);
 
-    internal static void Begin(Graphics g, float scale) {
+    internal static void Begin(Graphics g, Control control, float scale) {
+        // Flat buttons can skip background painting. Clear the full rectangular
+        // buffer before drawing the rounded surface, including on state changes.
+        g.Clear(control.Parent == null ? Canvas : control.Parent.BackColor);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
         g.ScaleTransform(scale, scale);
@@ -84,7 +87,7 @@ internal sealed class SetupHeader : Control {
     internal SetupHeader() { DoubleBuffered = true; TabStop = false; AccessibleName = "Setup options"; }
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
-        SetupArt.Begin(g, Width / 760f);
+        SetupArt.Begin(g, this, Width / 760f);
         SetupArt.Box(g,34,19,32,32,9,SetupArt.Red,SetupArt.Red);
         g.FillPolygon(Brushes.White,new[] { new Point(46,27), new Point(58,35), new Point(46,43) });
         SetupArt.Write(g,"StreamerAI",75,12,123,44,21,SetupArt.Ink,true);
@@ -131,7 +134,7 @@ internal sealed class SetupOption : CheckBox {
         int h = card ? 132 : 58;
         float scale = Height / (float)h;
         float w = Width / scale;
-        SetupArt.Begin(g,scale);
+        SetupArt.Begin(g, this, scale);
         bool active = badge == "In progress…";
         bool selected = Checked && Enabled;
         Color accent = kind == "server" ? Color.FromArgb(111,208,255) : Color.FromArgb(184,161,255);
@@ -169,7 +172,7 @@ internal sealed class SetupAction : Button {
     protected override void OnPaint(PaintEventArgs e) {
         var g = e.Graphics;
         float scale = Height/44f, w = Width/scale;
-        SetupArt.Begin(g,scale);
+        SetupArt.Begin(g, this, scale);
         bool hover = Enabled && Visible && ClientRectangle.Contains(PointToClient(MousePosition));
         Color fill = primary && Enabled ? (hover ? Color.FromArgb(255,43,65) : SetupArt.Red)
             : hover ? SetupArt.Edge : SetupArt.Surface;
