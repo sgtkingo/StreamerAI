@@ -864,8 +864,20 @@ export function VideoPlayer({
     void api
       .getPlaybackManifest(grant.grantId, selectedAudio)
       .then((result) => {
-        if (active && result.savedTranscriptions?.includes(selectedAudio))
+        if (active && result.savedTranscriptions?.includes(selectedAudio)) {
           setInfo(result);
+          const savedPlan = result.subtitleTranslation;
+          if (
+            generated.translated?.length === generated.cues.length &&
+            savedPlan?.storage === "saved"
+          ) {
+            setSelectedSubtitle((current) =>
+              current === generatedTrack
+                ? "ai:" + savedPlan.to + ":saved"
+                : current,
+            );
+          }
+        }
       })
       .catch(() => {
         /* The original transcript remains playable. */
@@ -873,7 +885,7 @@ export function VideoPlayer({
     return () => {
       active = false;
     };
-  }, [api, grant.grantId, generated, selectedAudio]);
+  }, [api, grant.grantId, generated, selectedAudio, generatedTrack]);
   const hasSaved =
     saved ||
     (selectedAudio !== null &&
@@ -906,8 +918,17 @@ export function VideoPlayer({
     processing && duration > 0
       ? Math.min(99, Math.floor((generated.through / duration) * 100)) + "%"
       : null;
+  const generatedCues = useMemo(
+    () =>
+      processing && generated.translated
+        ? generated.translated.concat(
+            generated.cues.slice(generated.translated.length),
+          )
+        : (generated?.cues ?? []),
+    [processing, generated],
+  );
   const captionText = subtitleTextAt(
-    generating ? (generated?.cues ?? []) : subtitleCues,
+    generating ? generatedCues : subtitleCues,
     captionPosition,
   );
   const captionError =
@@ -2149,7 +2170,12 @@ export function VideoPlayer({
                   ) : generating ||
                     hasGenerated ||
                     transcriptionOffer === "ready" ? (
-                    <SubtitleBolt audio active={processing} />
+                    <>
+                      <SubtitleBolt audio active={processing} />
+                      {processing && generated.translated && (
+                        <SubtitleBolt active />
+                      )}
+                    </>
                   ) : null}
                   <span>
                     {translationIncomplete && translating?.storage

@@ -43,6 +43,23 @@ function safeFailure(error: unknown) {
     : { failureCode: "UNEXPECTED_MEDIA_FAILURE" };
 }
 
+type Progress = Extract<TranscriptionEvent, { type: "progress" }>;
+function transcriptKey(index: number, events: Progress[]) {
+  return (
+    "transcribed:" +
+    index +
+    ":" +
+    createHash("sha256").update(JSON.stringify(events)).digest("hex")
+  );
+}
+function timedCues(event: Progress) {
+  return event.cues.map((cue) => ({
+    startMs: Math.round(cue.start * 1000),
+    endMs: Math.round(cue.end * 1000),
+    text: cue.text,
+  }));
+}
+
 export function registerPlaybackRoutes(
   app: FastifyInstance,
   ticketStore: PlaybackTicketStore,
@@ -70,6 +87,7 @@ export function registerPlaybackRoutes(
         grantId: string;
         audio: PlaybackMediaInfo["audioTracks"];
         saved: Set<number>;
+        info: PlaybackMediaInfo;
       }
     | undefined;
   let transcriptSource:
@@ -320,7 +338,7 @@ export function registerPlaybackRoutes(
             ? info.audioTracks
             : info.audioTracks.filter((track) => saved.has(track.streamIndex));
         transcriptionOffer = offeredAudio.length
-          ? { grantId, audio: offeredAudio, saved }
+          ? { grantId, audio: offeredAudio, saved, info: result }
           : undefined;
         const target = desired ?? preferences?.manualTarget;
         const durationMs = Math.ceil((info.durationSeconds ?? 0) * 1000);
@@ -348,17 +366,8 @@ export function registerPlaybackRoutes(
           if (!ticketStore.get(grantId))
             return reply.code(404).send(expiredResponse);
           if (events) {
-            const digest = createHash("sha256")
-              .update(JSON.stringify(events))
-              .digest("hex");
-            transcriptId = "transcribed:" + audio.streamIndex + ":" + digest;
-            const cues = events.flatMap((event) =>
-              event.cues.map((cue) => ({
-                startMs: Math.round(cue.start * 1000),
-                endMs: Math.round(cue.end * 1000),
-                text: cue.text,
-              })),
-            );
+            transcriptId = transcriptKey(audio.streamIndex, events);
+            const cues = events.flatMap(timedCues);
             transcriptSource = { grantId, id: transcriptId, cues, durationMs };
           }
         }
@@ -495,6 +504,18 @@ export function registerPlaybackRoutes(
           return reply.code(409).send(errorResponse);
         if (activeTranscription && !activeTranscription.signal.aborted)
           return reply.code(429).send(errorResponse);
+        const info = transcriptionOffer!.info;
+        const target =
+          !reuse &&
+          multiSourceSubtitles?.subtitlePreferences(
+            ticket,
+            info,
+            audioStreamIndex,
+          )?.desired;
+        const plan =
+          target && translator
+            ? translator.transcriptionPlan(ticket, info, target, audio)
+            : undefined;
         const controller = new AbortController();
         activeTranscription = controller;
         const abort = () => controller.abort();
@@ -512,10 +533,9 @@ export function registerPlaybackRoutes(
               yield '{"type":"complete"}\n';
               return;
             }
-            const progress: Extract<
-              TranscriptionEvent,
-              { type: "progress" }
-            >[] = [];
+            const progress: Progress[] = [];
+            const translated: SubtitleCue[] = [];
+            let failed = false;
             let count = 0;
             const source = await sourceFor(ticket);
             if (controller.signal.aborted || !ticketStore.get(grantId))
@@ -533,6 +553,47 @@ export function registerPlaybackRoutes(
                 count += event.cues.length;
                 if (count > 100_000) throw Error("Oversized transcription");
                 progress.push(event);
+                yield JSON.stringify(event) + "\n";
+                // Whisper runs in its own process. Stream translations without
+                // waiting for its next (up to two minutes of audio) result.
+                if (translator && plan && !failed) {
+                  const lines = timedCues(event);
+                  for (let i = 0; i < lines.length; i += 16) {
+                    const cues = lines.slice(i, i + 16);
+                    const batch = await translator
+                      .translate(
+                        ticket,
+                        {
+                          trackId: plan.trackId,
+                          startMs: cues[0]!.startMs,
+                          endMs: cues.at(-1)!.endMs,
+                          cues,
+                        },
+                        plan.to,
+                        controller.signal,
+                        plan.agent,
+                      )
+                      .catch(() => null);
+                    if (controller.signal.aborted || !ticketStore.get(grantId))
+                      return;
+                    if (!batch) {
+                      failed = true;
+                      request.log.warn(
+                        { code: "TRANSCRIPTION_TRANSLATION_FAILED" },
+                        "Continuing with original subtitles",
+                      );
+                      break;
+                    }
+                    clearTimeout(timer);
+                    timer = setTimeout(abort, 180000);
+                    translated.push(...batch.cues);
+                    yield JSON.stringify({
+                      type: "translation",
+                      texts: batch.cues.map((c) => c.text),
+                    }) + "\n";
+                  }
+                }
+                continue;
               } else if (event.type === "complete" && count && transcripts) {
                 try {
                   await transcripts.save(
@@ -558,6 +619,38 @@ export function registerPlaybackRoutes(
                   );
                   yield '{"type":"complete","saved":false}\n';
                   return;
+                }
+                const durationMs = Math.ceil(
+                  (info.durationSeconds ?? 0) * 1000,
+                );
+                if (
+                  plan &&
+                  !failed &&
+                  translated.length === count &&
+                  translationDirectory &&
+                  durationMs > 0 &&
+                  durationMs <= 86400000
+                ) {
+                  try {
+                    const id = transcriptKey(audioStreamIndex, progress);
+                    const file = new SavedTranslation(
+                      translationDirectory,
+                      ticket,
+                      plan.to,
+                      durationMs,
+                      id,
+                    );
+                    await file.open({ ...plan, trackId: id }, id);
+                    await file.publish(translated, controller.signal);
+                    if (translationGrant === grantId)
+                      translations.delete(plan.to);
+                  } catch {
+                    if (controller.signal.aborted) return;
+                    request.log.warn(
+                      { code: "TRANSCRIPTION_TRANSLATION_SAVE_FAILED" },
+                      "Could not save translation",
+                    );
+                  }
                 }
               }
               yield JSON.stringify(event) + "\n";

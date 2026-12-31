@@ -180,6 +180,25 @@ export class SubtitleTranslationHarness {
       return;
     }
   }
+  transcriptionPlan(
+    ticket: PlaybackTicketRecord,
+    info: PlaybackMediaInfo,
+    target: MediaLanguage,
+    audio: PlaybackMediaInfo["audioTracks"][number],
+  ) {
+    if (!this.config(ticket.profileId)?.translateDuringTranscription) return;
+    const id = "live:" + audio.streamIndex;
+    const plan = this.offer(
+      ticket,
+      info,
+      target,
+      audio.language,
+      undefined,
+      false,
+      id,
+    ).subtitleTranslation;
+    return plan?.trackId === id ? plan : undefined;
+  }
   offer(
     ticket: PlaybackTicketRecord,
     info: PlaybackMediaInfo,
@@ -324,6 +343,8 @@ export class SubtitleTranslationHarness {
     const config = this.config(ticket.profileId);
     if (
       !config ||
+      (window.trackId.startsWith("live:") &&
+        !config.translateDuringTranscription) ||
       this.grant !== ticket.grantId ||
       !plan ||
       offer.selection !== config.selection ||

@@ -273,6 +273,99 @@ describe("audio transcription during playback", () => {
     };
   }
   const body = { audioStreamIndex: 1 };
+  it.each(["off", "en"])(
+    "skips automatic translation for title preference %s",
+    async (language) => {
+      const { app, grant, set, inference } = await setup(false, stub());
+      set({ autoFindSubtitles: true }, language);
+      await app.inject({
+        method: "PUT",
+        url: "/api/v1/admin/subtitle-translation",
+        payload: {
+          enabled: true,
+          model: "test:4b",
+          batchSize: 8,
+          translateDuringTranscription: true,
+        },
+      });
+      const base = grant();
+      await app.inject(base + "/manifest?audioStreamIndex=1");
+      const result = await app.inject({
+        method: "POST",
+        url: base + "/subtitles/transcribe",
+        payload: body,
+      });
+      expect(result.body).toContain("Local transcript");
+      expect(inference).not.toHaveBeenCalled();
+      await app.close();
+    },
+  );
+  it.each([true, false])(
+    "streams a translation while generating and preserves the original (success %s)",
+    async (success) => {
+      const worker = stub();
+      const { app, grant, info, inference, set } = await setup(false, worker);
+      set({ autoFindSubtitles: true }, "sk");
+      info.durationSeconds = 20;
+      await app.inject({
+        method: "PUT",
+        url: "/api/v1/admin/subtitle-translation",
+        payload: {
+          enabled: true,
+          model: "test:4b",
+          batchSize: 8,
+          manualOnly: true,
+          translateDuringTranscription: true,
+        },
+      });
+      const base = grant();
+      const manifest = async () =>
+        PlaybackMediaInfoSchema.parse(
+          (await app.inject(base + "/manifest?audioStreamIndex=1")).json(),
+        );
+      await manifest();
+      inference
+        .mockResolvedValueOnce(
+          Response.json({ model_info: { "general.architecture": "qwen35" } }),
+        )
+        .mockResolvedValueOnce(
+          success
+            ? Response.json({
+                message: {
+                  content: JSON.stringify([{ id: 0, text: "Místní přepis" }]),
+                },
+              })
+            : new Response(null, { status: 500 }),
+        );
+      const generate = async () =>
+        (
+          await app.inject({
+            method: "POST",
+            url: base + "/subtitles/transcribe",
+            payload: body,
+          })
+        ).body
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+      const events = await generate();
+      expect(inference).toHaveBeenCalledTimes(2);
+      expect(events.at(-1)).toEqual({ type: "complete" });
+      if (success)
+        expect(events[1]).toEqual({
+          type: "translation",
+          texts: ["Místní přepis"],
+        });
+      expect((await manifest()).subtitleTranslation).toMatchObject({
+        to: "sk",
+        storage: success ? "saved" : "background",
+      });
+      expect((await generate())[0].cues[0].text).toBe("Local transcript");
+      expect(worker.transcribe).toHaveBeenCalledOnce();
+      expect(inference).toHaveBeenCalledTimes(2);
+      await app.close();
+    },
+  );
   it("translates a completed transcript on demand, saves SRT and invalidates it on regeneration", async () => {
     const worker = stub();
     const { app, grant, info, inference } = await setup(false, worker);

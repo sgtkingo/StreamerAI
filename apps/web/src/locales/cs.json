@@ -1109,6 +1109,7 @@
   "Library": "Knihovna",
   "Light": "Nízká",
   "Limit device enrollment to the people who need access. Enable the Gateway proxy for TCP and UDP.": "Registraci zařízení povolte jen lidem, kteří potřebují přístup. Zapněte proxy Gateway pro TCP a UDP.",
+  "Translate during transcription using the title’s preferred subtitle language": "Při přepisu automaticky překládat do jazyka titulků nastaveného pro dané dílo",
   "Lines per batch": "Řádků v dávce",
   "Link this household to StreamerAI Cloud to create an invitation.": "Pro vytvoření pozvánky propojte domácnost se službou StreamerAI Cloud.",
   "Listening…": "Poslouchám…",

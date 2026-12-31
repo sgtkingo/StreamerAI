@@ -1,11 +1,12 @@
 import { useState, useEffect } from "react";
-import { TranscriptionEventSchema } from "@streamer-ai/contracts";
+import { TranscriptionStreamEventSchema } from "@streamer-ai/contracts";
 import type { SubtitleCue } from "./webvtt";
 
 type State = {
   key: string;
   cues: SubtitleCue[];
   through: number;
+  translated?: SubtitleCue[];
   unsaved?: boolean;
   state: "running" | "complete" | "error" | "empty";
 };
@@ -52,7 +53,26 @@ export function useTranscription(
           pending = lines.pop()!;
           if (pending.length > 2_000_000) throw Error();
           for (const line of lines) {
-            const event = TranscriptionEventSchema.parse(JSON.parse(line));
+            const event = TranscriptionStreamEventSchema.parse(
+              JSON.parse(line),
+            );
+            if (event.type === "translation") {
+              const offset = current.translated?.length ?? 0;
+              if (offset + event.texts.length > current.cues.length)
+                throw Error();
+              current = {
+                ...current,
+                translated: [
+                  ...(current.translated ?? []),
+                  ...event.texts.map((text, i) => ({
+                    ...current.cues[offset + i]!,
+                    text,
+                  })),
+                ],
+              };
+              setResult(current);
+              continue;
+            }
             if (event.type === "failed") throw Error();
             if (event.type === "complete") {
               if (current.cues.length && event.saved !== false)

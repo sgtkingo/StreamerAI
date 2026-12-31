@@ -64,6 +64,9 @@ it("defaults to the global agent for manual translation", async () => {
     screen.getByRole("radio", { name: "Same as global agent" }),
   ).toBeChecked();
   expect(screen.getByRole("radio", { name: "Manual" })).toBeChecked();
+  const simultaneous = screen.getByLabelText(/Translate during transcription/);
+  expect(simultaneous).not.toBeChecked();
+  await user.click(simultaneous);
   expect(screen.getByLabelText("Use title context")).toBeChecked();
   expect(screen.getByLabelText("Look up names on Wikipedia")).toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Auto" }));
@@ -82,6 +85,7 @@ it("defaults to the global agent for manual translation", async () => {
         engine: "agent",
         enabled: true,
         agentAuto: true,
+        translateDuringTranscription: true,
       }),
     ),
   );

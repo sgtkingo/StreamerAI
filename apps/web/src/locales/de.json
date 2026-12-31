@@ -1109,6 +1109,7 @@
   "Library": "Bibliothek",
   "Light": "Niedrig",
   "Limit device enrollment to the people who need access. Enable the Gateway proxy for TCP and UDP.": "Geräte-Zuweisung nur auf Personen beschränken, die Zugriff benötigen. Aktivieren Sie den Gateway-Proxy für TCP und UDP.",
+  "Translate during transcription using the title’s preferred subtitle language": "Während der Transkription in die bevorzugte Untertitelsprache des Titels übersetzen",
   "Lines per batch": "Zeilen pro Batch",
   "Link this household to StreamerAI Cloud to create an invitation.": "Kopplung dieses Haushalts mit StreamerAI Cloud, um eine Einladung zu erstellen.",
   "Listening…": "Ich höre zu…",

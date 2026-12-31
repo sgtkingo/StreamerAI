@@ -125,6 +125,8 @@ export function SubtitleTranslationPanel({
     (saved.enabled !== draft.enabled ||
       (saved.engine ?? "ollama") !== (draft.engine ?? "ollama") ||
       (agent && !!saved.agentAuto !== !!draft.agentAuto) ||
+      !!saved.translateDuringTranscription !==
+        !!draft.translateDuringTranscription ||
       saved.batchSize !== draft.batchSize ||
       saved.titleContext !== draft.titleContext ||
       saved.wikipedia !== draft.wikipedia ||
@@ -143,6 +145,9 @@ export function SubtitleTranslationPanel({
         return {
           ...current,
           ...patch,
+          translateDuringTranscription: saved?.translateDuringTranscription
+            ? false
+            : undefined,
           // Require a new opt-in before sharing uploaded terms with another engine.
           customDictionary: current.dictionary ? false : undefined,
         };
@@ -160,6 +165,7 @@ export function SubtitleTranslationPanel({
           ...saved,
           enabled: draft.enabled,
           agentAuto: draft.agentAuto,
+          translateDuringTranscription: draft.translateDuringTranscription,
           engine: draft.engine,
           batchSize: draft.batchSize,
           titleContext: draft.titleContext,
@@ -351,14 +357,31 @@ export function SubtitleTranslationPanel({
               </label>
             </div>
             {draft.enabled && (
-              <SubtitleFeatures
-                api={api}
-                draft={draft}
-                useContext={useContext}
-                change={change}
-                busy={busy}
-                setReading={setReading}
-              />
+              <>
+                <label className="settings-checkbox">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={!!draft.translateDuringTranscription}
+                    onChange={(event) =>
+                      change({
+                        translateDuringTranscription: event.target.checked,
+                      })
+                    }
+                  />
+                  {t(
+                    "Translate during transcription using the title’s preferred subtitle language",
+                  )}
+                </label>
+                <SubtitleFeatures
+                  api={api}
+                  draft={draft}
+                  useContext={useContext}
+                  change={change}
+                  busy={busy}
+                  setReading={setReading}
+                />
+              </>
             )}
             {invalidModel && (
               <div role="alert" id="subtitle-model-error">

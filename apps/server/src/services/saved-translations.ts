@@ -196,8 +196,8 @@ export class SavedTranslation {
       if (this.saved || !this.plan) return;
       const windows = new Map(this.windows);
       windows.set(window.startMs, window.cues);
-      await mkdir(this.directory, { recursive: true, mode: 0o700 });
       if (windows.size < Math.ceil(this.durationMs / step)) {
+        await mkdir(this.directory, { recursive: true, mode: 0o700 });
         await replace(
           this.path + ".json",
           JSON.stringify({ source: this.source, windows: [...windows] }),
@@ -212,19 +212,24 @@ export class SavedTranslation {
           items.filter((c) => c.startMs >= start && c.startMs < start + step),
         ),
       );
-      if (!cues.length) throw Error("Empty translation");
-      const srt = toSrt(cues);
-      const from = this.plan.from;
-      await replace(this.path + ".srt", srt, signal);
-      await replace(
-        this.path + ".json",
-        JSON.stringify({ from, digest: hash(srt) }),
-        signal,
-      );
-      this.saved = { from, cues: parseSrt(srt) };
-      this.windows.clear();
+      await this.publish(cues, signal);
     });
     this.writing = write.catch(() => {});
     return write;
+  }
+
+  async publish(cues: SubtitleCue[], signal: AbortSignal) {
+    if (!this.plan || !cues.length) throw Error("Empty translation");
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const srt = toSrt(cues);
+    const from = this.plan.from;
+    await replace(this.path + ".srt", srt, signal);
+    await replace(
+      this.path + ".json",
+      JSON.stringify({ from, digest: hash(srt) }),
+      signal,
+    );
+    this.saved = { from, cues: parseSrt(srt) };
+    this.windows.clear();
   }
 }

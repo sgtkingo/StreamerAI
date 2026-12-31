@@ -210,6 +210,10 @@ describe("VideoPlayer output and episode flow", () => {
       ".video-player__subtitle-toggle .video-player__audio-bolt",
     );
     expect(audioBolt).toHaveAttribute("data-active", "true");
+    events.enqueue(
+      encoder.encode('{"type":"translation","texts":["Hello world!"]}\n'),
+    );
+    expect(await screen.findByText("Hello world!")).toBeVisible();
     events.enqueue(encoder.encode('{"type":"complete"}\n'));
     events.close();
     await waitFor(() =>
@@ -252,6 +256,50 @@ describe("VideoPlayer output and episode flow", () => {
     );
   });
 
+  it("switches to the saved translated SRT automatically after generation", async () => {
+    const post = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(
+          '{"type":"progress","through":30,"cues":[{"start":0,"end":10,"text":"Original"}]}\n{"type":"translation","texts":["Překlad"]}\n{"type":"complete"}\n',
+        ),
+      )
+      .mockResolvedValueOnce(
+        Response.json([{ startMs: 0, endMs: 10000, text: "Hotový překlad" }]),
+      );
+    vi.stubGlobal("fetch", post);
+    const initial = { ...manifest, subtitleTracks: [], transcription: "ready" };
+    const getPlaybackManifest = vi
+      .fn()
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValue({
+        ...initial,
+        savedTranscriptions: [2],
+        subtitleTranslation: {
+          trackId: "saved",
+          storage: "saved",
+          from: "en",
+          to: "cs",
+        },
+      });
+    render(
+      <VideoPlayer
+        api={api({ getPlaybackManifest })}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Subtitles" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Generate subtitles/ }),
+    );
+    expect(await screen.findByText("Hotový překlad")).toBeVisible();
+    expect(post).toHaveBeenCalledTimes(2);
+  });
   it("offers the orange bolt after the teal transcription completes without restarting playback", async () => {
     const post = vi
       .fn()

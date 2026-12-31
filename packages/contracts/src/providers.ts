@@ -402,6 +402,16 @@ export const TranscriptionEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("failed") }).strict(),
 ]);
 export type TranscriptionEvent = z.infer<typeof TranscriptionEventSchema>;
+// Playback only. Whisper output and stored transcripts contain originals exclusively.
+export const TranscriptionStreamEventSchema = z.union([
+  TranscriptionEventSchema,
+  z
+    .object({
+      type: z.literal("translation"),
+      texts: z.array(z.string().trim().min(1).max(4000)).min(1).max(16),
+    })
+    .strict(),
+]);
 export interface TranscriptionSetup {
   installed?: boolean;
   updateFailed?: boolean;
