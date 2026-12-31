@@ -16,6 +16,7 @@ import { realpathSync } from "node:fs";
 const tempRoot = realpathSync.native(tmpdir());
 import { join, resolve } from "node:path";
 import { openStreamerDatabase } from "@streamer-ai/database";
+import { localSubtitles } from "../src/services/local-subtitles.js";
 import { LocalMediaLibrary } from "../src/services/local-media-library.js";
 import { LocalMediaProvider } from "../src/integrations/local-media-provider.js";
 import {
@@ -43,6 +44,68 @@ afterEach(async () => {
 });
 
 describe("local folder connector", () => {
+  it.each(["local-files", "downloaded"])(
+    "matches adjacent subtitles only for a valid %s video and revokes them with the source",
+    async (providerId) => {
+      const folder = await mkdtemp(join(tempRoot, "streamer-subs-"));
+      temporary.push(folder);
+      const db = openStreamerDatabase({ filename: ":memory:" });
+      const library = new LocalMediaLibrary(db);
+      const filename = "Film.2020.mkv";
+      const video = join(folder, filename);
+      try {
+        await writeFile(video, "video");
+        await writeFile(
+          join(folder, "Film.2020.cs.srt"),
+          "1\n00:00:02,000 --> 00:00:04,000\nSousední titulky\n",
+        );
+        const root = await library.addRoot(folder);
+        await library.waitForScan();
+        const variantId =
+          providerId === "downloaded"
+            ? library.registerDownload(root, video, 5)
+            : library.allFiles()[0]!.id;
+        const ticket = {
+          providerId,
+          variantId,
+          sourceFilename: filename,
+          titleId: "film",
+          profileId: "default",
+          grantId: "subtitles",
+          directUrl: "file:///ignored",
+          started: true,
+          createdAt: new Date().toISOString(),
+          expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        };
+        expect(
+          await localSubtitles(db, library, {
+            ...ticket,
+            providerId: "webshare",
+          }),
+        ).toEqual([]);
+        expect(
+          await localSubtitles(db, library, {
+            ...ticket,
+            sourceFilename: "../" + filename,
+          }),
+        ).toEqual([]);
+        const matches = await localSubtitles(db, library, ticket);
+        expect(matches).toHaveLength(1);
+        expect(matches[0]!.track.language).toBe("cs");
+        expect((await matches[0]!.load()).content).toContain(
+          "Sousední titulky",
+        );
+        if (providerId === "downloaded") library.unregisterDownload(video);
+        else library.removeRoot(root.id);
+        expect(await matches[0]!.available()).toBe(false);
+        await expect(matches[0]!.load()).rejects.toThrow("unavailable");
+      } finally {
+        await library.close();
+        db.close();
+      }
+    },
+  );
+
   it("groups a managed download with identical scans only within the same episode and rechecks changes", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-copy-"));
     temporary.push(folder);

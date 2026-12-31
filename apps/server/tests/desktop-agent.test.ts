@@ -3,6 +3,8 @@ import { mkdtempSync, writeFileSync, rmSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify from "fastify";
+import { createApp } from "../src/app.js";
+import { readRuntimeConfig } from "../src/runtime-config.js";
 import { describe, it, expect, vi } from "vitest";
 import { DesktopAgentHost } from "../src/integrations/desktop-agent-host.js";
 import { LocalAgentHost } from "../src/integrations/local-agent-host.js";
@@ -17,6 +19,60 @@ const channel = randomUUID();
 const actor = { channel, provider: "codex" };
 const api = "/api/v1/admin/desktop-agent/";
 describe("Local CLI connector", () => {
+  it("uses the paired owner session on the installer's HTTPS origin and refuses a paired viewer", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "streamer-agent-owner-"));
+    const origin = "https://localhost:8443";
+    const app = createApp({
+      environment: "test",
+      logger: false,
+      runtimeConfig: readRuntimeConfig({
+        NODE_ENV: "test",
+        STREAMERAI_ACCESS_MODE: "paired",
+        STREAMERAI_WEB_ORIGIN: origin,
+        STREAMERAI_DATA_DIR: directory,
+      }),
+    });
+    const post = (url: string, payload: object, cookie = "") =>
+      app.inject({
+        method: "POST",
+        url,
+        headers: { ...headers, "x-forwarded-for": "::1", cookie },
+        payload,
+      });
+    const cookie = (r: { headers: Record<string, unknown> }) =>
+      String(r.headers["set-cookie"]).split(";")[0]!;
+    try {
+      const owner = cookie(await post("/api/v1/installation/setup", {}));
+      const pin = { masterPin: "01234567" };
+      await post("/api/v1/auth/local", pin, owner);
+      const viewer = cookie(
+        await post("/api/v1/installation/authorize", { ...pin, admin: false }),
+      );
+      const payload = { ...actor, models };
+      expect((await post(api + "connect", payload, viewer)).statusCode).toBe(
+        403,
+      );
+      const status = (
+        await app.inject({
+          url: "/api/v1/installation/status",
+          headers: { ...headers, cookie: owner },
+        })
+      ).json();
+      expect(status).toMatchObject({
+        role: "owner",
+        serverId: expect.any(String),
+        clientId: expect.any(String),
+      });
+      const connected = await post(api + "connect", payload, owner);
+      expect(connected.statusCode, connected.body).toBe(200);
+      expect((await post(api + "disconnect", actor, owner)).statusCode).toBe(
+        200,
+      );
+    } finally {
+      await app.close();
+      rmSync(directory, { recursive: true, force: true });
+    }
+  });
   it("only accepts local owner requests with model descriptions, never commands", async () => {
     const app = Fastify();
     const host = new DesktopAgentHost();

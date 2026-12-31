@@ -98,11 +98,12 @@ it("installs a verified pack, discovers and parses its subtitles, then disables 
 
 it("requires the paired owner and rejects cross-site changes before any downloads", async () => {
   const directory = mkdtempSync(join(tmpdir(), "streamer-plugins-"));
-  const { officialKey, transport } = pluginFixture();
+  const { officialKey, transport, now } = pluginFixture();
   const network = vi.fn(transport);
   const app = createApp({
     environment: "test",
     logger: false,
+    now,
     plugins: { officialKey, transport: network },
     runtimeConfig: readRuntimeConfig({
       NODE_ENV: "test",
