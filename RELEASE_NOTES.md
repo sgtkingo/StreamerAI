@@ -6,7 +6,19 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Choose automatic subtitle lookup for the whole household during server setup.
+- Search for subtitles from the player with the magnifying glass. It animates
+  during lookup, and each result shows a five-star rating for how closely it
+  matches the video.
+
+### Changed
+
+- Opening the subtitle menu no longer starts a manual search. You can browse
+  results without changing the selected track or interrupting playback.
+- Manage local subtitle folders on the Local files card. The shared automatic
+  lookup switch now appears below the subtitle sources.
 
 ## v0.33.3 (2026-12-31)
 
