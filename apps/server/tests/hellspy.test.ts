@@ -378,7 +378,7 @@ describe("Hellspy guided connection lifecycle", () => {
   afterEach(async () => {
     await Promise.all(apps.splice(0).map((app) => app.close()));
   });
-  function app(
+  async function app(
     fetch = transport(),
     secrets = new NonPersistentMemorySecretStore(),
     states = new NonPersistentMemoryIntegrationStateStore(),
@@ -402,10 +402,23 @@ describe("Hellspy guided connection lifecycle", () => {
       },
     });
     apps.push(instance);
+    const { bundled } = (await instance.inject("/api/v1/plugins")).json();
+    const { version } = bundled.find(
+      (item: { id: string }) => item.id === "hellspy",
+    );
+    expect(
+      (
+        await instance.inject({
+          method: "POST",
+          url: "/api/v1/plugins/actions",
+          payload: { action: "install-bundled", id: "hellspy", version },
+        })
+      ).statusCode,
+    ).toBe(200);
     return { instance, secrets, states, logs, fetch };
   }
   it("verifies before storing, exposes a usable catalog source, rechecks and disconnects", async () => {
-    const { instance, secrets, logs, states } = app();
+    const { instance, secrets, logs, states } = await app();
     const connect = await instance.inject({
       method: "POST",
       url: "/api/v1/integrations/hellspy/connect",
@@ -466,7 +479,7 @@ describe("Hellspy guided connection lifecycle", () => {
     );
   });
   it("does not save rejected logins, and a failed recheck disables the source", async () => {
-    const { instance, secrets, fetch, states } = app();
+    const { instance, secrets, fetch, states } = await app();
     fetch.mockImplementation(async () =>
       json({ error: "private-password" }, 401),
     );
@@ -494,7 +507,7 @@ describe("Hellspy guided connection lifecycle", () => {
     });
   });
   it("rolls back the previous session if persisting connection state fails", async () => {
-    const { instance, secrets, states } = app();
+    const { instance, secrets, states } = await app();
     await instance.ready();
     await secrets.set(HELLSPY_SESSION_SECRET_KEY, "previous-session");
     vi.spyOn(states, "set").mockRejectedValue(new Error("storage error"));
@@ -513,7 +526,7 @@ describe("Hellspy guided connection lifecycle", () => {
     );
   });
   it("rejects unknown profiles and malformed credentials without contacting the provider", async () => {
-    const { instance, fetch } = app();
+    const { instance, fetch } = await app();
     for (const payload of [
       { username: "invalid", password: "secret" },
       {

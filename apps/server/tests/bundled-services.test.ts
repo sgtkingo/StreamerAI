@@ -58,14 +58,14 @@ it("keeps local and sync preinstalled and lets an owner retire and reinstall a c
         expect.objectContaining({
           id,
           publisher: "community",
-          installed: true,
+          installed: id === "webshare",
           preinstalled: false,
         }),
       );
     expect(before).not.toContainEqual(
       expect.objectContaining({ id: "ollama" }),
     );
-    for (const id of ["local-files", "cloudflare-sync"]) {
+    for (const id of ["local-files", "local-subtitles", "cloudflare-sync"]) {
       expect(before).toContainEqual(
         expect.objectContaining({
           id,
@@ -109,6 +109,13 @@ it("keeps local and sync preinstalled and lets an owner retire and reinstall a c
     expect(blocked.json().error.code).toBe("INTEGRATION_NOT_INSTALLED");
     expect(providerFetch).not.toHaveBeenCalled();
     expect((await apply("webshare", "install-bundled")).statusCode).toBe(200);
+    expect(await items()).not.toContainEqual(
+      expect.objectContaining({ id: "hellspy" }),
+    );
+    expect((await apply("hellspy", "install-bundled")).statusCode).toBe(200);
+    expect(await items()).toContainEqual(
+      expect.objectContaining({ id: "hellspy" }),
+    );
     expect(await items()).toContainEqual(
       expect.objectContaining({ id: "webshare", configured: false }),
     );

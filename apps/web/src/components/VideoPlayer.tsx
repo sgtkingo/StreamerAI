@@ -2065,10 +2065,7 @@ export function VideoPlayer({
                               : position,
                             track.streamIndex,
                           );
-                          if (
-                            preferences.autoFindSubtitles &&
-                            !grant.titleLanguages?.subtitles
-                          ) {
+                          if (!grant.titleLanguages?.subtitles) {
                             const preferred = preferredSubtitle(
                               info,
                               preferences,

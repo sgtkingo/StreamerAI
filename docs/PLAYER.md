@@ -101,7 +101,7 @@ model and API or CLI connection. Translation starts only when you select the
 lightning bolt and may send dialogue to an external provider and incur charges.
 With **Use title context**, the translator also receives available catalog
 details and short name hints to keep translations consistent. **Look up names
-on Wikipedia** is optional and can add a few seconds to the first translation.
+on Wikipedia** defaults to on, requires Wikipedia in Harness and can add a few seconds to the first translation.
 Wikipedia receives a title, year and language codes. Dialogue stays out of
 this lookup. Both options are under **AI subtitle translation**.
 
@@ -124,6 +124,10 @@ A seek can move ahead of the transcript. Select **Cancel transcription** or
 Completed captions stay in the current player for the current audio track.
 
 ## External subtitles
+
+The owner controls automatic lookup for all profiles under **Administration → Services → Subtitle sources**. It starts enabled and only uses connected sources. Turning it off keeps manual lookup and embedded tracks available. Legacy profile lookup switches are ignored.
+
+**Local files** is a preinstalled subtitle source. It reads matching SRT, WebVTT, ASS and SSA files alongside local videos and downloads. The owner can also add up to 12 separate folders on the server for any stream with a filename. Place subtitles directly inside those folders, for example `Film.cs.srt` for `Film.mkv`. Files over 5 MiB and symbolic links are skipped.
 
 The server and player use the [same playback preferences](../packages/contracts/src/playback-preferences.ts).
 An explicit movie or series subtitle choice overrides the profile. Otherwise

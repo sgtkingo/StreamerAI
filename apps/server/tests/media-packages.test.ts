@@ -149,6 +149,7 @@ it.each(["webshare", "hellspy"] as const)(
       const listing = await f.get();
       expect(listing.bundled.map((item: { id: string }) => item.id)).toEqual([
         "local-files",
+        "local-subtitles",
         "cloudflare-sync",
         "tmdb",
         "ftp",

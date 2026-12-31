@@ -4,6 +4,17 @@ import { LocalizedTextSchema, type LocalizedText } from "./locales.js";
 
 export const NETWORK_STORAGE_IDS = ["ftp", "ftps", "sftp", "nas"] as const;
 
+export const SubtitleLookupSettingsSchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    local: z.boolean().default(true),
+    folders: z.array(z.string().trim().min(1).max(2048)).max(12).default([]),
+  })
+  .strict();
+export type SubtitleLookupSettings = z.infer<
+  typeof SubtitleLookupSettingsSchema
+>;
+
 export const SUBTITLE_SERVICE_IDS = [
   "webshare-subtitles",
   "opensubtitles",
@@ -17,6 +28,7 @@ export const INTEGRATION_IDS = [
   "ollama",
   "csfd",
   "local-files",
+  "local-subtitles",
   ...NETWORK_STORAGE_IDS,
   ...SUBTITLE_SERVICE_IDS,
   "titulky-com",
@@ -353,6 +365,21 @@ export const INTEGRATION_DESCRIPTORS = {
     canAutoDetect: false,
     automatedChecks: true,
     supportsDisconnect: true,
+  }),
+  "local-subtitles": descriptor({
+    id: "local-subtitles",
+    kind: "subtitle",
+    name: text("Local files", "Místní soubory", "Lokale Dateien"),
+    description: text(
+      "Use SRT, VTT, ASS or SSA files alongside videos or in separate subtitle folders on this server.",
+      "Použije soubory SRT, VTT, ASS nebo SSA vedle videí nebo v samostatných složkách titulků na serveru.",
+      "SRT-, VTT-, ASS- oder SSA-Dateien neben Videos oder in separaten Untertitelordnern auf diesem Server nutzen.",
+    ),
+    setupMode: "informed-consent",
+    optional: true,
+    canAutoDetect: true,
+    automatedChecks: false,
+    supportsDisconnect: false,
   }),
   "webshare-subtitles": descriptor({
     id: "webshare-subtitles",

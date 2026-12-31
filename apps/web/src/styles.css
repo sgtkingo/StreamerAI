@@ -2703,6 +2703,24 @@ svg.source-icon {
   color: #9296a0;
   font-size: 12px;
 }
+.subtitle-lookup > fieldset {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #383841;
+  border-radius: 12px;
+}
+.subtitle-lookup > fieldset > button {
+  justify-self: start;
+}
+.subtitle-lookup > fieldset > legend {
+  color: #b7bac5;
+  padding: 0 6px;
+  font-size: 12px;
+}
 .integration-group__cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));

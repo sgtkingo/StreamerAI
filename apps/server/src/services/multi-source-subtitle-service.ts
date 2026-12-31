@@ -26,6 +26,7 @@ import {
   type FilenameSubtitleSource,
   type MediaPlaybackLookup,
 } from "../integrations/media-playback.js";
+import type { LocalSubtitle } from "./local-subtitles.js";
 import type { PlaybackTicketRecord } from "./playback-ticket-store.js";
 
 const SEARCH_DEADLINE_MS = 8_000;
@@ -46,6 +47,7 @@ interface FilenameProvider {
 }
 
 type Selection =
+  | LocalSubtitle
   | {
       kind: "filename";
       track: ExternalSubtitleTrack;
@@ -66,6 +68,11 @@ type Selection =
     };
 
 export interface MultiSourceSubtitleOptions {
+  automatic?: () => boolean;
+  local?: (
+    ticket: PlaybackTicketRecord,
+    signal?: AbortSignal,
+  ) => Promise<LocalSubtitle[]>;
   /** Resolve sibling-file subtitles only for the provider that issued this grant. */
   playbackFor?: MediaPlaybackLookup;
   filenameProviderFor?: (profileId: string) => FilenameProvider | undefined;
@@ -190,12 +197,18 @@ export class MultiSourceExternalSubtitleService {
     this.#now = options.now ?? (() => new Date());
   }
 
+  automatic() {
+    return this.#options.automatic?.() !== false;
+  }
+
   forget(grantId: string): void {
     this.#selections.delete(grantId);
   }
 
-  trackFor(grantId: string, fileId: string) {
-    return this.#selections.get(grantId)?.tracks.get(fileId)?.track;
+  async trackFor(grantId: string, fileId: string) {
+    const selection = this.#selections.get(grantId)?.tracks.get(fileId);
+    if (selection?.kind === "local" && !(await selection.available())) return;
+    return selection?.track;
   }
 
   // Public IDs for provider tracks are scoped to a single playback grant.
@@ -241,6 +254,8 @@ export class MultiSourceExternalSubtitleService {
     if (signal?.aborted) throw new Error("Subtitle discovery cancelled.");
     const title = this.#options.titleForTicket(ticket);
     const searches: Promise<Selection[]>[] = [];
+    if (this.#options.local)
+      searches.push(this.#options.local(ticket, signal).catch(() => []));
 
     const source = this.#playbackFor(ticket.providerId)?.siblingSubtitles;
     if (source && ticket.sourceFilename) {
@@ -431,6 +446,7 @@ export class MultiSourceExternalSubtitleService {
       ?.tracks.get(track.fileId);
     if (!selection || selection.track.filename !== track.filename)
       throw new Error("Subtitle track is not part of the playback grant.");
+    if (selection.kind === "local") return selection.load(signal);
     if (selection.kind === "filename") {
       if (
         this.#options.filenameProviderFor?.(ticket.profileId)?.source !==

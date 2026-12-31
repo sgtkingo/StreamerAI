@@ -33,7 +33,7 @@ export function preferredSubtitleLanguage(
   languages?: TitleLanguages,
 ): MediaLanguage | "off" {
   if (languages?.subtitles) return languages.subtitles;
-  if (!preferences.autoFindSubtitles || !audio) return "off";
+  if (!audio) return "off";
   const code = mediaLanguageCode(audio.language);
   if (code === preferences.primaryAudioLanguage)
     return preferences.primaryAudioSubtitleLanguage;

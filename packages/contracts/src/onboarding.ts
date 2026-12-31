@@ -151,6 +151,7 @@ export const PlaybackPreferencesSchema = z
   .object({
     primaryAudioLanguage: MediaLanguageSchema.default("cs"),
     secondaryAudioLanguage: MediaLanguageSchema.default("en"),
+    // Retained for older clients and backups. Lookup is now a household setting.
     autoFindSubtitles: z.boolean().default(true),
     primaryAudioSubtitleLanguage: z
       .union([z.literal("off"), MediaLanguageSchema])

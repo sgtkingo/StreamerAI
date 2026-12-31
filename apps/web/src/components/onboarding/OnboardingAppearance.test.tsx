@@ -160,24 +160,19 @@ describe("onboarding appearance", () => {
     expect(readDeviceEnvironment().location).toBeNull();
   });
 
-  it("offers automatic subtitle search even when skipping ahead and saves an opt-out", async () => {
+  it("does not ask for a household preference on the profile summary", async () => {
     const api = createApi();
     render(<Flow api={api} onComplete={vi.fn()} />);
     fireEvent.click(screen.getByRole("button", { name: "Finish later" }));
-    const automatic = screen.getByRole("checkbox", {
-      name: "Automatically find subtitles",
-    });
-    expect(automatic).toBeChecked();
-    expect(automatic).toHaveAccessibleDescription(
-      /connected subtitle services.*local files/,
-    );
-    fireEvent.click(automatic);
+    expect(screen.queryByLabelText("Automatically find subtitles")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Enter StreamerAI/ }));
     await waitFor(() =>
       expect(api.completeSetup).toHaveBeenCalledWith(
         expect.objectContaining({
           profile: expect.objectContaining({
-            playback: expect.objectContaining({ autoFindSubtitles: false }),
+            playback: expect.objectContaining({
+              secondaryAudioSubtitleLanguage: "cs",
+            }),
           }),
         }),
       ),

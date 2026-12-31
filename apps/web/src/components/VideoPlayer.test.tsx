@@ -275,7 +275,7 @@ describe("VideoPlayer output and episode flow", () => {
         grant={grant}
         preferences={{
           ...DEFAULT_PLAYBACK_PREFERENCES,
-          autoFindSubtitles: false,
+          secondaryAudioSubtitleLanguage: "off",
         }}
         onPlayEpisode={vi.fn()}
         onClose={vi.fn()}

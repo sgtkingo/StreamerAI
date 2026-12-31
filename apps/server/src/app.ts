@@ -112,6 +112,11 @@ import {
 } from "./integrations/open-meteo-client.js";
 import { EnvironmentWeatherService } from "./services/environment-weather.js";
 import { StreamerCore } from "./services/streamer-core.js";
+import {
+  localSubtitles,
+  registerSubtitleLookup,
+  subtitleLookupSettings,
+} from "./services/local-subtitles.js";
 import { LocalMediaLibrary } from "./services/local-media-library.js";
 import { OfflineDownloadManager } from "./services/offline-download-manager.js";
 import { OpenSubtitles } from "./integrations/open-subtitles.js";
@@ -1423,6 +1428,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       localAccess.isOwner(request) ||
       (!localAccess.enabled && environment !== "production"),
   );
+  registerSubtitleLookup(app, database, canManageServices);
   const translationKey = (id: string) => "agent.subtitle-translation." + id;
   const dictionaryKey = (id: string) => "agent.subtitle-dictionary." + id;
   const readDictionary = (id: string) => {
@@ -1596,6 +1602,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     playbackFor,
     new MultiSourceExternalSubtitleService({
       playbackFor,
+      automatic: () => subtitleLookupSettings(database).enabled,
+      local: (ticket, signal) =>
+        localSubtitles(database, localMediaLibrary, ticket, signal),
       filenameProviderFor: (profileId) => {
         const source = mediaServices.webshareSubtitles;
         return source &&

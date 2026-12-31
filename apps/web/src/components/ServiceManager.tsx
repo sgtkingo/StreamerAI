@@ -50,7 +50,9 @@ export function ServiceManager({
   profileId,
   onCloud,
   children,
+  setup = false,
 }: {
+  setup?: boolean;
   api: StreamerApi;
   profileId: string;
   onCloud?: () => void;
@@ -126,6 +128,17 @@ export function ServiceManager({
   const openSetup = (id: string) => {
     if (id === "cloudflare-sync" && onCloud) {
       onCloud();
+      return;
+    }
+    if (id === "local-subtitles") {
+      selectTab("Installed");
+      requestAnimationFrame(() =>
+        document
+          .getElementById(
+            setup ? "service-card-local-subtitles" : "subtitle-lookup",
+          )
+          ?.focus(),
+      );
       return;
     }
     setSetupRequest({ id });
@@ -319,7 +332,7 @@ export function ServiceManager({
           <h2>{t("Connected services")}</h2>
           <IntegrationManager
             api={api}
-            context="settings"
+            context={setup ? "onboarding" : "settings"}
             profileId={profileId}
             managedIds={installed.map((item) => item.manifest.id)}
             bundled={catalog?.bundled}

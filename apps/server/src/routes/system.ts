@@ -1,3 +1,4 @@
+import { subtitleLookupSettings } from "../services/local-subtitles.js";
 import { uiLocale } from "./ui-locale.js";
 import {
   AppearancePreferencesSchema,
@@ -331,6 +332,18 @@ export function registerSystemRoutes(
             return {
               ...integrationCatalogItem(descriptor, "connected", true, locale),
               managed: true,
+            };
+          }
+          if (descriptor.id === "local-subtitles") {
+            const enabled = subtitleLookupSettings(dependencies.database).local;
+            return {
+              ...integrationCatalogItem(
+                descriptor,
+                enabled ? "connected" : "not_configured",
+                enabled,
+                locale,
+              ),
+              selected: true,
             };
           }
           if (descriptor.id === "cloudflare-sync") {

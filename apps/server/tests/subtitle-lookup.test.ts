@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRuntimeConfig } from "../src/runtime-config.js";
@@ -1537,7 +1537,7 @@ describe("automatic Webshare subtitle lookup", () => {
     info.subtitleTracks.push(embedded);
     await skip(grant());
     info.subtitleTracks.length = 0;
-    set({ autoFindSubtitles: false });
+    set({ secondaryAudioSubtitleLanguage: "off" });
     await skip(grant());
     set({ autoFindSubtitles: true }, "off");
     await skip(grant());
@@ -1696,7 +1696,7 @@ describe("automatic Webshare subtitle lookup", () => {
 
   it("keeps manual suggestions scoped to the issuing service and isolates provider failure", async () => {
     const { app, grant, fetch, set } = await setup();
-    set({ autoFindSubtitles: false });
+    set({ secondaryAudioSubtitleLanguage: "off" });
     const manual = "/manifest?subtitles=manual";
     expect(
       (await app.inject(grant("local-files") + manual)).json()
@@ -1712,4 +1712,60 @@ describe("automatic Webshare subtitle lookup", () => {
     expect(response.statusCode).toBe(200);
     expect(response.json().externalSubtitleTracks).toEqual([]);
   });
+});
+
+it("uses household lookup rather than the legacy profile switch and allows manual lookup when disabled", async () => {
+  const { app, grant, fetch, set } = await setup();
+  const url = "/api/v1/admin/subtitle-lookup";
+  expect((await app.inject(url)).json()).toEqual({
+    enabled: true,
+    local: true,
+    folders: [],
+  });
+  set({ autoFindSubtitles: false });
+  expect(
+    (await app.inject(grant() + "/manifest")).json().externalSubtitleTracks,
+  ).toHaveLength(4);
+  fetch.mockClear();
+  expect(
+    (await app.inject({ method: "PUT", url, payload: { enabled: false } }))
+      .statusCode,
+  ).toBe(200);
+  const base = grant() + "/manifest";
+  expect((await app.inject(base)).json().externalSubtitleTracks).toEqual([]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(
+    (await app.inject(base + "?subtitles=manual")).json()
+      .externalSubtitleTracks,
+  ).toHaveLength(4);
+});
+it("finds independent local subtitles before paid or remote lookups and revokes folder access", async () => {
+  const { app, dir, grant, fetch } = await setup();
+  const url = "/api/v1/admin/subtitle-lookup";
+  const set = (folders: string[]) =>
+    app.inject({ method: "PUT", url, payload: { folders } });
+  await writeFile(
+    join(dir, subtitle),
+    "1\n00:00:02,000 --> 00:00:04,000\nMístní\n",
+  );
+  await writeFile(join(dir, "Film.2021.srt"), "wrong year");
+  expect((await set(["../not-allowed"])).statusCode).toBe(400);
+  expect((await set([dir])).statusCode).toBe(200);
+  const base = grant();
+  const response = await app.inject(base + "/manifest");
+  expect(response.body).not.toContain(dir);
+  const [track] = response.json().externalSubtitleTracks;
+  expect(track).toMatchObject({ filename: subtitle, language: "cs" });
+  expect(fetch).not.toHaveBeenCalled();
+  const path =
+    base + "/subtitles/external/" + track.fileId + "/window?startMs=0";
+  expect((await app.inject(path)).json().cues[0].text).toBe("Místní");
+  await set([]);
+  expect(
+    (
+      await app.inject(
+        base + "/subtitles/external/" + track.fileId + "/window?startMs=60000",
+      )
+    ).statusCode,
+  ).not.toBe(200);
 });

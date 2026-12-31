@@ -1149,3 +1149,45 @@ it("still supports disconnecting without uninstalling the service", async () => 
   expect(card.getByRole("button", { name: "Uninstall" })).toBeEnabled();
   expect(manage).not.toHaveBeenCalled();
 });
+
+it("controls automatic lookup for all profiles and local files independently", async () => {
+  const settings = { enabled: true, local: true, folders: [] };
+  const save = vi.fn(async (value) => value);
+  const { user } = openServices(catalog, {
+    getSubtitleLookup: async () => settings,
+    saveSubtitleLookup: save,
+  });
+  const toggle = await screen.findByLabelText("Automatically find subtitles");
+  expect(toggle).toBeChecked();
+  await user.click(toggle);
+  expect(save).toHaveBeenLastCalledWith({ ...settings, enabled: false });
+  await user.click(screen.getByLabelText("Use local subtitle files"));
+  expect(save).toHaveBeenLastCalledWith({
+    ...settings,
+    enabled: false,
+    local: false,
+  });
+});
+
+it("includes the standalone Webshare subtitle installer in household setup without a stream login", async () => {
+  const bundle = {
+    ...localFolders,
+    id: "webshare-subtitles",
+    name: "Webshare Subtitles",
+    category: "subtitle",
+    installed: false,
+    preinstalled: false,
+  };
+  const api = {
+    getPlugins: async () => ({ ...catalog, bundled: [bundle] }),
+    managePlugin: vi.fn(),
+    getIntegrations: async () => ({ items: [] }),
+  } as unknown as StreamerApi;
+  render(<ServiceManager setup api={api} profileId="alex" />);
+  fireEvent.click(await screen.findByRole("tab", { name: "Marketplace" }));
+  const card = await screen.findByRole("article", {
+    name: "Webshare Subtitles",
+  });
+  expect(within(card).getByRole("button", { name: "Install" })).toBeEnabled();
+  expect(screen.queryByLabelText("Automatically find subtitles")).toBeNull();
+});

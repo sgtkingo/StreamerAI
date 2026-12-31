@@ -265,16 +265,24 @@ export function registerPlaybackRoutes(
           audioStreamIndex,
         );
         const desired = preferences?.desired;
-        const existing = await externalFor(ticket, desired);
-        const discovery = multiSourceSubtitles
-          ? await multiSourceSubtitles.findMissing(
-              ticket,
-              existing,
-              desired,
-              subtitles === "manual",
-              externalAbort.get(grantId)?.signal,
-            )
-          : { externalSubtitleTracks: existing };
+        const manualLookup = subtitles === "manual";
+        const lookup =
+          manualLookup || multiSourceSubtitles?.automatic() !== false;
+        const existing = lookup ? await externalFor(ticket, desired) : [];
+        const discovery = !lookup
+          ? {
+              externalSubtitleTracks: existing,
+              subtitleLookup: "audio-and-manual" as const,
+            }
+          : multiSourceSubtitles
+            ? await multiSourceSubtitles.findMissing(
+                ticket,
+                existing,
+                desired,
+                manualLookup,
+                externalAbort.get(grantId)?.signal,
+              )
+            : { externalSubtitleTracks: existing };
         if (!ticketStore.get(grantId))
           return reply.code(404).send(expiredResponse);
         request.log.info(
@@ -1048,7 +1056,7 @@ export function registerPlaybackRoutes(
       const cacheHitsBefore = subtitleService.stats.cacheHits;
       try {
         const candidate = multiSourceSubtitles
-          ? multiSourceSubtitles.trackFor(grantId, fileId)
+          ? await multiSourceSubtitles.trackFor(grantId, fileId)
           : (await externalFor(ticket)).find((item) => item.fileId === fileId);
         if (!candidate) {
           return reply.code(404).send(errorResponse);

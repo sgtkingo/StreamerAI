@@ -56,6 +56,7 @@ const RESERVED = new Set([
   "hellspy",
   "downloaded",
   "local-files",
+  "local-subtitles",
   "cloudflare-sync",
   "ollama",
   "builtin",

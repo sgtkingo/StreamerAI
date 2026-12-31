@@ -12,6 +12,7 @@ import {
 } from "../connection-recovery";
 import type {
   DiscoveryRequest,
+  SubtitleLookupSettings,
   DiscoveryPlan,
   HarnessSettings,
   MovieGlossaryCatalog,
@@ -466,6 +467,10 @@ export interface StreamerApi {
   getPlugins?(): Promise<PluginCatalog>;
   managePlugin?(action: PluginAction): Promise<PluginCatalog>;
   getMovieGlossary?(pair?: MovieGlossaryPair): Promise<MovieGlossaryCatalog>;
+  getSubtitleLookup?(): Promise<SubtitleLookupSettings>;
+  saveSubtitleLookup?(
+    settings: SubtitleLookupSettings,
+  ): Promise<SubtitleLookupSettings>;
   getSubtitleTranslation?(
     setup?: boolean,
   ): Promise<SubtitleTranslationAdmin & { configured?: boolean }>;
@@ -1496,6 +1501,13 @@ export const apiClient: StreamerApi = {
     const legacy = { from: "en", to: "cs" } as const;
     return { ...catalog, ...legacy, availablePairs: [legacy] };
   },
+  getSubtitleLookup: () =>
+    request<SubtitleLookupSettings>("/admin/subtitle-lookup"),
+  saveSubtitleLookup: (settings) =>
+    request<SubtitleLookupSettings>("/admin/subtitle-lookup", {
+      method: "PUT",
+      body: JSON.stringify(settings),
+    }),
   getSubtitleTranslation: (setup = false) =>
     request<SubtitleTranslationAdmin & { configured?: boolean }>(
       "/admin/subtitle-translation" + (setup ? "?setup=1" : ""),

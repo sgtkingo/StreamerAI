@@ -17,11 +17,13 @@ import {
 } from "../stores/account-integrations.js";
 import type { SecretStore } from "../stores/secret-store.js";
 import { TMDB_READ_TOKEN_SECRET_KEY } from "../integrations/tmdb-client.js";
+import { subtitleLookupSettings } from "../services/local-subtitles.js";
 import { SERVER_VERSION } from "../version.js";
 import { PluginError } from "./manager.js";
 
 const key = "server.plugins.removed-bundles.v1";
 const optionalKeys = new Map<string, string>([
+  ["hellspy", "server.plugins.installed-media.v1"],
   ...NETWORK_STORAGE_IDS.map(
     (id) => [id, "server.plugins.installed-network.v1"] as const,
   ),
@@ -44,6 +46,12 @@ const definitions = [
     publisher: "official",
     preinstalled: true,
     name: "Local folders and data",
+  },
+  {
+    id: "local-subtitles",
+    publisher: "official",
+    preinstalled: true,
+    name: "Local files",
   },
   {
     id: "cloudflare-sync",
@@ -101,6 +109,14 @@ export class BundledServices {
       const storageKey = optionalKeys.get(service.id);
       if (storageKey) {
         const installed = db.settings.get<string[]>(storageKey);
+        // Keep a connected legacy account, but don't install Hellspy alongside Webshare.
+        if (
+          service.id === "hellspy" &&
+          installed === null &&
+          !saved?.includes(service.id) &&
+          (this.state.isConfigured(service.id) || this.connected(service.id))
+        )
+          continue;
         if (!Array.isArray(installed) || !installed.includes(service.id))
           this.removed.add(service.id);
         continue;
@@ -178,6 +194,7 @@ export class BundledServices {
   }
   connected(id: string) {
     if (id === "cloudflare-sync") return this.cloudConnected();
+    if (id === "local-subtitles") return subtitleLookupSettings(this.db).local;
     return this.db.profiles
       .list()
       .some((profile) => this.state.isConfigured(id, profile.id));

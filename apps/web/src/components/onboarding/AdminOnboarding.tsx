@@ -4,7 +4,7 @@ import type { StreamerApi } from "../../api/client";
 import { safeErrorMessage } from "../../api/client";
 import { Brand } from "../Brand";
 import { Icon } from "../Icon";
-import { IntegrationManager } from "../IntegrationManager";
+import { ServiceManager } from "../ServiceManager";
 import { LocalAiStep } from "./LocalAiStep";
 import { SubtitleStep } from "./SubtitleStep";
 import { StatusBadge } from "./StatusBadge";
@@ -272,14 +272,10 @@ export function AdminOnboarding({
               </h1>
               <p className="step-lead">
                 {t(
-                  "Choose the databases, video sources and subtitle services the household uses. You can change them later in Administration → Services. New profiles search for subtitles automatically. Viewers can turn this off in Settings → Subtitles.",
+                  "Add services in Marketplace. Connected subtitle sources are searched automatically for every profile. Manage lookup in Administration → Services.",
                 )}
               </p>
-              <IntegrationManager
-                api={api}
-                context="onboarding"
-                profileId={profileId}
-              />
+              <ServiceManager api={api} profileId={profileId} setup />
               <p className="privacy-line">
                 <Icon name="security" size={16} />{" "}
                 {t(

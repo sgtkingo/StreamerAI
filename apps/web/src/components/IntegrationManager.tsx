@@ -1,3 +1,4 @@
+import { SubtitleLookupPanel } from "./SubtitleLookupPanel";
 import { agentStatus } from "./agent-status";
 import { translate, useTranslation } from "../i18n";
 import {
@@ -1263,6 +1264,29 @@ export function IntegrationManager({
                       </label>
                     </fieldset>
                   )}
+                  {group.id === "subtitle" &&
+                    context === "settings" &&
+                    api.getSubtitleLookup && (
+                      <SubtitleLookupPanel
+                        api={api}
+                        onLocalChange={(configured) => {
+                          setItems((items) =>
+                            items.map((item) =>
+                              item.id === "local-subtitles"
+                                ? {
+                                    ...item,
+                                    configured,
+                                    status: configured
+                                      ? "connected"
+                                      : "not_configured",
+                                  }
+                                : item,
+                            ),
+                          );
+                          onConnectionChange?.("local-subtitles", configured);
+                        }}
+                      />
+                    )}
                   {group.id === "media" && orderMessage && (
                     <p
                       className={
@@ -1488,7 +1512,9 @@ export function IntegrationManager({
                                           : t("Connected")
                                         : item.planned
                                           ? t("Planned")
-                                          : t("Ready to connect")}
+                                          : item.id === "local-subtitles"
+                                            ? t("Off")
+                                            : t("Ready to connect")}
                             </span>
                             <ServicePublisher
                               service={
@@ -1602,10 +1628,11 @@ export function IntegrationManager({
                               {busy ? t("Checking…") : t("Recheck")}
                             </button>
                           )}
-                          {(!marketplace ||
-                            item.configured ||
-                            (!accounts?.has(item.id) &&
-                              !bundledById.has(item.id))) &&
+                          {item.id !== "local-subtitles" &&
+                            (!marketplace ||
+                              item.configured ||
+                              (!accounts?.has(item.id) &&
+                                !bundledById.has(item.id))) &&
                             (item.id !== "cloudflare-sync" || !item.selected) &&
                             (!item.configured || supported) && (
                               <button

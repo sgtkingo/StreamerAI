@@ -1,5 +1,4 @@
 import { type Translate, useTranslation } from "../i18n";
-import { useId } from "react";
 import type { PlaybackPreferences } from "@streamer-ai/contracts";
 import { InfoTip } from "./InfoTip";
 
@@ -31,36 +30,6 @@ function languageOptions(t: Translate, includeOff = false) {
         </option>
       ))}
     </>
-  );
-}
-
-export function AutomaticSubtitles({
-  value,
-  onChange,
-  disabled,
-}: Omit<PlaybackLanguageFieldsProps, "section"> & { disabled?: boolean }) {
-  const t = useTranslation();
-  const description = useId();
-  return (
-    <div>
-      <label className="settings-checkbox">
-        <input
-          type="checkbox"
-          checked={value.autoFindSubtitles}
-          disabled={disabled}
-          aria-describedby={description}
-          onChange={(event) =>
-            onChange({ ...value, autoFindSubtitles: event.target.checked })
-          }
-        />
-        {t("Automatically find subtitles")}
-      </label>
-      <p className="settings-note" id={description}>
-        {t(
-          "If the video lacks full subtitles in your preferred language, your server searches connected subtitle services. These services may receive the title, year, episode and requested language, even for local files.",
-        )}
-      </p>
-    </div>
   );
 }
 
@@ -128,7 +97,6 @@ export function PlaybackLanguageFields({
       )}
       {(section === "all" || section === "subtitles") && (
         <>
-          <AutomaticSubtitles value={value} onChange={onChange} />
           <p className="settings-note">
             {t(
               "Choose which subtitles to show for each audio language. For example, you can leave subtitles off for your first language and turn them on for your second.",
@@ -138,7 +106,6 @@ export function PlaybackLanguageFields({
             <label className="field field--compact">
               <span>{t("Subtitles with primary audio")}</span>
               <select
-                disabled={!value.autoFindSubtitles}
                 value={value.primaryAudioSubtitleLanguage}
                 onChange={(event) =>
                   onChange({
@@ -154,7 +121,6 @@ export function PlaybackLanguageFields({
             <label className="field field--compact">
               <span>{t("Subtitles with secondary audio")}</span>
               <select
-                disabled={!value.autoFindSubtitles}
                 value={value.secondaryAudioSubtitleLanguage}
                 onChange={(event) =>
                   onChange({

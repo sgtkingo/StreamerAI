@@ -26,8 +26,7 @@ PINs can be changed or removed in Settings.
 
 Settings saves interface locale, appearance and playback language/subtitle
 preferences per viewer. The player prefers the configured primary audio,
-then secondary audio, then the first track. **Automatically find subtitles**
-uses the subtitle language assigned to the selected audio language. The
+then secondary audio, then the first track. **Administration → Services → Subtitle sources** controls lookup for the whole household. Each viewer chooses the subtitle language for each audio language. The
 player prefers complete embedded text, then a reliable external match.
 If the language is missing, Webshare Subtitles and OpenSubtitles can look up
 subtitles even for local media. Install and connect each subtitle service separately. See [what is sent](PLAYER.md#external-subtitles).
@@ -37,8 +36,7 @@ Open **Audio & subtitles** on a movie or series to change either choice for
 this profile on the home server. The choice applies to every episode and
 device using that profile. **Profile default** follows later profile changes.
 **Use profile defaults** removes both choices. With a specific subtitle
-language, the player requests that language even if the profile's automatic
-selection is disabled. **Off** disables automatic subtitles for
+language, the player prefers that language over the profile default. **Off** disables automatic subtitles for
 this title. When the selected audio is missing, the usual profile order applies.
 
 The onboarding profile step includes playback-language settings, the full theme
