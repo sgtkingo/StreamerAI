@@ -9,10 +9,12 @@ import { useTranslation } from "../i18n";
 import { FolderBrowser } from "./LocalFolderSettings";
 import { useUpdatePending } from "./updateSave";
 
-export function SubtitleLookupPanel({
+export function useSubtitleLookupPanels({
+  enabled,
   api,
   onLocalChange,
 }: {
+  enabled: boolean;
   api: StreamerApi;
   onLocalChange: (enabled: boolean) => void;
 }) {
@@ -23,6 +25,7 @@ export function SubtitleLookupPanel({
   const [browser, setBrowser] = useState<ServerFolders>();
   useUpdatePending(busy);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     void api.getSubtitleLookup?.().then(
       (value) => {
@@ -35,7 +38,7 @@ export function SubtitleLookupPanel({
     return () => {
       active = false;
     };
-  }, [api]);
+  }, [api, enabled]);
   async function save(change: Partial<SubtitleLookupSettings>) {
     if (!settings || busy || !api.saveSubtitleLookup) return;
     setBusy(true);
@@ -63,24 +66,14 @@ export function SubtitleLookupPanel({
       setBusy(false);
     }
   }
-  return (
-    <div className="subtitle-lookup" id="subtitle-lookup" tabIndex={-1}>
-      {settings && (
-        <fieldset disabled={busy || !api.saveSubtitleLookup}>
-          <legend>{t("Shared by every profile")}</legend>
-          <label className="settings-checkbox">
-            <input
-              type="checkbox"
-              checked={settings.enabled}
-              onChange={(e) => void save({ enabled: e.target.checked })}
-            />
-            {t("Automatically find subtitles")}
-          </label>
-          <p className="settings-note">
-            {t(
-              "If the video lacks full subtitles in your preferred language, your server searches connected subtitle services. These services may receive the title, year, episode and requested language, even for local files.",
-            )}
-          </p>
+  if (!enabled || !api.getSubtitleLookup) return {};
+  return {
+    local: settings && (
+      <div className="subtitle-lookup subtitle-lookup--local">
+        <fieldset
+          aria-label={t("Local files")}
+          disabled={busy || !api.saveSubtitleLookup}
+        >
           <label className="settings-checkbox">
             <input
               type="checkbox"
@@ -139,8 +132,30 @@ export function SubtitleLookupPanel({
             </>
           )}
         </fieldset>
-      )}
-      {error && <p role="alert">{error}</p>}
-    </div>
-  );
+      </div>
+    ),
+    shared: (
+      <div className="subtitle-lookup" id="subtitle-lookup" tabIndex={-1}>
+        {settings && (
+          <fieldset disabled={busy || !api.saveSubtitleLookup}>
+            <legend>{t("Shared by every profile")}</legend>
+            <label className="settings-checkbox">
+              <input
+                type="checkbox"
+                checked={settings.enabled}
+                onChange={(e) => void save({ enabled: e.target.checked })}
+              />
+              {t("Automatically find subtitles")}
+            </label>
+            <p className="settings-note">
+              {t(
+                "If the video lacks full subtitles in your preferred language, your server searches connected subtitle services. These services may receive the title, year, episode and requested language, even for local files.",
+              )}
+            </p>
+          </fieldset>
+        )}
+        {error && <p role="alert">{error}</p>}
+      </div>
+    ),
+  };
 }

@@ -1,4 +1,4 @@
-import { SubtitleLookupPanel } from "./SubtitleLookupPanel";
+import { useSubtitleLookupPanels } from "./SubtitleLookupPanel";
 import { agentStatus } from "./agent-status";
 import { translate, useTranslation } from "../i18n";
 import {
@@ -416,6 +416,24 @@ export function IntegrationManager({
     ),
   ].join(",");
   const installedServices = context === "settings" && category === "services";
+  const lookup = useSubtitleLookupPanels({
+    api,
+    enabled: installedServices,
+    onLocalChange: (configured) => {
+      setItems((items) =>
+        items.map((item) =>
+          item.id === "local-subtitles"
+            ? {
+                ...item,
+                configured,
+                status: configured ? "connected" : "not_configured",
+              }
+            : item,
+        ),
+      );
+      onConnectionChange?.("local-subtitles", configured);
+    },
+  });
   const items = integrations.flatMap((item) => {
     if (installedServices && item.planned) return [];
     const service = accounts?.get(item.id);
@@ -1264,29 +1282,6 @@ export function IntegrationManager({
                       </label>
                     </fieldset>
                   )}
-                  {group.id === "subtitle" &&
-                    context === "settings" &&
-                    api.getSubtitleLookup && (
-                      <SubtitleLookupPanel
-                        api={api}
-                        onLocalChange={(configured) => {
-                          setItems((items) =>
-                            items.map((item) =>
-                              item.id === "local-subtitles"
-                                ? {
-                                    ...item,
-                                    configured,
-                                    status: configured
-                                      ? "connected"
-                                      : "not_configured",
-                                  }
-                                : item,
-                            ),
-                          );
-                          onConnectionChange?.("local-subtitles", configured);
-                        }}
-                      />
-                    )}
                   {group.id === "media" && orderMessage && (
                     <p
                       className={
@@ -1726,7 +1721,9 @@ export function IntegrationManager({
                           )}
                         </>
                       )}
+                      {item.id === "local-subtitles" && lookup.local}
                       {!item.planned &&
+                        !(item.id === "local-subtitles" && installedServices) &&
                         !supported &&
                         item.id !== "ollama" &&
                         item.id !== "cloudflare-sync" && (
@@ -2007,6 +2004,7 @@ export function IntegrationManager({
                 })}
               </div>
               {addons}
+              {group.id === "subtitle" && lookup.shared}
               {marketplace && (
                 <button
                   type="button"

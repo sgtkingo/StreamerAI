@@ -2792,6 +2792,11 @@ svg.source-icon {
   border: 1px solid #383841;
   border-radius: 12px;
 }
+.subtitle-lookup--local > fieldset {
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
 .subtitle-lookup > fieldset > button {
   justify-self: start;
 }

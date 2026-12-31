@@ -1154,10 +1154,30 @@ it("controls automatic lookup for all profiles and local files independently", a
   const settings = { enabled: true, local: true, folders: [] };
   const save = vi.fn(async (value) => value);
   const { user } = openServices(catalog, {
+    getIntegrations: vi.fn().mockResolvedValue({
+      items: [
+        {
+          id: "local-subtitles",
+          name: "Local files",
+          category: "subtitle",
+          description: "Local captions",
+          setup: { documentationUrl: null },
+          planned: false,
+          selected: true,
+          configured: true,
+        },
+      ],
+    }),
     getSubtitleLookup: async () => settings,
     saveSubtitleLookup: save,
   });
   const toggle = await screen.findByLabelText("Automatically find subtitles");
+  const card = await screen.findByRole("article", { name: "Local files" });
+  expect(within(card).getByLabelText("Use local subtitle files")).toBeChecked();
+  expect(card.contains(toggle)).toBe(false);
+  expect(
+    card.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
   expect(toggle).toBeChecked();
   await user.click(toggle);
   expect(save).toHaveBeenLastCalledWith({ ...settings, enabled: false });

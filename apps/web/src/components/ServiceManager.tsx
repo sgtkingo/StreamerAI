@@ -133,11 +133,7 @@ export function ServiceManager({
     if (id === "local-subtitles") {
       selectTab("Installed");
       requestAnimationFrame(() =>
-        document
-          .getElementById(
-            setup ? "service-card-local-subtitles" : "subtitle-lookup",
-          )
-          ?.focus(),
+        document.getElementById("service-card-local-subtitles")?.focus(),
       );
       return;
     }
