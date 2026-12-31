@@ -485,9 +485,21 @@ internal static class Program {
                         string powerShell = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "WindowsPowerShell", "v1.0", "powershell.exe");
                         Run(powerShell, "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File " + Quote(Path.Combine(release, "service", "install-windows.ps1")) + " -Apply -AllowPrototype -HttpsPort " + ports.Https + " -ApiPort " + ports.Api + " -TunnelPort " + ports.Tunnel, release, 180000);
                         WriteManagedText(receipt, Json.Serialize(new { version = Configuration.version, phase = "services-installed" }));
-                    } else {
+                    }
+                    // Keep the installed services removable even when HTTPS setup fails.
+                    string setupDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI", "setup");
+                    CreateManagedDirectory(setupDirectory, false);
+                    string retainedSetup = Path.Combine(setupDirectory, "StreamerAI-Setup.exe");
+                    if (!Path.GetFullPath(Assembly.GetExecutingAssembly().Location).Equals(Path.GetFullPath(retainedSetup), StringComparison.OrdinalIgnoreCase)) {
+                        AssertManagedPath(retainedSetup, false);
+                        using (FileStream source = File.OpenRead(Assembly.GetExecutingAssembly().Location))
+                        using (FileStream destination = CreateManagedFile(retainedSetup, false, resume || upgrade ? FileMode.Create : FileMode.CreateNew)) source.CopyTo(destination);
+                    }
+                    progress("Registering StreamerAI in Installed apps…");
+                    RegisterUninstallEntry(InstalledServerVersion() ?? Configuration.version, retainedSetup);
+                    if (resume) {
                         progress("Completing the previous local server setup…");
-                        RepairPreviousGateway(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI"), state, release, progress);
+                        RepairPreviousGateway(ProgramRoot, state, release, progress);
                         ChangeNetwork(ports,state);
                     }
                     string certificateFile = Path.Combine(state, "gateway", "pki", "authorities", "local", "root.crt");
@@ -509,14 +521,6 @@ internal static class Program {
                         NeedsInitialAdministration(ReadTrustedServerJson("/api/v1/installation/status", certificate.Thumbprint));
                     }
                     progress("Creating Start menu shortcuts…");
-                    string setupDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "StreamerAI", "setup");
-                    CreateManagedDirectory(setupDirectory, false);
-                    string retainedSetup = Path.Combine(setupDirectory, "StreamerAI-Setup.exe");
-                    if (!Path.GetFullPath(Assembly.GetExecutingAssembly().Location).Equals(Path.GetFullPath(retainedSetup), StringComparison.OrdinalIgnoreCase)) {
-                        AssertManagedPath(retainedSetup, false);
-                        using (FileStream source = File.OpenRead(Assembly.GetExecutingAssembly().Location))
-                        using (FileStream destination = CreateManagedFile(retainedSetup, false, resume || upgrade ? FileMode.Create : FileMode.CreateNew)) source.CopyTo(destination);
-                    }
                     string trayPath = Path.Combine(setupDirectory, "StreamerAI-Server-Tray.exe");
                     StopTray(trayPath);
                     AssertManagedPath(trayPath, false);
@@ -536,8 +540,6 @@ internal static class Program {
                     object trayShortcut = shellType.InvokeMember("CreateShortcut", BindingFlags.InvokeMethod, null, shell, new object[] { Path.Combine(menu, "StreamerAI Server Tray.lnk") });
                     trayShortcut.GetType().InvokeMember("TargetPath", BindingFlags.SetProperty, null, trayShortcut, new object[] { trayPath });
                     trayShortcut.GetType().InvokeMember("Save", BindingFlags.InvokeMethod, null, trayShortcut, new object[0]);
-                    progress("Registering StreamerAI in Installed apps…");
-                    RegisterUninstallEntry(InstalledServerVersion() ?? Configuration.version, retainedSetup);
                     WriteManagedText(receipt, Json.Serialize(new { version = Configuration.version, phase = "complete" }));
                     writer.WriteLine(Json.Serialize(new { kind = "installed" }));
                     return 0;

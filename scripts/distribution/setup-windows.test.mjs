@@ -17,6 +17,26 @@ import { buildWindowsSetup } from "./setup-windows.mjs";
 
 const isWindows = process.platform === "win32";
 
+test("installed services remain removable if gateway repair or HTTPS fails", () => {
+  const source = readFileSync(
+    new URL("../../packaging/setup/Setup.cs", import.meta.url),
+    "utf8",
+  );
+  let position = -1;
+  for (const step of [
+    "Run(powerShell,",
+    "source.CopyTo(destination)",
+    "RegisterUninstallEntry(",
+    "RepairPreviousGateway(",
+    "WaitForFile(certificateFile,",
+    "WaitForTrustedServer(",
+    'phase = "complete"',
+  ]) {
+    position = source.indexOf(step, position + 1);
+    assert.ok(position >= 0, `Missing or out of order: ${step}`);
+  }
+});
+
 /**
  * Environment for spawning Windows PowerShell 5.1. A PSModulePath inherited from
  * PowerShell 7 (as on hosted CI runners) stops built-in modules such as
