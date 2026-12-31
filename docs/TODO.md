@@ -1,3 +1,12 @@
+# Hlášení z oficiálního sestavení 0.33 – plán oprav
+
+- [ ] 1. Sjednotit výchozí funkce AI překladu i pro ruční spuštění. Zachovat výslovné volby a zapínat vlastní slovník až s daty. U llama.cpp odlišit ověřený model od modelu v paměti a přesunout stažení k aktivaci.
+- [ ] 2. Prověřit publikaci hlášení z oficiálního sestavení přes Cloud na GitHub. Ošetřit HTTP 429 a 500, ověřit limity, opakování a ochranu proti duplicitám bez publikace skutečných issues.
+- [ ] 3. Oddělit instalaci Webshare a Hellspy. Zpřístupnit titulky Webshare v Marketplace a přidat předinstalovaný samostatný zdroj Local files. Řídit dohledávání podle aktivních zdrojů globálně v administraci, odstranit duplicitní volby z průvodce a profilu.
+- [ ] 4. Při prvním spuštění serveru přednostně otevřít Client s možností náhradního otevření v prohlížeči. Prověřit detekci Codex a Claude CLI a umožnit ruční volbu binárek.
+- [ ] 5. Přepracovat průvodce nastavením včetně závěrečné stránky, navigace, chybových stavů a zobrazení na úzkých obrazovkách.
+- [ ] 6. Průběžně ověřovat změny a ukládat lokální commity. Na závěr projít celý diff podruhé, zopakovat testy, ověřit lokální image z Docker Compose a uklidit pracovní soubory.
+
 DONE: Profil ikona nic nedelá - měla by se objevit nabídka s: nastavení, preference, můj účet, statistiky a logout / změnit účet. Zatím tyto stránky drž jako plaehldery s komentářem. 
 -- Nastavení: Umožnuje nastavit preferovaný jazyk, titulky, zvuk (zvukový výstup), přehrávač, a integrace (API, odhlášení, změny údajů). Pro každou položku vytvoř subsekci. Zde dej také nastavení výběru primárního a sekundárního jazyka pro přehrávání (subpoložka nastavení): např. primární Čeština (CZ), sekundární Angličtina (ENG), checkbox zda automaticky hledat titulky - pokud ano, pak možnost volit preferovaný jazyk pro priární a sekundární audio kanál, defaultně pro primární audio titulky Off, pro sekundární nastavit jazyk titulku stejný jako je primáírní audio. Tyto preference dej i do onboardingu. Umoni v hlavním nastaení znovu vynoceně spustit onboarding pomocí tlačítka. 
 -- Preference: Uživatelské preference jako seznam kategorií a virtuální profil v podobě promptu který lze přepsat. Tento prompt by měl popisovat co má uživatel rád. 
