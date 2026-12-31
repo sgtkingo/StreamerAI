@@ -60,6 +60,7 @@ import {
   LOCAL_SETUP,
   launchRequest,
 } from "./server-choice.js";
+import { CliConnection } from "./cli-connection.js";
 import { connectionError } from "./connection-error.js";
 
 const directory = __dirname;
@@ -664,6 +665,16 @@ async function openServer(
     }
     const prior = remote;
     remote = current;
+    cliConnection?.close();
+    cliConnection =
+      announcement.url === LOCAL_SERVER
+        ? new CliConnection(current, announcement.serverId)
+        : undefined;
+    if (cliConnection) {
+      const connection = cliConnection;
+      current.once("closed", () => connection.close());
+      void connection.restore();
+    }
     watchTunnel(current);
     if (!smokeUrl) current.show();
     chooser?.hide();
@@ -677,6 +688,8 @@ async function openServer(
     signal?.removeEventListener("abort", stopLoading);
   }
 }
+
+let cliConnection: CliConnection | undefined;
 
 function navigationStatus(code: number) {
   return new ServerConnectionError(
@@ -701,6 +714,20 @@ app
       !!event.senderFrame &&
       event.senderFrame.parent === null &&
       isServerNavigation(event.senderFrame.url, state.selected.url);
+    ipcMain.handle("desktop:cli", (event, name: unknown, action: unknown) => {
+      if (
+        !trustedRemote(event) ||
+        state.selected?.url !== LOCAL_SERVER ||
+        !cliConnection ||
+        (name !== "codex" && name !== "claude") ||
+        (action !== "inspect" &&
+          action !== "pick" &&
+          action !== "connect" &&
+          action !== "disconnect")
+      )
+        return "failed";
+      return cliConnection.run(name, action);
+    });
     ipcMain.handle("desktop:quit", (event) => {
       if (trustedRemote(event)) app.quit();
     });
@@ -1002,6 +1029,10 @@ app
       if (connecting)
         throw new Error(t("A server change is already in progress."));
       connecting = (async () => {
+        if (state.selected?.url === LOCAL_SERVER) {
+          cliConnection?.close();
+          await CliConnection.forget();
+        }
         if (state.selected)
           await remoteSession.clearStorageData({ origin: state.selected.url });
         const nextState = { clientId: state.clientId, selected: null };
@@ -1104,8 +1135,24 @@ app
       console.log("Native server loaded");
       const remoteWindow = remote as BrowserWindow | null;
       if (!remoteWindow) throw new Error("Missing server window");
+      const ownerPost = await remoteSession.fetch(
+        smokeUrl + "/smoke-local-post",
+        {
+          method: "POST",
+          credentials: "include",
+          redirect: "error",
+          cache: "no-store",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Streamer-Desktop": "cli",
+          },
+          body: "{}",
+        },
+      );
+      if (!ownerPost.ok)
+        throw Error("Native session could not use the paired owner cookie.");
       const remoteState = await remoteWindow.webContents.executeJavaScript(
-        "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop, location:typeof window.streamerDeviceLocation, title:document.title})",
+        "({node:typeof process, bridge:typeof window.streamerClient, desktop:typeof window.streamerDesktop, cli:typeof window.streamerDesktop?.cli, location:typeof window.streamerDeviceLocation, title:document.title})",
       );
       if (
         local.node !== "undefined" ||
@@ -1114,6 +1161,7 @@ app
         local.desktop !== "undefined" ||
         remoteState.bridge !== "undefined" ||
         remoteState.desktop !== "object" ||
+        remoteState.cli !== "undefined" ||
         remoteState.location !==
           (process.platform === "win32" ? "object" : "undefined")
       )
@@ -1231,6 +1279,7 @@ app
     showError(error);
   });
 app.on("will-quit", () => {
+  cliConnection?.close();
   stopRecovery();
   updater?.stop();
   updater?.installOnQuit();

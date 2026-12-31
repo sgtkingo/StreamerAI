@@ -78,7 +78,7 @@ import {
 } from "./mcp/mcp-host-installer.js";
 import { registerMcpHostRoutes } from "./routes/mcp-hosts.js";
 import { McpConnectorTickets } from "./mcp/mcp-connector.js";
-import { LocalAgentHost } from "./integrations/local-agent-host.js";
+import { DesktopAgentHost } from "./integrations/desktop-agent-host.js";
 import { CustomLocalAgent } from "./integrations/custom-local-agent.js";
 import { RemoteApiAgent } from "./integrations/remote-api-agent.js";
 import {
@@ -546,6 +546,9 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     resolve(runtimeConfig.server.dataDir, "inference"),
     (profileId) => keepAliveMinutes(profileId) * 60_000,
   );
+  const cliHost = new DesktopAgentHost((event) =>
+    app.log.info(event, "Local agent lifecycle"),
+  );
   const agent = new AgentRouter(
     database,
     runtimeConfig.agent,
@@ -558,7 +561,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
       internalAccountToken,
     ),
     now,
-    new LocalAgentHost((event) => app.log.info(event, "Local agent lifecycle")),
+    cliHost,
     async (profileId) =>
       (await stores.integrationStateStore.get("ollama", profileId))
         ?.configured === true,
@@ -907,6 +910,7 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     localAccess,
   });
   accountAuth.register(app);
+  cliHost.register(app, canManageServices);
   const runtime = new PluginRuntime(
     options.plugins?.transport ?? pluginTransport,
     now,

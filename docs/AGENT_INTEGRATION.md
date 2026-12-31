@@ -123,13 +123,24 @@ Codex model IDs and reasoning levels come from
 For Claude Code the adapter reads the model aliases advertised during the
 streaming CLI initialization handshake. This interface is version-dependent.
 An empty or incompatible catalog blocks automatic selection. Sign in with
-the official CLI under the OS account running StreamerAI. Searches and the
+the official CLI under the OS account running the server or local Client. Searches and the
 two Auto requests count against that account's limits. Check provider terms
 and access before enabling this for a household. In particular,
 [Anthropic's usage rules](https://code.claude.com/docs/en/legal-and-compliance)
 require the user to sign in directly to the unmodified CLI and prohibit
 intermediating personal subscriptions for other users. For a shared service
 choose an appropriately authorized API account.
+
+On the server computer, **External Agent → CLI** in StreamerAI Client
+can use the owner's desktop installation even when the server runs as a
+different system user. The owner chooses a detected executable or selects
+one in the native file picker and confirms the path and household access.
+Client remembers the path for that server and paired owner device. It runs
+the same CLI adapter as the server, sends the model list and handles
+structured prompts on an authenticated loopback connection. The server
+cannot supply executable paths, shell commands or CLI sign-in files.
+Closing Client ends the connection. **Disconnect CLI** also removes the
+saved approval. The server then uses its own CLI installation if available.
 
 **CLI → Auto** sends the live catalog and a short description of the task to
 the default model. StreamerAI accepts only a JSON model ID and effort present

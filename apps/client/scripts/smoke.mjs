@@ -16,6 +16,16 @@ if (
   );
 let available = true;
 const server = createServer((request, response) => {
+  if (request.url === "/smoke-local-post") {
+    const allowed =
+      request.method === "POST" &&
+      request.headers.cookie?.includes("owner=smoke") &&
+      request.headers["x-streamer-client-id"] &&
+      (!request.headers.origin ||
+        request.headers.origin === "http://" + request.headers.host);
+    response.writeHead(allowed ? 204 : 403).end();
+    return;
+  }
   if (["/simulate-outage", "/restore-connection"].includes(request.url)) {
     available = request.url === "/restore-connection";
     response.writeHead(204).end();
@@ -44,6 +54,10 @@ const server = createServer((request, response) => {
       response.end("Missing client identity");
       return;
     }
+    response.setHeader(
+      "Set-Cookie",
+      "owner=smoke; HttpOnly; SameSite=Strict; Path=/",
+    );
     response.setHeader("content-type", "text/html");
     response.end(
       "<!doctype html><title>StreamerAI smoke</title><h1>Server application</h1>",

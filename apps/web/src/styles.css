@@ -3596,6 +3596,18 @@ svg.source-icon {
 .agent-backend__ollama .button {
   justify-self: start;
 }
+.agent-backend__desktop {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff09;
+}
+.agent-backend__desktop > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .agent-backend__capabilities {
   display: grid;
   gap: 5px;

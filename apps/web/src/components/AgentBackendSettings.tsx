@@ -1,4 +1,5 @@
 import { agentStatus } from "./agent-status";
+import { DesktopCli } from "./DesktopCli";
 import { useTranslation } from "../i18n";
 import { useEffect, useRef, useState } from "react";
 import { UpdateSaveError, useUpdateSave, useUpdatePending } from "./updateSave";
@@ -616,7 +617,7 @@ export function AgentBackendSettings({
     return () => {
       live = false;
     };
-  }, [api, cli, loaded, current?.mode, profileId]);
+  }, [api, cli, loaded, current?.mode, profileId, localRevision]);
   useEffect(() => {
     if (!loaded || side !== "external" || transport !== "api") return;
     let mounted = true;
@@ -2397,6 +2398,17 @@ export function AgentBackendSettings({
                   <option value="claude">Claude Code</option>
                 </select>
               </label>
+              <DesktopCli
+                key={cliProvider}
+                provider={cliProvider}
+                disabled={busy}
+                onChange={() => {
+                  cliPicked.current = true;
+                  chooseSide("external");
+                  setExternalModel("");
+                  setLocalRevision((n) => n + 1);
+                }}
+              />
               {cliStatus.length > 0 && (
                 <ul className="agent-backend__capabilities">
                   {cliStatus.map((item) => (

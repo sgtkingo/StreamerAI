@@ -3,7 +3,7 @@
 - [x] 1. Sjednotit výchozí funkce AI překladu i pro ruční spuštění. Zachovat výslovné volby a zapínat vlastní slovník až s daty. U llama.cpp odlišit ověřený model od modelu v paměti a přesunout stažení k aktivaci.
 - [x] 2. Prověřit publikaci hlášení z oficiálního sestavení přes Cloud na GitHub. Ošetřit HTTP 429 a 500, ověřit limity, opakování a ochranu proti duplicitám bez publikace skutečných issues.
 - [x] 3. Oddělit instalaci Webshare a Hellspy. Zpřístupnit titulky Webshare v Marketplace a přidat předinstalovaný samostatný zdroj Local files. Řídit dohledávání podle aktivních zdrojů globálně v administraci, odstranit duplicitní volby z průvodce a profilu.
-- [ ] 4. Při prvním spuštění serveru přednostně otevřít Client s možností náhradního otevření v prohlížeči. Prověřit detekci Codex a Claude CLI a umožnit ruční volbu binárek.
+- [x] 4. Při prvním spuštění serveru přednostně otevřít Client s možností náhradního otevření v prohlížeči. Prověřit detekci Codex a Claude CLI a umožnit ruční volbu binárek.
 - [ ] 5. Přepracovat průvodce nastavením včetně závěrečné stránky, navigace, chybových stavů a zobrazení na úzkých obrazovkách.
 - [ ] 6. Průběžně ověřovat změny a ukládat lokální commity. Na závěr projít celý diff podruhé, zopakovat testy, ověřit lokální image z Docker Compose a uklidit pracovní soubory.
 

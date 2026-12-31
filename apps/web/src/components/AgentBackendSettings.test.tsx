@@ -1794,3 +1794,32 @@ describe("AgentBackendSettings", () => {
     });
   });
 });
+
+it("offers the native Client picker for the selected CLI and refreshes the available models", async () => {
+  const api = createApi();
+  const user = userEvent.setup();
+  const cli = vi.fn(async (_provider: string, action: string) =>
+    action === "inspect" ? "missing" : "connected",
+  );
+  vi.stubGlobal("streamerDesktop", { cli });
+  try {
+    render(<AgentBackendSettings admin api={api} profileId="default" />);
+    await user.click(await screen.findByRole("radio", { name: "CLI" }));
+    await screen.findByText(/Client could not find Codex/);
+    const calls = vi.mocked(api.getLocalAgentCapabilities).mock.calls.length;
+    await user.click(
+      screen.getByRole("button", { name: "Choose executable…" }),
+    );
+    expect(cli).toHaveBeenCalledWith("codex", "pick");
+    expect(
+      await screen.findByRole("button", { name: "Disconnect CLI" }),
+    ).toBeEnabled();
+    await waitFor(() =>
+      expect(
+        vi.mocked(api.getLocalAgentCapabilities).mock.calls.length,
+      ).toBeGreaterThan(calls),
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

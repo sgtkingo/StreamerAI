@@ -1,8 +1,13 @@
 # StreamerAI Client
 
-An installable player for an existing StreamerAI home server. Windows, Linux and macOS use a sandboxed Electron window; Android and Android TV use the system WebView. The native interface only discovers and selects a server. The selected server supplies the existing web application, playback and device pairing, and remains the source of household data.
+An installable player for an existing StreamerAI home server. Windows, Linux and macOS use a sandboxed Electron window; Android and Android TV use the system WebView. The native interface discovers and selects a server and can connect a local CLI account. The selected server supplies the existing web application, playback and device pairing, and remains the source of household data.
 
 The client remembers a random client ID, the selected server address and its server ID. Pairing credentials remain in private browser cookies. A different server ID at a saved address requires selecting that server again. Selecting **Forget server and pairing** clears the saved selection and browser pairing. Connecting or disconnecting the household from cloud management does not require reinstalling the client.
+
+The combined installer opens the local administration page using `--setup-local`.
+Only the server computer at `https://localhost:8443` offers the optional Codex
+and Claude Code picker under **External Agent → CLI**. See the
+[agent guide](../../docs/AGENT_INTEGRATION.md) for access and account limits.
 
 ## Run and package desktop clients
 

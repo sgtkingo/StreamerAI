@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { codexSchema, recommendCliModel } from "./cli-recommendation.js";
-import { existsSync } from "node:fs";
+import { findCli } from "./cli-command.js";
 import {
   modelOption,
   recommendedModel,
@@ -61,24 +61,6 @@ function childEnvironment(): NodeJS.ProcessEnv {
   );
 }
 
-function commandFor(name: LocalAgentName): string {
-  if (name === "claude" && !process.env.STREAMERAI_CLAUDE_COMMAND) {
-    const home = process.env.USERPROFILE ?? process.env.HOME;
-    if (home) {
-      const binary = join(
-        home,
-        ".local",
-        "bin",
-        process.platform === "win32" ? "claude.exe" : "claude",
-      );
-      if (existsSync(binary)) return binary;
-    }
-  }
-  return name === "codex"
-    ? process.env.STREAMERAI_CODEX_COMMAND || "codex"
-    : process.env.STREAMERAI_CLAUDE_COMMAND || "claude";
-}
-
 async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   await new Promise<void>((resolve) => {
@@ -93,11 +75,12 @@ async function stopChild(child: ChildProcessWithoutNullStreams): Promise<void> {
 
 function runStatus(
   name: LocalAgentName,
+  command: string,
 ): Promise<{ available: boolean; code: string; message: string }> {
   return new Promise((resolve) => {
     const args = name === "codex" ? ["login", "status"] : ["auth", "status"];
     let settled = false;
-    const child = spawn(commandFor(name), args, {
+    const child = spawn(command, args, {
       shell: false,
       windowsHide: true,
       env: childEnvironment(),
@@ -313,6 +296,7 @@ class CodexSession implements AgentSession {
 }
 
 class CodexHost implements LocalAgentProvider {
+  constructor(private readonly command: string) {}
   readonly name = "codex";
   private child: ChildProcessWithoutNullStreams | null = null;
   private nextId = 1;
@@ -327,7 +311,7 @@ class CodexHost implements LocalAgentProvider {
   private listeners = new Set<(message: RpcMessage) => void>();
   readonly cwd = mkdtempSync(join(tmpdir(), "streamer-agent-"));
   status() {
-    return runStatus("codex");
+    return runStatus("codex", this.command);
   }
   listen(listener: (message: RpcMessage) => void): () => void {
     this.listeners.add(listener);
@@ -335,17 +319,13 @@ class CodexHost implements LocalAgentProvider {
   }
   private async ensureStarted(): Promise<void> {
     if (this.child) return;
-    const child = spawn(
-      commandFor("codex"),
-      ["app-server", "--listen", "stdio://"],
-      {
-        shell: false,
-        windowsHide: true,
-        cwd: this.cwd,
-        env: childEnvironment(),
-        stdio: "pipe",
-      },
-    );
+    const child = spawn(this.command, ["app-server", "--listen", "stdio://"], {
+      shell: false,
+      windowsHide: true,
+      cwd: this.cwd,
+      env: childEnvironment(),
+      stdio: "pipe",
+    });
     child.stdin.on("error", () => {
       child.kill();
     });
@@ -517,6 +497,7 @@ class ClaudeSession implements AgentSession {
   constructor(
     id: string | undefined,
     private readonly cwd: string,
+    private readonly command: string,
   ) {
     this.id = id ?? "";
   }
@@ -554,7 +535,7 @@ class ClaudeSession implements AgentSession {
       args.push("--effort", options.reasoningEffort);
     if (!this.id) args.push("--no-session-persistence");
     else args.push("--resume", this.id);
-    const child = spawn(commandFor("claude"), args, {
+    const child = spawn(this.command, args, {
       shell: false,
       windowsHide: true,
       cwd: this.cwd,
@@ -632,14 +613,15 @@ class ClaudeSession implements AgentSession {
 }
 
 class ClaudeHost implements LocalAgentProvider {
+  constructor(private readonly command: string) {}
   readonly name = "claude";
   private readonly cwd = mkdtempSync(join(tmpdir(), "streamer-agent-"));
   status() {
-    return runStatus("claude");
+    return runStatus("claude", this.command);
   }
   async listModels(): Promise<AgentModelCatalog> {
     const child = spawn(
-      commandFor("claude"),
+      this.command,
       [
         "--safe-mode",
         "--strict-mcp-config",
@@ -733,7 +715,7 @@ class ClaudeHost implements LocalAgentProvider {
     };
   }
   async startSession(sessionId?: string): Promise<AgentSession> {
-    return new ClaudeSession(sessionId, this.cwd);
+    return new ClaudeSession(sessionId, this.cwd, this.command);
   }
   async close(): Promise<void> {
     rmSync(this.cwd, {
@@ -759,9 +741,16 @@ export class LocalAgentHost {
       code: string;
       provider: LocalAgentName;
     }) => void = () => {},
+    private readonly command: (name: LocalAgentName) => string = (name) =>
+      findCli(name) ?? name,
   ) {}
+  private createHost(name: LocalAgentName) {
+    return name === "codex"
+      ? new CodexHost(this.command(name))
+      : new ClaudeHost(this.command(name));
+  }
   async status(name: LocalAgentName) {
-    return runStatus(name);
+    return runStatus(name, this.command(name));
   }
   cachedRecommendedModel(
     name: LocalAgentName,
@@ -800,7 +789,7 @@ export class LocalAgentHost {
           );
         }
       } else {
-        const host = name === "codex" ? new CodexHost() : new ClaudeHost();
+        const host = this.createHost(name);
         try {
           catalog = await host.listModels();
         } catch {
@@ -818,7 +807,7 @@ export class LocalAgentHost {
   async recommend(name: LocalAgentName) {
     const catalog = await this.listModels(name, true);
     if (catalog.status !== "available") throw Error("CLI not ready");
-    const host = name === "codex" ? new CodexHost() : new ClaudeHost();
+    const host = this.createHost(name);
     try {
       return await recommendCliModel(
         catalog,
@@ -864,7 +853,7 @@ export class LocalAgentHost {
     return this.exclusive(async () => {
       if (this.provider?.name !== name) {
         await this.closeUnlocked();
-        this.provider = name === "codex" ? new CodexHost() : new ClaudeHost();
+        this.provider = this.createHost(name);
         this.log({ code: "LOCAL_AGENT_HOST_SELECTED", provider: name });
       }
       const current = this.sessions.get(key);

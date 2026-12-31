@@ -16,6 +16,12 @@ if (process.isMainFrame)
               ipcRenderer.invoke("desktop:warp", action, team),
           }
         : {}),
+      ...(location.origin === "https://localhost:8443"
+        ? {
+            cli: (provider: string, action: string) =>
+              ipcRenderer.invoke("desktop:cli", provider, action),
+          }
+        : {}),
       quit: () => ipcRenderer.invoke("desktop:quit"),
       chooseServer: () => ipcRenderer.invoke("desktop:choose-server"),
     }),
