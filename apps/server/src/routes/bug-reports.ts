@@ -25,12 +25,14 @@ interface Report {
   issue: number | null;
   attempted: boolean;
   publishError?: string;
+  retry?: { at: number; attempt: number };
 }
 
 class PublishingError extends Error {
   constructor(
     service: string,
     readonly status: number,
+    readonly retryAfter: string | null = null,
   ) {
     super(service + " returned HTTP " + status);
   }
@@ -103,7 +105,12 @@ export function registerBugReports(
           signal: AbortSignal.timeout(18000),
         },
       );
-      if (!res.ok) throw new PublishingError("Cloud", res.status);
+      if (!res.ok)
+        throw new PublishingError(
+          "Cloud",
+          res.status,
+          res.headers.get("retry-after"),
+        );
       const result = (await res.json()) as { number: number };
       if (
         !Number.isSafeInteger(result.number) ||
@@ -112,6 +119,7 @@ export function registerBugReports(
       )
         throw Error("Invalid issue response.");
       delete r.publishError;
+      delete r.retry;
       r.issue = result.number;
       r.repo = "sgtkingo/StreamerAI";
       r.attempted = true;
@@ -148,7 +156,12 @@ export function registerBugReports(
             page,
           { headers, redirect: "error", signal: AbortSignal.timeout(12000) },
         );
-        if (!response.ok) throw new PublishingError("GitHub", response.status);
+        if (!response.ok)
+          throw new PublishingError(
+            "GitHub",
+            response.status,
+            response.headers.get("retry-after"),
+          );
         const issues = (await response.json()) as {
           body?: string;
           number: number;
@@ -159,6 +172,7 @@ export function registerBugReports(
         );
         if (found) {
           delete r.publishError;
+          delete r.retry;
           r.issue = found.number;
           save(r);
           return;
@@ -194,11 +208,17 @@ export function registerBugReports(
       redirect: "error",
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw new PublishingError("GitHub", res.status);
+    if (!res.ok)
+      throw new PublishingError(
+        "GitHub",
+        res.status,
+        res.headers.get("retry-after"),
+      );
     const result = (await res.json()) as { number: number };
     if (!Number.isSafeInteger(result.number) || result.number <= 0)
       throw Error("Invalid issue response.");
     delete r.publishError;
+    delete r.retry;
     r.issue = result.number;
     save(r);
   }
@@ -208,6 +228,36 @@ export function registerBugReports(
   app.addHook("onClose", async () => {
     closing = true;
     for (const timer of retries) clearTimeout(timer);
+  });
+
+  function schedule(report: Report) {
+    const { id, retry } = report;
+    if (closing || !retry || report.issue || report.solved) return;
+    const timer = setTimeout(
+      () => {
+        retries.delete(timer);
+        if (closing || active.has(id) || mode() !== "automatic") return;
+        const current = db.settings.get<Report>(prefix + id);
+        if (
+          !current ||
+          current.issue ||
+          current.solved ||
+          current.created !== report.created ||
+          current.retry?.at !== retry.at
+        )
+          return;
+        void publishAutomatically(current, retry.attempt).catch(() =>
+          app.log.warn("Could not save report publication status"),
+        );
+      },
+      Math.max(0, retry.at - Date.now()),
+    );
+    retries.add(timer.unref());
+  }
+  app.addHook("onReady", async () => {
+    if (mode() === "automatic")
+      for (const { value } of db.settings.listByPrefix<Report>(prefix))
+        schedule(value);
   });
 
   async function publishAutomatically(report: Report, attempt = 0) {
@@ -222,7 +272,25 @@ export function registerBugReports(
         ? status >= 500 || [408, 409, 429].includes(status)
         : error instanceof TypeError ||
           (error instanceof Error && error.name === "TimeoutError");
-      const retry = !closing && transient && attempt < 3;
+      const retry = transient && attempt < 3 && mode() === "automatic";
+      delete report.retry;
+      if (retry) {
+        const now = Date.now();
+        const header =
+          error instanceof PublishingError ? error.retryAfter : null;
+        const wait =
+          header && /^\d+$/.test(header)
+            ? Number(header) * 1000
+            : header
+              ? Date.parse(header) - now
+              : 0;
+        // Never retry inside a rate-limit window. Bound untrusted delays to one day.
+        const delay = Math.max(
+          90_000 * 4 ** attempt,
+          Math.min(wait || 0, 86_400_000),
+        );
+        report.retry = { attempt: attempt + 1, at: now + delay };
+      }
       report.publishError =
         error instanceof PublishingError
           ? error.message
@@ -234,27 +302,7 @@ export function registerBugReports(
         { code: "REPORT_ISSUE_PENDING", status, attempt, retry },
         "GitHub publication failed",
       );
-      if (retry) {
-        const timer = setTimeout(
-          () => {
-            retries.delete(timer);
-            if (closing || active.has(id) || mode() !== "automatic") return;
-            const current = db.settings.get<Report>(prefix + id);
-            if (
-              !current ||
-              current.issue ||
-              current.solved ||
-              current.created !== report.created
-            )
-              return;
-            void publishAutomatically(current, attempt + 1).catch(() =>
-              app.log.warn("Could not save report publication status"),
-            );
-          },
-          90_000 * 4 ** attempt,
-        );
-        retries.add(timer.unref());
-      }
+      if (retry) schedule(report);
     } finally {
       active.delete(id);
     }
@@ -348,6 +396,16 @@ export function registerBugReports(
       const parsed = BugReportMode.safeParse(req.body);
       if (!parsed.success) return reply.code(400).send();
       db.settings.set("support.mode", parsed.data.mode);
+      if (parsed.data.mode === "review") {
+        for (const timer of retries) clearTimeout(timer);
+        retries.clear();
+        for (const { value } of db.settings.listByPrefix<Report>(prefix)) {
+          if (value.retry) {
+            delete value.retry;
+            save(value);
+          }
+        }
+      }
       return parsed.data;
     });
     routes.get<{ Params: { id: string } }>(
@@ -380,6 +438,7 @@ export function registerBugReports(
             if (!r.issue) await github(r, false);
           } else if (action === "solve") {
             if (r.issue && !r.solved) await github(r, true);
+            delete r.retry;
             r.solved = true;
             save(r);
           } else return reply.code(400).send();

@@ -10,6 +10,7 @@ type Report = {
   repo: string;
   issue: number | null;
   publishError?: string;
+  retry?: { at: number };
   diagnostics: object;
   logs: unknown[];
 };
@@ -263,7 +264,13 @@ export function ReportsAdmin() {
                 {!report.issue && !report.solved && report.publishError && (
                   <p>
                     {t("Last automatic publication failed.")}{" "}
-                    {report.publishError}.
+                    {report.publishError}.{" "}
+                    {data?.mode === "automatic" &&
+                      report.retry &&
+                      t(
+                        "Next automatic attempt at {0}.",
+                        new Date(report.retry.at).toLocaleString(t.locale),
+                      )}
                   </p>
                 )}
                 {report.issue && (

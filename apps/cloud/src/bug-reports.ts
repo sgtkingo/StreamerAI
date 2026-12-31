@@ -33,31 +33,50 @@ export async function publishReport(
     throw new HttpError(400, "invalid_report");
   const id = parsed.data;
   const account = principal.account.id;
-  await enforceRateLimit(env.DB, "reports:" + account, 10, 3600, now);
   const github = async (path: string, method: string, data?: unknown) => {
-    const res = await fetch(endpoint + path, {
-      method,
-      headers: {
-        authorization: "Bearer " + env.STREAMERAI_ISSUES_PAT,
-        "user-agent": "StreamerAI-Reports",
-        "content-type": "application/json",
-        accept: "application/vnd.github+json",
-      },
-      body: data ? JSON.stringify(data) : undefined,
-      redirect: "error",
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!res.ok) throw new HttpError(502, "publishing_failed");
-    return res.json() as Promise<unknown>;
+    try {
+      const res = await fetch(endpoint + path, {
+        method,
+        headers: {
+          authorization: "Bearer " + env.STREAMERAI_ISSUES_PAT,
+          "user-agent": "StreamerAI-Reports",
+          "content-type": "application/json",
+          accept: "application/vnd.github+json",
+        },
+        body: data ? JSON.stringify(data) : undefined,
+        // Workers only supports manual/follow. Never forward the token on a redirect.
+        redirect: "manual",
+        signal: AbortSignal.timeout(10000),
+      });
+      const wait = Number(res.headers.get("retry-after"));
+      if (
+        res.status === 429 ||
+        (res.status === 403 &&
+          (wait > 0 || res.headers.get("x-ratelimit-remaining") === "0"))
+      ) {
+        const reset = Number(res.headers.get("x-ratelimit-reset")) - now / 1000;
+        throw new HttpError(
+          429,
+          "rate_limited",
+          Math.ceil(wait > 0 ? wait : reset > 0 ? reset : 60),
+        );
+      }
+      if (!res.ok) throw new HttpError(502, "publishing_failed");
+      return (await res.json()) as unknown;
+    } catch (error) {
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(502, "publishing_failed");
+    }
   };
   const existing = await env.DB.prepare(
-    "SELECT issue FROM cloud_report_issue WHERE account_id=? AND report_id=?",
+    "SELECT issue, pending_until FROM cloud_report_issue WHERE account_id=? AND report_id=?",
   )
     .bind(account, id)
-    .first<{ issue: number | null }>();
+    .first<{ issue: number | null; pending_until: number }>();
   if (input.action === "close") {
     if (!existing?.issue || existing.issue !== input.number)
       throw new HttpError(404, "report_not_found");
+    await enforceRateLimit(env.DB, "reports-close:" + account, 10, 3600, now);
     await github("/" + existing.issue, "PATCH", {
       state: "closed",
       state_reason: "completed",
@@ -86,6 +105,16 @@ export async function publishReport(
           (code) => typeof code === "string" && /^[A-Z0-9_]{1,80}$/.test(code),
         )
     : [];
+  if (existing && existing.pending_until > now)
+    throw new HttpError(
+      409,
+      "report_pending",
+      Math.ceil((existing.pending_until - now) / 1000),
+    );
+  // A lost response must not exhaust the quota for new reports.
+  if (existing)
+    await enforceRateLimit(env.DB, "reports-retry:" + account, 30, 3600, now);
+  else await enforceRateLimit(env.DB, "reports:" + account, 10, 3600, now);
   // Reserve before POST. Recover a lost response using the original server-generated marker.
   const marker = crypto.randomUUID();
   const lock = await env.DB.prepare(

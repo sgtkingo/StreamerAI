@@ -55,3 +55,58 @@ it("publishes once from an approved cloud device, filters diagnostics and restri
     f.close();
   }
 });
+
+it("uses Worker-compatible requests, reconciles lost responses and only charges new submissions against the hourly quota", async () => {
+  const f = fixture();
+  f.env.STREAMERAI_ISSUES_PAT = "secret";
+  let body = "";
+  const github = vi.fn(async (_url: string, init: RequestInit) => {
+    if (init.redirect !== "manual") throw new TypeError("Unsupported redirect");
+    if (init.method === "GET") return Response.json([{ number: 123, body }]);
+    if (!body) {
+      body = JSON.parse(String(init.body)).body;
+      throw new Error("lost response");
+    }
+    return Response.json({ number: 42 });
+  });
+  vi.stubGlobal("fetch", github);
+  try {
+    let { token } = await deviceToken(f);
+    const id = crypto.randomUUID();
+    const send = (reportId = id) =>
+      f.request("/v1/bug-reports", {
+        method: "POST",
+        token,
+        data: {
+          action: "publish",
+          id: reportId,
+          description: "Test",
+          diagnostics: {},
+        },
+      });
+    expect((await send()).status).toBe(502);
+    expect((await send()).status).toBe(409);
+    f.advance(60_000);
+    expect(await (await send()).json()).toEqual({ number: 123 });
+    for (let n = 0; n < 9; n++)
+      expect((await send(crypto.randomUUID())).status).toBe(200);
+    const limited = await send(crypto.randomUUID());
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("retry-after")).toBe("3540");
+    expect(await (await send()).json()).toEqual({ number: 123 });
+    expect(github).toHaveBeenCalledTimes(11);
+    f.advance(3_540_000);
+    ({ token } = await deviceToken(f));
+    github.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "600" } }),
+    );
+    expect((await send(crypto.randomUUID())).headers.get("retry-after")).toBe(
+      "600",
+    );
+    github.mockResolvedValueOnce(Response.redirect("https://example.test/"));
+    expect((await send(crypto.randomUUID())).status).toBe(502);
+  } finally {
+    vi.unstubAllGlobals();
+    f.close();
+  }
+});

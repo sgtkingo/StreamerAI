@@ -1,4 +1,5 @@
 {
+  "Next automatic attempt at {0}.": "Další automatický pokus proběhne {0}.",
   "Idle · llama.cpp loads the model on demand.": "Pohotovostní režim · llama.cpp načte model do paměti při použití.",
   "Choose a model and verify it to start.": "Nejprve vyberte a ověřte model.",
   "(availability unverified)": "(dostupnost neověřena)",

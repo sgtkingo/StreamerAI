@@ -179,3 +179,59 @@ it("keeps the image on the server and sends only the report through the official
     db.close();
   }
 });
+
+it("resumes a cloud rate-limit delay after restart and recovers from a transient 500", async () => {
+  const db = openStreamerDatabase({ filename: ":memory:" });
+  const start = () => {
+    const app = Fastify();
+    registerBugReports(
+      app,
+      db,
+      new NonPersistentMemorySecretStore(),
+      () => true,
+      () => [],
+      async () => "device",
+    );
+    return app;
+  };
+  const relay = vi
+    .fn()
+    .mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "retry-after": "3600" } }),
+    )
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(Response.json({ number: 55 }));
+  vi.stubGlobal("fetch", relay);
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+  let app = start();
+  try {
+    const id = randomUUID();
+    const get = async () =>
+      (await app.inject("/api/v1/admin/reports")).json().reports[0];
+    await app.inject({
+      method: "POST",
+      url: "/api/v1/bug-reports",
+      payload: { id, description: "Playback stopped" },
+    });
+    expect(await get()).toMatchObject({
+      retry: { at: Date.now() + 3_600_000, attempt: 1 },
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+    await app.close();
+    app = start();
+    await app.ready();
+    await vi.advanceTimersByTimeAsync(3_539_999);
+    expect(relay).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect((await get()).publishError).toContain("500");
+    await vi.advanceTimersByTimeAsync(360_000);
+    expect((await get()).issue).toBe(55);
+    expect((await get()).retry).toBeUndefined();
+    expect(relay).toHaveBeenCalledTimes(3);
+  } finally {
+    await app.close();
+    db.close();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

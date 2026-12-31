@@ -1,4 +1,5 @@
 {
+  "Next automatic attempt at {0}.": "Nächster automatischer Versuch am {0}.",
   "Idle · llama.cpp loads the model on demand.": "Bereit · llama.cpp lädt das Modell bei Bedarf.",
   "Choose a model and verify it to start.": "Wähle zuerst ein Modell aus und überprüfe es.",
   "(availability unverified)": "(Verfügbarkeit nicht verifiziert)",

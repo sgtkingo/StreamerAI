@@ -5,7 +5,9 @@ New installations default to automatic publishing. Change **Administration →
 Reports and bugs → Publishing mode** to review reports before publication.
 Existing review preferences remain in effect. The reporter sees whether the
 issue was published. If delivery fails, the owner can retry **Publish to GitHub**
-from the inbox. Screenshots remain on the household server.
+from the inbox. Transient failures are retried up to three times, respecting
+`Retry-After` and resuming pending retries after a server restart. Selecting
+review mode cancels pending automatic retries. Screenshots remain on the household server.
 
 ## Official server packages
 
@@ -14,7 +16,8 @@ name in the server manifest. A household linked to StreamerAI Cloud can
 publish to the original repository without setting up a GitHub token. The
 server submits reports to the StreamerAI Worker using its household device
 credential. The Worker authenticates the device, limits submissions per
-account, and stores the issue reference for retries and closure. The
+account (10 new reports per hour, separate limits for retries and closures),
+and stores the issue reference for retries and closure. The
 household owner signs in under **Administration → Cloud management**.
 Reports saved before sign-in can be published from the reports inbox.
 
