@@ -7,7 +7,12 @@
 **/.flight
 **/.wrangler
 .tools
+.pnpm-store
+.vscode
 tmp
+apps/web/tmp
+apps/server/data
+**/*.tsbuildinfo
 .secrets
 node_modules
 **/node_modules
