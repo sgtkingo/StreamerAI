@@ -6,7 +6,29 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Translate completed AI-generated subtitles from the player, or enable
+  automatic translation during transcription using each title's language preferences.
+- Manage subtitle lookup for the whole server. Local files are a separate
+  subtitle source, and Marketplace is available during setup.
+- Select local Codex and Claude executables from the paired desktop client.
+  Windows users can remember and revoke location permission for their home server.
+
+### Changed
+
+- Redesigned first-run setup and the Windows installer. Local administration
+  opens in the desktop client first when available.
+- Local Agent keeps its verified compute device after automatic setup, even
+  when available GPU memory changes. Choose installed Ollama models in Settings.
+- Translation tools and dictionaries default to enabled in manual mode.
+
+### Fixed
+
+- Detect local port conflicts and remember custom server ports on Windows and
+  Linux. Windows registers the server for removal before HTTPS checks finish.
+- Improved issue publishing and retries in official builds.
+- Installing Webshare no longer installs Hellspy alongside it.
 
 ## v0.33.0 (2026-12-27)
 
