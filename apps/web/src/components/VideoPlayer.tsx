@@ -226,6 +226,9 @@ export function VideoPlayer({
   const subtitleRequestsRef = useRef(new Map<number, AbortController>());
   const subtitleGenerationRef = useRef(0);
   const searchId = useRef(0);
+  const invalidateSearch = useCallback(() => {
+    searchId.current++;
+  }, []);
   const [lookupState, setLookupState] = useState<
     "idle" | "searching" | "done" | "failed"
   >("idle");
@@ -492,7 +495,7 @@ export function VideoPlayer({
       });
     return () => {
       active = false;
-      searchId.current++;
+      invalidateSearch();
       invalidateSubtitleChoice();
       // StrictMode replays effects in development; do not revoke that live grant.
       cleanupTimerRef.current = setTimeout(() => {
@@ -514,7 +517,13 @@ export function VideoPlayer({
           .catch(() => undefined);
       }, 0);
     };
-  }, [api, grant.grantId, applyManifest, invalidateSubtitleChoice]);
+  }, [
+    api,
+    grant.grantId,
+    applyManifest,
+    invalidateSearch,
+    invalidateSubtitleChoice,
+  ]);
 
   useEffect(() => {
     if (!resumePrompt || resumeChosen || resumeCountdown <= 0) return;
@@ -2204,7 +2213,7 @@ export function VideoPlayer({
                         onClick={() => {
                           const mediaTime = videoRef.current?.currentTime;
                           invalidateSubtitleChoice();
-                          searchId.current++;
+                          invalidateSearch();
                           setLookupState("idle");
                           restartAt(
                             mediaTime !== undefined &&
