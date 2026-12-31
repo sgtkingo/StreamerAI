@@ -2006,23 +2006,41 @@ export function AgentBackendSettings({
                 </span>
               </div>
             </div>
-            {(!api.startAutoAgent || localSettingsOpen) && (
+            {needsSetup ? (
               <button
-                className={`agent-backend__activate ${draftLocalActive ? "is-active" : ""}`}
+                className="agent-backend__activate"
                 type="button"
-                disabled={
-                  busy ||
-                  !loaded ||
-                  (localProvider === "builtin" && !builtinReady)
-                }
+                disabled={!loaded || busy || loadingModels || setup.pending}
+                title={t(
+                  "Download and verify the selected model on the server before activating it.",
+                )}
                 onClick={(event) => {
                   event.stopPropagation();
-                  void activateLocal();
+                  void saveDraft(true);
                 }}
               >
-                <Mark active={draftLocalActive} />
-                {draftLocalActive ? t("Active") : t("Activate")}
+                <Icon name="download" size={15} />
+                {setup.pending ? t("Setting up…") : t("Download & activate")}
               </button>
+            ) : (
+              (!api.startAutoAgent || localSettingsOpen) && (
+                <button
+                  className={`agent-backend__activate ${draftLocalActive ? "is-active" : ""}`}
+                  type="button"
+                  disabled={
+                    busy ||
+                    !loaded ||
+                    (localProvider === "builtin" && !builtinReady)
+                  }
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void activateLocal();
+                  }}
+                >
+                  <Mark active={draftLocalActive} />
+                  {draftLocalActive ? t("Active") : t("Activate")}
+                </button>
+              )
             )}
           </div>
           <label
@@ -2661,37 +2679,31 @@ export function AgentBackendSettings({
             </svg>
             {t("Turn off agent")}
           </button>
-          <button
-            className="button button--secondary"
-            type="button"
-            disabled={
-              !loaded ||
-              busy ||
-              (Boolean(model) && !mcp && loadingModels) ||
-              (provider === "builtin" &&
-                !builtinReady &&
-                !(api.startAutoAgent && family)) ||
-              (cli && activeCatalog?.status !== "available")
-            }
-            title={
-              needsSetup
-                ? t(
-                    "Download and verify the selected model on the server before activating it.",
-                  )
-                : t(
-                    "Use the chosen provider, model and settings for future searches.",
-                  )
-            }
-            onClick={() => void saveDraft(true)}
-          >
-            {setup.pending
-              ? t("Setting up…")
-              : busy
-                ? t("Saving…")
-                : needsSetup
-                  ? t("Download & activate")
+          {!needsSetup && (
+            <button
+              className="button button--secondary"
+              type="button"
+              disabled={
+                !loaded ||
+                busy ||
+                (Boolean(model) && !mcp && loadingModels) ||
+                (provider === "builtin" &&
+                  !builtinReady &&
+                  !(api.startAutoAgent && family)) ||
+                (cli && activeCatalog?.status !== "available")
+              }
+              title={t(
+                "Use the chosen provider, model and settings for future searches.",
+              )}
+              onClick={() => void saveDraft(true)}
+            >
+              {setup.pending
+                ? t("Setting up…")
+                : busy
+                  ? t("Saving…")
                   : t("Save agent preference")}
-          </button>
+            </button>
+          )}
         </div>
         {error && (
           <p className="agent-backend__error" role="alert">

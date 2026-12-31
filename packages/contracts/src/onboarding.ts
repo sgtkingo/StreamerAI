@@ -131,6 +131,8 @@ export type MovieGlossaryCatalog = MovieGlossaryPair & {
 export const DEFAULT_SUBTITLE_TRANSLATION: SubtitleTranslationSettings = {
   engine: "agent",
   enabled: false,
+  titleContext: true,
+  wikipedia: true,
   movieGlossary: true,
   model: "",
   batchSize: 8,

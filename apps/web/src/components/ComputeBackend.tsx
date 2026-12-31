@@ -135,7 +135,9 @@ export function ComputeBackend({
               " " +
               running +
               (runningBackend ? " · " + runningBackend.toUpperCase() : "")
-            : t("No llama.cpp model loaded")}
+            : selected?.backend
+              ? t("Idle · llama.cpp loads the model on demand.")
+              : t("Choose a model and verify it to start.")}
           {running &&
             gpuLayers &&
             " · " +

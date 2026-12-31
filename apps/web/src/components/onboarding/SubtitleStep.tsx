@@ -128,10 +128,8 @@ export function SubtitleStep({
           : local,
       );
       setGlossary(
-        configured
-          ? (translation?.titleContext ?? dedicated) &&
-              translation?.movieGlossary !== false
-          : local,
+        translation?.titleContext !== false &&
+          translation?.movieGlossary !== false,
       );
       setSetup(result);
     });
@@ -192,7 +190,7 @@ export function SubtitleStep({
           ? !translation.manualOnly
           : !!translation.agentAuto;
         const oldGlossary =
-          (translation.titleContext ?? dedicated) &&
+          translation.titleContext !== false &&
           translation.movieGlossary !== false;
         const updated: SubtitleTranslationAdmin = { ...translation, enabled };
         if (enabled && (auto !== oldAuto || !setup.configured)) {
@@ -202,6 +200,7 @@ export function SubtitleStep({
         if (enabled && (glossary !== oldGlossary || !setup.configured)) {
           updated.movieGlossary = glossary;
           if (glossary) updated.titleContext = true;
+          else if (!setup.configured) updated.titleContext = false;
         }
         // Persist an explicit opt-out even when the server default is off.
         if (

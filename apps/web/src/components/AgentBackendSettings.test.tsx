@@ -297,6 +297,7 @@ describe("AgentBackendSettings", () => {
       screen.getByRole("heading", { name: "Local Agent" }).closest("article")!,
     );
     expect(local.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Download & activate",
       "Discover",
       "Auto",
       "Settings",
@@ -362,6 +363,7 @@ describe("AgentBackendSettings", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(true));
     expect(local.getByRole("radio", { name: /^Auto/ })).toBeChecked();
     expect(local.getByText(/Last verified on CUDA/)).toBeVisible();
+    expect(local.getByText(/loads the model on demand/)).toBeVisible();
     await user.click(local.getByRole("button", { name: "Auto" }));
     expect(api.startAutoAgent).toHaveBeenLastCalledWith({
       profileId: "default",
@@ -440,9 +442,13 @@ describe("AgentBackendSettings", () => {
       "qwen3.5-4b",
     );
     expect(cpu).toBeChecked();
-    await user.click(
-      screen.getByRole("button", { name: "Download & activate" }),
+    const download = screen.getByRole("button", {
+      name: "Download & activate",
+    });
+    expect(download.closest("article")).toContainElement(
+      screen.getByLabelText("Model family"),
     );
+    await user.click(download);
     expect(api.startAutoAgent).toHaveBeenCalledWith({
       profileId: "default",
       provider: "builtin",

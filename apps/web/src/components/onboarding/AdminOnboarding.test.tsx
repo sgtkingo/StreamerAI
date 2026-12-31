@@ -187,7 +187,7 @@ it.each([
   ["api", "custom"],
   ["api", "ollama"],
 ])(
-  "requires opt-in for %s / %s and defaults to manual without metadata",
+  "requires opt-in for %s / %s and defaults to manual with dictionaries",
   async (mode, provider) => {
     const client = subtitleApi();
     client.getAgentSelection = vi.fn().mockResolvedValue({
@@ -205,14 +205,16 @@ it.each([
     ).toHaveValue("manual");
     expect(
       screen.getByRole("checkbox", { name: "Offline movie glossary" }),
-    ).not.toBeChecked();
+    ).toBeChecked();
     proceed();
     expect(await screen.findByText("Backup schedule editor")).toBeVisible();
     expect(client.saveSubtitleTranslation).toHaveBeenCalledWith(
       expect.objectContaining({
         enabled: true,
         agentAuto: false,
-        movieGlossary: false,
+        movieGlossary: true,
+        titleContext: true,
+        wikipedia: true,
       }),
     );
     expect(client.prepareTranscription).not.toHaveBeenCalled();

@@ -3,9 +3,9 @@
 ## Zapnutí v administraci
 
 V **Admin → Agent → AI subtitle translation** zapněte překlad. V části
-**Features and dictionaries** zaškrtněte **Use title context**. Volba
-**Offline movie glossary** je při zapnutém kontextu ve výchozím stavu
-aktivní. Jazykový pár se vybere podle jazyka původních titulků a jazyka,
+**Features and dictionaries** jsou kontext, filmový slovník i dohledání jmen
+na Wikipedii ve výchozím stavu zapnuté i při ručním spuštění. Wikipedie
+vyžaduje povolení v Harness. Vlastní slovník se zapne po nahrání CSV. Jazykový pár se vybere podle jazyka původních titulků a jazyka,
 do kterého je překládáte. Filmy mají slovníček **angličtina → čeština**.
 Pro **Harry Potter (2026) · Series** jsou dostupné oba směry mezi češtinou
 a angličtinou. Všechny epizody sdílejí [44 dvojic jmen a pojmů](../apps/server/src/services/series-glossary.harry-potter-2026.json).
@@ -14,7 +14,7 @@ Identitu seriálu a rok premiéry uvádějí [Wikidata](https://www.wikidata.org
 a [HBO Max](https://www.hbomax.com/cz/cs/show/9d3f89d6-da94-4780-88d1-d12a36887992).
 
 Změny uložte přes **Save subtitle settings**. Nastavení platí od dalšího
-přehrávání pro všechny profily účtu. Při změně překladače se souhlas resetuje.
+přehrávání pro všechny profily účtu. Při změně překladače je potřeba znovu povolit sdílení vlastního CSV.
 
 V **Browse glossary** uvidíte dostupný směr překladu. Pokud je balíčků
 víc, můžete mezi nimi přepínat v **Preview language pair**. Výběr platí

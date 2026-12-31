@@ -229,7 +229,7 @@ export function SubtitleFeatures({
             "Requires title context and Wikipedia in Harness. Only the title, year and language codes go to Wikipedia. Your dialogue stays out of the lookup.",
           )}
           disabled={!useContext}
-          checked={useContext && !!draft.wikipedia}
+          checked={useContext && draft.wikipedia !== false}
           onChange={(wikipedia) => change({ wikipedia })}
         />
         {api.getMovieGlossary && (

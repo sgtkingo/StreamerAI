@@ -541,7 +541,7 @@ describe("subtitle translation harness", () => {
             ...(auto
               ? { agentAuto: true, manualOnly: true }
               : { manualOnly: false }),
-            ...(mode === "api" && { titleContext: true }),
+            ...(mode !== "api" && { titleContext: false }),
           },
         });
         const base = grant("webshare", undefined, {
@@ -757,7 +757,12 @@ describe("subtitle translation harness", () => {
           await app.inject({
             method: "PUT",
             url,
-            payload: { ...config, titleContext: true, movieGlossary: true },
+            payload: {
+              ...config,
+              titleContext: true,
+              movieGlossary: true,
+              wikipedia: false,
+            },
           })
         ).statusCode,
       ).toBe(200);
@@ -850,7 +855,7 @@ describe("subtitle translation harness", () => {
       const saved = await app.inject({
         method: "PUT",
         url,
-        payload: { ...config, titleContext, movieGlossary },
+        payload: { ...config, titleContext, movieGlossary, wikipedia: false },
       });
       expect(saved.statusCode).toBe(200);
       expect((await app.inject(url)).json().movieGlossary).toBe(
@@ -1109,6 +1114,8 @@ describe("subtitle translation harness", () => {
     expect((await app.inject(url)).json()).toEqual({
       ...config,
       movieGlossary: true,
+      titleContext: true,
+      wikipedia: true,
     });
     set({ autoFindSubtitles: true }, "off");
     expect(

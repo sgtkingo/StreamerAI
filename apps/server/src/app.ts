@@ -1442,7 +1442,12 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
         : stored,
     );
     return saved.success
-      ? { ...saved.data, movieGlossary: saved.data.movieGlossary ?? true }
+      ? {
+          titleContext: true,
+          wikipedia: true,
+          movieGlossary: true,
+          ...saved.data,
+        }
       : DEFAULT_SUBTITLE_TRANSLATION;
   };
   const translator = new SubtitleTranslationHarness(

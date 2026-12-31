@@ -64,6 +64,8 @@ it("defaults to the global agent for manual translation", async () => {
     screen.getByRole("radio", { name: "Same as global agent" }),
   ).toBeChecked();
   expect(screen.getByRole("radio", { name: "Manual" })).toBeChecked();
+  expect(screen.getByLabelText("Use title context")).toBeChecked();
+  expect(screen.getByLabelText("Look up names on Wikipedia")).toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Auto" }));
   expect(screen.queryByLabelText("Ollama model")).not.toBeInTheDocument();
   expect(
@@ -115,6 +117,7 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
       engine: "ollama",
       enabled: true,
       movieGlossary: undefined,
+      wikipedia: false,
     }),
     getMovieGlossary: load,
     saveSubtitleTranslation: save,
@@ -158,8 +161,8 @@ it("defaults the glossary on and saves its setting independently of Wikipedia", 
   await user.click(screen.getByRole("button", { name: "Discard" }));
   expect(toggle).not.toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
-  expect(toggle).toBeDisabled();
-  await user.click(screen.getByLabelText("Use title context"));
+  expect(toggle).toBeEnabled();
+  expect(screen.getByLabelText("Look up names on Wikipedia")).not.toBeChecked();
   expect(toggle).not.toBeChecked();
   await user.click(toggle);
   await user.click(
@@ -289,7 +292,7 @@ it("recovers from a failed glossary preview while keeping the user's choices", a
   ).toBeDisabled();
 });
 
-it("saves glossary preferences and requires fresh consent when switching to an agent", async () => {
+it("preserves context and Wikipedia preferences when switching to an agent", async () => {
   const user = userEvent.setup();
   const save = vi.fn(async (value) => value);
   const api = {
@@ -308,11 +311,8 @@ it("saves glossary preferences and requires fresh consent when switching to an a
   expect(context).toBeChecked();
   expect(wiki).toBeChecked();
   await user.click(screen.getByRole("radio", { name: "Same as global agent" }));
-  expect(context).not.toBeChecked();
-  expect(wiki).not.toBeChecked();
-  expect(wiki).toBeDisabled();
-  await user.click(context);
-  await user.click(wiki);
+  expect(context).toBeChecked();
+  expect(wiki).toBeChecked();
   await user.click(
     screen.getByRole("button", { name: "Save subtitle settings" }),
   );
@@ -353,8 +353,8 @@ it("saves the independent subtitle harness with an installed model and batch siz
       manualOnly: true,
       batchSize: 4,
       movieGlossary: true,
-      titleContext: undefined,
-      wikipedia: undefined,
+      titleContext: true,
+      wikipedia: true,
       customDictionary: undefined,
       dictionary: undefined,
     }),
@@ -490,7 +490,7 @@ it("checks and previews a CSV locally, saves once, and allows discard or removal
   await user.upload(upload, file("from,to,source,target\nen,cs,Home,Domov\n"));
   expect(await screen.findByText(/1 term · Preview/)).toBeVisible();
   expect(toggle).toBeChecked();
-  expect(screen.getByLabelText("Use title context")).not.toBeChecked();
+  expect(screen.getByLabelText("Use title context")).toBeChecked();
   expect(save).not.toHaveBeenCalled();
   await user.click(screen.getByText(/1 term · Preview/));
   expect(screen.getByText("Domov")).toBeVisible();

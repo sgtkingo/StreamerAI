@@ -1,4 +1,6 @@
 {
+  "Idle · llama.cpp loads the model on demand.": "Bereit · llama.cpp lädt das Modell bei Bedarf.",
+  "Choose a model and verify it to start.": "Wähle zuerst ein Modell aus und überprüfe es.",
   "(availability unverified)": "(Verfügbarkeit nicht verifiziert)",
   "(measured)": "(gemessen)",
   "({0} tokens currently)": "({0} Tokens aktuell)",
@@ -1255,7 +1257,6 @@
   "No files found for “": "Keine Dateien für „",
   "No further episode is available right now.": "Gegenwärtig kein weiterer Folgeabschnitt verfügbar.",
   "No key saved for this profile.": "Kein Schlüssel für dieses Profil gespeichert.",
-  "No llama.cpp model loaded": "Kein llama.cpp-Modell geladen",
   "No local cloudflared status available.": "Kein lokaler cloudflared-Status verfügbar.",
   "No local files yet. Download a movie or an episode to see it here.": "Bisher noch keine lokalen Dateien. Laden Sie einen Film oder eine Folge herunter, um ihn hier zu sehen.",
   "No local models were listed.": "Keine lokalen Modelle gefunden.",

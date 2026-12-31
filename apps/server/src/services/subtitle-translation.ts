@@ -332,9 +332,7 @@ export class SubtitleTranslationHarness {
     ]);
     const { from, to } = plan;
     const work =
-      (config.titleContext ?? !config.selection)
-        ? this.source?.work(ticket)
-        : undefined;
+      config.titleContext !== false ? this.source?.work(ticket) : undefined;
     const contextKey = createHash("sha256")
       .update(
         JSON.stringify([

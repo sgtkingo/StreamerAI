@@ -109,7 +109,7 @@ export function SubtitleTranslationPanel({
   function setManual(value: boolean) {
     change(agent ? { agentAuto: !value } : { manualOnly: value });
   }
-  const useContext = draft?.titleContext ?? !agent;
+  const useContext = draft?.titleContext !== false;
   const unavailable =
     globalAgent &&
     (!globalAgent.available ||
@@ -143,9 +143,8 @@ export function SubtitleTranslationPanel({
         return {
           ...current,
           ...patch,
-          titleContext: undefined,
-          wikipedia: undefined,
-          customDictionary: undefined,
+          // Require a new opt-in before sharing uploaded terms with another engine.
+          customDictionary: current.dictionary ? false : undefined,
         };
       }
       if (patch.dictionary === null && !saved?.dictionary)
