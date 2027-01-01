@@ -113,7 +113,6 @@ it("keeps a device language across reloads and saves the viewer language indepen
     await screen.findByLabelText("Preferred interface language"),
     { target: { value: "de" } },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   expect(
     await screen.findByRole("button", { name: "Profilmenü für Alex" }),
   ).toBeInTheDocument();

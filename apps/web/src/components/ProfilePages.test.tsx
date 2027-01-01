@@ -139,6 +139,8 @@ it("saves player behaviour with the profile settings", async () => {
       page="settings"
     />,
   );
+  expect(screen.queryByRole("button", { name: "Save settings" })).toBeNull();
+  expect(updateProfile).not.toHaveBeenCalled();
   fireEvent.change(screen.getByRole("slider", { name: /Starting volume/ }), {
     target: { value: "35" },
   });
@@ -153,7 +155,6 @@ it("saves player behaviour with the profile settings", async () => {
       name: "Automatically play the next episode",
     }),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Save settings" }));
   await waitFor(() =>
     expect(updateProfile).toHaveBeenCalledWith(
       "viewer",
@@ -164,6 +165,43 @@ it("saves player behaviour with the profile settings", async () => {
           autoPlayNextEpisode: false,
           presenceCheckEpisodes: 0,
         }),
+      }),
+    ),
+  );
+  expect(updateProfile).toHaveBeenCalledTimes(1);
+});
+
+it("flushes the latest edit on departure after the previous write finishes", async () => {
+  let finish!: () => void;
+  const first = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const updateProfile = vi
+    .fn()
+    .mockImplementationOnce(async () => {
+      await first;
+      return profile;
+    })
+    .mockResolvedValue(profile);
+  const { unmount } = render(
+    <ProfilePages
+      {...props}
+      api={{ updateProfile } as unknown as StreamerApi}
+      page="settings"
+    />,
+  );
+  const field = screen.getByLabelText("Skip interval");
+  fireEvent.change(field, { target: { value: "30" } });
+  await waitFor(() => expect(updateProfile).toHaveBeenCalledTimes(1));
+  fireEvent.change(field, { target: { value: "60" } });
+  unmount();
+  expect(updateProfile).toHaveBeenCalledTimes(1);
+  finish();
+  await waitFor(() =>
+    expect(updateProfile).toHaveBeenLastCalledWith(
+      "viewer",
+      expect.objectContaining({
+        playback: expect.objectContaining({ skipSeconds: 60 }),
       }),
     ),
   );

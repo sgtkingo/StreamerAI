@@ -87,9 +87,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           ]);
           onChange(device.deviceId);
           setOpen(false);
-          setStatus(
-            t("Choose Save settings to use this output with this profile."),
-          );
+          setStatus("");
         })
         .catch(() =>
           setStatus(
@@ -107,7 +105,7 @@ export function AudioOutputPicker({ value, onChange }: AudioOutputPickerProps) {
           setDevices(outputs);
           setStatus(
             outputs.some((device) => device.deviceId !== "default")
-              ? t("Choose where to play sound, then choose Save settings.")
+              ? t("Choose where to play sound.")
               : t("Your browser only lists the system default."),
           );
         })

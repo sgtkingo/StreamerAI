@@ -931,7 +931,6 @@ describe("profile navigation", () => {
     fireEvent.change(screen.getByLabelText("Subtitle color"), {
       target: { value: "#ffcc00" },
     });
-    await user.click(screen.getByRole("button", { name: "Save settings" }));
     await waitFor(() =>
       expect(api.updateProfile).toHaveBeenCalledWith(
         "default",
@@ -947,8 +946,8 @@ describe("profile navigation", () => {
       ),
     );
     expect(
-      screen.queryByRole("heading", { name: "Settings" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("heading", { name: "Settings" }),
+    ).toBeInTheDocument();
     await user.click(
       screen.getByRole("button", { name: /profile menu for alex/i }),
     );

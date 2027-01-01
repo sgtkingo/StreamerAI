@@ -1,5 +1,5 @@
-import { useTranslation, translator } from "../i18n";
-import { useEffect, useState } from "react";
+import { useTranslation } from "../i18n";
+import { useEffect, useRef, useState } from "react";
 import type {
   PlaybackPreferences,
   UpdateViewerProfile,
@@ -62,10 +62,67 @@ export function ProfilePages({
     profile.avatar ?? null,
   );
   const [photoBusy, setPhotoBusy] = useState(false);
-  const [playback, setPlayback] = useState<PlaybackPreferences>(
-    profile.playback,
-  );
-  const [locale, setLocale] = useState(profile.locale);
+  const [{ locale, playback }, setSettings] = useState({
+    locale: profile.locale,
+    playback: profile.playback,
+  });
+  const queued = useRef<(() => Promise<void>) | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const running = useRef(false);
+
+  async function flushSettings() {
+    window.clearTimeout(timer.current);
+    if (running.current || !queued.current) return;
+    running.current = true;
+    try {
+      while (queued.current) {
+        const send = queued.current;
+        queued.current = null;
+        await send();
+      }
+    } finally {
+      running.current = false;
+      setSaving(false);
+    }
+  }
+
+  useEffect(() => {
+    const flush = () => {
+      void flushSettings();
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  function changeSettings(next: Pick<ViewerProfile, "locale" | "playback">) {
+    setSettings(next);
+    setSaving(true);
+    setError("");
+    queued.current = async () => {
+      try {
+        const updated = await api.updateProfile(profile.id, next);
+        onProfileUpdated(updated);
+      } catch (reason) {
+        if (!queued.current) setError(safeErrorMessage(reason));
+      }
+    };
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(flushSettings, 300);
+  }
+
+  function setPlayback(
+    value:
+      | PlaybackPreferences
+      | ((current: PlaybackPreferences) => PlaybackPreferences),
+  ) {
+    changeSettings({
+      locale,
+      playback: typeof value === "function" ? value(playback) : value,
+    });
+  }
   const [selectedGenres, setSelectedGenres] = useState(profile.genres);
   const [prompt, setPrompt] = useState(profile.prompt);
   const [saving, setSaving] = useState(false);
@@ -81,26 +138,14 @@ export function ProfilePages({
   useEffect(() => {
     if (error) showToast(error, "error");
   }, [error, showToast]);
-  const save = async (
-    patch: UpdateViewerProfile,
-    closeOnSuccess = false,
-    forUpdate = false,
-  ) => {
+  const save = async (patch: UpdateViewerProfile, forUpdate = false) => {
     setSaving(true);
     setError("");
     setNotice("");
     try {
       const updated = await api.updateProfile(profile.id, patch);
       onProfileUpdated(updated);
-      if (closeOnSuccess) {
-        showToast(
-          translator(updated.locale)("Saved for this profile."),
-          "success",
-        );
-        onBackHome();
-      } else {
-        setNotice(t("Saved for this profile."));
-      }
+      setNotice(t("Saved for this profile."));
     } catch (reason) {
       setError(safeErrorMessage(reason));
       if (forUpdate) throw reason;
@@ -134,7 +179,7 @@ export function ProfilePages({
         throw new UpdateSaveError(
           t("Name your profile before starting the update."),
         );
-      await save(updatePatch, false, true);
+      await save(updatePatch, true);
     },
   );
 
@@ -167,7 +212,10 @@ export function ProfilePages({
               <select
                 value={locale}
                 onChange={(event) =>
-                  setLocale(event.target.value as ViewerProfile["locale"])
+                  changeSettings({
+                    playback,
+                    locale: event.target.value as ViewerProfile["locale"],
+                  })
                 }
               >
                 <option value="en">English</option>
@@ -268,14 +316,22 @@ export function ProfilePages({
             >
               {t("Run the setup guide again")}
             </button>
-            <button
-              className="button button--primary"
-              disabled={saving}
-              type="button"
-              onClick={() => void save({ locale, playback }, true)}
-            >
-              {saving ? t("Saving…") : t("Save settings")}
-            </button>
+            <span role="status">
+              {saving
+                ? t("Saving…")
+                : error
+                  ? error
+                  : t("Changes are saved automatically.")}
+            </span>
+            {error && (
+              <button
+                className="button button--secondary"
+                type="button"
+                onClick={() => changeSettings({ locale, playback })}
+              >
+                {t("Try again")}
+              </button>
+            )}
           </div>
         </div>
       )}
