@@ -9182,6 +9182,23 @@ svg.source-icon {
   background: rgb(23 23 23 / 96%);
   box-shadow: 0 24px 90px rgb(0 0 0 / 60%);
 }
+.video-player__presence {
+  margin: auto;
+  text-align: center;
+  color: #fff;
+}
+.video-player__presence::backdrop {
+  background: rgb(0 0 0 / 78%);
+}
+.video-player__presence progress {
+  width: 100%;
+  height: 6px;
+  margin-top: 20px;
+  accent-color: #e50914;
+}
+.video-player__presence .video-player__next-episode-actions {
+  justify-content: center;
+}
 .video-player__next-episode .video-player__eyebrow {
   margin-top: 0;
 }

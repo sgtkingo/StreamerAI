@@ -8,6 +8,7 @@ import type {
 import type { StreamerApi } from "../api/client";
 import { safeErrorMessage } from "../api/client";
 import { PlaybackLanguageFields } from "./PlaybackLanguageFields";
+import { EpisodeSettings } from "./EpisodeSettings";
 import { AudioOutputPicker } from "./AudioOutputPicker";
 import { useToasts } from "./ToastProvider";
 import { Icon } from "./Icon";
@@ -252,24 +253,12 @@ export function ProfilePages({
                 </select>
               </label>
             </div>
-            <label className="settings-checkbox">
-              <input
-                type="checkbox"
-                checked={playback.autoPlayNextEpisode}
-                onChange={(event) =>
-                  setPlayback((current) => ({
-                    ...current,
-                    autoPlayNextEpisode: event.target.checked,
-                  }))
-                }
-              />
-              <span>{t("Automatically play the next episode")}</span>
-            </label>
             <p className="settings-note">
               {t(
                 "Each video starts at this volume. You can change it while you watch.",
               )}
             </p>
+            <EpisodeSettings value={playback} onChange={setPlayback} />
           </section>
           <div className="profile-page__actions">
             <button

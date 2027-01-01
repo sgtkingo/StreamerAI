@@ -73,6 +73,42 @@ if (smokeUrl && process.env.STREAMERAI_CLIENT_SMOKE_STATE)
   app.setPath("userData", process.env.STREAMERAI_CLIENT_SMOKE_STATE);
 let chooser: BrowserWindow | null = null,
   remote: BrowserWindow | null = null;
+const shutdownDuration = 600;
+let shutdown: "idle" | "animating" | "ready" = "idle";
+
+app.on("before-quit", (event) => {
+  if (shutdown === "ready") return;
+  const visible = [remote, chooser].filter(
+    (win): win is BrowserWindow =>
+      !!win &&
+      !win.isDestroyed() &&
+      win.isVisible() &&
+      !win.webContents.isDestroyed(),
+  );
+  if (!visible.length) return;
+  event.preventDefault();
+  if (shutdown === "animating") return;
+  shutdown = "animating";
+  setTimeout(() => {
+    shutdown = "ready";
+    app.quit();
+  }, shutdownDuration);
+  for (const win of visible)
+    win.webContents.send("client:shutdown", shutdownDuration);
+});
+
+function animateWindowExit(win: BrowserWindow) {
+  win.on("close", (event) => {
+    if (shutdown === "ready" || !win.isVisible()) return;
+    if (
+      win !== remote &&
+      (win !== chooser || remote || process.platform === "darwin")
+    )
+      return;
+    event.preventDefault();
+    if (shutdown === "idle") app.quit();
+  });
+}
 let state: ClientState;
 let settingsFile = "";
 let pendingLink = launchRequest(process.argv);
@@ -256,6 +292,7 @@ function showChooser() {
     chooser.webContents.on("did-finish-load", publishRecovery);
     chooser.webContents.on("did-finish-load", publishWarp);
     const current = chooser;
+    animateWindowExit(current);
     current.on("closed", () => {
       if (chooser !== current) return;
       chooser = null;
@@ -574,6 +611,7 @@ async function openServer(
     },
   });
   pendingServer = { id: current.webContents.id, url: announcement.url };
+  animateWindowExit(current);
   current.webContents.on("will-navigate", (event, target) => {
     if (!isServerNavigation(target, announcement.url)) {
       event.preventDefault();
@@ -1296,6 +1334,34 @@ app
         state.selected?.url !== smokeUrl
       )
         throw new Error("Recovery lost the selected server.");
+      // Smoke windows are hidden, so exercise the same shutdown overlay
+      // directly before the real quit request.
+      for (const win of [shellWindow, reconnected]) {
+        win.webContents.send("client:shutdown", shutdownDuration);
+        const overlay = await win.webContents.executeJavaScript(`(async () => {
+          if (!document.querySelector("dialog[open]")) await new Promise(resolve => {
+            const observer = new MutationObserver(() => {
+              if (!document.querySelector("dialog[open]")) return;
+              observer.disconnect();
+              resolve();
+            });
+            observer.observe(document.body, { childList: true });
+            setTimeout(resolve, 1500);
+          });
+          const dialog = document.querySelector("dialog[open]");
+          return dialog && {color:getComputedStyle(dialog).backgroundColor, icon:!!dialog.querySelector("svg path"), reduced:matchMedia("(prefers-reduced-motion: reduce)").matches};
+        })()`);
+        if (
+          overlay?.color !== "rgb(0, 0, 0)" ||
+          (!overlay.icon && !overlay.reduced)
+        )
+          throw new Error(
+            "Missing shutdown overlay on " +
+              (win === shellWindow ? "chooser" : "player") +
+              ": " +
+              JSON.stringify(overlay),
+          );
+      }
       console.log(
         "CLIENT_SMOKE " +
           JSON.stringify({
@@ -1304,6 +1370,7 @@ app
             sandbox: REMOTE_WEB_PREFERENCES.sandbox,
             contextIsolation: REMOTE_WEB_PREFERENCES.contextIsolation,
             recoveredFromHttp530: true,
+            shutdownOverlay: true,
           }),
       );
       void shellWindow.webContents.executeJavaScript(

@@ -71,6 +71,7 @@ export function AppShell({
   const [activePlayback, setActivePlayback] = useState<{
     title: CatalogTitle;
     grant: PlaybackGrant;
+    completedEpisodes?: number;
     episode?: EpisodeSelection;
     episodeTitle?: string;
   } | null>(null);
@@ -89,6 +90,9 @@ export function AppShell({
   const profileMenuRef = useRef<HTMLDivElement>(null);
   const profileButtonRef = useRef<HTMLButtonElement>(null);
   const profileId = profile.id;
+  const desktop = (
+    window as Window & { streamerDesktop?: { quit?: () => Promise<void> } }
+  ).streamerDesktop;
   const closeDetail = useCallback(() => {
     setDetailTitle(null);
     setDetailEpisode(null);
@@ -117,6 +121,7 @@ export function AppShell({
       episode?: EpisodeSelection,
       episodeTitle?: string,
       sourceId?: string,
+      completedEpisodes = 0,
     ) => {
       const response = sourceId
         ? await api.preparePlayback(profileId, title.id, episode, sourceId)
@@ -137,6 +142,7 @@ export function AppShell({
       setActivePlayback({
         title,
         grant: response.playback,
+        completedEpisodes,
         episode,
         episodeTitle,
       });
@@ -338,29 +344,19 @@ export function AppShell({
                   <Icon name="profiles" />
                   {t("Switch profile")}
                 </button>
-                {"streamerDesktop" in window &&
-                  (() => {
-                    const desktop = (
-                      window as Window & {
-                        streamerDesktop: {
-                          quit: () => Promise<void>;
-                        };
-                      }
-                    ).streamerDesktop;
-                    return (
-                      <button
-                        role="menuitem"
-                        type="button"
-                        onClick={() => {
-                          setProfileMenuOpen(false);
-                          void desktop.quit();
-                        }}
-                      >
-                        <Icon name="power" />
-                        {t("Exit application")}
-                      </button>
-                    );
-                  })()}
+                {desktop?.quit && (
+                  <button
+                    role="menuitem"
+                    type="button"
+                    onClick={() => {
+                      setProfileMenuOpen(false);
+                      void desktop.quit?.();
+                    }}
+                  >
+                    <Icon name="power" />
+                    {t("Exit application")}
+                  </button>
+                )}
               </div>
             )}
           </div>
@@ -464,8 +460,19 @@ export function AppShell({
           episode={activePlayback.episode}
           episodeTitle={activePlayback.episodeTitle}
           preferences={profile.playback}
-          onPlayEpisode={async (episode, episodeTitle) => {
-            await playFromDetail(activePlayback.title, episode, episodeTitle);
+          completedEpisodes={activePlayback.completedEpisodes}
+          onPlayEpisode={async (episode, episodeTitle, completed) => {
+            await playFromDetail(
+              activePlayback.title,
+              episode,
+              episodeTitle,
+              undefined,
+              completed,
+            );
+          }}
+          onInactivity={() => {
+            if (desktop?.quit) void desktop.quit().catch(onSwitchAccount);
+            else onSwitchAccount();
           }}
           onClosing={(save) => {
             setPlaybackClosing(true);

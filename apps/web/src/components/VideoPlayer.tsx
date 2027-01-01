@@ -240,16 +240,89 @@ interface VideoPlayerProps {
   grant: PlaybackGrant;
   episode?: EpisodeSelection;
   episodeTitle?: string;
+  completedEpisodes?: number;
+  onInactivity?: () => void;
   preferences: PlaybackPreferences;
   onPlayEpisode: (
     episode: EpisodeSelection,
     episodeTitle: string,
+    completedEpisodes: number,
   ) => Promise<void>;
   onClosing?: (progressSave: Promise<void>) => void;
   onClose: () => void;
 }
 
 const CLOSE_TRANSITION_MS = 280;
+
+function PresencePrompt({
+  deadline,
+  onContinue,
+  onStop,
+  onExpire,
+}: {
+  deadline: number;
+  onContinue: () => void;
+  onStop: () => void;
+  onExpire: () => void;
+}) {
+  const t = useTranslation();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [seconds, setSeconds] = useState(60);
+  useEffect(() => {
+    const node = dialog.current!;
+    if (node.showModal) node.showModal();
+    else node.open = true;
+    return () => node.close?.();
+  }, []);
+  useEffect(() => {
+    const timer = setInterval(
+      () => setSeconds(Math.max(0, Math.ceil((deadline - Date.now()) / 1000))),
+      1000,
+    );
+    return () => clearInterval(timer);
+  }, [deadline]);
+  useEffect(() => {
+    if (!seconds) onExpire();
+  }, [seconds, onExpire]);
+  return (
+    <dialog
+      ref={dialog}
+      className="video-player__next-episode video-player__presence"
+      aria-labelledby="presence-question"
+      onCancel={(event) => {
+        event.preventDefault();
+        onStop();
+      }}
+    >
+      <Icon name="power" size={32} />
+      <h3 id="presence-question">{t("Are you still there?")}</h3>
+      <p role="timer">
+        {"streamerDesktop" in window
+          ? t("StreamerAI will close in {0} seconds.", seconds)
+          : t("Returning to profile selection in {0} seconds.", seconds)}
+      </p>
+      <progress value={seconds} max={60} aria-hidden="true" />
+      <div className="video-player__next-episode-actions">
+        <button
+          type="button"
+          className="button button--primary"
+          disabled={!seconds}
+          onClick={onContinue}
+        >
+          {t("Continue watching")}
+        </button>
+        <button
+          type="button"
+          className="button button--secondary"
+          disabled={!seconds}
+          onClick={onStop}
+        >
+          {t("Stop watching")}
+        </button>
+      </div>
+    </dialog>
+  );
+}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds)) return "0:00";
@@ -295,6 +368,8 @@ export function VideoPlayer({
   grant,
   episode,
   episodeTitle,
+  completedEpisodes = 0,
+  onInactivity,
   preferences,
   onPlayEpisode,
   onClosing,
@@ -323,6 +398,9 @@ export function VideoPlayer({
   const controlsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const canAutoHideRef = useRef(false);
   const nextCheckIdRef = useRef(0);
+  const [presenceDeadline, setPresenceDeadline] = useState<number | null>(null);
+  const nextCompleted = useRef(0);
+  const endSave = useRef<Promise<void>>();
   const subtitleWindowsRef = useRef(new Map<number, SubtitleWindow>());
   const subtitleRequestsRef = useRef(new Map<number, AbortController>());
   const subtitleGenerationRef = useRef(0);
@@ -502,6 +580,7 @@ export function VideoPlayer({
             episodeNumber: candidate.episodeNumber,
           },
           candidate.title,
+          item === queuedEpisode ? nextCompleted.current : 0,
         );
       try {
         try {
@@ -547,6 +626,7 @@ export function VideoPlayer({
   );
 
   const cancelNextEpisode = useCallback(() => {
+    nextCompleted.current = 0;
     nextCheckIdRef.current += 1;
     setFindingNextEpisode(false);
     setQueuedEpisode(null);
@@ -554,35 +634,39 @@ export function VideoPlayer({
     setNextEpisodeNotice("");
   }, []);
 
-  const queueNextEpisode = useCallback(async () => {
-    if (title.kind !== "series" || !episode) return;
-    const checkId = ++nextCheckIdRef.current;
-    setFindingNextEpisode(true);
-    setQueuedEpisode(null);
-    setNextEpisodeCountdown(null);
-    setNextEpisodeNotice("");
-    let known = availableEpisodes;
-    try {
-      const detail = await api.getTitleDetail(profileId, title.id);
+  const queueNextEpisode = useCallback(
+    async (completed = 0) => {
+      if (title.kind !== "series" || !episode) return;
+      nextCompleted.current = completed;
+      const checkId = ++nextCheckIdRef.current;
+      setFindingNextEpisode(true);
+      setQueuedEpisode(null);
+      setNextEpisodeCountdown(null);
+      setNextEpisodeNotice("");
+      let known = availableEpisodes;
+      try {
+        const detail = await api.getTitleDetail(profileId, title.id);
+        if (nextCheckIdRef.current !== checkId) return;
+        known = knownEpisodes(
+          detail.series?.seasons.flatMap((season) => season.episodes) ?? [],
+        );
+        setAvailableEpisodes(known);
+      } catch {
+        // Reuse the episode guide already shown in the player.
+      }
       if (nextCheckIdRef.current !== checkId) return;
-      known = knownEpisodes(
-        detail.series?.seasons.flatMap((season) => season.episodes) ?? [],
-      );
-      setAvailableEpisodes(known);
-    } catch {
-      // Reuse the episode guide already shown in the player.
-    }
-    if (nextCheckIdRef.current !== checkId) return;
-    const first = adjacentEpisode(known, episode, "next");
-    if (!first) {
+      const first = adjacentEpisode(known, episode, "next");
+      if (!first) {
+        setFindingNextEpisode(false);
+        setNextEpisodeNotice(t("No further episode is available right now."));
+        return;
+      }
       setFindingNextEpisode(false);
-      setNextEpisodeNotice(t("No further episode is available right now."));
-      return;
-    }
-    setFindingNextEpisode(false);
-    setQueuedEpisode(first);
-    setNextEpisodeCountdown(5);
-  }, [t, api, availableEpisodes, episode, profileId, title]);
+      setQueuedEpisode(first);
+      setNextEpisodeCountdown(5);
+    },
+    [t, api, availableEpisodes, episode, profileId, title],
+  );
 
   useEffect(() => {
     if (cleanupTimerRef.current !== null) {
@@ -680,6 +764,7 @@ export function VideoPlayer({
         clearTimeout(pauseBurstTimerRef.current);
       if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current);
       if (closeTimerRef.current !== null) clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
     },
     [],
   );
@@ -846,6 +931,23 @@ export function VideoPlayer({
     }
   };
 
+  const expirePlayback = () => {
+    if (closingRef.current) return;
+    closingRef.current = true;
+    // The completed episode was saved at ended. A stalled server must not
+    // leave the client running unattended.
+    const finish = () => {
+      if (closeTimerRef.current === null) return;
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+      (onInactivity ?? onClose)();
+    };
+    closeTimerRef.current = setTimeout(finish, 3000);
+    void Promise.resolve(endSave.current)
+      .then(() => api.closePlayback(grant.grantId))
+      .then(finish, finish);
+  };
+
   const dismissMenu = () => {
     rootRef.current
       ?.querySelector<HTMLButtonElement>(
@@ -885,7 +987,7 @@ export function VideoPlayer({
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (closingRef.current) return;
+      if (closingRef.current || presenceDeadline !== null) return;
       revealControls();
       if (event.code === "Space") {
         if (
@@ -1805,7 +1907,12 @@ export function VideoPlayer({
               }
             }}
             onEnded={() => {
-              if (closingRef.current || episodeSwitching || resumePrompt)
+              if (
+                closingRef.current ||
+                episodeSwitching ||
+                resumePrompt ||
+                presenceDeadline !== null
+              )
                 return;
               if (recoverInterruption("early-end")) return;
               setPlaying(false);
@@ -1816,15 +1923,22 @@ export function VideoPlayer({
                 setCaptionPosition(duration);
               }
               progressRef.current = 100;
+              endSave.current = api
+                .savePlaybackProgress(grant.grantId, 100, duration, duration)
+                .catch(() => undefined);
               if (
                 title.kind === "series" &&
                 episode &&
                 preferences.autoPlayNextEpisode
-              )
-                void queueNextEpisode();
-              void api
-                .savePlaybackProgress(grant.grantId, 100, duration, duration)
-                .catch(() => undefined);
+              ) {
+                const count = completedEpisodes + 1;
+                const limit = preferences.presenceCheckEpisodes;
+                if (limit > 0 && count >= limit) {
+                  cancelNextEpisode();
+                  setMenu(null);
+                  setPresenceDeadline(Date.now() + 60_000);
+                } else void queueNextEpisode(count);
+              }
             }}
             onLoadedData={() => {
               if (retryTimerRef.current !== null) {
@@ -1979,6 +2093,18 @@ export function VideoPlayer({
               </div>
             </section>
           </div>
+        )}
+        {presenceDeadline !== null && (
+          <PresencePrompt
+            deadline={presenceDeadline}
+            onContinue={() => {
+              if (closingRef.current) return;
+              setPresenceDeadline(null);
+              void queueNextEpisode();
+            }}
+            onStop={closePlayer}
+            onExpire={expirePlayback}
+          />
         )}
         {(findingNextEpisode ||
           (nextEpisodeCountdown !== null && queuedEpisode) ||

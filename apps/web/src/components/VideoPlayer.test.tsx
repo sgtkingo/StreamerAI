@@ -2205,6 +2205,109 @@ describe("VideoPlayer output and episode flow", () => {
     expect(await screen.findByText("External line")).toBeInTheDocument();
   });
 
+  it.each(["expire", "continue", "disabled", "stop", "stalled"])(
+    "checks presence at the series limit: %s",
+    async (action) => {
+      const seriesTitle: CatalogTitle = { ...baseTitle, kind: "series" };
+      const next = {
+        seasonNumber: 1,
+        episodeNumber: 6,
+        title: "Six",
+        availability: "available",
+        airDate: null,
+      };
+      const onInactivity = vi.fn();
+      const onClose = vi.fn();
+      const onPlayEpisode = vi.fn().mockResolvedValue(undefined);
+      const closePlayback = vi.fn().mockResolvedValue(undefined);
+      const savePlaybackProgress = vi.fn().mockResolvedValue(undefined);
+      if (action === "stalled")
+        closePlayback.mockReturnValue(new Promise(() => {}));
+      const client = api({
+        closePlayback,
+        savePlaybackProgress,
+        getTitleDetail: vi.fn().mockResolvedValue({
+          series: { seasons: [{ episodes: [next] }] },
+        }),
+      });
+      render(
+        <VideoPlayer
+          api={client}
+          profileId="default"
+          title={seriesTitle}
+          grant={grant}
+          episode={{ seasonNumber: 1, episodeNumber: 5 }}
+          preferences={
+            action === "disabled"
+              ? { ...DEFAULT_PLAYBACK_PREFERENCES, presenceCheckEpisodes: 0 }
+              : DEFAULT_PLAYBACK_PREFERENCES
+          }
+          completedEpisodes={4}
+          onPlayEpisode={onPlayEpisode}
+          onInactivity={onInactivity}
+          onClose={onClose}
+        />,
+      );
+      await screen.findByRole("button", { name: "Subtitles" });
+      vi.useFakeTimers();
+      const video = document.querySelector("video")!;
+      video.currentTime = 120;
+      await act(async () => {
+        fireEvent.ended(video);
+      });
+      expect(savePlaybackProgress).toHaveBeenCalledWith(
+        grant.grantId,
+        100,
+        120,
+        120,
+      );
+      if (action === "disabled") {
+        expect(screen.queryByText("Are you still there?")).toBeNull();
+        expect(screen.getByText("Starting in 5 seconds")).toBeVisible();
+        return;
+      }
+      expect(
+        screen.getByRole("dialog", { name: "Are you still there?" }),
+      ).toBeVisible();
+      expect(screen.queryByText("Starting in 5 seconds")).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(59000);
+      });
+      expect(onInactivity).not.toHaveBeenCalled();
+      expect(onPlayEpisode).not.toHaveBeenCalled();
+      if (action === "continue") {
+        await act(async () => {
+          fireEvent.click(
+            screen.getByRole("button", { name: "Continue watching" }),
+          );
+        });
+        fireEvent.click(screen.getByRole("button", { name: "Play now" }));
+        expect(onPlayEpisode).toHaveBeenCalledWith(
+          { seasonNumber: 1, episodeNumber: 6 },
+          "Six",
+          0,
+        );
+      } else if (action === "stop") {
+        fireEvent.click(screen.getByRole("button", { name: "Stop watching" }));
+      }
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1000);
+      });
+      if (action === "stalled")
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(3000);
+        });
+      if (action === "stop" || action === "continue") {
+        expect(onInactivity).not.toHaveBeenCalled();
+        if (action === "stop") expect(onClose).toHaveBeenCalledOnce();
+      } else {
+        expect(onPlayEpisode).not.toHaveBeenCalled();
+        expect(closePlayback).toHaveBeenCalledWith(grant.grantId);
+        expect(onInactivity).toHaveBeenCalledOnce();
+      }
+    },
+  );
+
   it("refreshes a series and starts its newly available next episode after five seconds", async () => {
     const first: SeriesEpisodeDetail = {
       seasonNumber: 1,
@@ -2298,6 +2401,7 @@ describe("VideoPlayer output and episode flow", () => {
     expect(onPlayEpisode).toHaveBeenCalledWith(
       { seasonNumber: 1, episodeNumber: 2 },
       "Second story",
+      1,
     );
   });
 
@@ -2379,11 +2483,13 @@ describe("VideoPlayer output and episode flow", () => {
       1,
       { seasonNumber: 1, episodeNumber: 2 },
       "Missing",
+      0,
     );
     expect(onPlayEpisode).toHaveBeenNthCalledWith(
       2,
       { seasonNumber: 1, episodeNumber: 3 },
       "Later",
+      0,
     );
     expect(checkPlayback).not.toHaveBeenCalled();
     expect(forceEpisodeSearch).not.toHaveBeenCalled();

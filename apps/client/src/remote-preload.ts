@@ -1,3 +1,4 @@
+import "./shutdown.js";
 import { contextBridge, ipcRenderer } from "electron";
 import { installShortcuts, navigateBack } from "./shortcuts.js";
 

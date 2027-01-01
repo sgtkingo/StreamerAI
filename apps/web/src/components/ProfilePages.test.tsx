@@ -145,6 +145,9 @@ it("saves player behaviour with the profile settings", async () => {
   fireEvent.change(screen.getByLabelText("Skip interval"), {
     target: { value: "30" },
   });
+  const check = screen.getByLabelText(/Ask if I’m still watching/);
+  expect(check).toHaveValue("5");
+  fireEvent.change(check, { target: { value: "0" } });
   fireEvent.click(
     screen.getByRole("checkbox", {
       name: "Automatically play the next episode",
@@ -159,6 +162,7 @@ it("saves player behaviour with the profile settings", async () => {
           defaultVolume: 35,
           skipSeconds: 30,
           autoPlayNextEpisode: false,
+          presenceCheckEpisodes: 0,
         }),
       }),
     ),

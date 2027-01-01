@@ -172,6 +172,7 @@ export const PlaybackPreferencesSchema = z
       ])
       .default(10),
     autoPlayNextEpisode: z.boolean().default(true),
+    presenceCheckEpisodes: z.number().int().min(0).max(20).default(5),
     subtitleSizePercent: z.number().int().min(75).max(200).default(100),
     subtitleColor: z
       .string()

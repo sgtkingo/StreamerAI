@@ -1,3 +1,4 @@
+import "./shutdown.js";
 import type { ClientBridge } from "./types.js";
 import { contextBridge, ipcRenderer } from "electron";
 import { installShortcuts } from "./shortcuts.js";

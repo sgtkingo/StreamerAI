@@ -6,6 +6,7 @@ import { useTheme } from "../../theme/ThemeProvider";
 import { Icon } from "../Icon";
 import type { ProfileDraft } from "../../api/client";
 import { PlaybackLanguageFields } from "../PlaybackLanguageFields";
+import { EpisodeSettings } from "../EpisodeSettings";
 import { ThemeSelect } from "../../theme/ThemeSelect";
 import { ThemePerformanceToggle } from "../../theme/ThemePerformanceToggle";
 import { mergeAppearancePreferences } from "@streamer-ai/contracts";
@@ -254,6 +255,13 @@ export function ProfileStep({
         <fieldset className="preference-fieldset">
           <legend>{t("Playback languages & subtitles")}</legend>
           <PlaybackLanguageFields
+            value={profile.playback}
+            onChange={(playback) => onChange({ ...profile, playback })}
+          />
+        </fieldset>
+        <fieldset className="preference-fieldset">
+          <legend>{t("Player behaviour")}</legend>
+          <EpisodeSettings
             value={profile.playback}
             onChange={(playback) => onChange({ ...profile, playback })}
           />

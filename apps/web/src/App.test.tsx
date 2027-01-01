@@ -702,6 +702,9 @@ describe("onboarding", () => {
     expect(screen.getByLabelText("Subtitles with secondary audio")).toHaveValue(
       "cs",
     );
+    const check = screen.getByLabelText(/Ask if I’m still watching/);
+    expect(check).toHaveValue("5");
+    await user.selectOptions(check, "3");
     await user.click(screen.getByRole("button", { name: /continue/i }));
 
     expect(
@@ -732,6 +735,7 @@ describe("onboarding", () => {
         profile: expect.objectContaining({
           name: "Alex",
           preferences: ["Sci-fi"],
+          playback: expect.objectContaining({ presenceCheckEpisodes: 3 }),
         }),
         localAiEnabled: true,
       }),
@@ -1256,8 +1260,7 @@ describe("conversational Home", () => {
     ).toBeVisible();
   });
 
-  it("returns to the same season and resumes the saved episode after a slow progress write", async () => {
-    const user = userEvent.setup();
+  function seriesFixture() {
     const api = createApi();
     const show = {
       ...title,
@@ -1331,6 +1334,103 @@ describe("conversational Home", () => {
       },
     };
     vi.mocked(api.getTitleDetail).mockResolvedValue(detail);
+    return { api, show, home, detail };
+  }
+
+  it.each(["desktop", "browser"])(
+    "carries the five-episode count across player remounts and ends idle playback in %s",
+    async (platform) => {
+      const { api, detail, show } = seriesFixture();
+      const first = detail.series!.seasons[0]!;
+      vi.mocked(api.getTitleDetail).mockResolvedValue({
+        ...detail,
+        series: {
+          ...detail.series!,
+          seasons: [
+            {
+              ...first,
+              episodes: Array.from({ length: 6 }, (_, i) => ({
+                ...first.episodes[0]!,
+                episodeNumber: i + 1,
+              })),
+            },
+          ],
+        },
+      });
+      const prepared = await api.preparePlayback("default", show.id);
+      vi.mocked(api.preparePlayback)
+        .mockClear()
+        .mockImplementation(async (_profile, _title, episode) => ({
+          ...prepared,
+          playback: {
+            ...prepared.playback,
+            grantId: "episode-" + episode?.episodeNumber,
+          },
+        }));
+      const quit = vi.fn().mockResolvedValue(undefined);
+      if (platform === "desktop") vi.stubGlobal("streamerDesktop", { quit });
+      const pause = vi
+        .spyOn(HTMLMediaElement.prototype, "pause")
+        .mockImplementation(() => undefined);
+      window.history.replaceState({}, "", "/");
+      const view = render(<App api={api} />);
+      try {
+        fireEvent.click(await screen.findByRole("button", { name: /alex/i }));
+        fireEvent.click(
+          (
+            await screen.findAllByRole("button", {
+              name: "Details for Sample Show",
+            })
+          )[0]!,
+        );
+        const details = await screen.findByRole("dialog", {
+          name: "Details for Sample Show",
+        });
+        fireEvent.click(
+          (
+            await within(details).findAllByRole("button", { name: /^play/i })
+          )[0]!,
+        );
+        await screen.findByRole("button", { name: "Subtitles" });
+        vi.useFakeTimers();
+        for (let i = 1; i <= 5; i++) {
+          const video = document.querySelector("video")!;
+          video.currentTime = 120;
+          await act(async () => {
+            fireEvent.ended(video);
+          });
+          if (i < 5) {
+            for (let tick = 0; tick < 5; tick++)
+              await act(async () => {
+                await vi.advanceTimersByTimeAsync(1000);
+              });
+            expect(document.querySelector("video")).not.toBe(video);
+          }
+        }
+        expect(screen.getByText("Are you still there?")).toBeVisible();
+        expect(quit).not.toHaveBeenCalled();
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(60000);
+        });
+        expect(api.preparePlayback).toHaveBeenCalledTimes(5);
+        expect(api.closePlayback).toHaveBeenCalledWith("episode-5");
+        if (platform === "desktop") expect(quit).toHaveBeenCalledOnce();
+        else {
+          expect(document.querySelector("video")).toBeNull();
+          expect(screen.getByRole("button", { name: /alex/i })).toBeVisible();
+        }
+      } finally {
+        view.unmount();
+        pause.mockRestore();
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+      }
+    },
+  );
+
+  it("returns to the same season and resumes the saved episode after a slow progress write", async () => {
+    const user = userEvent.setup();
+    const { api, show, home, detail } = seriesFixture();
     window.history.replaceState({}, "", "/");
     render(<App api={api} />);
     await user.click(await screen.findByRole("button", { name: /alex/i }));
