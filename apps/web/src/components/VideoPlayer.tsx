@@ -142,6 +142,94 @@ function allTranslationWindowsReady(
   return true;
 }
 
+const captionColors = [
+  ["#ffffff", "White"],
+  ["#ffff00", "Yellow"],
+  ["#86efac", "Light green"],
+  ["#7dd3fc", "Light blue"],
+  ["#f9a8d4", "Pink"],
+] as const;
+
+type CaptionStyle = Pick<
+  PlaybackPreferences,
+  "subtitleColor" | "subtitleSizePercent"
+>;
+
+function SubtitleMenuHeader({
+  value,
+  onChange,
+}: {
+  value: CaptionStyle;
+  onChange: (style: CaptionStyle | null) => void;
+}) {
+  const t = useTranslation();
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <div className="video-player__subtitle-heading">
+        <strong>{t("Subtitles")}</strong>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={t("Subtitle settings")}
+          title={t("Subtitle settings")}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="settings" size={18} />
+        </button>
+      </div>
+      {open && (
+        <div className="video-player__caption-style">
+          <label>
+            <span>{t("Subtitle size")}</span>
+            <b aria-hidden="true">{value.subtitleSizePercent}%</b>
+            <input
+              type="range"
+              min={75}
+              max={200}
+              step={25}
+              value={value.subtitleSizePercent}
+              aria-valuetext={value.subtitleSizePercent + "%"}
+              onChange={(event) =>
+                onChange({
+                  ...value,
+                  subtitleSizePercent: Number(event.target.value),
+                })
+              }
+            />
+          </label>
+          <span>{t("Subtitle color")}</span>
+          <div className="video-player__swatches">
+            {captionColors.map(([color, label]) => (
+              <button
+                type="button"
+                key={color}
+                aria-label={t(label)}
+                title={t(label)}
+                aria-pressed={value.subtitleColor.toLowerCase() === color}
+                style={{ backgroundColor: color }}
+                onClick={() => onChange({ ...value, subtitleColor: color })}
+              />
+            ))}
+            <input
+              type="color"
+              aria-label={t("Subtitle color")}
+              title={t("Subtitle color")}
+              value={value.subtitleColor}
+              onChange={(event) =>
+                onChange({ ...value, subtitleColor: event.target.value })
+              }
+            />
+          </div>
+          <button type="button" onClick={() => onChange(null)}>
+            {t("Use profile defaults")}
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
 interface VideoPlayerProps {
   api: StreamerApi;
   profileId: string;
@@ -267,7 +355,12 @@ export function VideoPlayer({
   const [selectedAudio, setSelectedAudio] = useState<number | null>(null);
   const [selectedSubtitle, setSelectedSubtitle] = useState("off");
   const [localSubtitles, setLocalSubtitles] = useState<LocalSubtitle[]>([]);
-  const [menu, setMenu] = useState<"audio" | "subtitles" | null>(null);
+  const [menu, setMenu] = useState<"audio" | "subtitles" | "speed" | null>(
+    null,
+  );
+  const [playbackRate, setPlaybackRate] = useState(1);
+  const [captionStyle, setCaptionStyle] = useState<CaptionStyle | null>(null);
+  const { subtitleColor, subtitleSizePercent } = captionStyle ?? preferences;
   const [sourceStart, setSourceStart] = useState(0);
   const [sourceVersion, setSourceVersion] = useState(0);
   const [forceSourceRefresh, setForceSourceRefresh] = useState(false);
@@ -624,6 +717,13 @@ export function VideoPlayer({
     }
   }, [volume, muted, sourceVersion, info]);
 
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.defaultPlaybackRate = playbackRate;
+    video.playbackRate = playbackRate;
+  }, [playbackRate, sourceVersion, selectedAudio, info]);
+
   const togglePlayback = () => {
     const video = videoRef.current;
     if (!video || mediaLoading || closingRef.current) return;
@@ -743,6 +843,15 @@ export function VideoPlayer({
     }
   };
 
+  const dismissMenu = () => {
+    rootRef.current
+      ?.querySelector<HTMLButtonElement>(
+        ".video-player__menu-anchor > button[aria-expanded=true]",
+      )
+      ?.focus();
+    setMenu(null);
+  };
+
   const chooseResume = (continueWatching: boolean) => {
     setResumePrompt(false);
     setResumeChosen(true);
@@ -776,6 +885,12 @@ export function VideoPlayer({
       if (closingRef.current) return;
       revealControls();
       if (event.code === "Space") {
+        if (
+          !event.altKey &&
+          event.target instanceof Element &&
+          event.target.closest(".video-player__menu")
+        )
+          return;
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat) {
@@ -788,6 +903,11 @@ export function VideoPlayer({
         return;
       }
       if (event.key === "Escape") {
+        if (menu) {
+          event.preventDefault();
+          dismissMenu();
+          return;
+        }
         if (document.fullscreenElement) return;
         closePlayer();
         return;
@@ -1715,14 +1835,14 @@ export function VideoPlayer({
             className="video-player__captions"
             aria-live="off"
             style={{
-              color: preferences.subtitleColor,
+              color: subtitleColor,
               fontFamily:
                 preferences.subtitleFont === "serif"
                   ? "Georgia, serif"
                   : preferences.subtitleFont === "mono"
                     ? "Consolas, monospace"
                     : "Arial, sans-serif",
-              fontSize: `clamp(${Math.round((16 * preferences.subtitleSizePercent) / 100)}px, ${(2.4 * preferences.subtitleSizePercent) / 100}vw, ${Math.round((30 * preferences.subtitleSizePercent) / 100)}px)`,
+              fontSize: `clamp(${Math.round((16 * subtitleSizePercent) / 100)}px, ${(2.4 * subtitleSizePercent) / 100}vw, ${Math.round((30 * subtitleSizePercent) / 100)}px)`,
             }}
           >
             <span>{captionText}</span>
@@ -2193,6 +2313,42 @@ export function VideoPlayer({
               <div className="video-player__menu-anchor">
                 <button
                   type="button"
+                  className="video-player__text-button video-player__speed"
+                  aria-label={t("Playback speed")}
+                  aria-description={playbackRate.toLocaleString(t.locale) + "×"}
+                  title={t("Playback speed")}
+                  aria-expanded={menu === "speed"}
+                  onClick={() => setMenu(menu === "speed" ? null : "speed")}
+                >
+                  {playbackRate.toLocaleString(t.locale)}×
+                </button>
+                {menu === "speed" && (
+                  <div
+                    className="video-player__menu video-player__speed-menu"
+                    role="group"
+                    aria-label={t("Playback speed")}
+                  >
+                    <strong>{t("Playback speed")}</strong>
+                    {[0.5, 1, 1.5, 2].map((rate) => (
+                      <button
+                        key={rate}
+                        type="button"
+                        aria-pressed={rate === playbackRate}
+                        className={rate === playbackRate ? "is-selected" : ""}
+                        onClick={() => {
+                          setPlaybackRate(rate);
+                          dismissMenu();
+                        }}
+                      >
+                        {rate.toLocaleString(t.locale)}×
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="video-player__menu-anchor">
+                <button
+                  type="button"
                   className="video-player__text-button"
                   onClick={() => setMenu(menu === "audio" ? null : "audio")}
                   aria-expanded={menu === "audio"}
@@ -2323,7 +2479,10 @@ export function VideoPlayer({
                     role="group"
                     aria-label={t("Subtitle tracks")}
                   >
-                    <strong>{t("Subtitles")}</strong>
+                    <SubtitleMenuHeader
+                      value={{ subtitleColor, subtitleSizePercent }}
+                      onChange={setCaptionStyle}
+                    />
                     <button
                       type="button"
                       className={

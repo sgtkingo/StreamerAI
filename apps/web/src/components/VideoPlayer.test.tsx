@@ -832,6 +832,60 @@ describe("VideoPlayer output and episode flow", () => {
       );
     },
   );
+  it("changes speed in half steps and retains it across seeks and audio changes", async () => {
+    const client = api({
+      getPlaybackManifest: vi.fn().mockResolvedValue({
+        ...manifest,
+        subtitleTracks: [],
+        audioTracks: [
+          ...manifest.audioTracks,
+          {
+            ...manifest.audioTracks[0],
+            streamIndex: 4,
+            language: "ja",
+            title: "Japanese",
+          },
+        ],
+      }),
+    });
+    render(
+      <VideoPlayer
+        api={client}
+        profileId="default"
+        title={baseTitle}
+        grant={grant}
+        preferences={DEFAULT_PLAYBACK_PREFERENCES}
+        onPlayEpisode={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const speed = await screen.findByRole("button", { name: "Playback speed" });
+    const original = document.querySelector("video")!;
+    expect(original.playbackRate).toBe(1);
+    for (const rate of [0.5, 1, 2, 1.5]) {
+      fireEvent.click(speed);
+      fireEvent.click(screen.getByRole("button", { name: rate + "×" }));
+      expect(speed).toHaveTextContent(rate + "×");
+      expect(speed).toHaveFocus();
+      expect(speed).toHaveAttribute("aria-expanded", "false");
+      expect(document.querySelector("video")).toBe(original);
+      expect(original.playbackRate).toBe(rate);
+    }
+    const seek = screen.getByRole("slider", { name: "Seek through video" });
+    fireEvent.change(seek, { target: { value: "42" } });
+    fireEvent.pointerUp(seek, { target: { value: "42" } });
+    const afterSeek = document.querySelector("video")!;
+    expect(afterSeek).not.toBe(original);
+    expect(afterSeek.playbackRate).toBe(1.5);
+    fireEvent.canPlay(afterSeek);
+    fireEvent.click(screen.getByRole("button", { name: "Audio" }));
+    fireEvent.click(screen.getByRole("button", { name: /Japanese/ }));
+    const afterAudio = document.querySelector("video")!;
+    expect(afterAudio).not.toBe(afterSeek);
+    expect(afterAudio.playbackRate).toBe(1.5);
+    expect(afterAudio.defaultPlaybackRate).toBe(1.5);
+  });
+
   it("applies the starting volume and configured skip interval", async () => {
     render(
       <VideoPlayer
@@ -1053,6 +1107,33 @@ describe("VideoPlayer output and episode flow", () => {
     expect(caption.parentElement).toHaveStyle({
       fontFamily: "Consolas, monospace",
     });
+    expect(caption.parentElement?.style.fontSize).toContain("45px");
+    const video = document.querySelector("video");
+    const toggle = screen.getByRole("button", { name: "Subtitles" });
+    fireEvent.click(toggle);
+    const settings = screen.getByRole("button", { name: "Subtitle settings" });
+    expect(settings).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(settings);
+    const size = screen.getByRole("slider", { name: "Subtitle size" });
+    expect(size).toHaveValue("150");
+    fireEvent.change(size, { target: { value: "200" } });
+    fireEvent.click(screen.getByRole("button", { name: "White" }));
+    expect(caption.parentElement).toHaveStyle({ color: "#ffffff" });
+    expect(caption.parentElement?.style.fontSize).toContain("60px");
+    fireEvent.change(screen.getByLabelText("Subtitle color"), {
+      target: { value: "#ff8844" },
+    });
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(toggle).toHaveFocus();
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(caption.parentElement).toHaveStyle({ color: "#ff8844" });
+    expect(document.querySelector("video")).toBe(video);
+    fireEvent.click(toggle);
+    fireEvent.click(screen.getByRole("button", { name: "Subtitle settings" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use profile defaults" }),
+    );
+    expect(caption.parentElement).toHaveStyle({ color: "#ffff00" });
     expect(caption.parentElement?.style.fontSize).toContain("45px");
   });
 
