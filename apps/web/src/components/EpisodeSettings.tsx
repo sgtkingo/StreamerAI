@@ -43,7 +43,7 @@ export function EpisodeSettings({
       </label>
       <p className="settings-note">
         {t(
-          "If you don’t respond within 60 seconds, the desktop app closes. In a browser, you return to profile selection.",
+          "If you don’t respond within 60 seconds, StreamerAI shuts down. Your browser may keep the tab open.",
         )}
       </p>
     </>

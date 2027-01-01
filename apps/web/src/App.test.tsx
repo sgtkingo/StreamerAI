@@ -1368,6 +1368,9 @@ describe("conversational Home", () => {
           },
         }));
       const quit = vi.fn().mockResolvedValue(undefined);
+      const closeTab = vi
+        .spyOn(window, "close")
+        .mockImplementation(() => undefined);
       if (platform === "desktop") vi.stubGlobal("streamerDesktop", { quit });
       const pause = vi
         .spyOn(HTMLMediaElement.prototype, "pause")
@@ -1414,14 +1417,25 @@ describe("conversational Home", () => {
         });
         expect(api.preparePlayback).toHaveBeenCalledTimes(5);
         expect(api.closePlayback).toHaveBeenCalledWith("episode-5");
-        if (platform === "desktop") expect(quit).toHaveBeenCalledOnce();
-        else {
+        if (platform === "desktop") {
+          expect(quit).toHaveBeenCalledOnce();
+          expect(closeTab).not.toHaveBeenCalled();
+        } else {
+          expect(document.querySelector(".web-shutdown svg")).toBeTruthy();
+          expect(closeTab).not.toHaveBeenCalled();
+          await act(async () => {
+            await vi.advanceTimersByTimeAsync(600);
+          });
+          expect(closeTab).toHaveBeenCalledOnce();
           expect(document.querySelector("video")).toBeNull();
-          expect(screen.getByRole("button", { name: /alex/i })).toBeVisible();
+          expect(
+            screen.getByRole("button", { name: "Restart StreamerAI" }),
+          ).toBeVisible();
         }
       } finally {
         view.unmount();
         pause.mockRestore();
+        closeTab.mockRestore();
         vi.useRealTimers();
         vi.unstubAllGlobals();
       }

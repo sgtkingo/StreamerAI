@@ -66,6 +66,7 @@ export interface DownloadBatchView {
 
 interface BatchRun {
   stopped: boolean;
+  detached?: boolean;
   currentJobId?: string;
 }
 
@@ -145,6 +146,16 @@ export function DownloadProvider({
   const [batches, setBatches] = useState<Record<string, DownloadBatch>>({});
   const batchesRef = useRef(batches);
   const runs = useRef(new Map<string, BatchRun>());
+  useEffect(() => {
+    const batches = runs.current;
+    return () => {
+      // Leaving the viewer stops local polling and queueing, not server jobs.
+      for (const run of batches.values()) {
+        run.detached = true;
+        run.stopped = true;
+      }
+    };
+  }, []);
   const [folderPrompt, setFolderPrompt] = useState<FolderPrompt | null>(null);
   const folderPromptRef = useRef(folderPrompt);
   folderPromptRef.current = folderPrompt;
@@ -441,6 +452,7 @@ export function DownloadProvider({
       };
       try {
         let detail = await api.getTitleDetail(profileId, title.id);
+        if (run.stopped) return finish("stopped");
         detail = await refreshMissingEpisodesForDownload(
           api,
           profileId,
@@ -632,10 +644,11 @@ export function DownloadProvider({
               }
               run.currentJobId = job.id;
               updateBatch(key, { currentJobId: job.id });
-              if (run.stopped && job.state === "downloading")
+              if (run.stopped && !run.detached && job.state === "downloading")
                 await api.cancelOfflineDownload(profileId, job.id);
               while (job.state === "downloading" && !run.stopped) {
                 await pause(1000);
+                if (run.stopped) break;
                 knownJobs = await refresh();
                 job = knownJobs.find(
                   (candidate) => candidate.id === job!.id,

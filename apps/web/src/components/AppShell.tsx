@@ -45,6 +45,7 @@ export function AppShell({
   profile,
   onProfileUpdated,
   onSwitchAccount,
+  onExit,
   onSignOut,
   onDeleteProfile,
   onRerunOnboarding,
@@ -55,6 +56,7 @@ export function AppShell({
   profile: ViewerProfile;
   onProfileUpdated: (profile: ViewerProfile) => void;
   onSwitchAccount: () => void;
+  onExit: (label: string) => void;
   onSignOut?: () => Promise<void>;
   onDeleteProfile: () => Promise<void>;
   onRerunOnboarding: () => void;
@@ -93,6 +95,11 @@ export function AppShell({
   const desktop = (
     window as Window & { streamerDesktop?: { quit?: () => Promise<void> } }
   ).streamerDesktop;
+  const exit = () => {
+    setProfileMenuOpen(false);
+    if (desktop?.quit) void desktop.quit().catch(onSwitchAccount);
+    else onExit(t("Restart StreamerAI"));
+  };
   const closeDetail = useCallback(() => {
     setDetailTitle(null);
     setDetailEpisode(null);
@@ -344,19 +351,10 @@ export function AppShell({
                   <Icon name="profiles" />
                   {t("Switch profile")}
                 </button>
-                {desktop?.quit && (
-                  <button
-                    role="menuitem"
-                    type="button"
-                    onClick={() => {
-                      setProfileMenuOpen(false);
-                      void desktop.quit?.();
-                    }}
-                  >
-                    <Icon name="power" />
-                    {t("Exit application")}
-                  </button>
-                )}
+                <button role="menuitem" type="button" onClick={exit}>
+                  <Icon name="power" />
+                  {t("Exit application")}
+                </button>
               </div>
             )}
           </div>
@@ -470,10 +468,7 @@ export function AppShell({
               completed,
             );
           }}
-          onInactivity={() => {
-            if (desktop?.quit) void desktop.quit().catch(onSwitchAccount);
-            else onSwitchAccount();
-          }}
+          onInactivity={exit}
           onClosing={(save) => {
             setPlaybackClosing(true);
             setProgressSave(save);

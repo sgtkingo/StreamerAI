@@ -225,6 +225,47 @@ describe("application appearance synchronization", () => {
     expect(container.querySelector(".theme-search-splash")).toBeInTheDocument();
   });
 
+  it("stops the browser viewer and restarts at profile selection if the tab stays open", async () => {
+    const api = createApi();
+    const closeTab = vi.spyOn(window, "close").mockImplementation(() => {
+      throw new Error("Blocked");
+    });
+    render(<App api={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: /Alex/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Profile menu for Alex" }),
+    );
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(
+        screen.getByRole("menuitem", { name: "Exit application" }),
+      );
+      expect(closeTab).not.toHaveBeenCalled();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      });
+      expect(closeTab).toHaveBeenCalledOnce();
+      expect(screen.queryByRole("banner")).toBeNull();
+      const restart = screen.getByRole("button", {
+        name: "Restart StreamerAI",
+      });
+      vi.mocked(api.getHome).mockClear();
+      vi.mocked(api.getOfflineDownloads).mockClear();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(120000);
+      });
+      expect(api.getHome).not.toHaveBeenCalled();
+      expect(api.getOfflineDownloads).not.toHaveBeenCalled();
+      fireEvent.click(restart);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(await screen.findByRole("button", { name: /Alex/ })).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Restart StreamerAI" }),
+    ).toBeNull();
+  });
+
   it("offers server selection on the chooser and keeps exit in the profile menu", async () => {
     const desktop = {
       quit: vi.fn().mockResolvedValue(undefined),

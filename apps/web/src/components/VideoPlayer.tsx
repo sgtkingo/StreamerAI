@@ -296,11 +296,7 @@ function PresencePrompt({
     >
       <Icon name="power" size={32} />
       <h3 id="presence-question">{t("Are you still there?")}</h3>
-      <p role="timer">
-        {"streamerDesktop" in window
-          ? t("StreamerAI will close in {0} seconds.", seconds)
-          : t("Returning to profile selection in {0} seconds.", seconds)}
-      </p>
+      <p role="timer">{t("StreamerAI will close in {0} seconds.", seconds)}</p>
       <progress value={seconds} max={60} aria-hidden="true" />
       <div className="video-player__next-episode-actions">
         <button

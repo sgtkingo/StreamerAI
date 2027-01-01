@@ -15,6 +15,9 @@ import {
   type StreamerApi,
 } from "./api/client";
 import { AppShell } from "./components/AppShell";
+import { ToastProvider } from "./components/ToastProvider";
+import { UpdateNotice } from "./components/UpdateNotice";
+import { WebShutdown } from "./components/WebShutdown";
 import { ConnectionRecovery } from "./components/ConnectionRecovery";
 import { DownloadProvider } from "./components/DownloadManager";
 import { ServerUpdateReminder } from "./components/ServerUpdates";
@@ -39,14 +42,40 @@ export interface AppProps {
 }
 
 export function App(props: AppProps) {
+  const [restartLabel, setRestartLabel] = useState("");
+  const [stopped, setStopped] = useState(false);
+  const stop = useCallback(() => setStopped(true), []);
   return (
-    <LanguageProvider>
-      <ViewerApp {...props} />
-    </LanguageProvider>
+    <>
+      {!stopped && (
+        <ToastProvider>
+          <UpdateNotice />
+          <LanguageProvider>
+            <ViewerApp {...props} onExit={setRestartLabel} />
+          </LanguageProvider>
+        </ToastProvider>
+      )}
+      {restartLabel && (
+        <WebShutdown
+          label={restartLabel}
+          stopped={stopped}
+          onStop={stop}
+          onRestart={() => {
+            window.history.replaceState({}, "", "/");
+            setRestartLabel("");
+            setStopped(false);
+          }}
+        />
+      )}
+    </>
   );
 }
 
-function ViewerApp({ api = apiClient, forceOnboarding = false }: AppProps) {
+function ViewerApp({
+  api = apiClient,
+  forceOnboarding = false,
+  onExit,
+}: AppProps & { onExit: (label: string) => void }) {
   const t = useTranslation();
   const deviceLocale = useLanguage();
   const [setupState, setSetupState] = useState<
@@ -441,6 +470,11 @@ function ViewerApp({ api = apiClient, forceOnboarding = false }: AppProps) {
           api={api}
           profile={activeProfile}
           onProfileUpdated={updateProfileDetails}
+          onExit={(label) => {
+            if (activeProfile.pinEnabled)
+              void api.lockProfile?.(activeProfile.id).catch(() => undefined);
+            onExit(label);
+          }}
           onSwitchAccount={() => {
             if (activeProfile.pinEnabled)
               void api.lockProfile?.(activeProfile.id).catch(() => undefined);

@@ -157,7 +157,7 @@ describe("DownloadProvider", () => {
     expect(api.checkPlayback).not.toHaveBeenCalled();
   });
 
-  it("stops a season download from the series control and does not start the next episode", async () => {
+  async function startSeason() {
     const user = userEvent.setup();
     let cancelled = false;
     let started = false;
@@ -192,7 +192,7 @@ describe("DownloadProvider", () => {
         cancelled = true;
       }),
     } as unknown as StreamerApi;
-    render(
+    const view = render(
       <ToastProvider>
         <DownloadProvider api={api} profileId="default">
           <Controls />
@@ -207,6 +207,21 @@ describe("DownloadProvider", () => {
     await waitFor(() =>
       expect(api.startOfflineDownload).toHaveBeenCalledTimes(1),
     );
+    return { user, api, job, view };
+  }
+
+  it("stops polling when the viewer shuts down without cancelling the active transfer", async () => {
+    const { view, api } = await startSeason();
+    view.unmount();
+    vi.mocked(api.getOfflineDownloads).mockClear();
+    await new Promise((resolve) => setTimeout(resolve, 1300));
+    expect(api.getOfflineDownloads).not.toHaveBeenCalled();
+    expect(api.cancelOfflineDownload).not.toHaveBeenCalled();
+    expect(api.startOfflineDownload).toHaveBeenCalledOnce();
+  });
+
+  it("stops a season download from the series control and does not start the next episode", async () => {
+    const { user, api, job } = await startSeason();
     await user.click(screen.getByRole("button", { name: "Stop series" }));
 
     await waitFor(() =>
