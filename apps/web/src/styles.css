@@ -8962,6 +8962,7 @@ svg.source-icon {
   justify-content: space-between;
 }
 .video-player__subtitle-heading strong {
+  margin-right: auto;
   padding-bottom: 3px;
 }
 .video-player__subtitle-heading button {
@@ -9032,7 +9033,6 @@ svg.source-icon {
   background: #ffffff10;
   font-size: 12px;
 }
-.video-player__subtitle-menu .video-player__lookup,
 .video-player__match-row {
   display: flex;
   flex-direction: row;
@@ -9042,11 +9042,6 @@ svg.source-icon {
 }
 .video-player__lookup:disabled {
   cursor: default;
-}
-.video-player__lookup > span:last-child {
-  display: grid;
-  flex: 1;
-  gap: 3px;
 }
 .video-player__lens-cross {
   position: absolute;

@@ -156,9 +156,11 @@ type CaptionStyle = Pick<
 >;
 
 function SubtitleMenuHeader({
+  children,
   value,
   onChange,
 }: {
+  children: React.ReactNode;
   value: CaptionStyle;
   onChange: (style: CaptionStyle | null) => void;
 }) {
@@ -168,6 +170,7 @@ function SubtitleMenuHeader({
     <>
       <div className="video-player__subtitle-heading">
         <strong>{t("Subtitles")}</strong>
+        {children}
         <button
           type="button"
           aria-expanded={open}
@@ -983,6 +986,20 @@ export function VideoPlayer({
     !searching &&
     externalSubtitleTracks.length === 0 &&
     (lookupState !== "idle" || grant.automaticSubtitleLookup === true);
+  const lookupLabel = searching
+    ? t("Searching for subtitles…")
+    : lookupState === "failed"
+      ? t("Search failed. Try again")
+      : [
+          manualAvailable ? t("Find subtitles") : t("Subtitle search"),
+          externalSubtitleTracks.length
+            ? t("Found: {0}", externalSubtitleTracks.length)
+            : missed
+              ? t("No subtitles found")
+              : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
   const selectedExternal = externalSubtitleTracks.find(
     (track) => sourceTrack === `external:${track.fileId}`,
   );
@@ -2482,7 +2499,26 @@ export function VideoPlayer({
                     <SubtitleMenuHeader
                       value={{ subtitleColor, subtitleSizePercent }}
                       onChange={setCaptionStyle}
-                    />
+                    >
+                      {(manualAvailable ||
+                        lookupState !== "idle" ||
+                        grant.automaticSubtitleLookup ||
+                        externalSubtitleTracks.length > 0) && (
+                        <button
+                          type="button"
+                          className="video-player__lookup"
+                          disabled={searching || !manualAvailable}
+                          aria-busy={searching}
+                          title={lookupLabel}
+                          onClick={() => void lookupSubtitles("manual")}
+                        >
+                          <SearchLens active={searching} missed={missed} />
+                          <span className="sr-only" aria-live="polite">
+                            {lookupLabel}
+                          </span>
+                        </button>
+                      )}
+                    </SubtitleMenuHeader>
                     <button
                       type="button"
                       className={
@@ -2494,43 +2530,6 @@ export function VideoPlayer({
                     >
                       {t("Off")}
                     </button>
-                    {(manualAvailable ||
-                      lookupState !== "idle" ||
-                      grant.automaticSubtitleLookup ||
-                      externalSubtitleTracks.length > 0) && (
-                      <button
-                        type="button"
-                        className="video-player__lookup"
-                        disabled={searching || !manualAvailable}
-                        aria-busy={searching}
-                        onClick={() => void lookupSubtitles("manual")}
-                      >
-                        <SearchLens active={searching} missed={missed} />
-                        <span aria-live="polite">
-                          {searching
-                            ? t("Searching for subtitles…")
-                            : lookupState === "failed"
-                              ? t("Search failed. Try again")
-                              : manualAvailable
-                                ? t("Find subtitles")
-                                : t("Subtitle search")}
-                          {!searching &&
-                            lookupState !== "failed" &&
-                            (externalSubtitleTracks.length > 0 ||
-                              missed ||
-                              !manualAvailable) && (
-                              <small>
-                                {externalSubtitleTracks.length
-                                  ? t(
-                                      "Found: {0}",
-                                      externalSubtitleTracks.length,
-                                    )
-                                  : t("No subtitles found")}
-                              </small>
-                            )}
-                        </span>
-                      </button>
-                    )}
                     {(hasGenerated ||
                       generating ||
                       transcriptionOffer === "ready") && (

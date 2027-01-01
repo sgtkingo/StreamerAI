@@ -2042,6 +2042,12 @@ describe("VideoPlayer output and episode flow", () => {
     fireEvent.click(toggle);
     expect(getPlaybackManifest).toHaveBeenCalledTimes(1);
     const search = screen.getByRole("button", { name: "Find subtitles" });
+    expect(search.nextElementSibling).toBe(
+      screen.getByRole("button", { name: "Subtitle settings" }),
+    );
+    expect(search.querySelector(".sr-only")).toHaveTextContent(
+      "Find subtitles",
+    );
     expect(search.querySelector(".video-player__lens-cross")).toBeNull();
     fireEvent.click(search);
     expect(search).toHaveAttribute("aria-busy", "true");
@@ -2073,7 +2079,7 @@ describe("VideoPlayer output and episode flow", () => {
       });
       await pending;
     });
-    expect(screen.getByText("Found: 2")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Found: 2/ })).toBeVisible();
     expect(document.querySelector(".is-searching")).toBeNull();
     for (const i of [0, 1]) {
       const button = screen.getByRole("button", {
@@ -2117,7 +2123,9 @@ describe("VideoPlayer output and episode flow", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Search failed. Try again" }),
     );
-    expect(await screen.findByText("No subtitles found")).toBeVisible();
+    expect(
+      await screen.findByRole("button", { name: /No subtitles found/ }),
+    ).toBeVisible();
     expect(
       document.querySelector(".video-player__lookup .video-player__lens-cross"),
     ).toBeTruthy();
