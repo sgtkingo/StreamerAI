@@ -6,7 +6,25 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
-_Nothing yet._
+### Added
+
+- Adjust subtitle size and color directly in the player and choose playback
+  speeds from 0.5× to 2× in 0.5× steps.
+- Set how many consecutive episodes to watch before StreamerAI asks whether
+  you are still watching. The default is five. Change or disable the check
+  during onboarding or in profile settings.
+- Outside playback, press Escape to confirm exit or Backspace to go back in
+  the desktop app. The web viewer offers a restart if the browser blocks
+  closing the tab after shutdown.
+
+### Changed
+
+- Profile settings save automatically while you stay on the page.
+- Search from the magnifying glass beside subtitle settings. It animates
+  during lookup and shows a red cross when no matches are found. Search
+  stays out of the loading screen.
+- Local subtitles share the media library's default folder. Disconnecting
+  the source preserves its folder settings.
 
 ## v0.33.5 (2026-12-31)
 
