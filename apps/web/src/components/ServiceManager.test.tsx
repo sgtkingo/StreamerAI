@@ -1222,6 +1222,26 @@ it("keeps subtitle folders in Local files and only toggles shared lookup", async
   const offer = await screen.findByRole("article", { name: "Local files" });
   await user.click(within(offer).getByRole("button", { name: "Settings" }));
   expect(await within(card).findByText("/media")).toBeVisible();
+  await user.click(within(card).getByRole("button", { name: "Disconnect" }));
+  await user.click(
+    within(card).getByRole("button", { name: "Disconnect now" }),
+  );
+  expect(save).toHaveBeenLastCalledWith({
+    enabled: false,
+    local: false,
+    folders: ["/media"],
+  });
+  await user.click(
+    await within(card).findByRole("button", { name: "Connect" }),
+  );
+  expect(save).toHaveBeenLastCalledWith({
+    enabled: false,
+    local: true,
+    folders: ["/media"],
+  });
+  expect(
+    await within(card).findByRole("button", { name: "Settings" }),
+  ).toBeVisible();
 });
 
 it("includes the standalone Webshare subtitle installer in household setup without a stream login", async () => {

@@ -449,7 +449,7 @@ export function IntegrationManager({
   const subtitleFoldersOpen = expandedId === "local-subtitles";
   const lookup = useSubtitleLookupPanels({
     api,
-    enabled: installedServices || subtitleFoldersOpen,
+    enabled: category === "services",
     localOpen: subtitleFoldersOpen,
   });
   const [confirmId, setConfirmId] = useState<string | null>(null);
@@ -753,6 +753,25 @@ export function IntegrationManager({
     setShowToken(false);
     setShowPassword(false);
   }, []);
+
+  async function setLocalSubtitles(connected: boolean) {
+    const result = await lookup.setConnected?.(connected);
+    if (!result) return;
+    setItems((current) =>
+      current.map((entry) =>
+        entry.id === "local-subtitles"
+          ? {
+              ...entry,
+              configured: result.local,
+              selected: true,
+              status: result.local ? "connected" : "not_configured",
+            }
+          : entry,
+      ),
+    );
+    onConnectionChange?.("local-subtitles", result.local);
+    openSetup(null);
+  }
 
   const handled = useRef<typeof setupRequest>();
   const setupUnavailable =
@@ -1311,7 +1330,9 @@ export function IntegrationManager({
                     !!networkId ||
                     item.id === "local-files" ||
                     (item.id === "local-subtitles" && !!api.getSubtitleLookup);
-                  const busy = workingId === item.id;
+                  const localSubtitles = item.id === "local-subtitles";
+                  const busy =
+                    workingId === item.id || (localSubtitles && !!lookup.busy);
                   return (
                     <article
                       className={`integration-block${item.id === "cloudflare-sync" ? " integration-block--cloud-sync" : ""}${dropTarget === item.id ? " integration-block--drop-target" : ""}${draggedSource === item.id ? " integration-block--dragging" : ""}`}
@@ -1589,8 +1610,16 @@ export function IntegrationManager({
                           {!item.planned && !item.disabled && supported && (
                             <button
                               type="button"
-                              onClick={() => openSetup(item.id)}
-                              aria-expanded={expandedId === item.id}
+                              onClick={() =>
+                                localSubtitles && !item.configured
+                                  ? void setLocalSubtitles(true)
+                                  : openSetup(item.id)
+                              }
+                              aria-expanded={
+                                localSubtitles && !item.configured
+                                  ? undefined
+                                  : expandedId === item.id
+                              }
                               disabled={busy}
                             >
                               <ActionIcon
@@ -1613,7 +1642,7 @@ export function IntegrationManager({
                               {busy ? t("Checking…") : t("Recheck")}
                             </button>
                           )}
-                          {item.id !== "local-subtitles" &&
+                          {(!localSubtitles || item.configured) &&
                             (!marketplace ||
                               item.configured ||
                               (!accounts?.has(item.id) &&
@@ -1643,6 +1672,10 @@ export function IntegrationManager({
                         </div>
                       </div>
                       <p>{item.description}</p>
+                      {localSubtitles &&
+                        !installedServices &&
+                        !subtitleFoldersOpen &&
+                        lookup.error && <p role="alert">{lookup.error}</p>}
                       {item.id === "ollama" && agentCheck && (
                         <p className="integration-block__hint" role="status">
                           {agentStatus(t, agentCheck)}
@@ -1738,7 +1771,7 @@ export function IntegrationManager({
                       {confirmId === item.id && (
                         <div className="integration-block__confirm">
                           <p>
-                            {networkId
+                            {networkId || localSubtitles
                               ? t(
                                   "Disconnect {0} for all profiles on this account?",
                                   item.name,
@@ -1757,7 +1790,11 @@ export function IntegrationManager({
                           </button>
                           <button
                             type="button"
-                            onClick={() => void remove(item)}
+                            onClick={() =>
+                              localSubtitles
+                                ? void setLocalSubtitles(false)
+                                : void remove(item)
+                            }
                             disabled={busy}
                           >
                             {busy ? t("Disconnecting…") : t("Disconnect now")}

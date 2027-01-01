@@ -58,6 +58,7 @@ export function useSubtitleLookupPanels({
         setManual(false);
         setPath("");
       }
+      return result;
     } catch (cause) {
       setError(safeErrorMessage(cause));
     } finally {
@@ -83,6 +84,9 @@ export function useSubtitleLookupPanels({
       void save({ folders: [...new Set([...settings.folders, folder])] });
   }
   return {
+    busy: busy || !settings || !api.saveSubtitleLookup,
+    error,
+    setConnected: (local: boolean) => save({ local }),
     local: (
       <div className="subtitle-lookup subtitle-lookup--local local-folder-settings">
         {error && <p role="alert">{error}</p>}

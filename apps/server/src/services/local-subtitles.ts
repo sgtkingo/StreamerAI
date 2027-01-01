@@ -18,11 +18,7 @@ import {
 
 const key = "server.subtitle-lookup";
 export function subtitleLookupSettings(db: StreamerDatabase) {
-  // Retain the legacy field for older clients. Local lookup belongs to the built-in service.
-  return {
-    ...SubtitleLookupSettingsSchema.parse(db.settings.get(key) ?? {}),
-    local: true,
-  };
+  return SubtitleLookupSettingsSchema.parse(db.settings.get(key) ?? {});
 }
 
 // Seed the managed library once, including upgrades with only the global
@@ -85,7 +81,7 @@ export function registerSubtitleLookup(
         });
       }
     }
-    const value = { ...settings.data, local: true, folders: [...folders] };
+    const value = { ...settings.data, folders: [...folders] };
     db.settings.set(key, value);
     return value;
   });

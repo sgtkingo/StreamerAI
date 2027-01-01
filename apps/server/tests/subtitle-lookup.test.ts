@@ -1907,35 +1907,51 @@ it("uses household lookup rather than the legacy profile switch and allows manua
       .externalSubtitleTracks,
   ).toHaveLength(4);
 });
-it("finds independent local subtitles before paid or remote lookups and revokes folder access", async () => {
-  const { app, dir, grant, fetch, database } = await setup();
-  database.settings.set("server.subtitle-lookup", { local: false });
-  const url = "/api/v1/admin/subtitle-lookup";
-  expect((await app.inject(url)).json().local).toBe(true);
-  const set = (folders: string[]) =>
-    app.inject({ method: "PUT", url, payload: { folders } });
-  await writeFile(
-    join(dir, subtitle),
-    "1\n00:00:02,000 --> 00:00:04,000\nMístní\n",
-  );
-  await writeFile(join(dir, "Film.2021.srt"), "wrong year");
-  expect((await set(["../not-allowed"])).statusCode).toBe(400);
-  expect((await set([dir])).statusCode).toBe(200);
-  const base = grant();
-  const response = await app.inject(base + "/manifest");
-  expect(response.body).not.toContain(dir);
-  const [track] = response.json().externalSubtitleTracks;
-  expect(track).toMatchObject({ filename: subtitle, language: "cs" });
-  expect(fetch).not.toHaveBeenCalled();
-  const path =
-    base + "/subtitles/external/" + track.fileId + "/window?startMs=0";
-  expect((await app.inject(path)).json().cues[0].text).toBe("Místní");
-  await set([]);
-  expect(
-    (
-      await app.inject(
-        base + "/subtitles/external/" + track.fileId + "/window?startMs=60000",
-      )
-    ).statusCode,
-  ).not.toBe(200);
-});
+it.each([true, false])(
+  "revokes local subtitle access on disconnect or folder removal (disconnect: %s)",
+  async (disconnect) => {
+    const { app, dir, grant, fetch, database } = await setup();
+    database.settings.set("server.subtitle-lookup", { local: false });
+    const url = "/api/v1/admin/subtitle-lookup";
+    expect((await app.inject(url)).json().local).toBe(false);
+    const set = (folders: string[]) =>
+      app.inject({ method: "PUT", url, payload: { folders } });
+    await writeFile(
+      join(dir, subtitle),
+      "1\n00:00:02,000 --> 00:00:04,000\nMístní\n",
+    );
+    await writeFile(join(dir, "Film.2021.srt"), "wrong year");
+    expect((await set(["../not-allowed"])).statusCode).toBe(400);
+    expect((await set([dir])).statusCode).toBe(200);
+    const base = grant();
+    const response = await app.inject(base + "/manifest");
+    expect(response.body).not.toContain(dir);
+    const [track] = response.json().externalSubtitleTracks;
+    expect(track).toMatchObject({ filename: subtitle, language: "cs" });
+    expect(fetch).not.toHaveBeenCalled();
+    const path =
+      base + "/subtitles/external/" + track.fileId + "/window?startMs=0";
+    expect((await app.inject(path)).json().cues[0].text).toBe("Místní");
+    if (disconnect) {
+      const disconnected = await app.inject({
+        method: "PUT",
+        url,
+        payload: { local: false, folders: [dir] },
+      });
+      expect(disconnected.json()).toMatchObject({
+        local: false,
+        folders: [dir],
+      });
+    } else await set([]);
+    expect(
+      (
+        await app.inject(
+          base +
+            "/subtitles/external/" +
+            track.fileId +
+            "/window?startMs=60000",
+        )
+      ).statusCode,
+    ).not.toBe(200);
+  },
+);
