@@ -130,13 +130,6 @@ export function ServiceManager({
       onCloud();
       return;
     }
-    if (id === "local-subtitles") {
-      selectTab("Installed");
-      requestAnimationFrame(() =>
-        document.getElementById("service-card-local-subtitles")?.focus(),
-      );
-      return;
-    }
     setSetupRequest({ id });
     selectTab("Installed");
   };

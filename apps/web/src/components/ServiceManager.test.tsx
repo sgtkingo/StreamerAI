@@ -1153,27 +1153,43 @@ it("still supports disconnecting without uninstalling the service", async () => 
 it("keeps subtitle folders in Local files and only toggles shared lookup", async () => {
   const settings = { enabled: true, local: true, folders: ["/captions"] };
   const save = vi.fn(async (value) => value);
-  const { user } = openServices(catalog, {
-    getIntegrations: vi.fn().mockResolvedValue({
-      items: [
-        {
-          id: "local-subtitles",
-          name: "Local files",
-          category: "subtitle",
-          description: "Local captions",
-          setup: { documentationUrl: null },
-          planned: false,
-          selected: true,
-          configured: true,
-        },
-      ],
-    }),
-    getSubtitleLookup: async () => settings,
-    saveSubtitleLookup: save,
-  });
+  const bundle = {
+    ...localFolders,
+    id: "local-subtitles",
+    name: "Local files",
+    category: "subtitle" as const,
+    connected: true,
+  };
+  const { user } = openServices(
+    { ...catalog, bundled: [bundle] },
+    {
+      getIntegrations: vi.fn().mockResolvedValue({
+        items: [
+          {
+            ...bundle,
+            description: "Local captions",
+            setup: { documentationUrl: null },
+            planned: false,
+            selected: true,
+            configured: true,
+          },
+        ],
+      }),
+      getSubtitleLookup: async () => settings,
+      saveSubtitleLookup: save,
+      browseServerFolders: vi
+        .fn()
+        .mockResolvedValue({ path: null, parent: null, folders: ["/media"] }),
+    },
+  );
   const toggle = await screen.findByLabelText("Automatically find subtitles");
   const card = await screen.findByRole("article", { name: "Local files" });
+  const button = within(card).getByRole("button", { name: "Settings" });
+  expect(within(card).queryByText("/captions")).toBeNull();
+  await user.click(button);
+  expect(button).toHaveAttribute("aria-expanded", "true");
   expect(within(card).queryByRole("checkbox")).toBeNull();
+  expect(within(card).queryByRole("textbox")).toBeNull();
   expect(within(card).getByText("/captions")).toBeVisible();
   expect(card.contains(toggle)).toBe(false);
   expect(
@@ -1182,12 +1198,30 @@ it("keeps subtitle folders in Local files and only toggles shared lookup", async
   expect(toggle).toBeChecked();
   await user.click(toggle);
   expect(save).toHaveBeenLastCalledWith({ ...settings, enabled: false });
-  await user.click(within(card).getByRole("button", { name: "Remove" }));
+  await user.click(
+    within(card).getByRole("button", { name: "Remove /captions" }),
+  );
   expect(save).toHaveBeenLastCalledWith({
     ...settings,
     enabled: false,
     folders: [],
   });
+  await user.click(within(card).getByRole("button", { name: "Select folder" }));
+  expect(await within(card).findByText("Drives and mounts")).toBeVisible();
+  await user.click(within(card).getByRole("button", { name: "Enter path" }));
+  await user.type(within(card).getByRole("textbox"), "/media");
+  await user.click(within(card).getByRole("button", { name: "Add folder" }));
+  expect(save).toHaveBeenLastCalledWith({
+    ...settings,
+    enabled: false,
+    folders: ["/media"],
+  });
+  await user.click(button);
+  expect(within(card).queryByText("/media")).toBeNull();
+  await user.click(screen.getByRole("tab", { name: "Marketplace" }));
+  const offer = await screen.findByRole("article", { name: "Local files" });
+  await user.click(within(offer).getByRole("button", { name: "Settings" }));
+  expect(await within(card).findByText("/media")).toBeVisible();
 });
 
 it("includes the standalone Webshare subtitle installer in household setup without a stream login", async () => {

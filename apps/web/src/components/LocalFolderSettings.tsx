@@ -113,6 +113,121 @@ export function FolderBrowser({
   );
 }
 
+export function LocalFolderRow({
+  path,
+  busy,
+  expanded,
+  onRemove,
+}: {
+  path: string;
+  busy: boolean;
+  expanded?: boolean;
+  onRemove: () => void;
+}) {
+  const t = useTranslation();
+  return (
+    <div className="local-root">
+      <Icon name="folder" />
+      <div>
+        {folderName(path) !== path && <strong>{folderName(path)}</strong>}
+        <code dir="auto">{path}</code>
+      </div>
+      <button
+        type="button"
+        disabled={busy}
+        title={t("Remove folder")}
+        aria-label={t("Remove {0}", path)}
+        aria-expanded={expanded}
+        onClick={onRemove}
+      >
+        <Icon name="remove" />
+      </button>
+    </div>
+  );
+}
+
+export function FolderActions({
+  busy,
+  selectButton,
+  browsing,
+  onBrowse,
+  manual,
+  onManual,
+  path,
+  setPath,
+  add,
+}: {
+  busy: boolean;
+  selectButton: React.RefObject<HTMLButtonElement>;
+  browsing?: boolean;
+  onBrowse?: () => void;
+  manual: boolean;
+  onManual: () => void;
+  path: string;
+  setPath: (path: string) => void;
+  add: (folder: string) => void;
+}) {
+  const t = useTranslation();
+  return (
+    <>
+      <div className="local-actions">
+        {onBrowse && (
+          <button
+            type="button"
+            className="local-primary"
+            ref={selectButton}
+            disabled={busy}
+            onClick={onBrowse}
+            aria-expanded={browsing}
+          >
+            <Icon name="add" />
+            {t("Select folder")}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={busy}
+          aria-expanded={manual}
+          onClick={onManual}
+        >
+          <Icon name="path" />
+          {t("Enter path")}
+        </button>
+      </div>
+      {manual && (
+        <form
+          className="local-path"
+          onSubmit={(event) => {
+            event.preventDefault();
+            add(path.trim());
+          }}
+        >
+          <label className="field">
+            <span>{t("Folder or mounted drive path")}</span>
+            <input
+              autoFocus
+              value={path}
+              disabled={busy}
+              maxLength={2048}
+              spellCheck={false}
+              onChange={(event) => setPath(event.target.value)}
+              placeholder={"/media/movies or D:\\Movies"}
+            />
+          </label>
+          <button
+            type="submit"
+            className="local-primary"
+            disabled={busy || !path.trim()}
+          >
+            {t("Add folder")}
+          </button>
+          <p>{t("In Docker, use the mounted path inside the container.")}</p>
+        </form>
+      )}
+    </>
+  );
+}
+
 export function LocalFolderSettings({
   api,
   onConfigured,
@@ -298,30 +413,17 @@ export function LocalFolderSettings({
             <ul className="local-roots">
               {roots.map((root) => (
                 <li key={root.id}>
-                  <div className="local-root">
-                    <Icon name="folder" />
-                    <div>
-                      {folderName(root.path) !== root.path && (
-                        <strong>{folderName(root.path)}</strong>
-                      )}
-                      <code dir="auto">{root.path}</code>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      title={t("Remove folder")}
-                      aria-label={t("Remove {0}", root.path)}
-                      aria-expanded={removing === root.id}
-                      onClick={() => {
-                        setBrowser(null);
-                        setManual(false);
-                        setRemoving(removing === root.id ? null : root.id);
-                        setError("");
-                      }}
-                    >
-                      <Icon name="remove" />
-                    </button>
-                  </div>
+                  <LocalFolderRow
+                    path={root.path}
+                    busy={busy}
+                    expanded={removing === root.id}
+                    onRemove={() => {
+                      setBrowser(null);
+                      setManual(false);
+                      setRemoving(removing === root.id ? null : root.id);
+                      setError("");
+                    }}
+                  />
                   {removing === root.id && (
                     <div className="local-confirm">
                       <p>
@@ -365,68 +467,27 @@ export function LocalFolderSettings({
             </p>
           </>
         )}
-        <div className="local-actions">
-          <button
-            type="button"
-            className="local-primary"
-            ref={selectButton}
-            disabled={busy}
-            onClick={() => {
-              if (browser) {
-                setBrowser(null);
-                setError("");
-              } else void browse();
-            }}
-            aria-expanded={api.browseServerFolders ? !!browser : undefined}
-          >
-            <Icon name="add" />
-            {t("Select folder")}
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            aria-expanded={manual}
-            onClick={() => {
-              setManual(!manual);
+        <FolderActions
+          busy={busy}
+          selectButton={selectButton}
+          browsing={api.browseServerFolders ? !!browser : undefined}
+          onBrowse={() => {
+            if (browser) {
               setBrowser(null);
-              setRemoving(null);
               setError("");
-            }}
-          >
-            <Icon name="path" />
-            {t("Enter path")}
-          </button>
-        </div>
-        {manual && (
-          <form
-            className="local-path"
-            onSubmit={(event) => {
-              event.preventDefault();
-              add(path.trim());
-            }}
-          >
-            <label className="field">
-              <span>{t("Folder or mounted drive path")}</span>
-              <input
-                autoFocus
-                value={path}
-                disabled={busy}
-                maxLength={2048}
-                spellCheck={false}
-                onChange={(event) => setPath(event.target.value)}
-                placeholder={"/media/movies or D:\\Movies"}
-              />
-            </label>
-            <button
-              type="submit"
-              className="local-primary"
-              disabled={busy || !path.trim()}
-            >
-              {t("Add folder")}
-            </button>
-            <p>{t("In Docker, use the mounted path inside the container.")}</p>
-          </form>
-        )}
+            } else void browse();
+          }}
+          manual={manual}
+          onManual={() => {
+            setManual(!manual);
+            setBrowser(null);
+            setRemoving(null);
+            setError("");
+          }}
+          path={path}
+          setPath={setPath}
+          add={add}
+        />
         {browser && (
           <FolderBrowser
             browser={browser}

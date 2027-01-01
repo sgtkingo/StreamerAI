@@ -113,6 +113,7 @@ import {
 import { EnvironmentWeatherService } from "./services/environment-weather.js";
 import { StreamerCore } from "./services/streamer-core.js";
 import {
+  ensureDefaultSubtitleFolder,
   localSubtitles,
   registerSubtitleLookup,
   subtitleLookupSettings,
@@ -1319,8 +1320,17 @@ export function createApp(options: CreateAppOptions = {}): FastifyInstance {
     )
       localMediaLibrary.startScan();
     if (environment !== "test") {
-      await localMediaLibrary.ensureDefaultRoot(
-        resolve(runtimeConfig.server.dataDir, "StreamerAI", "Local", "Library"),
+      const libraryPath = resolve(
+        runtimeConfig.server.dataDir,
+        "StreamerAI",
+        "Local",
+        "Library",
+      );
+      await localMediaLibrary.ensureDefaultRoot(libraryPath);
+      await ensureDefaultSubtitleFolder(
+        database,
+        localMediaLibrary,
+        libraryPath,
       );
     }
     const configured = localMediaLibrary.getConfig().roots.length > 0;

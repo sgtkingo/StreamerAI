@@ -416,10 +416,6 @@ export function IntegrationManager({
     ),
   ].join(",");
   const installedServices = context === "settings" && category === "services";
-  const lookup = useSubtitleLookupPanels({
-    api,
-    enabled: installedServices,
-  });
   const items = integrations.flatMap((item) => {
     if (installedServices && item.planned) return [];
     const service = accounts?.get(item.id);
@@ -450,6 +446,12 @@ export function IntegrationManager({
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [picker, setPicker] = useState<SourceCategory | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const subtitleFoldersOpen = expandedId === "local-subtitles";
+  const lookup = useSubtitleLookupPanels({
+    api,
+    enabled: installedServices || subtitleFoldersOpen,
+    localOpen: subtitleFoldersOpen,
+  });
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [workingId, setWorkingId] = useState<string | null>(null);
   const [message, setMessage] = useState<{
@@ -1307,7 +1309,8 @@ export function IntegrationManager({
                   const supported =
                     isLoginId(item.id) ||
                     !!networkId ||
-                    item.id === "local-files";
+                    item.id === "local-files" ||
+                    (item.id === "local-subtitles" && !!api.getSubtitleLookup);
                   const busy = workingId === item.id;
                   return (
                     <article
@@ -1587,6 +1590,7 @@ export function IntegrationManager({
                             <button
                               type="button"
                               onClick={() => openSetup(item.id)}
+                              aria-expanded={expandedId === item.id}
                               disabled={busy}
                             >
                               <ActionIcon
@@ -1707,9 +1711,7 @@ export function IntegrationManager({
                           )}
                         </>
                       )}
-                      {item.id === "local-subtitles" && lookup.local}
                       {!item.planned &&
-                        !(item.id === "local-subtitles" && installedServices) &&
                         !supported &&
                         item.id !== "ollama" &&
                         item.id !== "cloudflare-sync" && (
@@ -1762,6 +1764,12 @@ export function IntegrationManager({
                           </button>
                         </div>
                       )}
+                      {expandedId === item.id &&
+                        item.id === "local-subtitles" && (
+                          <div className="integration-block__form">
+                            {lookup.local}
+                          </div>
+                        )}
                       {expandedId === item.id && item.id === "local-files" && (
                         <div className="integration-block__form">
                           <LocalFolderSettings
@@ -1820,9 +1828,7 @@ export function IntegrationManager({
                         )}
                       {expandedId === item.id &&
                         !item.disabled &&
-                        supported &&
-                        !networkId &&
-                        item.id !== "local-files" && (
+                        isLoginId(item.id) && (
                           <div className="integration-block__form">
                             {item.id === "tmdb" ||
                             item.id === "opensubtitles" ? (
@@ -1990,7 +1996,7 @@ export function IntegrationManager({
                 })}
               </div>
               {addons}
-              {group.id === "subtitle" && lookup.shared}
+              {group.id === "subtitle" && installedServices && lookup.shared}
               {marketplace && (
                 <button
                   type="button"

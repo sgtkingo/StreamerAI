@@ -25,6 +25,24 @@ export function subtitleLookupSettings(db: StreamerDatabase) {
   };
 }
 
+// Seed the managed library once, including upgrades with only the global
+// lookup preference saved. Later edits to either source remain independent.
+export async function ensureDefaultSubtitleFolder(
+  db: StreamerDatabase,
+  library: LocalMediaLibrary,
+  libraryPath: string,
+) {
+  const initialized = "server.subtitle-lookup.default-folder-initialized";
+  if (db.settings.get(initialized)) return;
+  const settings = subtitleLookupSettings(db);
+  if (!settings.folders.length) {
+    const path = await realpath(libraryPath).catch(() => undefined);
+    if (path && library.getConfig().roots.some((root) => root.path === path))
+      db.settings.set(key, { ...settings, folders: [path] });
+  }
+  db.settings.set(initialized, true);
+}
+
 export function registerSubtitleLookup(
   app: FastifyInstance,
   db: StreamerDatabase,

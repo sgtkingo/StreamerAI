@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SubtitleLookupSettings } from "@streamer-ai/contracts";
 import {
   safeErrorMessage,
@@ -6,14 +6,20 @@ import {
   type StreamerApi,
 } from "../api/client";
 import { useTranslation } from "../i18n";
-import { FolderBrowser } from "./LocalFolderSettings";
+import {
+  FolderActions,
+  FolderBrowser,
+  LocalFolderRow,
+} from "./LocalFolderSettings";
 import { useUpdatePending } from "./updateSave";
 
 export function useSubtitleLookupPanels({
   enabled,
+  localOpen,
   api,
 }: {
   enabled: boolean;
+  localOpen: boolean;
   api: StreamerApi;
 }) {
   const t = useTranslation();
@@ -21,6 +27,9 @@ export function useSubtitleLookupPanels({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [browser, setBrowser] = useState<ServerFolders>();
+  const [manual, setManual] = useState(false);
+  const [path, setPath] = useState("");
+  const selectButton = useRef<HTMLButtonElement>(null);
   useUpdatePending(busy);
   useEffect(() => {
     if (!enabled) return;
@@ -44,7 +53,11 @@ export function useSubtitleLookupPanels({
     try {
       const result = await api.saveSubtitleLookup({ ...settings, ...change });
       setSettings(result);
-      setBrowser(undefined);
+      if (change.folders) {
+        setBrowser(undefined);
+        setManual(false);
+        setPath("");
+      }
     } catch (cause) {
       setError(safeErrorMessage(cause));
     } finally {
@@ -53,6 +66,7 @@ export function useSubtitleLookupPanels({
   }
   async function browse(path?: string) {
     if (!api.browseServerFolders || busy) return;
+    setManual(false);
     setBusy(true);
     setError("");
     try {
@@ -64,59 +78,85 @@ export function useSubtitleLookupPanels({
     }
   }
   if (!enabled || !api.getSubtitleLookup) return {};
+  function add(folder: string) {
+    if (settings && folder)
+      void save({ folders: [...new Set([...settings.folders, folder])] });
+  }
   return {
-    local: settings && (
-      <div className="subtitle-lookup subtitle-lookup--local">
-        <fieldset
-          aria-label={t("Local files")}
-          disabled={busy || !api.saveSubtitleLookup}
-        >
-          <p className="settings-note">
-            {t(
-              "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.",
-            )}
-          </p>
-          {settings.folders.map((folder) => (
-            <div key={folder}>
-              <bdi>{folder}</bdi>{" "}
-              <button
-                type="button"
-                className="text-button"
-                onClick={() =>
-                  void save({
-                    folders: settings.folders.filter((f) => f !== folder),
-                  })
-                }
-              >
-                {t("Remove")}
-              </button>
+    local: (
+      <div className="subtitle-lookup subtitle-lookup--local local-folder-settings">
+        {error && <p role="alert">{error}</p>}
+        {!settings && !error && <p role="status">{t("Loading folders…")}</p>}
+        {settings && (
+          <fieldset
+            aria-label={t("Local files")}
+            disabled={busy || !api.saveSubtitleLookup}
+          >
+            <p className="settings-note">
+              {t(
+                "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.",
+              )}
+            </p>
+            <div className="local-folders">
+              {!!settings.folders.length && (
+                <ul className="local-roots">
+                  {settings.folders.map((folder) => (
+                    <li key={folder}>
+                      <LocalFolderRow
+                        path={folder}
+                        busy={busy}
+                        onRemove={() =>
+                          void save({
+                            folders: settings.folders.filter(
+                              (f) => f !== folder,
+                            ),
+                          })
+                        }
+                      />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {settings.folders.length < 12 && (
+                <FolderActions
+                  busy={busy}
+                  selectButton={selectButton}
+                  browsing={!!browser}
+                  onBrowse={
+                    api.browseServerFolders
+                      ? () => {
+                          if (browser) setBrowser(undefined);
+                          else void browse();
+                        }
+                      : undefined
+                  }
+                  manual={manual}
+                  onManual={() => {
+                    setManual(!manual);
+                    setBrowser(undefined);
+                    setError("");
+                  }}
+                  path={path}
+                  setPath={setPath}
+                  add={add}
+                />
+              )}
+              {browser && (
+                <FolderBrowser
+                  browser={browser}
+                  busy={busy}
+                  browse={browse}
+                  cancel={() => {
+                    setBrowser(undefined);
+                    setError("");
+                    selectButton.current?.focus();
+                  }}
+                  add={add}
+                />
+              )}
             </div>
-          ))}
-          {browser ? (
-            <FolderBrowser
-              browser={browser}
-              busy={busy}
-              browse={browse}
-              cancel={() => setBrowser(undefined)}
-              add={(folder) =>
-                void save({
-                  folders: [...new Set([...settings.folders, folder])],
-                })
-              }
-            />
-          ) : (
-            api.browseServerFolders && (
-              <button
-                className="button button--ghost"
-                type="button"
-                disabled={settings.folders.length >= 12}
-                onClick={() => void browse()}
-              >
-                {t("Add subtitle folder")}
-              </button>
-            )
-          )}
-        </fieldset>
+          </fieldset>
+        )}
       </div>
     ),
     shared: (
@@ -139,7 +179,7 @@ export function useSubtitleLookupPanels({
             </p>
           </fieldset>
         )}
-        {error && <p role="alert">{error}</p>}
+        {error && !localOpen && <p role="alert">{error}</p>}
       </div>
     ),
   };

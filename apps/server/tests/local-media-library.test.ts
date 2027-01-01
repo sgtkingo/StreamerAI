@@ -17,7 +17,11 @@ import { realpathSync } from "node:fs";
 const tempRoot = realpathSync.native(tmpdir());
 import { join, resolve } from "node:path";
 import { openStreamerDatabase } from "@streamer-ai/database";
-import { localSubtitles } from "../src/services/local-subtitles.js";
+import {
+  ensureDefaultSubtitleFolder,
+  localSubtitles,
+  subtitleLookupSettings,
+} from "../src/services/local-subtitles.js";
 import { LocalMediaLibrary } from "../src/services/local-media-library.js";
 import { LocalMediaProvider } from "../src/integrations/local-media-provider.js";
 import {
@@ -314,6 +318,39 @@ describe("local folder connector", () => {
     }
   });
 
+  it.each([false, true])(
+    "seeds the managed library once and respects existing subtitle folders (custom folders: %s)",
+    async (custom) => {
+      const folder = await mkdtemp(
+        join(tempRoot, "streamer-subtitle-default-"),
+      );
+      temporary.push(folder);
+      const db = openStreamerDatabase({ filename: ":memory:" });
+      const library = new LocalMediaLibrary(db);
+      try {
+        await library.ensureDefaultRoot(folder);
+        const saved = {
+          enabled: false,
+          local: true,
+          folders: custom ? [join(folder, "captions")] : [],
+        };
+        db.settings.set("server.subtitle-lookup", saved);
+        await ensureDefaultSubtitleFolder(db, library, folder);
+        expect(subtitleLookupSettings(db)).toEqual({
+          ...saved,
+          folders: custom ? saved.folders : [folder],
+        });
+        db.settings.set("server.subtitle-lookup", { ...saved, folders: [] });
+        await ensureDefaultSubtitleFolder(db, library, folder);
+        expect(subtitleLookupSettings(db).folders).toEqual([]);
+        expect(library.getConfig().roots[0].path).toBe(folder);
+      } finally {
+        await library.close();
+        db.close();
+      }
+    },
+  );
+
   it("creates the managed library on first start and respects a later disconnect", async () => {
     const folder = await mkdtemp(join(tempRoot, "streamer-default-local-"));
     temporary.push(folder);
@@ -336,6 +373,12 @@ describe("local folder connector", () => {
       expect(response.json().roots[0].path).toBe(
         resolve(folder, "StreamerAI", "Local", "Library"),
       );
+      const subtitles = await first.inject({
+        method: "GET",
+        url: "/api/v1/admin/subtitle-lookup",
+      });
+      expect(subtitles.statusCode).toBe(200);
+      expect(subtitles.json().folders).toEqual([response.json().roots[0].path]);
       const catalog = await first.inject({
         method: "GET",
         url: "/api/v1/integrations",
