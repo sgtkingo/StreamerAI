@@ -1902,7 +1902,7 @@ describe("VideoPlayer output and episode flow", () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:local");
   });
 
-  it("animates automatic subtitle discovery while the initial manifest is pending", async () => {
+  it("hides discovery during video preparation and marks an empty automatic search", async () => {
     let finish!: (info: PlaybackMediaInfo) => void;
     const pending = new Promise<PlaybackMediaInfo>((resolve) => {
       finish = resolve;
@@ -1918,16 +1918,17 @@ describe("VideoPlayer output and episode flow", () => {
         onClose={vi.fn()}
       />,
     );
-    expect(
-      screen
-        .getByText(/Searching for subtitles/)
-        .querySelector(".is-searching"),
-    ).toBeTruthy();
+    expect(screen.queryByText(/Searching for subtitles/)).toBeNull();
+    expect(document.querySelector(".video-player__lens")).toBeNull();
     await act(async () => {
       finish(manifest);
       await pending;
     });
     expect(screen.queryByText(/Searching for subtitles/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
+    expect(
+      document.querySelector(".video-player__lookup .video-player__lens-cross"),
+    ).toBeTruthy();
   });
 
   it("only starts manual discovery on a click and shows each match without interrupting playback", async () => {
@@ -1960,6 +1961,7 @@ describe("VideoPlayer output and episode flow", () => {
     fireEvent.click(toggle);
     expect(getPlaybackManifest).toHaveBeenCalledTimes(1);
     const search = screen.getByRole("button", { name: "Find subtitles" });
+    expect(search.querySelector(".video-player__lens-cross")).toBeNull();
     fireEvent.click(search);
     expect(search).toHaveAttribute("aria-busy", "true");
     expect(search).toBeDisabled();
@@ -2035,6 +2037,9 @@ describe("VideoPlayer output and episode flow", () => {
       await screen.findByRole("button", { name: "Search failed. Try again" }),
     );
     expect(await screen.findByText("No subtitles found")).toBeVisible();
+    expect(
+      document.querySelector(".video-player__lookup .video-player__lens-cross"),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: /Czech/ })).toBeVisible();
     expect(getPlaybackManifest).toHaveBeenCalledTimes(3);
   });

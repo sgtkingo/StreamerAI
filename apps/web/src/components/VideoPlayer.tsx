@@ -63,15 +63,25 @@ const subtitleOrigins = {
   translated: { label: "AI translation", icon: "bolt" },
 } as const;
 
-function SearchLens({ active = false }: { active?: boolean }) {
+function SearchLens({
+  active = false,
+  missed = false,
+}: {
+  active?: boolean;
+  missed?: boolean;
+}) {
   return (
-    <Icon
-      name="search"
-      size={16}
+    <span
+      aria-hidden="true"
       className={
         active ? "video-player__lens is-searching" : "video-player__lens"
       }
-    />
+    >
+      <Icon name="search" size={16} />
+      {missed && (
+        <Icon name="close" size={11} className="video-player__lens-cross" />
+      )}
+    </span>
   );
 }
 
@@ -849,6 +859,10 @@ export function VideoPlayer({
     info?.subtitleLookup === "audio-and-manual" ||
     grant.automaticSubtitleLookup === false ||
     lookupState === "failed";
+  const missed =
+    !searching &&
+    externalSubtitleTracks.length === 0 &&
+    (lookupState !== "idle" || grant.automaticSubtitleLookup === true);
   const selectedExternal = externalSubtitleTracks.find(
     (track) => sourceTrack === `external:${track.fileId}`,
   );
@@ -1747,12 +1761,6 @@ export function VideoPlayer({
           <div className="video-player__center-message" role="status">
             <span className="video-player__spinner" />
             {t("Preparing your video…")}
-            {grant.automaticSubtitleLookup && (
-              <span className="video-player__lookup-status">
-                <SearchLens active />
-                {t("Searching for subtitles…")}
-              </span>
-            )}
           </div>
         )}
         {info && retryingPlayback && !playbackError && (
@@ -2287,6 +2295,8 @@ export function VideoPlayer({
                         <SubtitleBolt active />
                       )}
                     </>
+                  ) : missed && !activeOrigin ? (
+                    <SearchLens missed />
                   ) : null}
                   <span>
                     {translationIncomplete && translating?.storage
@@ -2336,7 +2346,7 @@ export function VideoPlayer({
                         aria-busy={searching}
                         onClick={() => void lookupSubtitles("manual")}
                       >
-                        <SearchLens active={searching} />
+                        <SearchLens active={searching} missed={missed} />
                         <span aria-live="polite">
                           {searching
                             ? t("Searching for subtitles…")
@@ -2348,7 +2358,7 @@ export function VideoPlayer({
                           {!searching &&
                             lookupState !== "failed" &&
                             (externalSubtitleTracks.length > 0 ||
-                              lookupState === "done" ||
+                              missed ||
                               !manualAvailable) && (
                               <small>
                                 {externalSubtitleTracks.length

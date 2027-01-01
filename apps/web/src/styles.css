@@ -8945,7 +8945,6 @@ svg.source-icon {
   overflow-wrap: anywhere;
 }
 .video-player__subtitle-menu .video-player__lookup,
-.video-player__lookup-status,
 .video-player__match-row {
   display: flex;
   flex-direction: row;
@@ -8953,26 +8952,25 @@ svg.source-icon {
   flex-wrap: wrap;
   gap: 8px;
 }
-.video-player__subtitle-menu .video-player__lookup,
-.video-player__lookup-status {
-  color: #a4d8ff;
-  background: #193449;
-  padding: 10px 12px;
-  border-radius: 7px;
-  gap: 12px;
-}
-.video-player__subtitle-menu .video-player__lookup:enabled:hover {
-  background: #254c69;
-}
 .video-player__lookup:disabled {
   cursor: default;
 }
-.video-player__lookup > span {
+.video-player__lookup > span:last-child {
   display: grid;
   flex: 1;
   gap: 3px;
 }
+.video-player__lens-cross {
+  position: absolute;
+  top: -4px;
+  right: -5px;
+  color: #ff525e;
+  stroke-width: 4;
+  filter: drop-shadow(0 0 1px #111);
+}
 .video-player__lens {
+  position: relative;
+  display: inline-flex;
   flex: none;
   color: #8bcaff;
 }
