@@ -1124,6 +1124,15 @@ export function VideoPlayer({
       ? info.transcription
       : undefined;
   const processing = generated?.state === "running";
+  const noSubtitles =
+    info &&
+    !info.subtitleTracks.length &&
+    !externalSubtitleTracks.length &&
+    !localSubtitles.length &&
+    !hasGenerated &&
+    !hasTranslation &&
+    !processing &&
+    !translating;
   const activeOrigin = translating
     ? "translated"
     : generating
@@ -2452,12 +2461,9 @@ export function VideoPlayer({
                     captionError ? "video-player-subtitle-error" : undefined
                   }
                 >
-                  {searching ? (
-                    <SearchLens active />
-                  ) : translating ? (
+                  {translating ? (
                     <SubtitleBolt active={translatingNow} />
-                  ) : activeOrigin === "external" ||
-                    activeOrigin === "local" ? (
+                  ) : activeOrigin === "local" ? (
                     <Icon name={subtitleOrigins[activeOrigin].icon} size={16} />
                   ) : generating ||
                     hasGenerated ||
@@ -2468,10 +2474,8 @@ export function VideoPlayer({
                         <SubtitleBolt active />
                       )}
                     </>
-                  ) : missed && !activeOrigin ? (
-                    <SearchLens missed />
                   ) : null}
-                  <span>
+                  <span className={noSubtitles ? "is-unavailable" : undefined}>
                     {translationIncomplete && translating?.storage
                       ? t("Translating…")
                       : processing || translationIncomplete

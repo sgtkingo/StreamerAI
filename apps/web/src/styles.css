@@ -8422,6 +8422,9 @@ svg.source-icon {
   overflow: hidden;
   white-space: nowrap;
 }
+.video-player__subtitle-toggle > .is-unavailable {
+  text-decoration: line-through;
+}
 .video-player__subtitle-toggle > span {
   position: relative;
   z-index: 1;
@@ -9077,7 +9080,10 @@ svg.source-icon {
 }
 @media (prefers-reduced-motion: no-preference) {
   .video-player__lens.is-searching {
-    animation: subtitle-search 1.15s ease-in-out infinite;
+    animation: subtitle-search 0.75s linear infinite;
+  }
+  .video-player__lookup:active .video-player__lens {
+    transform: scale(0.8);
   }
 }
 .video-player__match {
@@ -9249,7 +9255,9 @@ svg.source-icon {
 
 @media (max-width: 1000px) {
   /* Keep the button name available to screen readers. */
-  .video-player__subtitle-toggle > .video-player__translation-bolt + span {
+  .video-player__subtitle-toggle
+    > .video-player__translation-bolt
+    + span:not(.is-unavailable) {
     position: absolute;
     width: 1px;
     height: 1px;

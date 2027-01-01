@@ -1904,9 +1904,13 @@ describe("VideoPlayer output and episode flow", () => {
       fireEvent.click(await screen.findByRole("button", { name: "Audio" }));
       fireEvent.click(screen.getByRole("button", { name: /English 5.1/ }));
       expect(getPlaybackManifest).toHaveBeenLastCalledWith(grant.grantId, 2);
+      const subtitleToggle = screen.getByRole("button", { name: "Subtitles" });
+      expect(subtitleToggle.querySelector('[data-icon="search"]')).toBeNull();
+      fireEvent.click(subtitleToggle);
       expect(
         document.querySelector(".video-player__lens.is-searching"),
       ).toBeTruthy();
+      fireEvent.click(subtitleToggle);
       const video = document.querySelector("video")!;
       if (action === "off") {
         fireEvent.click(screen.getByRole("button", { name: "Subtitles" }));
@@ -2053,7 +2057,10 @@ describe("VideoPlayer output and episode flow", () => {
     expect(search).toHaveAttribute("aria-busy", "true");
     expect(search).toBeDisabled();
     expect(search.querySelector(".is-searching")).toBeTruthy();
-    expect(toggle.querySelector(".is-searching")).toBeTruthy();
+    expect(toggle.querySelector('[data-icon="search"]')).toBeNull();
+    expect(toggle.querySelector(".is-unavailable")).toHaveTextContent(
+      "Subtitles",
+    );
     fireEvent.click(toggle);
     fireEvent.click(toggle);
     expect(getPlaybackManifest).toHaveBeenCalledTimes(2);
@@ -2080,6 +2087,7 @@ describe("VideoPlayer output and episode flow", () => {
       await pending;
     });
     expect(screen.getByRole("button", { name: /Found: 2/ })).toBeVisible();
+    expect(toggle.querySelector(".is-unavailable")).toBeNull();
     expect(document.querySelector(".is-searching")).toBeNull();
     for (const i of [0, 1]) {
       const button = screen.getByRole("button", {
@@ -2131,6 +2139,11 @@ describe("VideoPlayer output and episode flow", () => {
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: /Czech/ })).toBeVisible();
     expect(getPlaybackManifest).toHaveBeenCalledTimes(3);
+    expect(
+      screen
+        .getByRole("button", { name: "Subtitles" })
+        .querySelector(".is-unavailable"),
+    ).toBeNull();
   });
 
   it("loads an external subtitle track from its manifest file ID", async () => {
