@@ -1150,8 +1150,8 @@ it("still supports disconnecting without uninstalling the service", async () => 
   expect(manage).not.toHaveBeenCalled();
 });
 
-it("controls automatic lookup for all profiles and local files independently", async () => {
-  const settings = { enabled: true, local: true, folders: [] };
+it("keeps subtitle folders in Local files and only toggles shared lookup", async () => {
+  const settings = { enabled: true, local: true, folders: ["/captions"] };
   const save = vi.fn(async (value) => value);
   const { user } = openServices(catalog, {
     getIntegrations: vi.fn().mockResolvedValue({
@@ -1173,7 +1173,8 @@ it("controls automatic lookup for all profiles and local files independently", a
   });
   const toggle = await screen.findByLabelText("Automatically find subtitles");
   const card = await screen.findByRole("article", { name: "Local files" });
-  expect(within(card).getByLabelText("Use local subtitle files")).toBeChecked();
+  expect(within(card).queryByRole("checkbox")).toBeNull();
+  expect(within(card).getByText("/captions")).toBeVisible();
   expect(card.contains(toggle)).toBe(false);
   expect(
     card.compareDocumentPosition(toggle) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1181,11 +1182,11 @@ it("controls automatic lookup for all profiles and local files independently", a
   expect(toggle).toBeChecked();
   await user.click(toggle);
   expect(save).toHaveBeenLastCalledWith({ ...settings, enabled: false });
-  await user.click(screen.getByLabelText("Use local subtitle files"));
+  await user.click(within(card).getByRole("button", { name: "Remove" }));
   expect(save).toHaveBeenLastCalledWith({
     ...settings,
     enabled: false,
-    local: false,
+    folders: [],
   });
 });
 

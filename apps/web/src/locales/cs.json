@@ -33,7 +33,6 @@
   "Disconnect CLI": "Odpojit CLI",
   "Choose executable…": "Vybrat spustitelný soubor…",
   "Add services in Marketplace. Choose automatic subtitle lookup in the Subtitles and voice step.": "Přidejte služby v Katalogu. Automatické dohledávání titulků nastavíte v kroku Titulky a hlas.",
-  "Use local subtitle files": "Použít místní soubory titulků",
   "Add subtitle folder": "Přidat složku titulků",
   "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.": "Titulky se hledají vedle videa a v těchto složkách i pro online streamy. K videu Film.mkv patří například Film.cs.srt.",
   "Next automatic attempt at {0}.": "Další automatický pokus proběhne {0}.",

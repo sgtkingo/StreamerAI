@@ -419,20 +419,6 @@ export function IntegrationManager({
   const lookup = useSubtitleLookupPanels({
     api,
     enabled: installedServices,
-    onLocalChange: (configured) => {
-      setItems((items) =>
-        items.map((item) =>
-          item.id === "local-subtitles"
-            ? {
-                ...item,
-                configured,
-                status: configured ? "connected" : "not_configured",
-              }
-            : item,
-        ),
-      );
-      onConnectionChange?.("local-subtitles", configured);
-    },
   });
   const items = integrations.flatMap((item) => {
     if (installedServices && item.planned) return [];

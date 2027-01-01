@@ -12,11 +12,9 @@ import { useUpdatePending } from "./updateSave";
 export function useSubtitleLookupPanels({
   enabled,
   api,
-  onLocalChange,
 }: {
   enabled: boolean;
   api: StreamerApi;
-  onLocalChange: (enabled: boolean) => void;
 }) {
   const t = useTranslation();
   const [settings, setSettings] = useState<SubtitleLookupSettings>();
@@ -46,7 +44,6 @@ export function useSubtitleLookupPanels({
     try {
       const result = await api.saveSubtitleLookup({ ...settings, ...change });
       setSettings(result);
-      if (settings.local !== result.local) onLocalChange(result.local);
       setBrowser(undefined);
     } catch (cause) {
       setError(safeErrorMessage(cause));
@@ -74,62 +71,50 @@ export function useSubtitleLookupPanels({
           aria-label={t("Local files")}
           disabled={busy || !api.saveSubtitleLookup}
         >
-          <label className="settings-checkbox">
-            <input
-              type="checkbox"
-              checked={settings.local}
-              onChange={(e) => void save({ local: e.target.checked })}
+          <p className="settings-note">
+            {t(
+              "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.",
+            )}
+          </p>
+          {settings.folders.map((folder) => (
+            <div key={folder}>
+              <bdi>{folder}</bdi>{" "}
+              <button
+                type="button"
+                className="text-button"
+                onClick={() =>
+                  void save({
+                    folders: settings.folders.filter((f) => f !== folder),
+                  })
+                }
+              >
+                {t("Remove")}
+              </button>
+            </div>
+          ))}
+          {browser ? (
+            <FolderBrowser
+              browser={browser}
+              busy={busy}
+              browse={browse}
+              cancel={() => setBrowser(undefined)}
+              add={(folder) =>
+                void save({
+                  folders: [...new Set([...settings.folders, folder])],
+                })
+              }
             />
-            {t("Use local subtitle files")}
-          </label>
-          {settings.local && (
-            <>
-              <p className="settings-note">
-                {t(
-                  "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.",
-                )}
-              </p>
-              {settings.folders.map((folder) => (
-                <div key={folder}>
-                  <bdi>{folder}</bdi>{" "}
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() =>
-                      void save({
-                        folders: settings.folders.filter((f) => f !== folder),
-                      })
-                    }
-                  >
-                    {t("Remove")}
-                  </button>
-                </div>
-              ))}
-              {browser ? (
-                <FolderBrowser
-                  browser={browser}
-                  busy={busy}
-                  browse={browse}
-                  cancel={() => setBrowser(undefined)}
-                  add={(folder) =>
-                    void save({
-                      folders: [...new Set([...settings.folders, folder])],
-                    })
-                  }
-                />
-              ) : (
-                api.browseServerFolders && (
-                  <button
-                    className="button button--ghost"
-                    type="button"
-                    disabled={settings.folders.length >= 12}
-                    onClick={() => void browse()}
-                  >
-                    {t("Add subtitle folder")}
-                  </button>
-                )
-              )}
-            </>
+          ) : (
+            api.browseServerFolders && (
+              <button
+                className="button button--ghost"
+                type="button"
+                disabled={settings.folders.length >= 12}
+                onClick={() => void browse()}
+              >
+                {t("Add subtitle folder")}
+              </button>
+            )
           )}
         </fieldset>
       </div>

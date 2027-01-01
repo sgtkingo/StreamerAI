@@ -1908,8 +1908,10 @@ it("uses household lookup rather than the legacy profile switch and allows manua
   ).toHaveLength(4);
 });
 it("finds independent local subtitles before paid or remote lookups and revokes folder access", async () => {
-  const { app, dir, grant, fetch } = await setup();
+  const { app, dir, grant, fetch, database } = await setup();
+  database.settings.set("server.subtitle-lookup", { local: false });
   const url = "/api/v1/admin/subtitle-lookup";
+  expect((await app.inject(url)).json().local).toBe(true);
   const set = (folders: string[]) =>
     app.inject({ method: "PUT", url, payload: { folders } });
   await writeFile(

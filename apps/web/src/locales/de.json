@@ -33,7 +33,6 @@
   "Disconnect CLI": "CLI trennen",
   "Choose executable…": "Ausführbare Datei auswählen…",
   "Add services in Marketplace. Choose automatic subtitle lookup in the Subtitles and voice step.": "Fügen Sie Dienste im Marktplatz hinzu. Die automatische Untertitelsuche richten Sie im Schritt „Untertitel und Sprache“ ein.",
-  "Use local subtitle files": "Lokale Untertiteldateien verwenden",
   "Add subtitle folder": "Untertitelordner hinzufügen",
   "Match files beside the video or in the folders below, including for streams. For Film.mkv use Film.cs.srt.": "Untertitel werden neben dem Video und auch für Streams in diesen Ordnern gesucht. Verwende etwa Film.cs.srt für Film.mkv.",
   "Next automatic attempt at {0}.": "Nächster automatischer Versuch am {0}.",
