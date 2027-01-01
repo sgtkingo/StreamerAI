@@ -6,6 +6,10 @@ section moves under the new version and is copied into the GitHub release.
 
 ## Unreleased
 
+_Nothing yet._
+
+## v0.33.6 (2027-01-01)
+
 ### Added
 
 - Adjust subtitle size and color directly in the player and choose playback
