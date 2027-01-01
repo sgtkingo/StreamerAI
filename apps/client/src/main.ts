@@ -771,6 +771,31 @@ app
         return "failed";
       return cliConnection.run(name, action);
     });
+    let confirmingQuit = false;
+    ipcMain.handle("client:confirm-quit", async (event) => {
+      const server = trustedRemote(event);
+      if (!server) trusted(event);
+      const parent = server ? remote : chooser;
+      if (!parent || confirmingQuit) return;
+      confirmingQuit = true;
+      try {
+        const answer = await dialog.showMessageBox(parent, {
+          type: "question",
+          message: t("Quit StreamerAI?"),
+          buttons: [t("Cancel"), t("Quit StreamerAI")],
+          defaultId: 0,
+          cancelId: 0,
+        });
+        if (
+          answer.response === 1 &&
+          !parent.isDestroyed() &&
+          parent === (server ? remote : chooser)
+        )
+          app.quit();
+      } finally {
+        confirmingQuit = false;
+      }
+    });
     ipcMain.handle("desktop:quit", (event) => {
       if (trustedRemote(event)) app.quit();
     });

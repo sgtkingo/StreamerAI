@@ -1,4 +1,11 @@
 import { contextBridge, ipcRenderer } from "electron";
+import { installShortcuts, navigateBack } from "./shortcuts.js";
+
+if (process.isMainFrame)
+  installShortcuts(
+    () => void ipcRenderer.invoke("client:confirm-quit"),
+    navigateBack,
+  );
 
 if (process.isMainFrame)
   contextBridge.exposeInMainWorld(

@@ -1,5 +1,18 @@
-import { contextBridge, ipcRenderer } from "electron";
 import type { ClientBridge } from "./types.js";
+import { contextBridge, ipcRenderer } from "electron";
+import { installShortcuts } from "./shortcuts.js";
+
+if (process.isMainFrame)
+  installShortcuts(
+    () => void ipcRenderer.invoke("client:confirm-quit"),
+    () => {
+      document
+        .querySelector<HTMLButtonElement>(
+          "#warp:not([hidden]) #warp-cancel, #recovery:not([hidden]) #choose-server",
+        )
+        ?.click();
+    },
+  );
 const bridge: ClientBridge = Object.freeze({
   language:
     process.argv
